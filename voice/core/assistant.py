@@ -37,10 +37,10 @@ from .stream_recovery import open_input_stream, pad_bluetooth_preroll, sync_outp
 from .ui_bridge import compute_word_timings_ms, load_card_timing, start_playback_sampler
 try:
     from ..stt.spoken_to_written import normalize_written_text
-    from ..stt.stt_lifecycle import SttLifecycle
+    from ..stt.stt_backend import create_stt_lifecycle
 except ImportError:
     from stt.spoken_to_written import normalize_written_text
-    from stt.stt_lifecycle import SttLifecycle
+    from stt.stt_backend import create_stt_lifecycle
 from ..routing.intent_validation import tool_to_cli_args
 from ..routing.canonical_speech import format_status_summary as _canonical_status
 from ..routing.llm_request import parse_request_update_safe, parse_user_intent_safe
@@ -65,7 +65,7 @@ _tts_engine = None
 def _load_stt_model(path):
     from mlx_audio.stt.utils import load_model
     return load_model(str(path))
-_stt_lifecycle = SttLifecycle(PHONON_25_MODEL, _load_stt_model, idle_timeout_s=300.0)
+_stt_backend, _stt_lifecycle = create_stt_lifecycle(PHONON_25_MODEL, _load_stt_model)
 _is_speaking = _is_muted = _playback_active = False
 _playback_decay_until = _playback_start_time = 0.0
 _echo_audio = IdleSafeEchoAudio(EchoAudioProcessor())
@@ -259,12 +259,12 @@ def get_stt():
     return _stt_lifecycle.get_model()
 
 def transcribe_audio(audio_f32: np.ndarray) -> str:
-    """Transcribes isolated, normalized audio samples using local Phonon MLX model."""
+    """Transcribe isolated audio with the selected local STT backend."""
     prepared = prepare_audio_for_stt(audio_f32)
     if prepared is None:
         return ""
     stt = get_stt()
-    res = stt.generate(mx.array(prepared))
+    res = stt.generate(mx.array(prepared) if _stt_backend == "phonon" else prepared)
     return normalize_written_text(getattr(res, "text", str(res)).strip())
 
 def format_status_summary(raw_stdout: str, target_type: str = "", name: str = "") -> str:

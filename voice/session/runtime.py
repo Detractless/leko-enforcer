@@ -273,6 +273,7 @@ class RuntimeController:
             try:
                 fn()
                 print(f"[{label}] Model loaded and ready.", flush=True)
+                if label == "STT": print(f"[STT] Backend: {getattr(voice, '_stt_backend', 'unknown')}", flush=True)
             except Exception as exc:
                 print(f"[{label}] Warm-up failed: {exc}", flush=True)
         if self.args.ui and not self.turn_manager.busy and getattr(self.turn_manager, "capture_mode", "idle") == "idle" and not self.shutdown.is_set():

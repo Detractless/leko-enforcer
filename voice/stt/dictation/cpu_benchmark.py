@@ -144,7 +144,7 @@ def main():
     parser.add_argument('--model-dir', type=Path, default=os.environ.get('LEKO_KROKO_MODEL_DIR'))
     parser.add_argument('--mode', choices=('full', 'background'), default='full')
     parser.add_argument('--threads', type=positive, default=4)
-    parser.add_argument('--beam', type=positive, default=4)
+    parser.add_argument('--beam', type=positive, default=2)
     parser.add_argument('--repeat', type=positive, default=3)
     parser.add_argument('--isolation', action='store_true', help='Use locally configured Alkove isolation')
     parser.add_argument('--device-label', default='', help='Optional hardware description')

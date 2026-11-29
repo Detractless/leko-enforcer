@@ -10,7 +10,7 @@ python -m voice.stt.dictation.cpu_benchmark corpus --model-dir "PATH/TO/KROKO" -
 
 The model folder must contain encoder.onnx, decoder.onnx, joiner.onnx and tokens.txt from Kroko XL English Offline. Obtain weights through the [publisher](https://huggingface.co/Banafo/Kroko-ASR-XL-EN-Offline). The kit contains the runner, reference audio and transcripts. To use a different corpus, pair each mono 16 kHz 16-bit PCM WAV with a UTF-8 TXT of the same stem.
 
-Start with the defaults of four CPU threads, four decoder paths and three warm repetitions. For a comparison, run a fresh process with a new output filename and vary only one setting, such as `--threads 2` or `--beam 6`. Use `--device-label` for the chip or machine class. Keep power mode and system load consistent, reverse run order on subsequent comparisons, and use the same corpus and model hashes.
+Start with the defaults of four CPU threads, two decoder paths and three warm repetitions. For a comparison, run a fresh process with a new output filename and vary only one setting, such as `--threads 2` or `--beam 6`. Use `--device-label` for the chip or machine class. Keep power mode and system load consistent, reverse run order on subsequent comparisons, and use the same corpus and model hashes.
 
 The full mode measures processing from the availability of the last audio sample through text normalization. Background mode delivers frames at recording speed, runs the repository's quiet-split decoder, and includes any full-recording fallback in its final delay. Both modes operate on supplied recordings. Microphone capture, UI, release grace, and routing are outside these timings. The timestamp-overlap research prototype is a separate algorithm.
 

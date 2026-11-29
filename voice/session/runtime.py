@@ -12,6 +12,8 @@ from .session_log import SessionLog
 from .query_flow import clear_pending
 from ..core.settings_setup import SettingsSetupError, prepare_settings
 from ..core.bluetooth_keepalive import stop_bluetooth_keepalive, warm_bluetooth_output
+from ..stt.dictation.capture_adapter import CaptureAdapter
+from ..stt.dictation.runtime_bridge import handle_captured_speech
 IGNORE_ISOLATED_PHRASES = {"yeah", "oh yeah", "yeah yeah", "uh-huh", "uh huh", "mhm", "mm-hmm",
     "yep", "yup", "oh", "ah", "ha", "huh", "mm", "umm", "um", "hmm"}
 def is_ignorable_filler(text: str) -> bool:
@@ -69,6 +71,8 @@ class RuntimeController:
             self.turn_manager = voice.PushToTalkTurnManager(
                 on_turn_complete=self.on_handsfree_speech, on_capture_error=self.on_capture_error,
                 grace_s=0.15, on_audio_level=self.bridge.emit_rms_level)
+            if isinstance(getattr(self.turn_manager, 'detector', None), CaptureAdapter):
+                self.turn_manager.detector.on_limit = lambda: self.bridge.emit_reply_card("Recording reached the 10-minute limit. Processing captured speech.")
             selected = "push-to-talk"
         else:
             self.turn_manager = voice.HandsfreeTurnManager(
@@ -114,57 +118,7 @@ class RuntimeController:
             return True
 
     def on_handsfree_speech(self, audio_f32: np.ndarray, token):
-        if token is None: return
-        turn_id = self._capture_turn_id or self.session_log.new_turn_id()
-        self._capture_turn_id = None
-        if audio_f32 is None or not len(audio_f32):
-            self.session_log.append("turn_outcome", turn_id, outcome="empty_capture")
-            self.turn_manager.finish_response(token)
-            if self.args.ui: self.bridge.emit_state("idle")
-            return
-        def execute_turn(seq):
-            if not self.args.ui:
-                self.bridge.emit_state("thinking", "Transcribing...")
-            try:
-                diagnostics = self.turn_manager.take_turn_diagnostics(audio_f32)
-                print("[Audio turn] " + json.dumps(diagnostics, default=str, sort_keys=True), flush=True)
-                self.session_log.append("audio_capture", turn_id, diagnostics=diagnostics)
-            except Exception:
-                pass
-            stt_started = time.perf_counter()
-            stt_result = "error"
-            try:
-                text = voice.transcribe_audio(audio_f32)
-                stt_result = "text" if text else "empty"
-            except Exception as exc:
-                self.session_log.append("stt_error", turn_id, error={"type": type(exc).__name__, "message": str(exc)})
-                raise
-            finally:
-                stt_elapsed = time.perf_counter() - stt_started
-                print(f"[STT] elapsed={stt_elapsed:.2f}s result={stt_result}", flush=True)
-            self.session_log.append("stt_result", turn_id, text=text or "", result=stt_result,
-                                    elapsed_seconds=round(stt_elapsed, 3))
-            if self.worker.is_superseded(seq):
-                self.session_log.append("turn_outcome", turn_id, outcome="superseded")
-                return
-            print(f"\n[Transcribed]: {json.dumps(text or '', ensure_ascii=False)}", flush=True)
-            if not text:
-                self.session_log.append("turn_outcome", turn_id, outcome="empty_transcript")
-                if self.args.ui: self.bridge.emit_state("idle")
-                return
-            if confirmation(text) is None and is_ignorable_filler(text):
-                print("[Turn Guard]: Dropped an isolated filler transcript.", flush=True)
-                self.session_log.append("turn_outcome", turn_id, outcome="filtered_filler")
-                if self.args.ui: self.bridge.emit_state("idle")
-                return
-            record_auto_voiceprint(audio_f32, text)
-            if self.args.ui:
-                self.bridge.emit_thinking(text); self.conversation.mark_thinking(3.0)
-            voice.process_query(text, self.args.settings, bridge=self.bridge, conversation=self.conversation,
-                                is_cancelled=lambda: self.worker.is_superseded(seq),
-                                preserve_pending_on_cancel=self.args.ui, session_log=self.session_log,
-                                turn_id=turn_id, input_source="voice")
-        self.submit_response(execute_turn, token)
+        return handle_captured_speech(self, audio_f32, token, voice, record_auto_voiceprint, confirmation, is_ignorable_filler)
 
     def on_speech_onset(self):
         if not self.turn_manager.busy and not voice._is_muted:
@@ -176,6 +130,7 @@ class RuntimeController:
             self.bridge.emit_state("listening", "Listening...")
 
     def cancel_response(self):
+        self._limited_query = None
         with self.turn_manager.response_lock:
             if self.conversation.pending and self.session_log:
                 self.session_log.append("tool_confirmation", self.session_log.new_turn_id(), accepted=False,
@@ -198,6 +153,7 @@ class RuntimeController:
                 self.bridge.emit({"type": "card_dismiss"})
 
     def on_capture_error(self, _error):
+        self._limited_query = None
         self.session_log.append("capture_error", self._capture_turn_id, error=str(_error))
         self.turn_manager.cancel_capture()
         self.bridge.emit_state("error")
@@ -210,6 +166,7 @@ class RuntimeController:
         self.worker.stop()
 
     def submit_query(self, query, confirmation_id=None, input_source="ui"):
+        self._limited_query = None
         turn_id = self.session_log.new_turn_id()
         return self.submit_response(lambda seq: voice.process_query(
             query, self.args.settings, auto_confirm=self.args.confirm, bridge=self.bridge,
@@ -219,6 +176,7 @@ class RuntimeController:
 
     def on_ui_action(self, action_data: Dict[str, Any]):
         act = action_data.get("action")
+        if act in ("cancel", "ptt_cancel", "window_closed"): self._limited_query = None
         if act == "window_closed":
             self.stop_runtime()
             return

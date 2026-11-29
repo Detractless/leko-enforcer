@@ -38,9 +38,11 @@ from .ui_bridge import compute_word_timings_ms, load_card_timing, start_playback
 try:
     from ..stt.spoken_to_written import normalize_written_text
     from ..stt.stt_backend import create_stt_lifecycle
+    from ..stt.dictation.integration import TRANSCRIPTION_LOCK, install_background_capture
 except ImportError:
     from stt.spoken_to_written import normalize_written_text
     from stt.stt_backend import create_stt_lifecycle
+    from stt.dictation.integration import TRANSCRIPTION_LOCK, install_background_capture
 from ..routing.intent_validation import tool_to_cli_args
 from ..routing.canonical_speech import format_status_summary as _canonical_status
 from ..routing.llm_request import parse_request_update_safe, parse_user_intent_safe
@@ -260,12 +262,12 @@ def get_stt():
 
 def transcribe_audio(audio_f32: np.ndarray) -> str:
     """Transcribe isolated audio with the selected local STT backend."""
-    prepared = prepare_audio_for_stt(audio_f32)
-    if prepared is None:
-        return ""
-    stt = get_stt()
-    res = stt.generate(mx.array(prepared) if _stt_backend == "phonon" else prepared)
-    return normalize_written_text(getattr(res, "text", str(res)).strip())
+    with TRANSCRIPTION_LOCK:
+        prepared = prepare_audio_for_stt(audio_f32)
+        if prepared is None: return ""
+        stt = get_stt()
+        res = stt.generate(mx.array(prepared) if _stt_backend == "phonon" else prepared)
+        return normalize_written_text(getattr(res, "text", str(res)).strip())
 
 def format_status_summary(raw_stdout: str, target_type: str = "", name: str = "") -> str:
     """Format native CLI JSON into one exact Title Case spoken status sentence."""
@@ -319,6 +321,7 @@ class PushToTalkTurnManager(_PushToTalkTurnManager):
         self._on_audio_level = on_audio_level
         super().__init__(_open_mic_stream, _echo_audio, on_turn_complete, sample_rate=sample_rate,
                          chunk_size=chunk_size, on_speech_onset=on_speech_onset, on_capture_error=on_capture_error, grace_s=grace_s)
+        install_background_capture(self, _stt_backend, get_stt, _stt_lifecycle, prepare_audio_for_stt)
 
     def _clean_samples(self, raw_samples):
         return _clean_with_meter(super()._clean_samples, raw_samples, self._on_audio_level)

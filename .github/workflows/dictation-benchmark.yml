@@ -1,0 +1,159 @@
+name: dictation benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      threads:
+        description: CPU threads passed to the decoder
+        type: string
+        required: false
+        default: "4"
+      beam:
+        description: Maximum active decoder paths
+        type: string
+        required: false
+        default: "4"
+      repeat:
+        description: Warm repetitions per recording; background mode replays audio in real time
+        type: string
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install benchmark dependencies
+        run: python -m pip install numpy==2.5.4 sherpa-onnx==2.0.3 huggingface_hub psutil
+
+      - name: Check model token
+        shell: python
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          import os
+          if not os.environ.get("HF_TOKEN"):
+              raise SystemExit(
+                  "HF_TOKEN secret is missing. Add a Hugging Face token from an account that "
+                  "accepted the Kroko Community Model License 2.1 as a repository secret named HF_TOKEN."
+              )
+
+      - name: Download Kroko model
+        shell: python
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          import os
+          from pathlib import Path
+          from huggingface_hub import snapshot_download
+
+          target = Path("kroko-model")
+          snapshot_download(
+              repo_id="Banafo/Kroko-ASR-XL-EN-Offline",
+              local_dir=str(target),
+              allow_patterns=["encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"],
+              token=os.environ["HF_TOKEN"],
+          )
+          expected = {"encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"}
+          missing = sorted(name for name in expected if not (target / name).is_file())
+          if missing:
+              raise SystemExit("Model download incomplete: " + ", ".join(missing))
+
+      - name: Prepare results directory
+        shell: python
+        run: |
+          from pathlib import Path
+          Path("results").mkdir(exist_ok=True)
+
+      - name: Run full-turn benchmark
+        run: >-
+          python -m voice.stt.dictation.cpu_benchmark tests/fixtures/dictation-corpus
+          --model-dir kroko-model
+          --mode full
+          --threads ${{ inputs.threads }}
+          --beam ${{ inputs.beam }}
+          --repeat ${{ inputs.repeat }}
+          --device-label ${{ matrix.os }}
+          --output results/full.json
+
+      - name: Run background benchmark
+        run: >-
+          python -m voice.stt.dictation.cpu_benchmark tests/fixtures/dictation-corpus
+          --model-dir kroko-model
+          --mode background
+          --threads ${{ inputs.threads }}
+          --beam ${{ inputs.beam }}
+          --repeat ${{ inputs.repeat }}
+          --device-label ${{ matrix.os }}
+          --output results/background.json
+
+      - name: Compare results
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+
+          full = json.loads(Path("results/full.json").read_text(encoding="utf-8"))
+          background = json.loads(Path("results/background.json").read_text(encoding="utf-8"))
+
+          for key in ("model_sha256", "corpus"):
+              if full[key] != background[key]:
+                  raise SystemExit(f"Incomparable reports: {key} differs between modes")
+          for key in ("threads", "beam", "repeats"):
+              if full["settings"][key] != background["settings"][key]:
+                  raise SystemExit(f"Incomparable reports: settings.{key} differs between modes")
+
+          def rows(report):
+              return {(row["case"], row["repetition"]): row for row in report["turns"]}
+
+          full_rows = rows(full)
+          background_rows = rows(background)
+          lines = [
+              "## Dictation benchmark: " + full["device"]["os"],
+              "",
+              f"- Runner: {full['device']['os']} {full['device']['release']} ({full['device']['arch']})",
+              f"- Threads/beam/repeats: {full['settings']['threads']}/{full['settings']['beam']}/{full['settings']['repeats']}",
+              f"- Median release delay: full {full['warm_summary']['median_release_s']:.3f}s, "
+              f"background {background['warm_summary']['median_release_s']:.3f}s",
+              f"- Weighted WER: full {full['warm_summary']['written_wer']:.3f}, "
+              f"background {background['warm_summary']['written_wer']:.3f}",
+              f"- Background fallbacks: {background['warm_summary']['fallbacks']}",
+              "",
+              "| Case | Audio (s) | Full release (s) | Background release (s) | Full WER | Background WER | Fallback |",
+              "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+          ]
+          for key in sorted(full_rows):
+              f = full_rows[key]
+              b = background_rows[key]
+              lines.append(
+                  f"| {key[0]} ({key[1]}) | {f['audio_s']:.2f} | {f['release_to_text_s']:.3f} | "
+                  f"{b['release_to_text_s']:.3f} | {f['written_wer']:.3f} | {b['written_wer']:.3f} | {b['fallback']} |"
+              )
+
+          report = "\n".join(lines) + "\n"
+          Path("results/comparison.md").write_text(report, encoding="utf-8")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as stream:
+                  stream.write(report)
+
+      - name: Upload benchmark reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictation-benchmark-${{ matrix.os }}
+          path: results/
+          if-no-files-found: error

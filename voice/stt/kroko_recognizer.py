@@ -7,7 +7,7 @@ import numpy as np
 class KrokoRecognizer:
     """Load one model and create an isolated decoding stream per utterance."""
 
-    def __init__(self, model_dir: Path):
+    def __init__(self, model_dir: Path, *, threads=4, beam=4):
         model_dir = Path(model_dir).expanduser()
         paths = {name: model_dir / name for name in (
             "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"
@@ -22,7 +22,7 @@ class KrokoRecognizer:
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(paths["encoder.onnx"]), decoder=str(paths["decoder.onnx"]),
             joiner=str(paths["joiner.onnx"]), tokens=str(paths["tokens.txt"]),
-            decoding_method="modified_beam_search", max_active_paths=4, num_threads=4,
+            decoding_method="modified_beam_search", max_active_paths=beam, num_threads=threads,
         )
 
     def generate(self, audio):

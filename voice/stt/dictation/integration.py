@@ -5,7 +5,7 @@ import os
 import threading
 import time
 
-from .background_dictation import BackgroundDictation
+from .background_dictation import MIN_BACKGROUND_S, MIN_PAUSE_S, BackgroundDictation
 from .capture_adapter import CaptureAdapter
 
 
@@ -31,7 +31,8 @@ def install_background_capture(manager, backend, get_model, lifecycle, prepare):
 
     manager.detector = CaptureAdapter(
         manager.detector,
-        lambda: BackgroundDictation(transcribe_segment, sample_rate=manager.sample_rate),
+        lambda: BackgroundDictation(transcribe_segment, sample_rate=manager.sample_rate,
+                                    min_s=MIN_BACKGROUND_S, min_pause_s=MIN_PAUSE_S),
         sample_rate=manager.sample_rate,
     )
     return True

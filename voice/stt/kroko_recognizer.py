@@ -7,7 +7,7 @@ import numpy as np
 class KrokoRecognizer:
     """Load one model and create an isolated decoding stream per utterance."""
 
-    def __init__(self, model_dir: Path, *, threads=4, beam=4):
+    def __init__(self, model_dir: Path, *, threads=4, beam=2):
         model_dir = Path(model_dir).expanduser()
         paths = {name: model_dir / name for name in (
             "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"

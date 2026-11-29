@@ -12,7 +12,7 @@ on:
         description: Maximum active decoder paths
         type: string
         required: false
-        default: "4"
+        default: "2"
       repeat:
         description: Warm repetitions per recording; background mode replays audio in real time
         type: string

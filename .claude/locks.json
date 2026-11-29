@@ -707,6 +707,38 @@
           "sha256": "b5e5a869fa428f768bb8483d8167e74330b15910eea85c27eac5c687cf893fa4"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/pill-move-mode.md",
+      "sha256": "281b65c34d1cca0a90695c7e76e5b1a1cbfceabdc51fe2fa6f43cc8431f2cf99",
+      "state": "locked",
+      "reason": "contract \"pill-move-mode\" opened by the user: /contract open pill-move-mode",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-11-28T08:26:49.339Z",
+      "history": [
+        {
+          "at": "2026-11-28T08:26:49.339Z",
+          "event": "lock",
+          "sha256": "281b65c34d1cca0a90695c7e76e5b1a1cbfceabdc51fe2fa6f43cc8431f2cf99"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/kroko-background-dictation.md",
+      "sha256": "eda7a789c39e66d8266c901ad57e5fd8744b9d969393ec16c8e8be7483c935da",
+      "state": "locked",
+      "reason": "contract \"kroko-background-dictation\" opened by the user: /contract open kroko-background-dictation",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-11-28T23:16:28.694Z",
+      "history": [
+        {
+          "at": "2026-11-28T23:16:28.694Z",
+          "event": "lock",
+          "sha256": "eda7a789c39e66d8266c901ad57e5fd8744b9d969393ec16c8e8be7483c935da"
+        }
+      ]
     }
   ]
 }

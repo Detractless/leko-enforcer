@@ -3,6 +3,7 @@ import ast
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -51,7 +52,7 @@ class KrokoSttTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[3] / 'voice/core/assistant.py'
         tree = ast.parse(source.read_text())
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'transcribe_audio')
-        namespace = {'np': np, 'mx': Mock(), 'prepare_audio_for_stt': lambda audio: audio,
+        namespace = {'np': np, 'mx': Mock(), 'TRANSCRIPTION_LOCK': threading.RLock(), 'prepare_audio_for_stt': lambda audio: audio,
                      'get_stt': lambda: model, '_stt_backend': 'kroko',
                      'normalize_written_text': normalize_written_text}
         exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)

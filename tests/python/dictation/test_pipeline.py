@@ -8,6 +8,7 @@ import numpy as np
 
 from voice.stt.dictation.background_dictation import BackgroundDictation, quiet_split
 from voice.stt.dictation.capture_adapter import CaptureAdapter
+from voice.stt.dictation import integration
 from voice.stt.dictation.integration import finish_background, install_background_capture
 from voice.stt.dictation.runtime_bridge import handle_captured_speech
 from voice.audio_io.push_to_talk.push_to_talk import PushToTalkDetector
@@ -43,6 +44,20 @@ class BackgroundWorkerTests(unittest.TestCase):
         worker = BackgroundDictation(lambda _: 'unexpected', sample_rate=1000, window_s=1)
         self.assertTrue(worker.feed(audio))
         self.assertIsNone(worker.finish(len(audio)))
+
+    def test_short_recording_uses_full_turn_fallback(self):
+        worker = BackgroundDictation(lambda _: 'part', sample_rate=1000, window_s=1, min_s=3)
+        self.assertTrue(worker.feed(np.zeros(2000, dtype=np.int16)))
+        self.assertIsNone(worker.finish(2000))
+
+    def test_pause_guard_rejects_short_dip_and_accepts_real_pause(self):
+        samples = np.full(3000, 10000, dtype=np.int16)
+        samples[1000:1100] = 0
+        self.assertIsNone(quiet_split(samples.astype(np.float32) / 32768, 1000, 1000, min_pause_s=0.25))
+        samples[1000:1300] = 0
+        split = quiet_split(samples.astype(np.float32) / 32768, 1000, 1000, min_pause_s=0.25)
+        self.assertIsNotNone(split)
+        self.assertTrue(1000 <= split <= 1300)
 
     def test_failed_decode_and_sample_mismatch_fall_back(self):
         def fail(_samples):
@@ -153,7 +168,8 @@ class BackgroundWorkerTests(unittest.TestCase):
         self.assertFalse(threads[0].is_alive())
         voice.process_query.assert_not_called()
 
-    def test_model_lifecycle_and_phonon_fallback(self):
+    @unittest.mock.patch.object(integration, 'MIN_BACKGROUND_S', 0)
+    def test_model_lifecycle_and_phonon_fallback(self, _patched=None):
         manager = types.SimpleNamespace(detector=PushToTalkDetector(), sample_rate=1000)
         lifecycle, prepare, model = Mock(), Mock(side_effect=lambda x: x), Mock()
         model.generate.return_value = 'words'

@@ -8,28 +8,38 @@ from typing import Callable, Optional
 import numpy as np
 
 
-def quiet_split(samples: np.ndarray, target: int, sample_rate: int) -> Optional[int]:
-    """Choose the quietest 30 ms frame around the target, retaining all samples."""
+MIN_BACKGROUND_S = 15.0
+MIN_PAUSE_S = 0.25
+QUIET_RMS = 0.01
+
+
+def quiet_split(samples: np.ndarray, target: int, sample_rate: int,
+                min_pause_s: float = 0.03) -> Optional[int]:
+    """Choose the quietest pause around the target, retaining all samples."""
     radius = min(target // 3, sample_rate * 3)
-    frame = max(1, int(sample_rate * 0.03))
-    begin = max(frame, target - radius)
-    end = min(len(samples) - frame, target + radius)
+    window = max(1, int(sample_rate * min_pause_s))
+    begin = max(window, target - radius)
+    end = min(len(samples) - window, target + radius)
     if end <= begin:
         return None
-    candidates = range(begin, end + 1, frame)
-    split = min(candidates, key=lambda i: float(np.mean(np.square(samples[i:i + frame]))))
-    return split if float(np.sqrt(np.mean(np.square(samples[split:split + frame])))) <= 0.01 else None
+    candidates = range(begin, end + 1, max(1, window // 4))
+    split = min(candidates, key=lambda i: float(np.mean(np.square(samples[i:i + window]))))
+    rms = float(np.sqrt(np.mean(np.square(samples[split:split + window]))))
+    return split + window // 2 if rms <= QUIET_RMS else None
 
 
 class BackgroundDictation:
     """Feed short frames without waiting for decoding; finalize or request fallback."""
 
     def __init__(self, transcribe: Callable[[np.ndarray], str], sample_rate: int = 16000,
-                 window_s: float = 10.0, queue_frames: int = 128):
+                 window_s: float = 10.0, queue_frames: int = 128, min_s: float = 0.0,
+                 min_pause_s: float = 0.03):
         self._transcribe = transcribe
         self._sample_rate = sample_rate
         self._target = max(1, int(window_s * sample_rate))
         self._needed = max(self._target + 1, int(self._target * 1.35))
+        self._min_samples = int(min_s * sample_rate)
+        self._min_pause_s = min_pause_s
         self._queue: queue.Queue = queue.Queue(maxsize=queue_frames)
         self._producer_lock = threading.Lock()
         self._closed = threading.Event()
@@ -68,6 +78,10 @@ class BackgroundDictation:
             self._closed.set()
 
     def finish(self, expected_samples: int) -> Optional[str]:
+        if expected_samples < self._min_samples:
+            self.cancel()
+            self._thread.join(timeout=1)
+            return None
         self.close()
         self._thread.join()
         if self._failed.is_set() or self._cancelled.is_set():
@@ -97,7 +111,8 @@ class BackgroundDictation:
                     continue
                 pending = np.concatenate((pending, frame))
                 while len(pending) >= self._needed and not self._cancelled.is_set():
-                    split = quiet_split(pending.astype(np.float32) / 32768.0, self._target, self._sample_rate)
+                    split = quiet_split(pending.astype(np.float32) / 32768.0, self._target,
+                                        self._sample_rate, self._min_pause_s)
                     if split is None:
                         if len(pending) >= self._target * 2:
                             self._failed.set()

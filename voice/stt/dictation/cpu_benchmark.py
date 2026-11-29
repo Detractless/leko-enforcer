@@ -19,7 +19,7 @@ import numpy as np
 from ...core.alkove_isolator import AlkoveIsolator, normalize_quiet_speech, prepare_audio_for_stt
 from ..kroko_recognizer import KrokoRecognizer
 from ..spoken_to_written import normalize_written_text
-from .background_dictation import BackgroundDictation
+from .background_dictation import MIN_BACKGROUND_S, MIN_PAUSE_S, BackgroundDictation
 from .evaluation import peak_rss_native, word_error_rate
 
 RATE = 16000
@@ -59,7 +59,8 @@ def read_case(path):
 
 
 def replay(samples, decode):
-    worker = BackgroundDictation(decode, sample_rate=RATE)
+    worker = BackgroundDictation(decode, sample_rate=RATE, min_s=MIN_BACKGROUND_S,
+                                 min_pause_s=MIN_PAUSE_S)
     begin = perf_counter()
     try:
         for offset in range(0, len(samples), 1280):
@@ -187,7 +188,8 @@ def main():
                       sherpa_onnx=version('sherpa-onnx'), numpy=np.__version__,
                       settings=dict(provider='cpu', threads=args.threads, beam=args.beam, mode=args.mode,
                                     preparation='alkove' if args.isolation else 'energy_only',
-                                    replay='file', repeats=args.repeat),
+                                    replay='file', repeats=args.repeat, min_background_s=MIN_BACKGROUND_S,
+                                    min_pause_s=MIN_PAUSE_S),
                       model_sha256=models, corpus=cases, model_init_s=load_s, first_turn=first,
                       warm_summary=summary(rows), turns=rows, process_peak_rss_bytes=peak_bytes())
         encoded = json.dumps(report, indent=2, allow_nan=False)

@@ -7,11 +7,13 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from voice.audio_io.push_to_talk.push_to_talk import PushToTalkDetector
+from voice.stt.dictation import integration
 from voice.stt.dictation.integration import install_background_capture
 
 
 class VoiceProtectionTests(unittest.TestCase):
-    def test_segmented_capture_preserves_voice_protections(self):
+    @patch.object(integration, 'MIN_BACKGROUND_S', 0)
+    def test_segmented_capture_preserves_voice_protections(self, _patched=None):
         detector = PushToTalkDetector()
         manager = types.SimpleNamespace(detector=detector, sample_rate=1000)
         model, lifecycle = Mock(), Mock()

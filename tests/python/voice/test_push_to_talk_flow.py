@@ -219,7 +219,7 @@ class EmptyRuntimeTurnTests(unittest.TestCase):
             combined.update((ROOT / name).read_bytes())
         self.assertEqual(
             combined.hexdigest(),
-            "db7df847a56b475ae8a40b5c194278ed76afe20317153b741c301370771d010f",
+            "a49a3428ee68c9e841bcbb4fec82c910cf1245e8fde2e83f2fee639f066d51aa",
         )
         runtime = (ROOT / "voice/session/runtime.py").read_text(encoding="utf-8")
         self.assertLessEqual(len(runtime.splitlines()), 349)

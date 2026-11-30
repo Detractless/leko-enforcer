@@ -110,6 +110,9 @@ def emit_block_handoff(url, reason="", *, now=None, speech=""):
 
 def format_block_speech(domain, reason="", *, rule=None, mechanic=None, end=None, reset=None,
                         allow_only=False, include_pass=False, pass_status=None):
+    rule = dict(rule or {})
+    if not rule.get("name") and rule.get("rule_name"):
+        rule["name"] = rule["rule_name"]
     site = display_site(domain)
     why = clean_text(reason, 80).lower()
     suffix = ""

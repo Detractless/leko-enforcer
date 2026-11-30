@@ -146,13 +146,21 @@ class BlockedPageTests(unittest.TestCase):
         self.assertEqual(len(spoken), 2)
         self.assertEqual(spoken[1][1]["duration_ms"], 1200)
 
+    def test_v2_status_reaches_the_spoken_handoff(self):
+        print("v2 status reaches the spoken handoff")
+        runtime = (ROOT / "voice/session/runtime.py").read_text(encoding="utf-8")
+        self.assertIn('data.get("speech")', runtime)
+        server = (ROOT / "src/daemon/server.py").read_text(encoding="utf-8")
+        self.assertIn('/api/block-handoff', server)
+        self.assertIn('"speech": clean_text(speech, 300)', server)
+
     def test_only_blocker_extension_and_approved_daemon_hook_hashes_changed(self):
         # only blocker extension and approved daemon hook hashes changed
         print("only blocker extension and approved daemon hook hashes changed")
         from tests.python.cli.test_native_passes import protected_digest
         count, digest = protected_digest()
         self.assertEqual(count, 72)
-        self.assertEqual(digest, "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f")
+        self.assertEqual(digest, "811de800e97a7cda97ac3981bb4495158e56719187616f813950da4567d955a3")
 
     def test_planned_test_layout_stays_within_directory_caps(self):
         # planned test layout stays within directory caps

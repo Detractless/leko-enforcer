@@ -269,7 +269,7 @@ class RuntimeController:
         while not self.shutdown.is_set():
             data = self.bridge._consume_block_handoff()
             if data:
-                text = "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
+                text = data.get("speech") or "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
                 self.bridge.emit_reply_card(text)
 
                 def started(event):

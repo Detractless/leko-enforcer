@@ -144,3 +144,19 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** A hostile reason becomes markup, a protected path outside the approved scope changes, or the directory reaches nine entries.
 **Criterion:** AC-006: Domain and reason reach the pill card but never the page, with Pass unlocking left in CLI and pill.
 **Split justification:** Handoff and protected-path assertions are combined to keep `tests/python/cli/` at eight immediate entries.
+
+### tests/js/website-rules-sync.test.mjs
+**Purpose:** Verify extension policy caching, DNR dynamic rules, fast refresh, allow-only priority, and immediate Pass unblocking.
+**Feature:** native-leko-website-rules-sync
+**Existing code checked:** `grep -rn 'declarativeNetRequest' src/blocker-extension` finds no DNR use, so instant request-time blocking is not implemented yet.
+**Failure paths:** A stale cache keeps a block after a Pass, a catch-all blocks localhost, or a navigation waits for the classifier again.
+**Criterion:** AC-003: Blocked domains are stopped at request time with declarativeNetRequest dynamic rules and land on ui/blocked.html without document_idle evaluation.
+**Split justification:** Policy sync assertions are separate from scene and manifest assertions so tests/js stays within its entry cap.
+
+### tests/wae-daemon/test_website_policy_endpoint.py
+**Purpose:** Verify the daemon v2 policy endpoint, version stream, handoff payload, headless behavior, and bad-file recovery.
+**Feature:** native-leko-website-rules-sync
+**Existing code checked:** `grep -rn 'api/policy' src/daemon` finds no policy endpoint, so browser blocking still depends on /api/evaluate.
+**Failure paths:** A corrupt rules file wipes the last good policy, a version stream stalls, or a test mutates the working checkout.
+**Criterion:** AC-001: A local policy endpoint returns the current v2 website block set, rule names, deadlines, remaining time, and active passes with no eight second dependency.
+**Split justification:** Endpoint tests are separate from CLI and blocked-page tests so each directory stays at or below eight entries.

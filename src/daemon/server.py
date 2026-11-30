@@ -19,8 +19,10 @@ if str(ROOT) not in sys.path:
 
 try:
     from .pipeline_service import DaemonService
+    from .policies.custom_policy_builder import build_v2_policy, spoken_status
 except ImportError:
     from src.daemon.pipeline_service import DaemonService
+    from src.daemon.policies.custom_policy_builder import build_v2_policy, spoken_status
 
 SERVICE = DaemonService()
 SUPPORT = Path.home() / "Library" / "Application Support" / "Leko"
@@ -75,7 +77,7 @@ def rule_reason(domain):
     return ""
 
 
-def emit_block_handoff(url, reason="", *, now=None):
+def emit_block_handoff(url, reason="", *, now=None, speech=""):
     global _last_handoff
     now = time.monotonic() if now is None else float(now)
     with _handoff_lock:
@@ -87,6 +89,7 @@ def emit_block_handoff(url, reason="", *, now=None):
         "event": "block_handoff",
         "domain": clean_text(domain_root(url), 253),
         "reason": clean_text(reason or rule_reason(url)) or "blocked",
+        "speech": clean_text(speech, 300),
         "at": datetime.now(timezone.utc).isoformat(),
         "id": uuid.uuid4().hex,
     }
@@ -153,6 +156,24 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/health", "/api/status"):
             self._send_json(200, {"status": "ok", "service": "wae-daemon", "port": 8765})
+        elif self.path == "/api/policy":
+            self._send_json(200, build_v2_policy())
+        elif self.path == "/api/policy-version":
+            self._send_json(200, {"version": build_v2_policy()["version"]})
+        elif self.path == "/api/policy-events":
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("cache-control", "no-cache")
+            self.send_header("access-control-allow-origin", "*")
+            self.end_headers()
+            last = ""
+            for _ in range(60):
+                version = build_v2_policy()["version"]
+                if version != last:
+                    self.wfile.write(f"event: version\ndata: {version}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    last = version
+                time.sleep(1)
         elif self.path == "/api/history":
             history = []
             hist_file = Path(os.environ.get("WAE_RUNTIME_DIR", str(ROOT / "data/runtime"))) / "evaluations.jsonl"
@@ -195,6 +216,18 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
             if res.get("verdict") == "BLOCK" and not is_test:
                 emit_block_handoff(url, res.get("policy_triggered") or "blocked")
             self._send_json(200, res)
+        elif self.path == "/api/block-handoff":
+            domain = clean_text(req.get("domain") or "", 253).lower().lstrip(".")
+            if not domain:
+                return self._send_json(400, {"error": "domain_required"})
+            policy = build_v2_policy()
+            entry = next((item for item in policy["blocked"] if item["domain"] == domain or
+                          (item["domain"] != "*" and domain.endswith("." + item["domain"]))), None)
+            reason = str((entry or {}).get("rule_name") or "blocked")
+            speech = str((entry or {}).get("speech") or
+                         spoken_status(domain, {"name": reason}, "blocked", None, None))
+            handoff = emit_block_handoff(domain, reason, speech=speech)
+            self._send_json(200, {"ok": bool(handoff), "id": (handoff or {}).get("id")})
         elif self.path == "/api/evaluate-chunks":
             chunks = req.get("chunks", [])
             total_extracted = int(req.get("total_extracted", len(chunks)))

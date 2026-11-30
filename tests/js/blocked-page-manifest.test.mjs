@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const manifest = JSON.parse(readFileSync(resolve(ROOT, 'src/blocker-extension/manifest.json'), 'utf8'));
 
+test('manifest documents instant block permissions', () => {
+  assert.ok(manifest.permissions.includes('declarativeNetRequest'));
+  assert.ok(manifest.permissions.includes('alarms'));
+  assert.match(manifest.description, /declarativeNetRequest/);
+  assert.match(manifest.description, /alarms/);
+});
+
 test('manifest has icons gecko id and permission notes', () => {
   assert.equal(manifest.manifest_version, 3);
   for (const size of ['16', '48', '128']) {

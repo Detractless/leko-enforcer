@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Leko Enforcer Blocker",
   "version": "0.1.0",
-  "description": "Real-time page evaluation and content blocking backed by local WAE daemon. Host permissions cover all http and https sites because content scripts inject on arbitrary pages, plus localhost for the local evaluator.",
+  "description": "Real-time page evaluation and content blocking backed by local WAE daemon. Host permissions cover all http and https sites because content scripts inject on arbitrary pages, plus localhost for the local evaluator. declarativeNetRequest applies v2 website rules at request time; alarms provide a fallback policy refresh when the service worker sleeps.",
   "icons": {
     "16": "ui/icons/icon-16.png",
     "48": "ui/icons/icon-48.png",
@@ -15,6 +15,8 @@
   },
   "permissions": [
     "activeTab",
+    "alarms",
+    "declarativeNetRequest",
     "storage",
     "tabs",
     "webNavigation"

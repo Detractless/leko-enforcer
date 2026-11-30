@@ -778,6 +778,45 @@
         "exitCode": 0,
         "output": "...threshold_and_returns_idle (3.155334ms)\n✔ reply_card_streams_text_renders_table_and_handles_hover_and_escape (7.040416ms)\n✔ stop_during_thinking_or_speaking_shows_red_stopped_state (4.450042ms)\nℹ tests 107\nℹ suites 0\nℹ pass 107\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 123.988375\n\n.....\n----------------------------------------------------------------------\nRan 5 tests in 0.025s\n\nOK"
       }
+    },
+    {
+      "path": ".agent/contracts/native-leko-website-rules-sync.md",
+      "sha256": "336e546bad67267621250c5e8d82f7712bfe82ac31a470c2fee8dc128ff1f2a8",
+      "state": "locked",
+      "reason": "User authorized fixing evidence filenames rejected by the plan gate",
+      "evidence": "114 Node tests, 247 Python tests, cargo test, structure check and em-dash checks passed",
+      "authorizedBy": null,
+      "updatedAt": "2026-11-30T07:31:14.871Z",
+      "history": [
+        {
+          "at": "2026-11-30T06:57:02.344Z",
+          "event": "lock",
+          "sha256": "dda46b190ab3f9e14bc0ebddbc9673f8c5cb37e5e39d4dae5d74f959f8a13bb3"
+        },
+        {
+          "at": "2026-11-30T07:30:15.892Z",
+          "event": "unlock",
+          "authorizedBy": "yes",
+          "purpose": "Fix evidence filenames after plan gate rejected v2 in new test file names",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-11-30T07:31:14.871Z",
+          "event": "relock",
+          "sha256": "336e546bad67267621250c5e8d82f7712bfe82ac31a470c2fee8dc128ff1f2a8",
+          "command": "python3 tools/contract-runtime/check_structure.py && node --test tests/js/*.mjs tests/ui/*.mjs && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest discover -s tests/wae-daemon -p 'test_website_policy_endpoint.py' -v && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest tests.python.cli.test_blocked_page -v"
+        }
+      ],
+      "purpose": "Fix evidence filenames after plan gate rejected v2 in new test file names",
+      "unlockedAt": "2026-11-30T07:30:15.892Z",
+      "unlockedFromSha256": "dda46b190ab3f9e14bc0ebddbc9673f8c5cb37e5e39d4dae5d74f959f8a13bb3",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-11-30T07:31:14.871Z",
+        "command": "python3 tools/contract-runtime/check_structure.py && node --test tests/js/*.mjs tests/ui/*.mjs && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest discover -s tests/wae-daemon -p 'test_website_policy_endpoint.py' -v && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest tests.python.cli.test_blocked_page -v",
+        "exitCode": 0,
+        "output": "...\ntest_runtime_watcher_speaks_audio_for_a_handoff (tests.python.cli.test_blocked_page.BlockedPageTests.test_runtime_watcher_speaks_audio_for_a_handoff) ... ok\ntest_v2_status_reaches_the_spoken_handoff (tests.python.cli.test_blocked_page.BlockedPageTests.test_v2_status_reaches_the_spoken_handoff) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.161s\n\nOK"
+      }
     }
   ]
 }

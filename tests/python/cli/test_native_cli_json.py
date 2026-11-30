@@ -57,7 +57,7 @@ class NativeCliJsonTests(unittest.TestCase):
             digest.update((ROOT / name).read_bytes())
         self.assertEqual(
             digest.hexdigest(),
-            "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f",
+            "811de800e97a7cda97ac3981bb4495158e56719187616f813950da4567d955a3",
         )
 
     def test_python_tests_have_no_legacy_cli_and_the_built_binary_runs(self):

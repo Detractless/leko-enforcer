@@ -170,3 +170,131 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   lastNavigatedUrls.delete(tabId);
 });
+
+const POLICY_URL = "http://127.0.0.1:8765/api/policy";
+const VERSION_URL = "http://127.0.0.1:8765/api/policy-version";
+const EVENTS_URL = "http://127.0.0.1:8765/api/policy-events";
+const HANDOFF_URL = "http://127.0.0.1:8765/api/block-handoff";
+const EXCLUDED_DOMAINS = ["localhost", "127.0.0.1", "[::1]"];
+let v2Policy = { version: "", allow_only: false, blocked: [], allowed: [] };
+let lastHandoffAt = 0;
+
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ""; }
+}
+
+function domainMatch(domain, entry) {
+  const target = typeof entry === "string" ? entry : entry && entry.domain;
+  return Boolean(target && target !== "*" && (domain === target || domain.endsWith("." + target)));
+}
+
+async function applyDnrRules(policy) {
+  const rules = [];
+  let id = 1;
+  if (policy.allow_only) {
+    rules.push({
+      id: id++, priority: 1,
+      action: { type: "redirect", redirectUrl: chrome.runtime.getURL("ui/blocked.html") },
+      condition: { urlFilter: "*", resourceTypes: ["main_frame"], excludedRequestDomains: EXCLUDED_DOMAINS }
+    });
+    const allowed = [...new Set((policy.allowed || []).map((item) => String(item)))];
+    if (allowed.length) {
+      rules.push({ id: id++, priority: 2, action: { type: "allow" },
+        condition: { requestDomains: allowed, resourceTypes: ["main_frame"] } });
+    }
+  } else {
+    for (const entry of (policy.blocked || [])) {
+      if (!domainMatch("x." + entry.domain, entry)) continue;
+      rules.push({
+        id: id++, priority: 1,
+        action: { type: "redirect", redirectUrl: chrome.runtime.getURL("ui/blocked.html") },
+        condition: { requestDomains: [entry.domain], resourceTypes: ["main_frame"],
+          excludedRequestDomains: EXCLUDED_DOMAINS }
+      });
+    }
+  }
+  const current = await chrome.declarativeNetRequest.getDynamicRules();
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: current.map((rule) => rule.id), addRules: rules
+  });
+}
+
+async function syncPolicy(force) {
+  try {
+    const versionResponse = await fetch(VERSION_URL, { cache: "no-store" });
+    if (!versionResponse.ok) return;
+    const version = (await versionResponse.json()).version;
+    if (!force && version === v2Policy.version) return;
+    const response = await fetch(POLICY_URL, { cache: "no-store" });
+    if (!response.ok) return;
+    const next = await response.json();
+    v2Policy = next;
+    decisionCache.clear();
+    await chrome.storage.local.set({ "leko-v2-policy": next });
+    await applyDnrRules(next);
+  } catch (err) {
+    console.warn("[Leko Blocker Background] policy sync failed", err);
+  }
+}
+
+async function maybeHandoff(url) {
+  const domain = hostOf(url);
+  if (!domain) return;
+  if ((v2Policy.allowed || []).some((item) => domainMatch(domain, item))) return;
+  const entry = (v2Policy.blocked || []).find((item) => domainMatch(domain, item));
+  if (!entry && !v2Policy.allow_only) return;
+  const now = Date.now();
+  if (now - lastHandoffAt < 3000) return;
+  lastHandoffAt = now;
+  try {
+    await fetch(HANDOFF_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain, rule_id: entry ? entry.rule_id : "" })
+    });
+  } catch (err) {
+    console.warn("[Leko Blocker Background] handoff failed", err);
+  }
+}
+
+async function connectPolicyStream() {
+  try {
+    const response = await fetch(EVENTS_URL, { cache: "no-store" });
+    if (!response.ok) return;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (decoder.decode(result.value).includes("event: version")) {
+        await syncPolicy(true);
+        break;
+      }
+    }
+  } catch (err) {
+    console.warn("[Leko Blocker Background] policy stream ended", err);
+  }
+  setTimeout(connectPolicyStream, 1000);
+}
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.storage.local.get("leko-v2-policy", (data) => {
+    if (data && data["leko-v2-policy"]) v2Policy = data["leko-v2-policy"];
+    applyDnrRules(v2Policy).catch(() => {});
+  });
+  chrome.alarms.create("leko-v2-policy", { periodInMinutes: 0.5 });
+  syncPolicy(true);
+  connectPolicyStream();
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "leko-v2-policy") syncPolicy(true);
+});
+
+chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+  if (details.frameId !== 0) return;
+  maybeHandoff(details.url);
+  syncPolicy(false);
+});
+
+chrome.tabs.onActivated.addListener(() => syncPolicy(false));
+chrome.windows.onFocusChanged.addListener(() => syncPolicy(false));

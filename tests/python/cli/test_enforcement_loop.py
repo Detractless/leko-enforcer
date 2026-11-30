@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 BINARY = ROOT / "target/release/leko"
-PROTECTED_HASH = "811de800e97a7cda97ac3981bb4495158e56719187616f813950da4567d955a3"
+PROTECTED_HASH = "414f60245e43a2550e5a3e7125a9eb58b3907aced4970079c100131b0f24bc08"
 
 
 def protected_digest():

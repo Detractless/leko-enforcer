@@ -87,7 +87,7 @@ def emit_block_handoff(url, reason="", *, now=None, speech=""):
     payload = {
         "version": 1,
         "event": "block_handoff",
-        "domain": clean_text(domain_root(url), 253),
+        "domain": clean_text(domain_root(url) if "://" in str(url) else url, 253).lower().lstrip("."),
         "reason": clean_text(reason or rule_reason(url)) or "blocked",
         "speech": clean_text(speech, 300),
         "at": datetime.now(timezone.utc).isoformat(),

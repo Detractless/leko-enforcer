@@ -281,7 +281,8 @@ class RuntimeController:
 
                 self.submit_response(lambda seq: voice.speak(
                     text, is_cancelled=lambda: self.shutdown.is_set() or self.worker.is_superseded(seq),
-                    playback_event_sink=started))
+                    playback_event_sink=started,
+                    on_audio_level=lambda rms: self.bridge.emit_rms_level(rms, ceiling=0.06)))
             self.shutdown.wait(0.2)
 
     def run(self):

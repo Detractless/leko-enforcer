@@ -190,15 +190,52 @@ def site_blocked(rule, domain):
     return False
 
 
-def spoken_status(domain, rule, state, deadline, pass_end):
-    name = str(rule.get("name") or "a Leko rule")
-    if pass_end is not None:
-        return f"{domain} is paused for {name} until {pass_end.strftime('%I:%M %p').lstrip('0')}."
-    if state == "limit_finished":
-        return f"{domain} is blocked for {name}. Your limit is finished."
-    if deadline:
-        return f"{domain} is paused for {name} until {deadline}."
-    return f"{domain} is blocked for {name}."
+SAFETY_REASONS = {"nsfw", "nsfw_visual", "nsfw_chunk_density", "hard_safety:nsfw"}
+CATEGORY_WORDS = {
+    "streaming": "streaming", "social_media": "social media", "shopping": "shopping",
+    "games": "gaming", "gambling": "gambling", "news": "news",
+    "food_delivery": "food delivery", "ai_chatbots": "AI chatbot",
+    "manga_comics": "manga and comics", "language_arts": "language arts",
+    "coding": "coding", "music": "music", "work": "work", "email": "email",
+    "math": "math", "education": "education",
+}
+MECHANICS = {
+    "always_on_schedule": "always-on schedule", "one_time_schedule": "one-time schedule",
+    "routine_schedule": "routine schedule", "time_limit": "time limit",
+    "session_limit": "session limit",
+}
+
+
+def display_site(domain):
+    host = domain_root(domain) if "://" in str(domain or "") else re.sub(r"[^A-Za-z0-9.-]", "", str(domain or ""))[:253]
+    return host.strip(".").lower() or "This site"
+
+
+def display_time(value):
+    if not value:
+        return ""
+    try:
+        from datetime import datetime
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return moment.strftime("%I:%M %p").lstrip("0")
+    except ValueError:
+        return re.sub(r"\s+", " ", str(value))[:40].strip()
+
+
+def copy_slot(rule, mechanic):
+    term = MECHANICS.get(mechanic, mechanic)
+    title = re.sub(r"\s+", " ", str((rule or {}).get("name") or "")).strip()
+    if title and title.lower() != "blocked":
+        return f"the {term} in your rule called {title}"
+    return f"your {term}"
+
+
+def reset_phrase(period):
+    if period == "weekly":
+        return "at the start of the week"
+    if period == "monthly":
+        return "at the start of the month"
+    return "at midnight tonight"
 
 
 def build_v2_policy(rules_file=RULES_FILE, usage_file=USAGE_FILE, pass_file=PASS_FILE, now=None):
@@ -229,11 +266,23 @@ def build_v2_policy(rules_file=RULES_FILE, usage_file=USAGE_FILE, pass_file=PASS
         based = (rule.get("schedule") or {}).get("time_based") or {}
         if based.get("kind") == "one_time_schedule":
             deadline = str(based.get("end_at", ""))[:16].replace("T", " ")
+        elif based.get("kind") == "routine_schedule":
+            minute = moment.hour * 60 + moment.minute
+            ends = [int(w.get("end_minute", 0)) for w in based.get("windows", [])
+                    if isinstance(w, dict) and int(w.get("end_minute", 0)) > minute]
+            if ends:
+                soon = min(ends)
+                deadline = moment.replace(hour=soon // 60, minute=soon % 60, second=0).isoformat()
+        mechanic = based.get("kind")
+        usage = (rule.get("schedule") or {}).get("usage_based") or {}
+        if state == "limit_finished":
+            mechanic = usage.get("kind")
+        reset = reset_phrase(usage.get("period", "daily")) if state == "limit_finished" else None
         for domain in domains:
             entries.append({
                 "domain": domain, "rule_id": rule.get("id", ""), "rule_name": rule.get("name", ""),
-                "state": state, "deadline": deadline, "pass_active": False,
-                "speech": spoken_status(domain if domain != "*" else "This site", rule, state, deadline, None),
+                "state": state, "deadline": deadline, "pass_active": False, "mechanic": mechanic,
+                "allow_only": kind == "allow_only_websites", "reset": reset,
             })
     snapshot = {
         "version": hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()[:16],

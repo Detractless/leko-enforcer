@@ -19,10 +19,12 @@ if str(ROOT) not in sys.path:
 
 try:
     from .pipeline_service import DaemonService
-    from .policies.custom_policy_builder import build_v2_policy, spoken_status
+    from .policies.custom_policy_builder import (
+        build_v2_policy, CATEGORY_WORDS, SAFETY_REASONS, copy_slot, display_site, display_time, reset_phrase)
 except ImportError:
     from src.daemon.pipeline_service import DaemonService
-    from src.daemon.policies.custom_policy_builder import build_v2_policy, spoken_status
+    from src.daemon.policies.custom_policy_builder import (
+        build_v2_policy, CATEGORY_WORDS, SAFETY_REASONS, copy_slot, display_site, display_time, reset_phrase)
 
 SERVICE = DaemonService()
 SUPPORT = Path.home() / "Library" / "Application Support" / "Leko"
@@ -106,6 +108,58 @@ def emit_block_handoff(url, reason="", *, now=None, speech=""):
     return payload
 
 
+def format_block_speech(domain, reason="", *, rule=None, mechanic=None, end=None, reset=None,
+                        allow_only=False, include_pass=False, pass_status=None):
+    site = display_site(domain)
+    why = clean_text(reason, 80).lower()
+    suffix = ""
+    if include_pass and pass_status == "available":
+        suffix = " A Pass is available for this rule."
+    elif include_pass and pass_status in ("cap_reached", "used_all"):
+        suffix = " You've used all the Passes for this rule."
+    if any(item in why for item in SAFETY_REASONS) or why.startswith("hard_safety:nsfw"):
+        return "This site is blocked by a safety filter."
+    if why == "daemon_unavailable" or "timeout" in why:
+        return f"{site} is blocked because Leko couldn't check your rules." + suffix
+    if mechanic:
+        phrase = copy_slot(rule, mechanic)
+        reset_clause = f" That limit resets {reset}." if reset else ""
+        end_text = display_time(end)
+        if mechanic == "time_limit":
+            if end_text and not reset:
+                return f"{site} is blocked until {end_text} because you've reached {phrase}." + suffix
+            return f"{site} is blocked because you've reached {phrase}." + reset_clause + suffix
+        if mechanic == "session_limit":
+            return f"{site} is blocked because you've used all the visits allowed by {phrase}." + reset_clause + suffix
+        if allow_only:
+            opening = f"{site} isn't one of your Allow-Only Websites, so "
+            if end_text:
+                return opening + f"it's blocked until {end_text} by {phrase}." + suffix
+            if mechanic == "always_on_schedule":
+                return opening + f"{phrase} blocks it." + suffix
+            return opening + f"it's blocked while {phrase} is active." + suffix
+        if end_text:
+            return f"{site} is blocked until {end_text} by {phrase}." + suffix
+        if mechanic == "always_on_schedule":
+            return f"{site} is blocked by {phrase}." + suffix
+        return f"{site} is blocked while {phrase} is active." + suffix
+    if why in CATEGORY_WORDS:
+        return f"{site} is blocked because it's in the {CATEGORY_WORDS[why]} category." + suffix
+    title = clean_text((rule or {}).get("name"))
+    if title and title.lower() != "blocked":
+        return f"{site} is blocked by your rule called {title}." + suffix
+    return f"{site} is blocked." + suffix
+
+
+def policy_speech(policy):
+    for entry in policy.get("blocked", []):
+        entry["speech"] = format_block_speech(
+            entry.get("domain"), entry.get("rule_name"), rule=entry,
+            mechanic=entry.get("mechanic"), end=entry.get("deadline"), reset=entry.get("reset"),
+            allow_only=entry.get("allow_only", False))
+    return policy
+
+
 def warmup_daemon(service: DaemonService):
     """Pre-warm LFM3, GLiDE MPS shaders, and VisionEvaluator to avoid cold-start delays."""
     print("[WARMUP] Starting pipeline model warmup...", flush=True)
@@ -157,7 +211,7 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
         if self.path in ("/health", "/api/status"):
             self._send_json(200, {"status": "ok", "service": "wae-daemon", "port": 8765})
         elif self.path == "/api/policy":
-            self._send_json(200, build_v2_policy())
+            self._send_json(200, policy_speech(build_v2_policy()))
         elif self.path == "/api/policy-version":
             self._send_json(200, {"version": build_v2_policy()["version"]})
         elif self.path == "/api/policy-events":
@@ -214,7 +268,9 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
             res = SERVICE.evaluate_page(url, html, title, image_b64, force_evaluate=force_evaluate, is_test=is_test, text=text, dom_method=dom_method, chunks=chunks, total_extracted=total_extracted)
             print(f"[EVAL RESULT] verdict: {res.get('verdict')} | policy: {res.get('policy_triggered')} ({res.get('latency_ms')}ms)", flush=True)
             if res.get("verdict") == "BLOCK" and not is_test:
-                emit_block_handoff(url, res.get("policy_triggered") or "blocked")
+                reason = res.get("policy_triggered") or "blocked"
+                speech = format_block_speech(url, reason)
+                emit_block_handoff(url, reason, speech=speech)
             self._send_json(200, res)
         elif self.path == "/api/block-handoff":
             domain = clean_text(req.get("domain") or "", 253).lower().lstrip(".")
@@ -223,9 +279,13 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
             policy = build_v2_policy()
             entry = next((item for item in policy["blocked"] if item["domain"] == domain or
                           (item["domain"] != "*" and domain.endswith("." + item["domain"]))), None)
-            reason = str((entry or {}).get("rule_name") or "blocked")
-            speech = str((entry or {}).get("speech") or
-                         spoken_status(domain, {"name": reason}, "blocked", None, None))
+            entry = entry or {}
+            reason = str(req.get("reason") or entry.get("rule_name") or "blocked")
+            speech = format_block_speech(domain, reason, rule=entry, mechanic=entry.get("mechanic"),
+                                         end=entry.get("deadline"), reset=entry.get("reset"),
+                                         allow_only=entry.get("allow_only", False),
+                                         include_pass=bool(req.get("include_pass")),
+                                         pass_status=req.get("pass_status"))
             handoff = emit_block_handoff(domain, reason, speech=speech)
             self._send_json(200, {"ok": bool(handoff), "id": (handoff or {}).get("id")})
         elif self.path == "/api/evaluate-chunks":

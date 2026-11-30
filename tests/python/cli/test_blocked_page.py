@@ -105,7 +105,7 @@ class BlockedPageTests(unittest.TestCase):
     def test_runtime_watcher_speaks_audio_for_a_handoff(self):
         from voice.session import runtime
         event = {"event": "block_handoff", "domain": "example.com", "reason": "Focus rule", "id": "one"}
-        shown, spoken, calls = [], [], []
+        shown, spoken, levels = [], [], []
 
         class Bridge:
             def __init__(self):
@@ -123,6 +123,9 @@ class BlockedPageTests(unittest.TestCase):
             def emit_speaking(self, text, **kwargs):
                 spoken.append((text, kwargs))
 
+            def emit_rms_level(self, rms, ceiling=None):
+                levels.append((rms, ceiling))
+
         controller = runtime.RuntimeController.__new__(runtime.RuntimeController)
         controller.bridge = Bridge()
         controller.shutdown = threading.Event()
@@ -133,6 +136,7 @@ class BlockedPageTests(unittest.TestCase):
             spoken.append((text, kwargs))
             kwargs["playback_event_sink"]({"status": "started", "expected_duration_seconds": 1.2,
                                            "word_timings_ms": [100, 300], "reveal_mode": "word"})
+            kwargs["on_audio_level"](0.4)
             controller.shutdown.set()
 
         original = runtime.voice.speak
@@ -145,6 +149,7 @@ class BlockedPageTests(unittest.TestCase):
         self.assertIn("example.com", shown[0])
         self.assertEqual(len(spoken), 2)
         self.assertEqual(spoken[1][1]["duration_ms"], 1200)
+        self.assertEqual(levels, [(0.4, 0.06)])
 
     def test_v2_status_reaches_the_spoken_handoff(self):
         print("v2 status reaches the spoken handoff")

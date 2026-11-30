@@ -13,7 +13,7 @@ export function mountPillVm() {
   const makeEl = (id) => {
     const classes = new Set();
     return {
-      style: { setProperty() {} },
+      style: { setProperty() {}, height: '2.5px', opacity: '0.9' },
       classList: {
         add(c) { classes.add(c); },
         remove(c) { classes.delete(c); },
@@ -36,6 +36,7 @@ export function mountPillVm() {
   );
   let now = 1000;
   const timers = [];
+  const frames = [];
   const posted = [];
   const ctx = {
     document: {
@@ -50,7 +51,7 @@ export function mountPillVm() {
       __leko_config: {},
     },
     performance: { now: () => now },
-    requestAnimationFrame: () => 0,
+    requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
     setTimeout: (fn, ms) => {
       const entry = { fn, at: now + ms, ms, cleared: false, fired: false };
       timers.push(entry);
@@ -66,7 +67,9 @@ export function mountPillVm() {
     listeners,
     posted,
     timers,
+    frames,
     ctx,
+    frame(nowMs) { now = nowMs; const fn = frames.shift(); if (fn) fn(now); },
     advance(entry) {
       now = entry.at;
       entry.fired = true;

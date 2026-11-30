@@ -98,6 +98,12 @@ class WebsitePolicyTests(unittest.TestCase):
             format_block_speech("youtube.com", mechanic="always_on_schedule", rule={"name": "blocked"}),
             "youtube.com is blocked by your always-on schedule.")
 
+    def test_policy_entry_title_drives_named_slot(self):
+        self.assertEqual(
+            format_block_speech("youtube.com", rule={"rule_name": "Stop Scrolling"},
+                                mechanic="one_time_schedule", end="2026-11-30T17:00:00Z"),
+            "youtube.com is blocked until 5:00 PM by the one-time schedule in your rule called Stop Scrolling.")
+
     def test_scheduled_specific_website_copy(self):
         self.assertEqual(
             format_block_speech("youtube.com", mechanic="one_time_schedule", end="2026-11-30T17:00:00Z"),

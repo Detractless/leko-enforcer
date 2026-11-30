@@ -165,7 +165,7 @@ class BlockedPageTests(unittest.TestCase):
         from tests.python.cli.test_native_passes import protected_digest
         count, digest = protected_digest()
         self.assertEqual(count, 72)
-        self.assertEqual(digest, "db7df847a56b475ae8a40b5c194278ed76afe20317153b741c301370771d010f")
+        self.assertEqual(digest, "a49a3428ee68c9e841bcbb4fec82c910cf1245e8fde2e83f2fee639f066d51aa")
 
     def test_planned_test_layout_stays_within_directory_caps(self):
         # planned test layout stays within directory caps

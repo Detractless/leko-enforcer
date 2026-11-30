@@ -36,7 +36,7 @@ class NativeCliJsonTests(unittest.TestCase):
         counts = {}
         for folder in ("voice/routing", "voice/request_state", "voice/core", "voice/session"):
             directory = ROOT / folder
-            counts[folder] = sum(1 for _ in directory.iterdir())
+            counts[folder] = sum(1 for item in directory.iterdir() if item.name != "__pycache__")
             for path in directory.glob("*.py"):
                 text = path.read_text(encoding="utf-8")
                 self.assertLess(len(text.splitlines()), 350, str(path))
@@ -49,7 +49,7 @@ class NativeCliJsonTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, check=True,
         )
         names = sorted(listed.stdout.splitlines())
-        self.assertEqual(len(names), 66)
+        self.assertEqual(len(names), 72)
         digest = hashlib.sha256()
         for name in names:
             digest.update(name.encode("utf-8"))
@@ -57,7 +57,7 @@ class NativeCliJsonTests(unittest.TestCase):
             digest.update((ROOT / name).read_bytes())
         self.assertEqual(
             digest.hexdigest(),
-            "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e",
+            "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f",
         )
 
     def test_python_tests_have_no_legacy_cli_and_the_built_binary_runs(self):

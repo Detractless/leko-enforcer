@@ -48,7 +48,13 @@ def _words_to_int(tokens: List[str]) -> Optional[int]:
     if not any(t in _UNITS or t in _TENS for t in clean):
         return None
     total, current = 0, 0
+    previous = None
     for tok in clean:
+        # Within a cardinal, adjacent small numbers only combine as tens + ones.
+        if previous in _UNITS or previous in _TENS:
+            if tok in _TENS or (tok in _UNITS and not (previous in _TENS and 1 <= _UNITS[tok] <= 9)):
+                return None
+        previous = tok
         if tok in _UNITS:
             current += _UNITS[tok]
         elif tok in _TENS:

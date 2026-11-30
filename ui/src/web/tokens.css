@@ -51,6 +51,10 @@
   --pill-user-border: rgba(255, 255, 255, 0.10);
   --pill-bot-bubble: rgba(255, 255, 255, 0.04);
   --pill-bot-border: rgba(255, 255, 255, 0.09);
+  --color-user-bubble-solid: #262626;
+  --pill-query-tab-border: rgba(255, 255, 255, 0.2);
+  --color-mask-solid: #000;
+  --z-card-close: 2;
 }
 
 body[data-theme="light"] {
@@ -77,4 +81,6 @@ body[data-theme="light"] {
   --pill-user-border: rgba(0, 0, 0, 0.09);
   --pill-bot-bubble: rgba(0, 0, 0, 0.035);
   --pill-bot-border: rgba(0, 0, 0, 0.08);
+  --color-user-bubble-solid: #DEE0E3;
+  --pill-query-tab-border: rgba(0, 0, 0, 0.2);
 }

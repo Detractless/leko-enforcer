@@ -5,7 +5,11 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
+import urllib.parse
+import uuid
+from datetime import datetime, timezone
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -19,6 +23,84 @@ except ImportError:
     from src.daemon.pipeline_service import DaemonService
 
 SERVICE = DaemonService()
+SUPPORT = Path.home() / "Library" / "Application Support" / "Leko"
+HANDOFF_PATH = Path(os.environ.get("LEKO_BLOCK_HANDOFF_PATH", str(SUPPORT / "block-handoff.json")))
+RULES_PATH = SUPPORT / "rules.json"
+_handoff_lock = threading.Lock()
+_last_handoff = 0.0
+
+
+def clean_text(value, limit=200):
+    text = "".join(ch for ch in str(value or "").strip() if ch.isprintable())
+    return text[:limit]
+
+
+def domain_root(url):
+    try:
+        host = urllib.parse.urlparse(str(url)).hostname or ""
+    except Exception:
+        host = ""
+    parts = clean_text(host, 253).lower().lstrip(".").split(".")
+    return ".".join(parts[-2:]) if len(parts) > 2 else ".".join(parts)
+
+
+def rule_reason(domain):
+    try:
+        data = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    root = domain_root(domain)
+    if not root:
+        return ""
+    rules = data.get("rules", []) if isinstance(data, dict) else []
+    for rule in rules:
+        target = rule.get("target") if isinstance(rule, dict) else None
+        if not isinstance(target, dict):
+            continue
+        if target.get("kind") not in ("specific_websites", "topic_detected_websites", "allow_only_websites"):
+            continue
+        sites = []
+        for key in ("sites", "topics", "allowed_sites"):
+            value = target.get(key)
+            if isinstance(value, list):
+                sites.extend(str(item) for item in value)
+        for site in sites:
+            other = domain_root(site) or clean_text(site).lower()
+            if other and (other == root or other in root or root in other):
+                for key in ("label", "name", "description"):
+                    label = clean_text(rule.get(key))
+                    if label:
+                        return label
+                return "website rule"
+    return ""
+
+
+def emit_block_handoff(url, reason="", *, now=None):
+    global _last_handoff
+    now = time.monotonic() if now is None else float(now)
+    with _handoff_lock:
+        if now - _last_handoff < 3.0:
+            return None
+        _last_handoff = now
+    payload = {
+        "version": 1,
+        "event": "block_handoff",
+        "domain": clean_text(domain_root(url), 253),
+        "reason": clean_text(reason or rule_reason(url)) or "blocked",
+        "at": datetime.now(timezone.utc).isoformat(),
+        "id": uuid.uuid4().hex,
+    }
+    try:
+        HANDOFF_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temp = HANDOFF_PATH.with_name(HANDOFF_PATH.name + "." + uuid.uuid4().hex + ".tmp")
+        with temp.open("w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(str(temp), str(HANDOFF_PATH))
+    except OSError:
+        return None
+    return payload
 
 
 def warmup_daemon(service: DaemonService):
@@ -110,6 +192,8 @@ class DaemonHTTPHandler(BaseHTTPRequestHandler):
             print(f"[EVAL REQUEST] url: {url} | title: {title[:40]} | method={dom_method} | chunks={len(chunks) if chunks else 0}", flush=True)
             res = SERVICE.evaluate_page(url, html, title, image_b64, force_evaluate=force_evaluate, is_test=is_test, text=text, dom_method=dom_method, chunks=chunks, total_extracted=total_extracted)
             print(f"[EVAL RESULT] verdict: {res.get('verdict')} | policy: {res.get('policy_triggered')} ({res.get('latency_ms')}ms)", flush=True)
+            if res.get("verdict") == "BLOCK" and not is_test:
+                emit_block_handoff(url, res.get("policy_triggered") or "blocked")
             self._send_json(200, res)
         elif self.path == "/api/evaluate-chunks":
             chunks = req.get("chunks", [])

@@ -56,3 +56,91 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Existing code checked:** `.github/workflows/structure.yml` only triggers on another branch and has no manual, Python, or Windows steps; `voice/stt/dictation/cpu-benchmark.md` documents the portable runner and its shared corpus.
 **Failure paths:** A missing HF token, incomplete model download, or mismatched corpus/model fingerprints fails the job instead of publishing a comparison.
 **Criterion:** AC-011: An evaluation compares full-turn and segmented recognition on 10-second, 30-second, and long recordings.
+
+### ui/src/web/kroko-background-dictation/query-preview.js
+**Purpose:** Cut long dictated queries to a short preview with an ellipsis and a corner-tab Show more button.
+**Feature:** kroko-background-dictation
+**Existing code checked:** `grep -rn card-query ui/src/web` shows the query bubble holds plain text with no preview or expansion control.
+**Failure paths:** Empty or short queries render without a button; expanding restores the full text and the button switches to Show less.
+**Criterion:** AC-011: An evaluation compares full-turn and segmented recognition on 10-second, 30-second, and long recordings.
+**Split justification:** Preview rendering is separate from the rest of the pill UI event loop and keeps pill.js under the file-size limit.
+
+### src/blocker-extension/ui/scenes.js
+**Purpose:** Render and animate the offline Climber and Gardener scenes with scene selection and visibility pause.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `grep -rn 'requestAnimationFrame' src/blocker-extension` shows no animation loop in the extension, while the finalized mockup holds both SVG scenes and their players in one 1325-line file.
+**Failure paths:** A missing scene or caption falls back to the other scene, and a hidden tab pauses animation instead of running it.
+**Criterion:** AC-011: Both scenes are a one-to-one offline port of the user supplied mockup, including SVG structure, captions, and motion, with no remote resources.
+**Split justification:** Scene animation is separate from page markup and styling, and keeps every touched file well under 350 lines.
+
+### src/blocker-extension/ui/patrick-hand-regular.woff2
+**Purpose:** Provide the bundled handwriting font for both captions without a network request.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `grep -rn 'fonts.googleapis\|cdn' src/blocker-extension` finds no external font today, and the mockup loads Patrick Hand from Google Fonts.
+**Failure paths:** A missing or corrupt font falls back to a local handwriting or sans font with no request.
+**Criterion:** AC-001: The page loads offline, ships Patrick Hand locally with its license, and uses no CDN or remote font.
+
+### src/blocker-extension/ui/patrick-hand-ofl.txt
+**Purpose:** Carry the SIL Open Font License text for the bundled Patrick Hand font.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `rtk ls src/blocker-extension` shows no license or font files in the extension.
+**Failure paths:** A missing license fails the store-safety test even when the font loads.
+**Criterion:** AC-001: The page ships the local font and its SIL OFL license without a CDN.
+
+### src/blocker-extension/ui/icons/icon-16.png
+**Purpose:** Supply the 16 pixel store and toolbar icon for MV3 packaging.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `src/blocker-extension/manifest.json` has no icons block and no PNG assets exist in the repository.
+**Failure paths:** A missing or wrong-sized icon fails the manifest check before store packaging.
+**Criterion:** AC-007: The MV3 manifest has icons, a Firefox gecko id, and documented host permissions for Unlisted CWS and AMO.
+
+### src/blocker-extension/ui/icons/icon-48.png
+**Purpose:** Supply the 48 pixel store and extension management icon for MV3 packaging.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `src/blocker-extension/manifest.json` has no icons block and no PNG assets exist in the repository.
+**Failure paths:** A missing or wrong-sized icon fails the manifest check before store packaging.
+**Criterion:** AC-007: The MV3 manifest has icons, a Firefox gecko id, and documented host permissions for Unlisted CWS and AMO.
+
+### src/blocker-extension/ui/icons/icon-128.png
+**Purpose:** Supply the 128 pixel store icon for MV3 packaging.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `src/blocker-extension/manifest.json` has no icons block and no PNG assets exist in the repository.
+**Failure paths:** A missing or wrong-sized icon fails the manifest check before store packaging.
+**Criterion:** AC-007: The MV3 manifest has icons, a Firefox gecko id, and documented host permissions for Unlisted CWS and AMO.
+
+### tests/js/blocked-page-store-safety.test.mjs
+**Purpose:** Verify the blocked page has no external resources, no innerHTML, local font and license, theme support, visibility pause, and reduced motion.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `tests/js/` does not exist yet and `src/blocker-extension/ui/blocked.html` currently hard-codes a dark card with buttons.
+**Failure paths:** A CDN link, remote font, innerHTML write, hidden-tab animation, or missing license fails the test.
+**Criterion:** AC-001: The page loads offline, uses no innerHTML, ships the local font and license, follows prefers-color-scheme, pauses when hidden, and reduces motion.
+
+### tests/js/blocked-page-scenes.test.mjs
+**Purpose:** Verify both scenes match the finalized mockup, captions, scene selection, page-only rendering, local page open, and directory safety.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** No extension tests exist, and `blocked.html` is never opened by any extension code.
+**Failure paths:** A missing scene detail, wrong caption, repeated page open, or domain text on the page fails the test.
+**Criterion:** AC-011: Both scenes are a one-to-one offline port of the finalized mockup with exact SVG details, motion, and captions.
+**Split justification:** Scene assertions are separate from store-safety and manifest assertions so each test file stays small.
+
+### tests/js/blocked-page-manifest.test.mjs
+**Purpose:** Verify the MV3 manifest has icons, a Firefox gecko id, documented host permissions, and local web accessible resources.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `src/blocker-extension/manifest.json:1` is MV3 but has no icons block, no gecko id, and no permission notes.
+**Failure paths:** A missing icon, missing gecko id, or undocumented broad permission fails the manifest test.
+**Criterion:** AC-007: The manifest is ready for Unlisted CWS and Firefox AMO with icons, gecko id, and documented host permissions.
+
+### tests/ui/pill-block-handoff.test.mjs
+**Purpose:** Verify one rich block event produces one spoken explanation and one reply card in the pill UI.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `ui/src/main.rs:210` only emits a blocked state and `pill.js:307` shows it for 2.2 seconds with no card or speech.
+**Failure paths:** A second card, missing speech, or missing domain and reason fails the test.
+**Criterion:** AC-005: The floating pill turns one local block event into one deterministic spoken explanation and reply card with a cooldown.
+
+### tests/python/cli/test_blocked_page.py
+**Purpose:** Verify block event payloads, rule reason safety, protected-path hashes, and the planned directory caps.
+**Feature:** native-leko-blocked-page
+**Existing code checked:** `tests/python/cli/` has seven immediate entries and the five protected digest tests pin 66 files with one shared hash.
+**Failure paths:** A hostile reason becomes markup, a protected path outside the approved scope changes, or the directory reaches nine entries.
+**Criterion:** AC-006: Domain and reason reach the pill card but never the page, with Pass unlocking left in CLI and pill.
+**Split justification:** Handoff and protected-path assertions are combined to keep `tests/python/cli/` at eight immediate entries.

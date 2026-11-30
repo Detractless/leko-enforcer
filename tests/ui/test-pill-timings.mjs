@@ -59,6 +59,7 @@ export function mountPillVm() {
     clearTimeout: (entry) => { if (entry) { entry.cleared = true; } },
   };
   ctx.window.window = ctx.window;
+  ctx.window.__lekoQueryPreview = { set(v) { els['card-query'].textContent = v || ''; }, get() { return els['card-query'].textContent || ''; } };
   runInNewContext(js, ctx);
   return {
     els,

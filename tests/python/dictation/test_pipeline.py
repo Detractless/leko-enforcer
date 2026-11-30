@@ -15,6 +15,49 @@ from voice.audio_io.push_to_talk.push_to_talk import PushToTalkDetector
 
 
 class BackgroundWorkerTests(unittest.TestCase):
+    def test_released_turn_previews_prefix_while_final_segment_is_blocked(self):
+        entered_tail, release_tail, preview_seen = (threading.Event() for _ in range(3))
+        prefix = 'A long recorded question. ' * 6
+        parts = iter([prefix.strip(), 'The last words.'])
+
+        def decode(_audio):
+            part = next(parts)
+            if part == 'The last words.':
+                entered_tail.set()
+                self.assertTrue(release_tail.wait(3))
+            return part
+
+        worker = BackgroundDictation(decode, sample_rate=1000, window_s=1)
+        audio = np.zeros(1500, dtype=np.int16)
+        worker.feed(audio)
+        worker.close()
+        self.assertTrue(entered_tail.wait(2))
+        detector = CaptureAdapter(PushToTalkDetector(), lambda: worker)
+        detector._completed[id(audio)] = (audio, worker, False)
+        bridge, voice, conversation = Mock(), Mock(), Mock()
+        bridge.emit.side_effect = lambda event: preview_seen.set()
+        voice.normalize_written_text.side_effect = lambda value: value
+        controller = types.SimpleNamespace(
+            turn_manager=types.SimpleNamespace(detector=detector, response_lock=threading.Lock()),
+            worker=Mock(), bridge=bridge, session_log=Mock(), conversation=conversation,
+            args=types.SimpleNamespace(ui=True, settings=None), _capture_turn_id='test',
+            submit_response=lambda fn, _token: fn(1))
+        controller.worker.is_superseded.return_value = False
+        turn = threading.Thread(target=handle_captured_speech,
+                                args=(controller, audio, 'token', voice, Mock(), lambda _: None, lambda _: False))
+        turn.start()
+        try:
+            self.assertTrue(preview_seen.wait(2))
+            self.assertEqual(bridge.emit.call_args.args[0]['query'], prefix.strip())
+            conversation.mark_thinking.assert_not_called()
+            voice.process_query.assert_not_called()
+        finally:
+            release_tail.set()
+            turn.join(3)
+        self.assertFalse(turn.is_alive())
+        self.assertEqual(voice.process_query.call_args.args[0], prefix + 'The last words.')
+        conversation.mark_thinking.assert_called_once_with(3.0)
+
     def test_decode_starts_during_nonblocking_capture(self):
         started = threading.Event()
         release = threading.Event()
@@ -138,7 +181,7 @@ class BackgroundWorkerTests(unittest.TestCase):
     def test_superseded_during_decode_does_not_route(self):
         entered, release = threading.Event(), threading.Event()
         part = Mock()
-        def finish(_size):
+        def finish(_size, on_partial=None):
             entered.set()
             release.wait(2)
             return 'stale command'

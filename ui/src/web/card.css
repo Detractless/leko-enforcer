@@ -19,10 +19,10 @@ body[data-anchor="top-center"] {
   position: relative;
   width: min(348px, calc(100vw - 24px));
   max-height: calc(100vh - 104px);
-  overflow-y: auto;
+  overflow: hidden;
   box-sizing: border-box;
   word-wrap: break-word;
-  padding: 28px 38px 25px 16px;
+  padding: 0;
   border-radius: 14px;
   border: 1px solid var(--pill-speak-border);
   background: var(--pill-fill);
@@ -37,6 +37,37 @@ body[data-anchor="top-center"] {
 
 .reply-card[hidden] {
   display: none;
+}
+
+.card-scroll {
+  box-sizing: border-box;
+  max-height: calc(100vh - 106px);
+  overflow-y: auto;
+  padding: 28px 38px 25px 16px;
+  scrollbar-gutter: stable;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
+}
+
+.card-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.reply-card .card-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--color-mask-solid) 22px, var(--color-mask-solid) calc(100% - 26px), transparent 100%);
+}
+
+.reply-card.at-top .card-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-mask-solid) 0, var(--color-mask-solid) calc(100% - 26px), transparent 100%);
+}
+
+.reply-card.at-bottom .card-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--color-mask-solid) 22px, var(--color-mask-solid) 100%);
+}
+
+.reply-card.at-top.at-bottom .card-scroll {
+  -webkit-mask-image: none;
 }
 
 .reply-card.is-thinking {
@@ -55,8 +86,9 @@ body[data-anchor="top-center"] {
   justify-content: center;
   border: 1px solid var(--pill-close-border);
   border-radius: 999px;
-  background: var(--pill-close-bg);
+  background: var(--pill-fill);
   color: var(--pill-muted);
+  z-index: var(--z-card-close);
   cursor: pointer;
   outline: none;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
@@ -92,8 +124,11 @@ body[data-anchor="top-center"] {
 }
 
 .card-query {
+  position: relative;
+  overflow: hidden;
+  display: inline-block;
   max-width: 90%;
-  padding: 6px 10px;
+  padding: 6px 10px 30px;
   border-radius: 11px 11px 3px 11px;
   background: var(--pill-user-bubble);
   border: 1px solid var(--pill-user-border);
@@ -101,6 +136,37 @@ body[data-anchor="top-center"] {
   font-size: 12px;
   line-height: 1.38;
   word-wrap: break-word;
+}
+
+.card-query-ellipsis[hidden],
+.card-query-more[hidden] {
+  display: none;
+}
+
+.card-query-more {
+  position: absolute;
+  left: -1px;
+  bottom: -1px;
+  height: 22px;
+  padding: 0 11px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--pill-user-bubble);
+  border: 1px solid var(--pill-query-tab-border);
+  border-left: 0;
+  border-bottom: 0;
+  border-radius: 0 12px 0 0;
+  color: var(--pill-ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.card-query-more svg {
+  width: 10px;
+  height: 10px;
+  display: block;
 }
 
 .card-body {

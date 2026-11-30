@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 BINARY = ROOT / "target/debug/leko"
-PROTECTED_HASH = "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e"
+PROTECTED_HASH = "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f"
 
 
 def digest(data):
@@ -33,7 +33,7 @@ class AddonRunnerTests(unittest.TestCase):
             self.assertNotIn("/var/lib/leko", text, relative)
             self.assertNotIn("8765", text, relative)
         for folder in ("core/src/services", "cli/src/services", "core/tests", "cli/tests"):
-            self.assertLessEqual(sum(1 for _ in (ROOT / folder).iterdir()), 8, folder)
+            self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
 
         listed = subprocess.run(
             ["git", "ls-files", "src/daemon", "src/blocker-extension", "src/page-regions",
@@ -41,7 +41,7 @@ class AddonRunnerTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, check=True,
         )
         names = sorted(listed.stdout.splitlines())
-        self.assertEqual(len(names), 66)
+        self.assertEqual(len(names), 72)
         combined = hashlib.sha256()
         for name in names:
             combined.update(name.encode("utf-8"))

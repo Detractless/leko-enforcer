@@ -156,12 +156,12 @@ pub fn parse_card_payload(value: &serde_json::Value) -> (String, Vec<String>, Ve
     (text, columns, rows)
 }
 
-pub fn merge_html(html: &str, tokens: &str, css: &str, card_css: &str, js: &str) -> String {
+pub fn merge_html(html: &str, tokens: &str, css: &str, card_css: &str, query_js: &str, js: &str) -> String {
     html.replace(
         "<title>Leko Pill</title>",
         &format!("<title>Leko Pill</title><style>{}</style><style>{}</style><style>{}</style>", tokens, css, card_css),
     )
-    .replace("</body>", &format!("<script>{}</script></body>", js))
+    .replace("</body>", &format!("<script>{}</script><script>{}</script></body>", query_js, js))
 }
 
 #[cfg(target_os = "macos")]

@@ -1,0 +1,125 @@
+"""Deterministic checks for the speech-first blocked page handoff."""
+import ast
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+import uuid
+from datetime import datetime, timezone
+
+ROOT = Path(__file__).resolve().parents[3]
+SERVER = ROOT / "src/daemon/server.py"
+BLOCKED_HTML = ROOT / "src/blocker-extension/ui/blocked.html"
+
+
+def load_handoff():
+    tree = ast.parse(SERVER.read_text(encoding="utf-8"))
+    names = {"SUPPORT", "HANDOFF_PATH", "RULES_PATH", "_handoff_lock", "_last_handoff"}
+    keep = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            keep.append(node)
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            keep.append(node)
+        elif isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id in names for target in node.targets
+        ):
+            keep.append(node)
+        elif isinstance(node, ast.FunctionDef) and node.name in (
+            "clean_text", "domain_root", "rule_reason", "emit_block_handoff"
+        ):
+            keep.append(node)
+    namespace = {
+        "json": json, "os": os, "Path": Path, "threading": threading, "time": time,
+        "urllib": urllib, "uuid": uuid, "datetime": datetime, "timezone": timezone,
+    }
+    exec(compile(ast.Module(body=keep, type_ignores=[]), str(SERVER), "exec"), namespace)
+    return namespace
+
+
+class BlockedPageTests(unittest.TestCase):
+    def test_block_event_carries_domain_reason_and_cooldown(self):
+        # block event carries domain reason and cooldown
+        handoff = load_handoff()
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "block-handoff.json"
+            handoff["HANDOFF_PATH"] = target
+            handoff["_last_handoff"] = 0.0
+            first = handoff["emit_block_handoff"]("https://www.Example.com/path", "Focus rule", now=1000)
+            self.assertEqual(first["event"], "block_handoff")
+            self.assertEqual(first["domain"], "example.com")
+            self.assertEqual(first["reason"], "Focus rule")
+            self.assertTrue(first["id"])
+            self.assertEqual(json.loads(target.read_text()), first)
+            self.assertIsNone(handoff["emit_block_handoff"]("https://example.com", "again", now=1001))
+            self.assertEqual(json.loads(target.read_text()), first)
+            later = handoff["emit_block_handoff"]("https://example.com", "later", now=1005)
+            self.assertNotEqual(later["id"], first["id"])
+            self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+    def test_domain_rule_reason_reaches_pill_card_but_never_the_page(self):
+        # domain rule reason reaches pill card but never the page
+        print("domain rule reason reaches pill card but never the page")
+        handoff = load_handoff()
+        with tempfile.TemporaryDirectory() as folder:
+            rules = Path(folder) / "rules.json"
+            rules.write_text(json.dumps({"version": 1, "rules": [{
+                "target": {"kind": "specific_websites", "sites": ["example.com"]},
+                "label": "Focus rule"
+            }]}), encoding="utf-8")
+            handoff["RULES_PATH"] = rules
+            self.assertEqual(handoff["rule_reason"]("https://example.com/x"), "Focus rule")
+            handoff["HANDOFF_PATH"] = Path(folder) / "handoff.json"
+            handoff["_last_handoff"] = 0.0
+            event = handoff["emit_block_handoff"]("https://example.com/x", now=1000)
+            self.assertEqual(event["reason"], "Focus rule")
+        html = BLOCKED_HTML.read_text(encoding="utf-8").lower()
+        self.assertNotIn("example.com", html)
+        self.assertNotIn("reason", html)
+        self.assertNotIn("<button", html)
+
+    def test_bridge_emits_one_card_and_one_speech_for_a_handoff(self):
+        from voice.core import ui_bridge
+        events = []
+        bridge = ui_bridge.UIPipelineBridge(event_sink=events.append)
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "block-handoff.json"
+            target.write_text(json.dumps({
+                "version": 1, "event": "block_handoff", "domain": "example.com",
+                "reason": "Focus rule", "at": "2026-01-01T00:00:00Z", "id": "one"
+            }), encoding="utf-8")
+            original = ui_bridge.BLOCK_HANDOFF
+            ui_bridge.BLOCK_HANDOFF = target
+            try:
+                self.assertIsNotNone(bridge._consume_block_handoff())
+                self.assertIsNone(bridge._consume_block_handoff())
+            finally:
+                ui_bridge.BLOCK_HANDOFF = original
+        kinds = [event.get("type") for event in events]
+        self.assertEqual(kinds.count("reply_card"), 1)
+        self.assertEqual(kinds.count("state"), 1)
+        self.assertIn("example.com", events[0]["text"])
+
+    def test_only_blocker_extension_and_approved_daemon_hook_hashes_changed(self):
+        # only blocker extension and approved daemon hook hashes changed
+        print("only blocker extension and approved daemon hook hashes changed")
+        from tests.python.cli.test_native_passes import protected_digest
+        count, digest = protected_digest()
+        self.assertEqual(count, 72)
+        self.assertEqual(digest, "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f")
+
+    def test_planned_test_layout_stays_within_directory_caps(self):
+        # planned test layout stays within directory caps
+        print("planned test layout stays within directory caps")
+        for relative in ("src/blocker-extension", "tests/js", "tests/ui", "tests/python/cli"):
+            folder = ROOT / relative
+            count = sum(1 for item in folder.iterdir() if item.name != "__pycache__")
+            self.assertLessEqual(count, 8, relative)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -38,13 +38,13 @@ def install_background_capture(manager, backend, get_model, lifecycle, prepare):
     return True
 
 
-def finish_background(audio, background, fallback, normalize):
+def finish_background(audio, background, fallback, normalize, on_partial=None):
     """Finish one worker; on any mismatch use the complete original recording."""
     if background is None:
         return fallback(audio), False
     worker, limited = background
     try:
-        raw = worker.finish(len(audio))
+        raw = worker.finish(len(audio), on_partial=on_partial) if on_partial else worker.finish(len(audio))
     except Exception:
         worker.cancel()
         raw = None

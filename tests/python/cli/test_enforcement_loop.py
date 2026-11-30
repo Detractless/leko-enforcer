@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 BINARY = ROOT / "target/release/leko"
-PROTECTED_HASH = "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e"
+PROTECTED_HASH = "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f"
 
 
 def protected_digest():
@@ -39,9 +39,9 @@ class EnforcementLoopTests(unittest.TestCase):
             self.assertLess(len(text.splitlines()), 350, relative)
             self.assertNotIn("\u2014", text, relative)
         for folder in ("cli/src/services", "cli/tests", "core/tests", "tests/python/cli"):
-            self.assertLessEqual(sum(1 for _ in (ROOT / folder).iterdir()), 8, folder)
+            self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
         count, digest = protected_digest()
-        self.assertEqual(count, 66)
+        self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)
 
     def test_no_live_targets_are_touched(self):
@@ -96,7 +96,7 @@ class EnforcementLoopTests(unittest.TestCase):
             count = sum(1 for p in (ROOT / folder).iterdir() if p.name != "__pycache__")
             self.assertLessEqual(count, 8, folder)
         count, digest = protected_digest()
-        self.assertEqual(count, 66)
+        self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)
 
     def m9_no_live_targets_are_touched(self):
@@ -167,7 +167,7 @@ class EnforcementLoopTests(unittest.TestCase):
             count = sum(1 for p in (ROOT / folder).iterdir() if p.name != "__pycache__")
             self.assertLessEqual(count, 8, folder)
         count, digest = protected_digest()
-        self.assertEqual(count, 66)
+        self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)
 
 

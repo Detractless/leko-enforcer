@@ -151,14 +151,8 @@ class UIPipelineBridge:
         except (OSError, json.JSONDecodeError): return None
         if data.get("event") != "block_handoff" or not data.get("id") or data.get("id") == getattr(self, "_last_handoff", ""): return None
         self._last_handoff = data.get("id")
-        text = "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
-        self.emit_reply_card(text); self.emit_speaking(text)
         return data
 
-    def _watch_block_handoff(self):
-        while self._proc is not None:
-            self._consume_block_handoff()
-            threading.Event().wait(0.2)
     def emit_idle(self) -> None:
         self.emit_state("idle", "Ready")
 
@@ -196,7 +190,6 @@ class UIPipelineBridge:
 
         self._reader_thread = threading.Thread(target=_read_loop, daemon=True)
         self._reader_thread.start()
-        threading.Thread(target=self._watch_block_handoff, daemon=True).start()
 
         def _watch_actions():
             last = ""

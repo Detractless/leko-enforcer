@@ -265,11 +265,31 @@ class RuntimeController:
                 break
             self.submit_query(line, input_source="console")
 
+    def _watch_block_handoff(self):
+        while not self.shutdown.is_set():
+            data = self.bridge._consume_block_handoff()
+            if data:
+                text = "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
+                self.bridge.emit_reply_card(text)
+
+                def started(event):
+                    if event.get("status") == "started":
+                        seconds = float(event.get("expected_duration_seconds") or 0)
+                        self.bridge.emit_speaking(text, duration_ms=int(seconds * 1000) or None,
+                                                  word_timings_ms=event.get("word_timings_ms"),
+                                                  reveal_mode=event.get("reveal_mode"))
+
+                self.submit_response(lambda seq: voice.speak(
+                    text, is_cancelled=lambda: self.shutdown.is_set() or self.worker.is_superseded(seq),
+                    playback_event_sink=started))
+            self.shutdown.wait(0.2)
+
     def run(self):
         try:
             if self.args.ui:
                 print("Launching native Minimalist UI window...")
                 self.bridge.start_ui_process(on_action=self.on_ui_action)
+                threading.Thread(target=self._watch_block_handoff, daemon=True).start()
                 time.sleep(0.5)
                 self.bridge.emit_state("loading", "Loading model...")
             self.turn_manager.set_muted(voice._is_muted)

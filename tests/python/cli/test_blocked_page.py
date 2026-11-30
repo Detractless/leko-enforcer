@@ -82,7 +82,7 @@ class BlockedPageTests(unittest.TestCase):
         self.assertNotIn("reason", html)
         self.assertNotIn("<button", html)
 
-    def test_bridge_emits_one_card_and_one_speech_for_a_handoff(self):
+    def test_bridge_consumes_one_handoff_event(self):
         from voice.core import ui_bridge
         events = []
         bridge = ui_bridge.UIPipelineBridge(event_sink=events.append)
@@ -95,14 +95,56 @@ class BlockedPageTests(unittest.TestCase):
             original = ui_bridge.BLOCK_HANDOFF
             ui_bridge.BLOCK_HANDOFF = target
             try:
-                self.assertIsNotNone(bridge._consume_block_handoff())
+                event = bridge._consume_block_handoff()
+                self.assertEqual(event["domain"], "example.com")
                 self.assertIsNone(bridge._consume_block_handoff())
             finally:
                 ui_bridge.BLOCK_HANDOFF = original
-        kinds = [event.get("type") for event in events]
-        self.assertEqual(kinds.count("reply_card"), 1)
-        self.assertEqual(kinds.count("state"), 1)
-        self.assertIn("example.com", events[0]["text"])
+        self.assertEqual(events, [])
+
+    def test_runtime_watcher_speaks_audio_for_a_handoff(self):
+        from voice.session import runtime
+        event = {"event": "block_handoff", "domain": "example.com", "reason": "Focus rule", "id": "one"}
+        shown, spoken, calls = [], [], []
+
+        class Bridge:
+            def __init__(self):
+                self.first = True
+
+            def _consume_block_handoff(self):
+                if self.first:
+                    self.first = False
+                    return event
+                return None
+
+            def emit_reply_card(self, text):
+                shown.append(text)
+
+            def emit_speaking(self, text, **kwargs):
+                spoken.append((text, kwargs))
+
+        controller = runtime.RuntimeController.__new__(runtime.RuntimeController)
+        controller.bridge = Bridge()
+        controller.shutdown = threading.Event()
+        controller.worker = type('Worker', (), {'is_superseded': lambda self, seq: False})()
+        controller.submit_response = lambda fn: fn(1)
+
+        def fake_speak(text, **kwargs):
+            spoken.append((text, kwargs))
+            kwargs["playback_event_sink"]({"status": "started", "expected_duration_seconds": 1.2,
+                                           "word_timings_ms": [100, 300], "reveal_mode": "word"})
+            controller.shutdown.set()
+
+        original = runtime.voice.speak
+        runtime.voice.speak = fake_speak
+        try:
+            controller._watch_block_handoff()
+        finally:
+            runtime.voice.speak = original
+        self.assertEqual(len(shown), 1)
+        self.assertIn("example.com", shown[0])
+        self.assertEqual(len(spoken), 2)
+        self.assertEqual(spoken[1][1]["duration_ms"], 1200)
 
     def test_only_blocker_extension_and_approved_daemon_hook_hashes_changed(self):
         # only blocker extension and approved daemon hook hashes changed

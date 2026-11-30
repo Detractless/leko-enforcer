@@ -28,3 +28,20 @@ test('v2 status produces one spoken reply card', () => {
   assert.ok(vm.els['card-body'].textContent.includes('youtube.com'));
   assert.equal(vm.posted.length, 0);
 });
+
+test('block speech audio levels animate waveform bars', () => {
+  const vm = mountPillVm();
+  vm.ctx.window.__lekoQueryPreview = { set() {}, get() { return ''; } };
+  const text = 'youtube.com is blocked by your always-on schedule.';
+  vm.ctx.window.__leko_on_event({ type: 'reply_card', text });
+  vm.ctx.window.__leko_on_event({ type: 'state', state: 'speaking', text, duration_ms: 100 });
+  vm.ctx.window.__leko_on_event({ type: 'audio_level', level: 0.8 });
+  for (const at of [1000, 1010, 1020, 1030]) vm.frame(at);
+  const peak = Math.max(...vm.els.bars.children.map((bar) => parseFloat(bar.style.height)));
+  assert.ok(peak > 2.5, `expected animated bars, got ${peak}`);
+  vm.ctx.window.__leko_on_event({ type: 'audio_level', level: 0 });
+  for (const at of [1040, 1050, 1060, 1070, 1080, 1090, 1100]) vm.frame(at);
+  const settled = Math.max(...vm.els.bars.children.map((bar) => parseFloat(bar.style.height)));
+  assert.ok(settled < peak, `expected bars to settle, got ${settled}`);
+  assert.ok(vm.els.pill.className.includes('state-speaking'));
+});

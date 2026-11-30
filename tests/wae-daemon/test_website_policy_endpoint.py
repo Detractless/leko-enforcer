@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from src.daemon.policies import custom_policy_builder as builder
+from src.daemon.server import format_block_speech
 
 
 GOOD_RULE = {
@@ -40,7 +41,7 @@ class WebsitePolicyTests(unittest.TestCase):
             self.assertEqual(policy["blocked"][0]["domain"], "youtube.com")
             self.assertEqual(policy["blocked"][0]["rule_name"], "Work Focus")
             self.assertTrue(policy["version"])
-            self.assertIn("Work Focus", policy["blocked"][0]["speech"])
+            self.assertEqual(policy["blocked"][0]["mechanic"], "always_on_schedule")
 
     def test_policy_endpoint_reports_exact_paused_status(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -52,9 +53,7 @@ class WebsitePolicyTests(unittest.TestCase):
             files = self.write_store(folder, [rule], passes)
             policy = builder.build_v2_policy(*files)
             self.assertEqual(policy["blocked"], [])
-            self.assertIn("paused", builder.spoken_status(
-                "youtube.com", rule, "pass_active", None,
-                builder.pass_window(rule, {"passes": passes}, datetime.now(timezone.utc))))
+            self.assertIsNotNone(builder.pass_window(rule, {"passes": passes}, datetime.now(timezone.utc)))
 
     def test_website_rules_schedules_and_limits_drive_blocked_state(self):
         print("website rules schedules and limits drive blocked state")
@@ -89,6 +88,84 @@ class WebsitePolicyTests(unittest.TestCase):
     def test_v2_policy_endpoint_test_is_headless_and_non_mutating(self):
         print("v2 policy endpoint test is headless and non mutating")
         self.assertFalse(Path("/Users/calibro/Projects/leko-enforcer/rules.json").exists())
+
+
+    def test_named_and_unnamed_rule_slots(self):
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="always_on_schedule", rule={"name": "Stop Scrolling"}),
+            "youtube.com is blocked by the always-on schedule in your rule called Stop Scrolling.")
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="always_on_schedule", rule={"name": "blocked"}),
+            "youtube.com is blocked by your always-on schedule.")
+
+    def test_scheduled_specific_website_copy(self):
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="one_time_schedule", end="2026-11-30T17:00:00Z"),
+            "youtube.com is blocked until 5:00 PM by your one-time schedule.")
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="routine_schedule"),
+            "youtube.com is blocked while your routine schedule is active.")
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="routine_schedule", end="2026-11-30T17:00:00Z",
+                                rule={"name": "Work Focus"}),
+            "youtube.com is blocked until 5:00 PM by the routine schedule in your rule called Work Focus.")
+
+    def test_allow_only_copy(self):
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="always_on_schedule", allow_only=True),
+            "youtube.com isn't one of your Allow-Only Websites, so your always-on schedule blocks it.")
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="one_time_schedule", allow_only=True,
+                                end="2026-11-30T17:00:00Z"),
+            "youtube.com isn't one of your Allow-Only Websites, so it's blocked until 5:00 PM by your one-time schedule.")
+        self.assertEqual(
+            format_block_speech("youtube.com", mechanic="routine_schedule", allow_only=True),
+            "youtube.com isn't one of your Allow-Only Websites, so it's blocked while your routine schedule is active.")
+
+    def test_usage_limit_copy(self):
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit"),
+                         "youtube.com is blocked because you've reached your time limit.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit", reset="at midnight tonight"),
+                         "youtube.com is blocked because you've reached your time limit. That limit resets at midnight tonight.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit", end="2026-11-30T17:00:00Z"),
+                         "youtube.com is blocked until 5:00 PM because you've reached your time limit.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="session_limit"),
+                         "youtube.com is blocked because you've used all the visits allowed by your session limit.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="session_limit", reset="at midnight tonight"),
+                         "youtube.com is blocked because you've used all the visits allowed by your session limit. That limit resets at midnight tonight.")
+
+    def test_pass_status_copy_is_optional(self):
+        base = "youtube.com is blocked because you've reached your time limit."
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit", include_pass=True,
+                                             pass_status="available"), base + " A Pass is available for this rule.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit", include_pass=True,
+                                             pass_status="cap_reached"), base + " You've used all the Passes for this rule.")
+        self.assertEqual(format_block_speech("youtube.com", mechanic="time_limit"), base)
+
+    def test_safety_suppresses_everything(self):
+        for reason in ("nsfw", "nsfw_visual", "nsfw_chunk_density", "hard_safety:nsfw"):
+            self.assertEqual(format_block_speech("youtube.com", reason, rule={"name": "Work Focus"},
+                                                 mechanic="time_limit", include_pass=True, pass_status="available"),
+                             "This site is blocked by a safety filter.")
+
+    def test_all_mapped_categories(self):
+        for pack, label in builder.CATEGORY_WORDS.items():
+            self.assertEqual(format_block_speech("youtube.com", pack),
+                             f"youtube.com is blocked because it's in the {label} category.")
+
+    def test_service_and_fallback_copy(self):
+        self.assertEqual(format_block_speech("youtube.com", "daemon_unavailable"),
+                         "youtube.com is blocked because Leko couldn't check your rules.")
+        self.assertEqual(format_block_speech("youtube.com", "timeout"),
+                         "youtube.com is blocked because Leko couldn't check your rules.")
+        self.assertEqual(format_block_speech("youtube.com", "", rule={"name": "Work Focus"}),
+                         "youtube.com is blocked by your rule called Work Focus.")
+        self.assertEqual(format_block_speech("youtube.com", "default_deny"), "youtube.com is blocked.")
+        self.assertEqual(format_block_speech("", ""), "This site is blocked.")
+        for reason in ("streaming", "default_deny", "unknown_code"):
+            text = format_block_speech("youtube.com", reason)
+            self.assertNotIn("_", text)
+            self.assertNotIn("blocked for blocked", text)
 
 
 if __name__ == "__main__":

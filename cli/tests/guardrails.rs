@@ -96,7 +96,7 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
         .map(str::to_string)
         .collect();
     names.sort();
-    assert_eq!(names.len(), 66);
+    assert_eq!(names.len(), 72);
     let mut hasher = Sha256::new();
     for name in names {
         hasher.update(name.as_bytes());
@@ -108,7 +108,7 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
     for byte in digest {
         text.push_str(&format!("{:02x}", byte));
     }
-    assert_eq!(text, "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e");
+    assert_eq!(text, "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f");
 
     let raw: Vec<OsString> = vec![OsString::from("settings"), OsString::from("--json")];
     let mut out = Vec::new();

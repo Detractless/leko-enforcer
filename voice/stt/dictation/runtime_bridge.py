@@ -35,17 +35,44 @@ def handle_captured_speech(controller, audio, token, voice, record_voiceprint, c
             pass
         started = time.perf_counter()
         result = 'error'
+        preview_visible = False
+
+        def show_partial(raw):
+            nonlocal preview_visible
+            preview = voice.normalize_written_text(raw)
+            # Match the WebView's 105 UTF-16 code unit collapse threshold.
+            if len(preview.encode('utf-16-le')) <= 210:
+                return
+            with controller.turn_manager.response_lock:
+                if controller.worker.is_superseded(seq):
+                    return
+                controller.bridge.emit({'type': 'state', 'state': 'thinking', 'query': preview,
+                                        'label': 'Finishing transcription…'})
+                if not preview_visible:
+                    controller.session_log.append('transcript_preview', turn_id,
+                                                  elapsed_seconds=round(time.perf_counter() - started, 3))
+                preview_visible = True
+
+        def dismiss_preview():
+            if preview_visible:
+                with controller.turn_manager.response_lock:
+                    if not controller.worker.is_superseded(seq):
+                        controller.bridge.emit({'type': 'card_dismiss'})
+
         try:
             if controller.worker.is_superseded(seq):
                 if background:
                     background[0].cancel()
                 return
             if background:
-                text, limited = finish_background(audio, background, voice.transcribe_audio, voice.normalize_written_text)
+                preview_allowed = controller.args.ui and not background[1] and not getattr(controller, '_limited_query', None)
+                text, limited = finish_background(audio, background, voice.transcribe_audio,
+                                                  voice.normalize_written_text, show_partial if preview_allowed else None)
             else:
                 text, limited = voice.transcribe_audio(audio), False
             result = 'text' if text else 'empty'
         except Exception as exc:
+            dismiss_preview()
             controller.session_log.append('stt_error', turn_id, error={'type': type(exc).__name__, 'message': str(exc)})
             raise
         finally:
@@ -63,11 +90,13 @@ def handle_captured_speech(controller, audio, token, voice, record_voiceprint, c
             return
         print(f'\n[Transcribed]: {json.dumps(text or "", ensure_ascii=False)}', flush=True)
         if not text:
+            dismiss_preview()
             controller.session_log.append('turn_outcome', turn_id, outcome='empty_transcript')
             if controller.args.ui:
                 controller.bridge.emit_state('idle')
             return
         if confirmation(text) is None and is_filler(text):
+            dismiss_preview()
             print('[Turn Guard]: Dropped an isolated filler transcript.', flush=True)
             controller.session_log.append('turn_outcome', turn_id, outcome='filtered_filler')
             if controller.args.ui:

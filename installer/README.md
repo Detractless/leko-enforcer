@@ -36,3 +36,27 @@ The extension connects to `com.leko.enforcer` over stdio. The host binary
 (`leko-nmh`) is a length-framed echo channel; the Rust `ExtensionHandshake`
 contract in `enforcers/browser/` interprets the extension state reported through
 it. A missing or stale heartbeat fails closed while a block is locked.
+
+## Blocked page smoke plan
+
+Use this manual plan after a build, without changing live LaunchAgents or the
+working project checkout during automated tests:
+
+1. Start the local daemon on 127.0.0.1:8765 with a temporary rules store that
+   contains one `specific_websites` rule for `example.com` and a short label.
+2. Load `src/blocker-extension/` as an unpacked MV3 extension in a test browser
+   profile and confirm the service worker connects to the local evaluator.
+3. Navigate to `https://example.com`. Confirm the local `ui/blocked.html` opens
+   once, shows exactly one scene and its two-line caption, and has no buttons,
+   branding, domain text, or second pill.
+4. Confirm the floating leko-pill speaks one deterministic explanation and shows
+   one reply card containing the domain and rule reason.
+5. Reload the blocked page twice within three seconds. Confirm no extra reply
+   card appears.
+6. Change the OS appearance and confirm the scene follows dark and light mode.
+7. Hide the tab mid animation and confirm the scene pauses, then resumes on
+   return. Enable reduced motion and confirm the scene renders once without a
+   running animation loop.
+8. Stop the temporary daemon and repeat the navigation. Confirm the local page
+   still opens and the pill gives a generic explanation.
+

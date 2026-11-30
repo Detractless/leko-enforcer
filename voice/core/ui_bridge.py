@@ -4,6 +4,7 @@ Translates voice pipeline states into JSON-line IPC events for the floating pill
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -15,6 +16,7 @@ LEKO_UI_DEBUG = REPO_ROOT / "target/debug/leko-pill"
 LEKO_UI_RELEASE = REPO_ROOT / "target/release/leko-pill"
 PILL_ACTIONS = Path.home() / "Library/Application Support/Leko/pill-actions.json"
 CARD_TIMING_PATH = Path.home() / "Library/Application Support/Leko/card-timing.json"
+BLOCK_HANDOFF = Path(os.environ.get("LEKO_BLOCK_HANDOFF_PATH", str(Path.home() / "Library/Application Support/Leko/block-handoff.json")))
 DEFAULT_CARD_TIMING: Dict[str, Any] = {
     "reveal_mode": "word",
     "lead_ms": -30,
@@ -144,6 +146,19 @@ class UIPipelineBridge:
     def emit_confirmed(self, label: str = "Locked & Saved") -> None:
         self.emit_state("confirmed", label)
 
+    def _consume_block_handoff(self):
+        try: data = json.loads(BLOCK_HANDOFF.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError): return None
+        if data.get("event") != "block_handoff" or not data.get("id") or data.get("id") == getattr(self, "_last_handoff", ""): return None
+        self._last_handoff = data.get("id")
+        text = "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
+        self.emit_reply_card(text); self.emit_speaking(text)
+        return data
+
+    def _watch_block_handoff(self):
+        while self._proc is not None:
+            self._consume_block_handoff()
+            threading.Event().wait(0.2)
     def emit_idle(self) -> None:
         self.emit_state("idle", "Ready")
 
@@ -181,6 +196,7 @@ class UIPipelineBridge:
 
         self._reader_thread = threading.Thread(target=_read_loop, daemon=True)
         self._reader_thread.start()
+        threading.Thread(target=self._watch_block_handoff, daemon=True).start()
 
         def _watch_actions():
             last = ""

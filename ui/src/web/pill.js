@@ -3,6 +3,7 @@
   const bars = document.getElementById('bars');
   const label = document.getElementById('label');
   const card = document.getElementById('card');
+  const cardScroll = document.getElementById('card-scroll');
   const cardClose = document.getElementById('card-close');
   const cardUser = document.getElementById('card-user');
   const cardQuery = document.getElementById('card-query');
@@ -23,6 +24,10 @@
   let cardActive = false, cardHovered = false, cardSpeaking = false, cardTextDone = true, cardSpeechDone = true, holdSpokenPill = false;
   let cardCollapseTimer = null, cardSpeechGraceTimer = null, cardDismissTimer = null;
   let streamTokens = [], streamRawText = '', streamMode = 'word', streamIdx = 0, streamTimer = null, streamStartTimer = null;
+  const QUERY_PREVIEW_CHARS = 105;
+  const CHEVRON_DOWN = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4l4 4 4-4"/></svg>';
+  const CHEVRON_UP = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 8l4-4 4 4"/></svg>';
+  let queryFull = '', queryExpanded = false;
   for (let i = 0; i < 7; i += 1) {
     const bar = document.createElement('span');
     bar.className = 'bar';
@@ -94,6 +99,7 @@
       const now = performance.now();
       while (streamIdx < streamTokens.length && deadlines[streamIdx - baseIdx] <= now + 4) { streamIdx += 1; }
       cardBody.textContent = streamTokens.slice(0, streamIdx).map(function (t) { return t.text; }).join('');
+      syncCardFade();
       if (streamIdx >= streamTokens.length) { cardTextDone = true; maybeScheduleCollapse(3500); return; }
       streamTimer = setTimeout(tick, Math.max(8, Math.round(deadlines[streamIdx - baseIdx] - now)));
     }
@@ -131,23 +137,37 @@
     });
     cardTable.hidden = false;
   }
-  function openQueryCard(query) {
+  function syncCardFade() {
+    if (!cardScroll || card.hidden) { return; }
+    const atTop = cardScroll.scrollTop <= 1, atBottom = cardScroll.scrollTop + cardScroll.clientHeight >= cardScroll.scrollHeight - 1;
+    card.classList.toggle('at-top', atTop);
+    card.classList.toggle('at-bottom', atBottom);
+  }
+  if (cardScroll) { cardScroll.addEventListener('scroll', syncCardFade); }
+  function openQueryCard(query, label) {
+    const updating = card.classList.contains('is-thinking');
     clearTimeout(cardDismissTimer); cardDismissTimer = null; card.style.opacity = ''; card.style.transform = ''; card.style.pointerEvents = '';
     clearCardTimers(); cardActive = true; cardSpeaking = false; cardSpeechDone = false;
-    card.classList.add('is-thinking', 'has-query'); cardQuery.textContent = query; cardUser.hidden = false;
-    cardBody.textContent = 'Thinking...'; cardTable.hidden = true;
+    window.__lekoQueryPreview.set(query, updating);
+    card.classList.add('is-thinking', 'has-query'); cardUser.hidden = false;
+    cardBody.textContent = label || 'Thinking...'; cardTable.hidden = true;
     document.body.classList.add('has-card'); card.hidden = false;
+    if (cardScroll && !updating) { cardScroll.scrollTop = 0; }
+    syncCardFade();
   }
   function openCard(event) {
+    if (moveMode) { moveMode = keyboardMove = false; pill.classList.remove('move-mode'); post('move_toggle'); }
     clearTimeout(cardDismissTimer); cardDismissTimer = null; card.style.opacity = ''; card.style.transform = ''; card.style.pointerEvents = '';
     clearCardTimers(); cardActive = true; cardSpeaking = state === 'speaking'; cardSpeechDone = false; holdSpokenPill = cardSpeaking;
     card.classList.remove('is-thinking');
-    const q = event.query || cardQuery.textContent;
-    if (q) { card.classList.add('has-query'); cardQuery.textContent = q; cardUser.hidden = false; }
+    const q = event.query || window.__lekoQueryPreview.get();
+    if (q) { card.classList.add('has-query'); window.__lekoQueryPreview.set(q, q === window.__lekoQueryPreview.get()); cardUser.hidden = false; }
     else { card.classList.remove('has-query'); cardUser.hidden = true; }
     document.body.classList.add('has-card'); card.hidden = false;
     streamText(event.text || '', event.duration_ms || 0, event.word_timings_ms, event.reveal_mode);
     renderTable(event.columns || [], event.rows || []);
+    if (cardScroll) { cardScroll.scrollTop = 0; }
+    syncCardFade();
     if (!cardSpeaking) {
       cardSpeechGraceTimer = setTimeout(function () { cardSpeechGraceTimer = null; cardSpeechDone = true; maybeScheduleCollapse(6000); }, 400);
     }
@@ -157,7 +177,7 @@
     const animateClose = holdSpokenPill && cardSpeechDone;
     clearCardTimers();
     cardActive = cardHovered = cardSpeaking = holdSpokenPill = false; cardTextDone = cardSpeechDone = true;
-    card.classList.remove('is-thinking', 'has-query'); cardQuery.textContent = ''; cardUser.hidden = true;
+    card.classList.remove('is-thinking', 'has-query', 'at-top', 'at-bottom'); window.__lekoQueryPreview.set(''); cardUser.hidden = true;
     cardClose.classList.remove('is-hovered'); document.body.classList.remove('has-card'); render();
     if (!animateClose) { card.hidden = true; post('card_dismiss'); return; }
     card.style.opacity = '0'; card.style.transform = 'translateY(5px)'; card.style.pointerEvents = 'none';
@@ -202,7 +222,7 @@
   function post(action) {
     if (window.ipc && window.ipc.postMessage) { window.ipc.postMessage(JSON.stringify({ action: action })); }
   }
-  function voiceBusy() { return (state !== 'idle' && state !== 'timer') || (cardActive && !cardSpeechDone); }
+  function voiceBusy() { return (state !== 'idle' && state !== 'timer') || cardActive; }
   function toggleMove(keyboard) { moveMode = !moveMode; keyboardMove = !!keyboard && moveMode; pill.classList.toggle('move-mode', moveMode); post(keyboardMove ? 'move_keyboard_start' : 'move_toggle'); }
   window.__leko_keyboard_move = function () { if (moveMode) return; if (voiceBusy()) return; toggleMove(true); };
   function restState() {
@@ -274,7 +294,7 @@
       return;
     }
     if (next === 'card_dismiss') { dismissCard(); return; }
-    if (next === 'thinking') { localPressed = false; setState('thinking'); if (event.query) { openQueryCard(event.query); } return; }
+    if (next === 'thinking') { localPressed = false; setState('thinking'); if (event.query) { openQueryCard(event.query, event.label); } return; }
     if (next === 'hover_on' || next === 'hover_off') { hovered = next === 'hover_on'; render(); return; }
     if (next === 'card_cursor') {
       const active = cardActive && !card.hidden;

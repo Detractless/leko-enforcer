@@ -48,6 +48,8 @@ class BackgroundDictation:
         self._fed = 0
         self._processed = 0
         self._results: list[str] = []
+        # Only segment boundaries are queued. The text stays in the ordered results.
+        self._boundaries = queue.SimpleQueue()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -77,12 +79,18 @@ class BackgroundDictation:
         with self._producer_lock:
             self._closed.set()
 
-    def finish(self, expected_samples: int) -> Optional[str]:
+    def finish(self, expected_samples: int, on_partial=None) -> Optional[str]:
         if expected_samples < self._min_samples:
             self.cancel()
             self._thread.join(timeout=1)
             return None
         self.close()
+        if on_partial and self._fed == expected_samples:
+            while self._thread.is_alive():
+                count = self._boundaries.get()
+                if count is None or self._failed.is_set() or self._cancelled.is_set():
+                    break
+                on_partial(" ".join(self._results[:count]))
         self._thread.join()
         if self._failed.is_set() or self._cancelled.is_set():
             return None
@@ -118,8 +126,11 @@ class BackgroundDictation:
                             self._failed.set()
                         break
                     self._decode(pending[:split])
+                    self._boundaries.put(len(self._results))
                     pending = pending[split:]
             if not self._cancelled.is_set() and not self._failed.is_set():
                 self._decode(pending)
         except Exception:
             self._failed.set()
+        finally:
+            self._boundaries.put(None)

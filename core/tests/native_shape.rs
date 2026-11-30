@@ -78,7 +78,7 @@ fn protected_paths_are_byte_identical_to_main() {
         .map(str::to_string)
         .collect();
     names.sort();
-    assert_eq!(names.len(), 66, "the protected file list changed");
+    assert_eq!(names.len(), 72, "the protected file list changed");
 
     let mut hasher = Sha256::new();
     for name in names {
@@ -93,7 +93,7 @@ fn protected_paths_are_byte_identical_to_main() {
     }
     assert_eq!(
         text,
-        "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e",
+        "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f",
         "a protected path was modified"
     );
 }

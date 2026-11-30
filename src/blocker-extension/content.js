@@ -20,6 +20,20 @@ let currentNavigationId = 0;
 
 let shadowMode = false;
 
+const BLOCK_PAGE_COOLDOWN_MS = 3000;
+
+function openBlockedPage() {
+  const now = Date.now();
+  const last = Number(sessionStorage.getItem("leko-blocked-open") || 0);
+  if (now - last < BLOCK_PAGE_COOLDOWN_MS) return;
+  sessionStorage.setItem("leko-blocked-open", String(now));
+  try {
+    window.location.replace(chrome.runtime.getURL("ui/blocked.html"));
+  } catch (_) {
+    lockCurtain("daemon_unavailable");
+  }
+}
+
 function isVisible(el) {
   if (!el || !el.getBoundingClientRect) return false;
   const rect = el.getBoundingClientRect();
@@ -148,6 +162,7 @@ async function evaluateCurrentPage(isFinalAttempt = false, navId = currentNaviga
     if (navId !== currentNavigationId) return;
     if (!res) {
       lockCurtain("daemon_unavailable");
+      openBlockedPage();
       return;
     }
 
@@ -161,6 +176,7 @@ async function evaluateCurrentPage(isFinalAttempt = false, navId = currentNaviga
       console.warn(`[Leko Blocker] Page flagged as BLOCK (${res.policy_triggered}). Shadow mode=${shadowMode}`);
       if (!shadowMode) {
         lockCurtain(res.policy_triggered || "blocked");
+        openBlockedPage();
         return;
       }
     }
@@ -179,7 +195,10 @@ async function evaluateCurrentPage(isFinalAttempt = false, navId = currentNaviga
     if (retryTimeout) clearTimeout(retryTimeout);
   } catch (err) {
     console.error("[Leko Blocker] Evaluation communication error (failing closed):", err);
-    if (navId === currentNavigationId) lockCurtain("daemon_unavailable");
+    if (navId === currentNavigationId) {
+      lockCurtain("daemon_unavailable");
+      openBlockedPage();
+    }
   }
 }
 

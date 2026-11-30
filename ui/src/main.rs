@@ -28,6 +28,7 @@ const HTML: &str = include_str!("web/pill.html");
 const CSS: &str = include_str!("web/pill.css");
 const CARD_CSS: &str = include_str!("web/card.css");
 const JS: &str = include_str!("web/pill.js");
+const QUERY_JS: &str = include_str!("web/kroko-background-dictation/query-preview.js");
 const TOKENS: &str = include_str!("web/tokens.css");
 enum Message {
     Event(String),
@@ -126,7 +127,7 @@ fn main() {
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
         event_loop.set_activate_ignoring_other_apps(false);
     }
-    let proxy = event_loop.create_proxy(); let monitor = event_loop.primary_monitor(); let monitor_rect = monitor_rect_logical(monitor.as_ref()); let screen_height = monitor_rect.3; let position_path = app_support().join("pill-position.json"); let screens: Vec<_> = event_loop.available_monitors().map(|m| monitor_rect_logical(Some(&m))).collect(); let initial_rect = move_mode::restore_displays(&position_path, window_frame(&anchor, monitor_rect, COMPACT_W, COMPACT_H), &screens); let html = merge_html(HTML, TOKENS, CSS, CARD_CSS, JS); let handler_proxy = proxy.clone();
+    let proxy = event_loop.create_proxy(); let monitor = event_loop.primary_monitor(); let monitor_rect = monitor_rect_logical(monitor.as_ref()); let screen_height = monitor_rect.3; let position_path = app_support().join("pill-position.json"); let screens: Vec<_> = event_loop.available_monitors().map(|m| monitor_rect_logical(Some(&m))).collect(); let initial_rect = move_mode::restore_displays(&position_path, window_frame(&anchor, monitor_rect, COMPACT_W, COMPACT_H), &screens); let html = merge_html(HTML, TOKENS, CSS, CARD_CSS, QUERY_JS, JS); let handler_proxy = proxy.clone();
     let wv_builder = WebViewBuilder::new()
         .with_transparent(true)
         .with_html(&html)

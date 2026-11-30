@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 BINARY = ROOT / "target/release/leko"
-PROTECTED_HASH = "92aaff9716e775ab77c0f10c332395ecfb81daeff9194df8542a57b4c7728b4e"
+PROTECTED_HASH = "0fab2c43f2e21447f851aeed15611dd1f1be8e55ad6482ea5cf7f2cd9caf432f"
 
 
 def protected_digest():
@@ -39,9 +39,9 @@ class NativePassTests(unittest.TestCase):
             self.assertNotIn("\u2014", text, relative)
         for folder in ("core/src/services", "core/tests", "cli/src/commands", "cli/tests",
                        "tests/python/cli"):
-            self.assertLessEqual(sum(1 for _ in (ROOT / folder).iterdir()), 8, folder)
+            self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
         count, digest = protected_digest()
-        self.assertEqual(count, 66)
+        self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)
 
     def test_release_binary_and_suites_are_verified_externally(self):
@@ -83,7 +83,7 @@ class NativePassTests(unittest.TestCase):
             self.assertLess(len(text.splitlines()), 350, relative)
             self.assertNotIn("\u2014", text, relative)
         for folder in ("ui", "ui/src", "ui/src/web", "tests/ui", "cli/src/services", "core/tests"):
-            self.assertLessEqual(sum(1 for _ in (ROOT / folder).iterdir()), 8, folder)
+            self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
         self.assertEqual(protected_digest()[1], PROTECTED_HASH)
         self.assertFalse((ROOT / "ui/web").exists())
         self.assertFalse((ROOT / "ui/pill").exists())

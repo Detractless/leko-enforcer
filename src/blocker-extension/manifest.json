@@ -2,7 +2,17 @@
   "manifest_version": 3,
   "name": "Leko Enforcer Blocker",
   "version": "0.1.0",
-  "description": "Real-time page evaluation and content blocking backed by local WAE daemon.",
+  "description": "Real-time page evaluation and content blocking backed by local WAE daemon. Host permissions cover all http and https sites because content scripts inject on arbitrary pages, plus localhost for the local evaluator.",
+  "icons": {
+    "16": "ui/icons/icon-16.png",
+    "48": "ui/icons/icon-48.png",
+    "128": "ui/icons/icon-128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "leko-enforcer@detractless.local"
+    }
+  },
   "permissions": [
     "activeTab",
     "storage",
@@ -49,6 +59,10 @@
       "resources": [
         "ui/blocked.html",
         "ui/blocked.css",
+        "ui/scenes.js",
+        "ui/patrick-hand-regular.woff2",
+        "ui/patrick-hand-ofl.txt",
+        "ui/icons/*",
         "adapters/*"
       ],
       "matches": [

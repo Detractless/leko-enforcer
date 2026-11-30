@@ -7,6 +7,18 @@ from voice.routing.deterministic_router import classify_text
 
 
 class SpokenToWrittenTests(unittest.TestCase):
+    def test_counting_sequences_stay_separate(self):
+        for spoken, expected in (
+            ("one two three.", "One two three."),
+            ("one two, three.", "One two, three."),
+            ("one, two, three.", "One, two, three."),
+            ("three three", "Three three"),
+            ("twenty three", "23"),
+            ("one hundred and twenty three minutes", "123 minutes"),
+        ):
+            with self.subTest(spoken=spoken):
+                self.assertEqual(normalize_written_text(spoken), expected)
+
     def test_dates_times_and_years_from_kroko_samples(self):
         self.assertEqual(
             normalize_written_text(

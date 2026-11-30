@@ -739,6 +739,45 @@
           "sha256": "eda7a789c39e66d8266c901ad57e5fd8744b9d969393ec16c8e8be7483c935da"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/native-leko-blocked-page.md",
+      "sha256": "2c5189a81a4b93f31b149bb54d0fce873227c0de5ec6ed7e4ee55abaa1e99b96",
+      "state": "locked",
+      "reason": "User authorized updating the UI test evidence filename and noting the approved hook in src/daemon/server.py",
+      "evidence": "structure check passed; 107 Node tests passed; 5 blocked-page Python tests passed",
+      "authorizedBy": null,
+      "updatedAt": "2026-11-30T04:27:54.180Z",
+      "history": [
+        {
+          "at": "2026-11-30T03:26:44.032Z",
+          "event": "lock",
+          "sha256": "f300e98e00bc00e99d6ea2156846ad95b914a9f82bfa2e476d8bb47e3ddc8288"
+        },
+        {
+          "at": "2026-11-30T04:26:42.550Z",
+          "event": "unlock",
+          "authorizedBy": "Yes, I authorize unlocking native-leko-blocked-page just to update the kebab-case UI test evidence filename (and note the approved hook in src/daemon/server.py). Once updated, run /contract done, open the PR, merge once CI passes, and give me the steps to test it live.",
+          "purpose": "Update UI test evidence filename and note approved daemon hook location before /contract done",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-11-30T04:27:54.180Z",
+          "event": "relock",
+          "sha256": "2c5189a81a4b93f31b149bb54d0fce873227c0de5ec6ed7e4ee55abaa1e99b96",
+          "command": "python3 tools/contract-runtime/check_structure.py && node --test tests/js/*.mjs tests/ui/*.mjs && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest tests.python.cli.test_blocked_page"
+        }
+      ],
+      "purpose": "Update UI test evidence filename and note approved daemon hook location before /contract done",
+      "unlockedAt": "2026-11-30T04:26:42.550Z",
+      "unlockedFromSha256": "f300e98e00bc00e99d6ea2156846ad95b914a9f82bfa2e476d8bb47e3ddc8288",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-11-30T04:27:54.180Z",
+        "command": "python3 tools/contract-runtime/check_structure.py && node --test tests/js/*.mjs tests/ui/*.mjs && /Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3 -m unittest tests.python.cli.test_blocked_page",
+        "exitCode": 0,
+        "output": "...threshold_and_returns_idle (3.155334ms)\n✔ reply_card_streams_text_renders_table_and_handles_hover_and_escape (7.040416ms)\n✔ stop_during_thinking_or_speaking_shows_red_stopped_state (4.450042ms)\nℹ tests 107\nℹ suites 0\nℹ pass 107\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 123.988375\n\n.....\n----------------------------------------------------------------------\nRan 5 tests in 0.025s\n\nOK"
+      }
     }
   ]
 }

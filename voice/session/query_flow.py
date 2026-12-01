@@ -330,8 +330,9 @@ def _process_query(query, settings_zip, auto_confirm=False, bridge=None, is_canc
             return _respond(query, state, bridge, speak, cancelled, payload)
         if bridge:
             bridge.emit_thinking(query)
-        intent = _llm_intent(query, state, payload)
-        if cancelled():
+        from .turn_context.context import route as _glide_route
+        intent = _glide_route(query, state, payload, _llm_intent)
+        if cancelled() or intent is None:
             return ""
         handled = deterministic_router.maybe_handle_intent(intent, settings_zip, voice.LEKO_BIN, subprocess.run)
         if handled is not None:

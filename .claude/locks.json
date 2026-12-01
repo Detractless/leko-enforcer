@@ -817,6 +817,22 @@
         "exitCode": 0,
         "output": "...\ntest_runtime_watcher_speaks_audio_for_a_handoff (tests.python.cli.test_blocked_page.BlockedPageTests.test_runtime_watcher_speaks_audio_for_a_handoff) ... ok\ntest_v2_status_reaches_the_spoken_handoff (tests.python.cli.test_blocked_page.BlockedPageTests.test_v2_status_reaches_the_spoken_handoff) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.161s\n\nOK"
       }
+    },
+    {
+      "path": ".agent/contracts/native-leko-daily-driver.md",
+      "sha256": "aaeebe2b28633fd498ef50e8ec4d7cdaf5cf0b165941c3af004f720346a812e7",
+      "state": "locked",
+      "reason": "contract \"native-leko-daily-driver\" opened by the user: I approve all 10 decisions. Two quick implementation notes: have explicit --anchor updates clear any saved Move Mode coordinates so the 250ms poll knows to snap cleanly, and give com.leko.pill LimitLoadToSessionType = Aqua plus the environment variables it needs for Kroko and the venv at login. /contract open native-leko-daily-driver",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-11-30T22:59:26.354Z",
+      "history": [
+        {
+          "at": "2026-11-30T22:59:26.354Z",
+          "event": "lock",
+          "sha256": "aaeebe2b28633fd498ef50e8ec4d7cdaf5cf0b165941c3af004f720346a812e7"
+        }
+      ]
     }
   ]
 }

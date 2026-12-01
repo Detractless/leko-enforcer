@@ -175,6 +175,15 @@ class BlockedPageTests(unittest.TestCase):
             count = sum(1 for item in folder.iterdir() if item.name != "__pycache__")
             self.assertLessEqual(count, 8, relative)
 
+    def test_block_handoff_and_spoken_copy_stay_verified(self):
+        print("block handoff and spoken copy stay verified")
+        runtime = (ROOT / "voice/session/runtime.py").read_text(encoding="utf-8")
+        self.assertLessEqual(len(runtime.splitlines()), 349)
+        self.assertIn('_watch_block_handoff', runtime)
+        self.assertIn('on_audio_level=lambda rms', runtime)
+        server = (ROOT / "src/daemon/server.py").read_text(encoding="utf-8")
+        self.assertIn('/api/block-handoff', server)
+
 
 if __name__ == "__main__":
     unittest.main()

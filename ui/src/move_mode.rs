@@ -77,6 +77,14 @@ pub fn save(path: &Path, rect: Rect) -> std::io::Result<()> {
     std::fs::rename(temporary, path)
 }
 
+pub fn clear_saved_position(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +173,14 @@ mod tests {
         save(&path, (3000.0, 500.0, 160.0, 56.0)).unwrap();
         assert_eq!(restore_displays(&path, (0.0, 0.0, 160.0, 56.0), &[(0.0, 0.0, 1000.0, 900.0)]), (858.0, 500.0, 160.0, 56.0));
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn clear_saved_position_removes_file_once() {
+        let dir = std::env::temp_dir().join(format!("leko-clear-position-{}.json", std::process::id()));
+        std::fs::write(&dir, "[200,300,44]").unwrap();
+        clear_saved_position(&dir).unwrap();
+        assert_eq!(std::fs::metadata(&dir).is_ok(), false);
+        clear_saved_position(&dir).unwrap();
     }
 }
 

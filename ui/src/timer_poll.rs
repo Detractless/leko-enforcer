@@ -8,6 +8,37 @@ pub enum TimerUpdate {
     Stop,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PillSettings {
+    pub theme: String,
+    pub anchor: String,
+    pub quiet: bool,
+    pub threshold_minutes: u64,
+}
+
+impl Default for PillSettings {
+    fn default() -> Self {
+        Self {
+            theme: "dark".to_string(),
+            anchor: "bottom-center".to_string(),
+            quiet: false,
+            threshold_minutes: 15,
+        }
+    }
+}
+
+impl PillSettings {
+    pub fn from_value(value: &serde_json::Value) -> Self {
+        let defaults = Self::default();
+        Self {
+            theme: value.get("theme").and_then(|v| v.as_str()).unwrap_or(&defaults.theme).to_string(),
+            anchor: value.get("anchor").and_then(|v| v.as_str()).unwrap_or(&defaults.anchor).to_string(),
+            quiet: value.get("quietTimer").and_then(|v| v.as_bool()).unwrap_or(defaults.quiet),
+            threshold_minutes: value.get("timerThresholdMinutes").and_then(|v| v.as_u64()).unwrap_or(defaults.threshold_minutes),
+        }
+    }
+}
+
 pub fn now_epoch_seconds() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -15,35 +46,24 @@ pub fn now_epoch_seconds() -> f64 {
         .as_secs_f64()
 }
 
-pub fn read_timer_threshold(app_support: &Path) -> u64 {
-    let path = app_support.join("pill-config.json");
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    value
-        .get("timerThresholdMinutes")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(15)
+pub fn try_read_config(app_support: &Path) -> Option<PillSettings> {
+    let text = fs::read_to_string(app_support.join("pill-config.json")).ok()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if !value.is_object() {
+        return None;
+    }
+    Some(PillSettings::from_value(&value))
 }
 
-pub fn read_config(app_support: &Path) -> (String, String, bool) {
-    let path = app_support.join("pill-config.json");
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-    let theme = value
-        .get("theme")
-        .and_then(|v| v.as_str())
-        .unwrap_or("dark")
-        .to_string();
-    let anchor = value
-        .get("anchor")
-        .and_then(|v| v.as_str())
-        .unwrap_or("bottom-center")
-        .to_string();
-    let quiet = value
-        .get("quietTimer")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    (theme, anchor, quiet)
+pub fn read_config(app_support: &Path) -> PillSettings {
+    try_read_config(app_support).unwrap_or_default()
+}
+
+pub fn read_timer_threshold(app_support: &Path) -> u64 {
+    read_config(app_support).threshold_minutes
 }
 
 pub fn epoch_from_rfc3339(text: &str) -> Option<f64> {
@@ -168,13 +188,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        let (_, _, default_quiet) = read_config(&dir);
-        assert!(!default_quiet);
+        let defaults = read_config(&dir);
+        assert!(!defaults.quiet);
+        assert_eq!(defaults.theme, "dark");
+        assert_eq!(defaults.anchor, "bottom-center");
+        assert_eq!(defaults.threshold_minutes, 15);
         assert_eq!(read_timer_threshold(&dir), 15);
 
-        fs::write(dir.join("pill-config.json"), r#"{"quietTimer":true,"timerThresholdMinutes":15}"#).unwrap();
-        let (_, _, quiet) = read_config(&dir);
-        assert!(quiet);
+        fs::write(dir.join("pill-config.json"), r#"{"quietTimer":true,"timerThresholdMinutes":15,"theme":"light","anchor":"top-right"}"#).unwrap();
+        let settings = read_config(&dir);
+        assert!(settings.quiet);
+        assert_eq!(settings.theme, "light");
+        assert_eq!(settings.anchor, "top-right");
+        assert_eq!(settings.threshold_minutes, 15);
 
         let now = epoch_from_rfc3339("2026-01-01T12:00:05Z").unwrap();
         fs::write(
@@ -182,23 +208,37 @@ mod tests {
             r#"{"version":1,"event":"tick","usage_timer_seconds":1200,"at":"2026-01-01T12:00:00Z"}"#,
         ).unwrap();
         let mut active = false;
-        assert_eq!(poll_step(quiet, &mut active, &dir, now), None);
+        assert_eq!(poll_step(settings.quiet, &mut active, &dir, now), None);
 
         fs::write(
             dir.join("pill-events.json"),
             r#"{"version":1,"event":"tick","usage_timer_seconds":252,"at":"2026-01-01T12:00:00Z"}"#,
         ).unwrap();
-        assert_eq!(poll_step(quiet, &mut active, &dir, now), Some(TimerUpdate::Start("04:12".to_string())));
+        assert_eq!(poll_step(settings.quiet, &mut active, &dir, now), Some(TimerUpdate::Start("04:12".to_string())));
         assert!(active);
 
         fs::write(
             dir.join("pill-events.json"),
             r#"{"version":1,"event":"tick","usage_timer_seconds":null,"at":"2026-01-01T12:00:06Z"}"#,
         ).unwrap();
-        assert_eq!(poll_step(quiet, &mut active, &dir, now + 1.0), Some(TimerUpdate::Stop));
+        assert_eq!(poll_step(settings.quiet, &mut active, &dir, now + 1.0), Some(TimerUpdate::Stop));
         assert!(!active);
-        assert_eq!(poll_step(quiet, &mut active, &dir, now + 2.0), None);
+        assert_eq!(poll_step(settings.quiet, &mut active, &dir, now + 2.0), None);
 
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn corrupt_config_keeps_defaults_without_overwriting_file() {
+        let dir = std::env::temp_dir().join(format!("leko-timer-corrupt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let corrupt = b"{not json";
+        fs::write(dir.join("pill-config.json"), corrupt).unwrap();
+        assert_eq!(try_read_config(&dir), None);
+        let config = read_config(&dir);
+        assert_eq!(config, PillSettings::default());
+        assert_eq!(fs::read(dir.join("pill-config.json")).unwrap(), corrupt);
         fs::remove_dir_all(dir).unwrap();
     }
 }

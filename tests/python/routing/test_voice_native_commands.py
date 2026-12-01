@@ -21,7 +21,7 @@ LEGACY_FLAGS = {"--open-hours", "--wall", "--write", "--blocked-hours", "--for",
 class VoiceNativeCommandTests(unittest.TestCase):
     def test_voice_tools_map_only_to_canonical_cli_commands(self):
         names = {entry["function"]["name"] for entry in TOOLS}
-        self.assertEqual(names, set(native_cli.CANONICAL_TOOLS))
+        self.assertEqual(names, set(native_cli.CANONICAL_TOOLS) - {"pill_settings"})
         for tool in native_cli.CANONICAL_TOOLS:
             argv = native_cli.build_argv("store.json", tool, {"id": "r1", "name": "Study"})
             self.assertIn(argv[0], native_cli.CANONICAL_TOOLS.values())
@@ -100,6 +100,78 @@ class VoiceNativeCommandTests(unittest.TestCase):
                 self.assertEqual(handled["card"]["rows"], [["Focus", "Time Limit", "04:12"]])
         runtime_src = (ROOT / "voice/session/runtime.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("LEKO_ENABLE_LLM_ROUTER") == "1"', runtime_src)
+
+
+    def test_voice_phrases_route_to_pill_config_commands(self):
+        print("voice phrases route to pill config commands")
+        from unittest.mock import patch
+        from voice.routing import deterministic_router, llm_request, llm_router
+
+        expected = (
+            ("light pill", {"setting": "theme", "value": "light"},
+             ["settings", "theme", "light", "--json"]),
+            ("dark pill", {"setting": "theme", "value": "dark"},
+             ["settings", "theme", "dark", "--json"]),
+            ("quiet timer on", {"setting": "quiet-timer", "value": "on"},
+             ["settings", "quiet-timer", "on", "--json"]),
+            ("quiet timer off", {"setting": "quiet-timer", "value": "off"},
+             ["settings", "quiet-timer", "off", "--json"]),
+            ("move pill to bottom center", {"setting": "anchor", "value": "bottom-center"},
+             ["settings", "anchor", "bottom-center", "--json"]),
+        )
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LEKO_ENABLE_LLM_ROUTER", None)
+            with patch.object(llm_router, "ensure_server", side_effect=AssertionError("LLM server started")), \
+                 patch.object(llm_router, "parse_user_intent", side_effect=AssertionError("LLM called")), \
+                 patch.object(llm_router, "parse_request_update", side_effect=AssertionError("LLM called")):
+                for phrase, arguments, argv in expected:
+                    for parser in (llm_request.parse_user_intent_safe,
+                                   llm_request.parse_request_update_safe):
+                        intent = parser(phrase)
+                        self.assertEqual(intent["tool"], "pill_settings")
+                        self.assertEqual(intent["arguments"], arguments)
+                        self.assertTrue(intent.get("deterministic"))
+                        self.assertNotEqual(intent["action"], "reply")
+                        self.assertEqual(native_cli.build_argv("store.json", "pill_settings", arguments), argv)
+                        self.assertEqual(tool_to_cli_args("store.json", "pill_settings", arguments), argv)
+
+        corners = {
+            "bottom center": "bottom-center",
+            "bottom left": "bottom-left",
+            "bottom right": "bottom-right",
+            "top center": "top-center",
+            "top left": "top-left",
+            "top right": "top-right",
+        }
+        for spoken, canonical in corners.items():
+            intent = deterministic_router.classify_text("move pill to " + spoken)
+            self.assertEqual(intent["tool"], "pill_settings")
+            self.assertEqual(intent["arguments"], {"setting": "anchor", "value": canonical})
+            self.assertEqual(tool_to_cli_args("store.json", "pill_settings", intent["arguments"]),
+                             ["settings", "anchor", canonical, "--json"])
+
+        calls = []
+        def record(cmd, **_kwargs):
+            calls.append(cmd)
+            return type("P", (), {"returncode": 0, "stdout": "{}"})()
+
+        for phrase, arguments, _argv in expected:
+            intent = deterministic_router.classify_text(phrase)
+            handled = deterministic_router.maybe_handle_intent(intent, "store.json", "leko", record)
+            self.assertEqual(handled["action"], "reply")
+            self.assertEqual(calls[-1], ["leko", "settings", arguments["setting"],
+                                          arguments["value"], "--json"])
+        before = len(calls)
+
+        for setting, value in (("theme", "purple"), ("anchor", "upper-left")):
+            bad = {"action": "tool_call", "tool": "pill_settings", "deterministic": True,
+                   "arguments": {"setting": setting, "value": value}}
+            self.assertEqual(validate_intent(bad, "invalid pill setting")["action"], "reply")
+            handled = deterministic_router.maybe_handle_intent(bad, "store.json", "leko", record)
+            self.assertEqual(handled["action"], "reply")
+            self.assertIn("not supported", handled["content"])
+        self.assertEqual(deterministic_router.classify_text("move pill to upper left")["action"], "reply")
+        self.assertEqual(len(calls), before)
 
 
 if __name__ == "__main__":

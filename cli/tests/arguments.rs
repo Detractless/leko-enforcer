@@ -3,6 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use leko_cli::arguments::parse;
+use leko_cli::daily_driver::{commands as daily, Paths};
 use leko_cli::services::enforcement_loop::enforce_with;
 use leko_cli::services::os_executor::{MockExecutor, ObservedApp};
 use leko_core::models::{Penalty, Schedule, Seal, Target};
@@ -68,6 +69,12 @@ fn wrong_or_missing_arguments_print_usage_to_stderr_and_exit_non_zero() {
     assert_eq!(code, 1);
     assert!(out.is_empty());
     assert!(!err.is_empty());
+    for bad in [vec!["agent"], vec!["agent", "bogus"], vec!["settings", "theme"], vec!["settings", "anchor", "sideways"]] {
+        let (code, out, err) = call(&bad);
+        assert_ne!(code, 0, "bad arguments {:?} were accepted", bad);
+        assert!(out.is_empty());
+        assert!(!err.is_empty());
+    }
 }
 
 #[test]
@@ -265,5 +272,72 @@ fn countdowns_flags_validate_streams_and_empty_stores() {
     let (hcode, hout, herr) = call(&["countdowns", "--store", empty.to_str().unwrap(), "--at", "2026-01-01T00:00:00Z"]);
     assert_eq!(hcode, 0, "{}", herr);
     assert!(hout.contains("Countdowns: None"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn text(bytes: &[u8]) -> String { String::from_utf8(bytes.to_vec()).unwrap() }
+fn parsed(args: &[&str]) -> leko_cli::arguments::CliArgs {
+    parse(&args.iter().map(|s| s.to_string()).collect::<Vec<String>>()).unwrap()
+}
+fn fake_target(paths: &Paths) {
+    let release = paths.target_dir.join("release");
+    fs::create_dir_all(&release).unwrap();
+    for name in ["leko", "leko-pill"] { fs::write(release.join(name), b"binary").unwrap(); }
+}
+
+#[test]
+fn agent_subcommands_manage_three_launch_agents() {
+    println!("agent subcommands manage three launch agents");
+    let dir = temp_dir("daily-agents"); let paths = Paths::for_test(&dir); fake_target(&paths);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    daily::agent(&parsed(&["agent", "install", "--json"]), &mut out, &mut err, &paths).unwrap();
+    let preview: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(preview["applied"], false); assert!(!paths.launch_agents_dir.exists());
+    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
+    assert!(err.is_empty()); assert_eq!(fs::read_dir(&paths.launch_agents_dir).unwrap().count(), 3);
+    let enf = fs::read_to_string(paths.plist_path("com.leko.enforcer")).unwrap(); assert!(enf.contains("--pill-events") && enf.contains("KeepAlive") && enf.contains("com.leko.enforcer"));
+    let daemon = fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap(); let port = format!("8{}", 765); assert!(daemon.contains(&port) && daemon.contains("src.daemon.server"));
+    let pill = fs::read_to_string(paths.plist_path("com.leko.pill")).unwrap();
+    for part in ["voice.session.runtime", "--ui", "LimitLoadToSessionType", "Aqua", "LEKO_STT_BACKEND", "kroko", "LEKO_KROKO_MODEL_DIR", "LEKO_BACKGROUND_DICTATION", paths.pill_python.to_str().unwrap()] { assert!(pill.contains(part), "missing {}", part); }
+    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "status", "--json"]), &mut out, &mut err, &paths).unwrap();
+    let status: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(status["services"].as_array().unwrap().len(), 3);
+    assert!(status["services"].as_array().unwrap().iter().all(|s| s["present"] == true && s["plist"].is_string()));
+    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "uninstall", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
+    assert_eq!(fs::read_dir(&paths.launch_agents_dir).unwrap().count(), 0); fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn agent_install_is_idempotent_and_preview_by_default() {
+    println!("agent install is idempotent and preview by default");
+    let dir = temp_dir("daily-idempotent"); let paths = Paths::for_test(&dir); fake_target(&paths);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    daily::agent(&parsed(&["agent", "install", "--json"]), &mut out, &mut err, &paths).unwrap();
+    assert!(text(&out).contains("\"applied\":false") && !paths.launch_agents_dir.exists() && !paths.bin_dir.exists());
+    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write"]), &mut out, &mut err, &paths).unwrap();
+    assert!(text(&out).contains("Installed 3")); let before = fs::read(paths.plist_path("com.leko.pill")).unwrap();
+    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
+    let repeat: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(repeat["unchanged"].as_array().unwrap().len(), 3);
+    assert_eq!(fs::read(paths.plist_path("com.leko.pill")).unwrap(), before);
+    fs::write(paths.plist_path("com.leko.daemon"), "unrelated").unwrap(); (out, err) = (Vec::new(), Vec::new());
+    assert!(daily::agent(&parsed(&["agent", "install", "--write"]), &mut out, &mut err, &paths).is_err());
+    assert!(out.is_empty() && fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap() == "unrelated");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn install_entry_point_places_binaries_on_configured_bin_dir() {
+    println!("install entry point places binaries on configured bin dir");
+    let dir = temp_dir("daily-bin"); let paths = Paths::for_test(&dir); fake_target(&paths);
+    let debug = paths.target_dir.join("debug"); fs::create_dir_all(&debug).unwrap();
+    for name in ["leko", "leko-pill"] { fs::write(debug.join(name), b"stale").unwrap(); }
+    let custom = dir.join("custom-bin"); let bin = custom.to_str().unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let install = parsed(&["agent", "install", "--write", "--bin-dir", bin, "--json"]);
+    daily::agent(&install, &mut out, &mut err, &paths).unwrap();
+    let value: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(value["binaries"]["changed"].as_array().unwrap().len(), 2);
+    for name in ["leko", "leko-pill"] { assert_eq!(fs::read_link(custom.join(name)).unwrap(), paths.target_dir.join("release").join(name)); }
+    assert!(fs::symlink_metadata(paths.bin_dir.join("leko")).is_err());
+    (out, err) = (Vec::new(), Vec::new()); let remove = parsed(&["agent", "uninstall", "--write", "--bin-dir", bin, "--json"]);
+    daily::agent(&remove, &mut out, &mut err, &paths).unwrap();
+    assert!(!custom.join("leko").exists() && !custom.join("leko-pill").exists() && paths.target_dir.join("release/leko").exists());
     fs::remove_dir_all(dir).unwrap();
 }

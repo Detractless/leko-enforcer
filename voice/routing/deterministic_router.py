@@ -6,7 +6,9 @@ import os
 import re
 from typing import Any, Callable, Dict, Optional
 
+from . import native_cli
 from .canonical_speech import canonical_name, empty_notice, planned_reply
+from .intent_validation import normalize_pill_setting, pill_settings_error, validate_intent
 
 FALLBACK_REPLY = (
     "I can show active countdowns, list rules, check current blocks, "
@@ -40,6 +42,25 @@ def _spoken_duration(seconds: int) -> str:
     return f"{hours}h {rem_m}m"
 
 
+def _pill_intent(setting: str, value: str) -> Dict[str, Any]:
+    return {"action": "tool_call", "tool": "pill_settings", "deterministic": True,
+            "arguments": {"setting": setting, "value": value}}
+
+
+def _pill_reply(message: str) -> Dict[str, Any]:
+    return {"action": "reply", "content": message,
+            "card": {"text": message, "columns": [], "rows": []}}
+
+
+def _pill_confirmation(values: Dict[str, Any]) -> str:
+    setting, value = values["setting"], values["value"]
+    if setting == "theme":
+        return "Pill theme set to {}.".format(value)
+    if setting == "quiet-timer":
+        return "Quiet timer {}.".format(value)
+    return "Pill moved to {}.".format(str(value).replace("-", " "))
+
+
 def classify_text(query: str) -> Dict[str, Any]:
     """Deterministically route natural voice/text commands without calling an LLM."""
     text = (query or "").strip()
@@ -48,6 +69,19 @@ def classify_text(query: str) -> Dict[str, Any]:
         return {"action": "reply", "content": refusal, "card": {"text": refusal, "columns": [], "rows": []}}
 
     low = text.lower()
+    m_theme = re.match(r"^(?:please\s+)?(?:set\s+)?(light|dark)\s+pill\s*[.!?]*$", low)
+    if m_theme:
+        return _pill_intent("theme", m_theme.group(1))
+    m_quiet = re.match(
+        r"^(?:please\s+)?(?:turn\s+)?(?:the\s+)?quiet[\s-]+timer\s+(on|off)\s*[.!?]*$", low)
+    if m_quiet:
+        return _pill_intent("quiet-timer", m_quiet.group(1))
+    m_anchor = re.match(r"^(?:please\s+)?move\s+(?:the\s+)?pill\s+to\s+(.+?)\s*[.!?]*$", low)
+    if m_anchor:
+        normalized = normalize_pill_setting("anchor", m_anchor.group(1))
+        if normalized is None:
+            return _pill_reply(pill_settings_error())
+        return _pill_intent(normalized[0], normalized[1])
     m_rem = re.search(
         r"\b(?:how much time|time remaining|remaining time|time left)\b.*?\b(?:on|for)\s+([a-z0-9_.\- ]+)",
         low,
@@ -198,7 +232,8 @@ def maybe_handle_intent(
     if not isinstance(intent, dict):
         return None
     tool = intent.get("tool")
-    if not intent.get("deterministic") and tool not in ("countdowns", "status_summary"):
+    if not intent.get("deterministic") and tool not in (
+            "countdowns", "status_summary", "pill_settings"):
         return None
     args = intent.get("arguments") or {}
     if tool == "countdowns":
@@ -211,4 +246,13 @@ def maybe_handle_intent(
         return _list_rules_reply(_run_json(cmd, runner))
     if tool == "status_summary":
         return _status_summary_reply(settings_zip, str(leko_bin), runner, at)
+    if tool == "pill_settings":
+        checked = validate_intent(intent, "")
+        if checked.get("action") == "reply":
+            return _pill_reply(checked["content"])
+        values = checked["arguments"]
+        cmd = [str(leko_bin)] + native_cli.build_argv(None, "pill_settings", values)
+        if _run_json(cmd, runner) is None:
+            return _pill_reply(canonical_speech.error_notice("that pill setting was not applied"))
+        return _pill_reply(_pill_confirmation(values))
     return None

@@ -170,6 +170,14 @@ class EnforcementLoopTests(unittest.TestCase):
         self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)
 
+    def test_safety_policy_stays_unchanged(self):
+        print("safety policy stays unchanged")
+        res = subprocess.run([str(BINARY), "settings", "--json"], capture_output=True, text=True, check=True)
+        settings = json.loads(res.stdout)
+        self.assertIs(settings["shadow_mode"], False)
+        self.assertIs(settings["nsfw"], False)
+        self.assertIs(settings["nsfw_overridable"], False)
+
 
 if __name__ == "__main__":
     unittest.main()

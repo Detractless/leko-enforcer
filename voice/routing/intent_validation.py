@@ -15,6 +15,19 @@ INTERNAL_TO_CANONICAL = {
     "check_status": "check_status",
 }
 
+THEMES = ("light", "dark")
+QUIET_TIMER_VALUES = ("on", "off")
+CORNERS = (
+    "bottom-center", "bottom-left", "bottom-right",
+    "top-center", "top-left", "top-right",
+)
+PILL_SETTINGS = {
+    "theme": THEMES,
+    "quiet-timer": QUIET_TIMER_VALUES,
+    "anchor": CORNERS,
+}
+PILL_SETTINGS_ERROR = "That pill setting is not supported. I can set light or dark, quiet timer on or off, or move the pill to a named corner."
+
 
 def _reply(message: str) -> dict:
     return {"action": "reply", "content": message}
@@ -65,6 +78,24 @@ def _valid_duration(value: str) -> bool:
     return bool(match)
 
 
+def normalize_pill_setting(setting: Any, value: Any) -> tuple[str, str] | None:
+    """Return the canonical setting and value, or None when either is unsupported."""
+    key = re.sub(r"[\s_]+", "-", str(setting or "").strip().lower())
+    if key == "quiet timer":
+        key = "quiet-timer"
+    if key not in PILL_SETTINGS:
+        return None
+    normalized = re.sub(r"[\s_]+", "-", str(value or "").strip().lower())
+    normalized = normalized.replace("centre", "center")
+    if normalized not in PILL_SETTINGS[key]:
+        return None
+    return key, normalized
+
+
+def pill_settings_error() -> str:
+    return PILL_SETTINGS_ERROR
+
+
 def _canonical_tool(tool: Any) -> str | None:
     if not isinstance(tool, str):
         return None
@@ -84,6 +115,11 @@ def validate_intent(intent: dict, user_text: str) -> dict:
     if tool in {"show_rule", "edit_rule", "delete_rule", "queue_edit",
                 "cancel_edit", "evaluate_rule"} and not args.get("id"):
         return _reply("That rule needs an id.")
+    if tool == "pill_settings":
+        normalized = normalize_pill_setting(args.get("setting"), args.get("value"))
+        if normalized is None:
+            return _reply(PILL_SETTINGS_ERROR)
+        args = {"setting": normalized[0], "value": normalized[1]}
     result = dict(intent)
     result["tool"] = tool
     result["arguments"] = dict(args)

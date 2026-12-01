@@ -4,6 +4,7 @@ import time
 
 from .capture_adapter import CaptureAdapter
 from .integration import confirm_limited_turn, finish_background
+from ..parakeet_fallback import maybe_retry_with_parakeet
 
 
 def handle_captured_speech(controller, audio, token, voice, record_voiceprint, confirmation, is_filler):
@@ -70,6 +71,12 @@ def handle_captured_speech(controller, audio, token, voice, record_voiceprint, c
                                                   voice.normalize_written_text, show_partial if preview_allowed else None)
             else:
                 text, limited = voice.transcribe_audio(audio), False
+            if not limited:
+                text = maybe_retry_with_parakeet(
+                    audio,
+                    text,
+                    force=bool(getattr(controller, 'force_parakeet_retry', False)),
+                )
             result = 'text' if text else 'empty'
         except Exception as exc:
             dismiss_preview()

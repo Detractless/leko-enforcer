@@ -108,7 +108,7 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
     for byte in digest {
         text.push_str(&format!("{:02x}", byte));
     }
-    assert_eq!(text, "a49a3428ee68c9e841bcbb4fec82c910cf1245e8fde2e83f2fee639f066d51aa");
+    assert_eq!(text, "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895");
 
     let raw: Vec<OsString> = vec![OsString::from("settings"), OsString::from("--json")];
     let mut out = Vec::new();

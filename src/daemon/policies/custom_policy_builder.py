@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import urllib.parse
 from typing import Optional
 
 try:
@@ -207,7 +208,10 @@ MECHANICS = {
 
 
 def display_site(domain):
-    host = domain_root(domain) if "://" in str(domain or "") else re.sub(r"[^A-Za-z0-9.-]", "", str(domain or ""))[:253]
+    text = str(domain or "")
+    if "://" in text:
+        text = urllib.parse.urlparse(text).hostname or ""
+    host = re.sub(r"[^A-Za-z0-9.-]", "", text)[:253]
     return host.strip(".").lower() or "This site"
 
 

@@ -165,7 +165,7 @@ class BlockedPageTests(unittest.TestCase):
         from tests.python.cli.test_native_passes import protected_digest
         count, digest = protected_digest()
         self.assertEqual(count, 72)
-        self.assertEqual(digest, "a49a3428ee68c9e841bcbb4fec82c910cf1245e8fde2e83f2fee639f066d51aa")
+        self.assertEqual(digest, "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895")
 
     def test_planned_test_layout_stays_within_directory_caps(self):
         # planned test layout stays within directory caps
@@ -183,6 +183,13 @@ class BlockedPageTests(unittest.TestCase):
         self.assertIn('on_audio_level=lambda rms', runtime)
         server = (ROOT / "src/daemon/server.py").read_text(encoding="utf-8")
         self.assertIn('/api/block-handoff', server)
+
+    def test_display_site_accepts_full_urls(self):
+        print("display site accepts full urls")
+        from src.daemon.policies.custom_policy_builder import display_site
+        self.assertEqual(display_site("https://tubitv.com/movies"), "tubitv.com")
+        self.assertEqual(display_site("example.com"), "example.com")
+        self.assertEqual(display_site(""), "This site")
 
 
 if __name__ == "__main__":

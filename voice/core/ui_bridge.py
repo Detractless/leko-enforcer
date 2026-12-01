@@ -151,6 +151,10 @@ class UIPipelineBridge:
         except (OSError, json.JSONDecodeError): return None
         if data.get("event") != "block_handoff" or not data.get("id") or data.get("id") == getattr(self, "_last_handoff", ""): return None
         self._last_handoff = data.get("id")
+        try:
+            BLOCK_HANDOFF.unlink(missing_ok=True)
+        except OSError:
+            pass
         return data
 
     def emit_idle(self) -> None:

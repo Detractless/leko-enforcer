@@ -66,7 +66,8 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
         "check-status" => check_status::run(args, out),
         "countdowns" => check_status::countdowns(args, out),
         "evaluate-rule" => evaluate_rule::run(args, out),
-        "settings" if args.subcommand.is_some() => {
+        "settings" if matches!(args.subcommand.as_deref(), None | Some("path" | "validate" | "init" | "import")) => infrastructure::run(args, out, err),
+        "settings" => {
             let paths = crate::daily_driver::Paths::from_env()
                 .map_err(|message| refused(message, 1))?;
             crate::daily_driver::commands::settings(args, out, &paths)
@@ -76,7 +77,7 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
                 .map_err(|message| refused(message, 1))?;
             crate::daily_driver::commands::agent(args, out, err, &paths)
         }
-        "settings" | "enforce" => infrastructure::run(args, out, err),
+        "enforce" => infrastructure::run(args, out, err),
         "pin-addon" | "list-addons" | "verify-addon" => crate::services::addon::run(args, out),
         _ => Err(refused("That command is not available.", 2)),
     }

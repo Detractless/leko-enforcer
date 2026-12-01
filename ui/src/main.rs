@@ -1,4 +1,5 @@
-mod card; mod native_input; mod move_mode; mod state; mod timer_poll;
+mod card; mod daily_driver; mod native_input; mod move_mode; mod state; mod timer_poll;
+use daily_driver::poll::{PollSignal, SettingsUpdate};
 use card::{merge_html, pill_slot_rect, resize_panel, window_frame, CardState, COMPACT_H, COMPACT_W};
 use native_input::{
     pressed_mouse_buttons, set_ignores_mouse, CursorPoint, InputEvent, NativeInput, SystemCursor,
@@ -35,6 +36,7 @@ enum Message {
     Timer(String),
     TimerStop,
     PollTick,
+    Settings(SettingsUpdate),
 }
 fn app_support() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
@@ -70,13 +72,13 @@ fn timer_probe() {
         if let Some(events) = value.get("events") {
             let _ = fs::write(dir_path.join("pill-events.json"), events.to_string());
         }
-        let now = value.get("now_epoch").and_then(|v| v.as_f64()).unwrap_or_else(now_epoch_seconds); let (_, _, quiet) = read_config(&dir_path);
-        let (update, timer) = match poll_step(quiet, &mut was_active, &dir_path, now) {
+        let now = value.get("now_epoch").and_then(|v| v.as_f64()).unwrap_or_else(now_epoch_seconds); let config = read_config(&dir_path);
+        let (update, timer) = match poll_step(config.quiet, &mut was_active, &dir_path, now) {
             Some(TimerUpdate::Start(text)) => ("timer_start", text),
             Some(TimerUpdate::Stop) => ("timer_stop", String::new()),
             None => ("none", String::new()),
         };
-        println!("{}", serde_json::json!({"quiet": quiet, "update": update, "timer": timer}));
+        println!("{}", serde_json::json!({"theme": config.theme, "anchor": config.anchor, "quiet": config.quiet, "threshold": config.threshold_minutes, "update": update, "timer": timer}));
     }
 }
 fn input_probe() {
@@ -119,7 +121,8 @@ fn main() {
         timer_probe();
         return;
     }
-    let (theme, mut anchor, quiet) = read_config(&app_support());
+    if daily_driver::poll::maybe_probe() { return; }
+    let config = read_config(&app_support()); let mut anchor = config.anchor.clone();
     #[allow(unused_mut)]
     let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -133,7 +136,7 @@ fn main() {
         .with_html(&html)
         .with_initialization_script(&format!(
             "document.body.dataset.theme='{}';document.body.dataset.anchor='{}';window.__leko_config={{quietTimer:{}}};",
-            theme, anchor, quiet
+            config.theme, anchor, config.quiet
         ))
         .with_ipc_handler(move |request| {
             let raw = request.body(); let first: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
@@ -201,39 +204,36 @@ fn main() {
         }
     });
     let poll_proxy = proxy.clone();
-    thread::spawn(move || {
-        let mut timer_active = false;
-        loop {
-            let dir = app_support();
-            if let Ok(text) = fs::read_to_string(dir.join("pill-events.json")) {
-                let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-                if value.get("event").and_then(|v| v.as_str()) == Some("blocked") {
-                    let _ = poll_proxy.send_event(Message::Event("{\"state\":\"blocked\"}".to_string()));
-                }
-            }
-            let (_, _, quiet_now) = read_config(&dir);
-            match poll_step(quiet_now, &mut timer_active, &dir, now_epoch_seconds()) {
-                Some(TimerUpdate::Start(text)) => { let _ = poll_proxy.send_event(Message::Timer(text)); }
-                Some(TimerUpdate::Stop) => { let _ = poll_proxy.send_event(Message::TimerStop); }
-                None => {}
-            }
-            thread::sleep(Duration::from_millis(250));
-        }
+    daily_driver::poll::spawn_poll_thread(app_support(), move |signal| {
+        let message = match signal {
+            PollSignal::Event(raw) => Message::Event(raw), PollSignal::Timer(text) => Message::Timer(text),
+            PollSignal::TimerStop => Message::TimerStop, PollSignal::Settings(update) => Message::Settings(update),
+        };
+        let _ = poll_proxy.send_event(message);
     });
     #[cfg(target_os = "macos")]
     let shortcut = move_mode::KeyboardShortcut::register().map_err(|e| eprintln!("Move shortcut unavailable: {e}")).ok();
     #[cfg(target_os = "macos")]
     let mut keyboard_start: Option<((f64, f64, f64, f64), i32)> = None;
-    let mut moving = false;
+    let mut moving = false; let mut reset_position = false;
     let mut move_origin: Option<(CursorPoint, (f64, f64, f64, f64))> = None;
     let mut last_card_cursor: Option<(i32, i32)> = None;
     unsafe { set_ignores_mouse(native_window as *mut std::ffi::c_void, true); }
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
+        if let Event::UserEvent(Message::Settings(update)) = &event {
+            for script in [&update.theme_script, &update.quiet_script, &update.anchor_script].into_iter().flatten() { let _ = webview.evaluate_script(script); }
+            if let Some(value) = &update.anchor { anchor = value.clone(); reset_position = true; }
+        }
         if let Event::UserEvent(Message::PollTick) = &event {
             #[cfg(target_os = "macos")]
             if shortcut.as_ref().is_some_and(|key| key.pressed()) { let _ = webview.evaluate_script("window.__leko_keyboard_move();"); }
             let screens: Vec<_> = target.available_monitors().map(|m| monitor_rect_logical(Some(&m))).collect();
+            if reset_position {
+                let rect = move_mode::restore_displays(&position_path, window_frame(&anchor, monitor_rect, COMPACT_W, COMPACT_H), &screens);
+                unsafe { resize_panel(native_window as *mut std::ffi::c_void, rect, screen_height); }
+                input.rect = rect; input.pill_rect = pill_slot_rect(&anchor, rect); move_origin = None; reset_position = false;
+            }
             if move_origin.is_none() { let slot = move_mode::clamp_pill_slot(input.pill_rect, &screens); let next = (input.rect.0 + slot.0 - input.pill_rect.0, input.rect.1 + slot.1 - input.pill_rect.1, input.rect.2, input.rect.3); if next != input.rect { unsafe { resize_panel(native_window as *mut std::ffi::c_void, next, screen_height); } input.rect = next; input.pill_rect = pill_slot_rect(&anchor, next); } }
             if let Some((start, rect)) = move_origin {
                 if let Some(cursor) = input.provider.position() {

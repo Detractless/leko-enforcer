@@ -141,3 +141,28 @@ fn keepalive_compatible_loop_shuts_down_cleanly() {
     assert!(String::from_utf8(out).unwrap().contains("Enforcement ticks: 0"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn agent_tests_never_touch_launch_agents_or_live_port() {
+    println!("agent tests never touch launch agents or live port");
+    let daily = workspace().join("cli/src/daily_driver");
+    let module = fs::read_to_string(daily.join("mod.rs")).unwrap();
+    for hook in ["LEKO_LAUNCH_AGENTS_DIR", "LEKO_BIN_DIR", "LEKO_DAEMON_PORT",
+                 "LEKO_PILL_CONFIG_DIR", "LEKO_PILL_PYTHON"] {
+        assert!(module.contains(hook), "missing test hook {}", hook);
+    }
+    let agents = fs::read_to_string(daily.join("launch_agents.rs")).unwrap();
+    assert!(agents.contains("load_services") && agents.contains("ThrottleInterval"));
+    let dispatch = fs::read_to_string(daily.join("commands.rs")).unwrap();
+    let real_folder = format!("Library/{}{}", "Launch", "Agents");
+    let loader = format!("launch{}", "ctl");
+    let listener = format!("Tcp{}", "Listener");
+    let env_set = format!("std::env::{}_var", "set");
+    assert!(dispatch.contains("status") && !dispatch.contains(&loader));
+    for name in ["arguments.rs", "guardrails.rs", "output_modes.rs"] {
+        let text = fs::read_to_string(workspace().join("cli/tests").join(name)).unwrap();
+        assert!(!text.contains(&real_folder), "{} names the real folder", name);
+        assert!(!text.contains(&loader), "{} may load a service", name);
+        assert!(!text.contains(&listener) && !text.contains(&env_set), "{} is unsafe", name);
+    }
+}

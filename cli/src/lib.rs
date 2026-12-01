@@ -1,6 +1,7 @@
 pub mod arguments;
 pub mod clock;
 pub mod commands;
+pub mod daily_driver;
 pub mod services;
 
 use std::ffi::OsString;

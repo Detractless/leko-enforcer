@@ -160,3 +160,66 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** A corrupt rules file wipes the last good policy, a version stream stalls, or a test mutates the working checkout.
 **Criterion:** AC-001: A local policy endpoint returns the current v2 website block set, rule names, deadlines, remaining time, and active passes with no eight second dependency.
 **Split justification:** Endpoint tests are separate from CLI and blocked-page tests so each directory stays at or below eight entries.
+
+### cli/src/daily_driver/mod.rs
+**Purpose:** Group the daily-driver CLI modules in one feature folder so existing role folders stay at eight entries.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git ls-files cli/src` lists arguments.rs, clock.rs, lib.rs, main.rs and the commands and services folders, with no daily_driver folder yet.
+**Failure paths:** An install with no write flag changes nothing, a settings write with an invalid value is rejected before any file changes, and a missing config uses defaults without overwriting data.
+**Criterion:** AC-001: agent install, uninstall, and status manage one canonical set of three LaunchAgents.
+
+### cli/src/daily_driver/launch_agents.rs
+**Purpose:** Generate, preview, and atomically install the three canonical LaunchAgent plists with test hooks.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e LimitLoadToSessionType installer cli` shows no Aqua session type and only the single enforcer plist template today.
+**Failure paths:** A dry preview leaves the LaunchAgents folder untouched, a second install produces identical bytes, and an unrelated existing plist is refused instead of overwritten.
+**Criterion:** AC-001: agent install, uninstall, and status manage one canonical set of three LaunchAgents.
+**Split justification:** Plist generation, binary symlinks, and config writing have separate failure paths and stay under the file cap.
+
+### cli/src/daily_driver/binaries.rs
+**Purpose:** Install and remove symlinked CLI binaries in a configurable bin directory without stale copies.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e bin_dir cli installer` finds no configurable bin directory hook in the current installer.
+**Failure paths:** A missing source binary is reported, an existing unrelated target is not replaced, and uninstall removes only symlinks install created.
+**Criterion:** AC-004: A single clean install entry point places leko and leko-pill on a configurable bin dir with symlinks.
+**Split justification:** Binary placement is separate from plist generation and config writing.
+
+### cli/src/daily_driver/pill_config.rs
+**Purpose:** Read and atomically update pill-config.json with validated theme, anchor, quiet timer, and threshold values.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e pill-config.json cli ui` shows the pill reads this file but the CLI never writes it.
+**Failure paths:** A corrupt file falls back to defaults without being overwritten, invalid enum values are rejected before writing, and a crash leaves the previous file readable.
+**Criterion:** AC-005: A CLI settings command reads and atomically updates pill-config.json with --json output and no partial writes.
+**Split justification:** Config writes have different failure paths from plist and symlink installation.
+
+### cli/src/daily_driver/commands.rs
+**Purpose:** Dispatch agent install, uninstall, and status plus settings updates with consistent stdout and --json output.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e settings cli/src/arguments.rs` shows settings is listed as a command but has no nested subcommand parsing.
+**Failure paths:** A wrong or missing argument prints usage and exits non-zero, --json emits only machine readable JSON, and a repeated write says what happened.
+**Criterion:** AC-001: agent install, uninstall, and status manage one canonical set of three LaunchAgents.
+**Split justification:** Command dispatch is separate from plist, symlink, and config mechanics.
+
+### ui/src/daily_driver/mod.rs
+**Purpose:** Group the pill hot reload modules so ui/src stays below the file cap and main.rs shrinks.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git ls-files ui/src` lists main.rs, state.rs, timer_poll.rs, move_mode.rs, card.rs, and native_input.rs, with no daily_driver folder yet.
+**Failure paths:** A missing config keeps the last good values, an invalid anchor is ignored, and a failed position clear leaves the saved coordinates intact.
+**Criterion:** AC-006: leko-pill hot-reloads theme, quiet timer, and timer threshold from pill-config.json without restarting.
+**Split justification:** Config refresh and the background poll are separate from UI state and input handling.
+
+### ui/src/daily_driver/settings_refresh.rs
+**Purpose:** Snapshot pill settings, detect which fields changed, and apply theme or anchor changes without a restart.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e dataset.theme ui/src/main.rs` shows theme and anchor are applied only at startup in the initialization script.
+**Failure paths:** A missing or corrupt config keeps the last good values, a theme-only change preserves the saved position, and an anchor change clears it once.
+**Criterion:** AC-006: leko-pill hot-reloads theme, quiet timer, and timer threshold from pill-config.json without restarting.
+**Split justification:** Refresh logic is separate from the thread that reads config on a timer.
+
+### ui/src/daily_driver/poll.rs
+**Purpose:** Run the 250 ms pill settings poll in a helper module and report only changed fields.
+**Feature:** native-leko-daily-driver
+**Existing code checked:** `git grep -n -e 250 ui/src/main.rs` shows the settings poll and its sleep are inline in main.rs, which is 347 lines long.
+**Failure paths:** A missing events file produces no event, an unchanged config emits nothing, and a failed read keeps the previous snapshot.
+**Criterion:** AC-006: leko-pill hot-reloads theme, quiet timer, and timer threshold from pill-config.json without restarting.
+**Split justification:** The polling thread is separate from change detection and application.

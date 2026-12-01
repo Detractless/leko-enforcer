@@ -88,6 +88,12 @@ class NativePassTests(unittest.TestCase):
         self.assertFalse((ROOT / "ui/web").exists())
         self.assertFalse((ROOT / "ui/pill").exists())
 
+    def test_protected_paths_stay_byte_identical(self):
+        print("protected paths stay byte identical")
+        count, digest = protected_digest()
+        self.assertEqual(count, 72)
+        self.assertEqual(digest, PROTECTED_HASH)
+
 
 if __name__ == "__main__":
     unittest.main()

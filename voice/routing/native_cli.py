@@ -16,6 +16,7 @@ CANONICAL_TOOLS = {
     "check_status": "check-status",
     "evaluate_rule": "evaluate-rule",
     "countdowns": "countdowns",
+    "pill_settings": "settings",
 }
 
 PLANNED_TOOLS = {
@@ -68,6 +69,13 @@ def build_argv(store, tool, args, at=None, json_output=True):
     command = tool_to_command(tool)
     if command is None:
         return []
+    if tool == "pill_settings":
+        setting = str(args.get("setting") or "")
+        value = str(args.get("value") or "")
+        pill_argv = [command, setting, value]
+        if json_output:
+            pill_argv.append("--json")
+        return pill_argv
     store_path = str(args.get("store") or store or "leko-rules.json")
     argv = [command, "--store", store_path]
     if json_output:

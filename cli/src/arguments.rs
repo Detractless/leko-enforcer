@@ -64,7 +64,7 @@ pub fn parse(args: &[String]) -> Result<CliArgs, String> {
     let mut flags = HashMap::new();
     let mut positional = Vec::new();
     let mut rest = tokens.peekable();
-    if command == "agent" {
+    if command == "agent" || command == "settings" {
         if let Some(value) = rest.peek() {
             if !value.starts_with('-') {
                 subcommand = Some((*value).clone());

@@ -29,7 +29,6 @@ test('one_unified_pill_replaces_the_circle_ui', () => {
   assert.equal(existsSync(resolve(ROOT, 'ui/pill')), false);
   assert.ok(existsSync(resolve(ROOT, 'ui/src/web/pill.html')));
 });
-
 test('idle_pill_is_a_tiny_textless_capsule', () => {
   const [idle] = headless([{ event: 'idle', now_ms: 0, duration_ms: 0 }]);
   assert.equal(idle.state, 'idle');
@@ -52,7 +51,6 @@ test('blocked_flash_widens_then_shrinks', () => {
   assert.equal(settled.state, 'idle');
   assert.equal(settled.width, 54);
 });
-
 test('dictation_states_flow_from_hold_to_idle', () => {
   const states = headless([
     { event: 'ptt_start', now_ms: 0, duration_ms: 0 },
@@ -71,7 +69,6 @@ test('dictation_states_flow_from_hold_to_idle', () => {
   assert.equal(states[3].text, '');
   assert.equal(states[3].bars, 7);
 });
-
 test('quiet_timer_only_appears_for_an_active_timed_pass', () => {
   const [started, cleared] = headless([
     { event: 'timer_start', now_ms: 0, duration_ms: 252000 },
@@ -80,7 +77,6 @@ test('quiet_timer_only_appears_for_an_active_timed_pass', () => {
   assert.equal(started.timer, '04:12');
   assert.equal(cleared.timer, '');
 });
-
 test('panel_configuration_is_non_activating_and_always_on_top', () => {
   const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
   for (const flag of ['with_transparent(true)', 'with_always_on_top(true)',
@@ -328,5 +324,23 @@ test('stop_during_thinking_or_speaking_shows_red_stopped_state', () => {
   assert.match(js, /state === 'thinking' \|\| state === 'speaking'/);
   assert.match(js, /post\('stop'\)/);
   assert.match(js, /stopPress/);
+});
+
+test('pill config hot reload preserves custom position', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'leko-pill-reload-'));
+  try {
+    const position = join(dir, 'pill-position.json'); const custom = '[220,480,44]'; writeFileSync(position, custom);
+    const base = { theme: 'dark', anchor: 'bottom-center', quietTimer: false, timerThresholdMinutes: 15 };
+    const queries = ['light', true, 5].map((value, i) => ({ before: base, after: { ...base, [['theme', 'quietTimer', 'timerThresholdMinutes'][i]]: value }, position }));
+    const result = spawnSync(PILL, ['--settings-probe'], { input: queries.map((q) => JSON.stringify(q)).join('\n') + '\n', encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const [theme, quiet, threshold] = result.stdout.trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(theme.theme_script, "document.body.dataset.theme='light';"); assert.equal(theme.anchor, null);
+    assert.equal(quiet.quiet_script, 'window.__leko_config.quietTimer=true;'); assert.equal(quiet.anchor, null);
+    assert.equal(threshold.theme_script, null); assert.equal(threshold.anchor, null);
+    assert.equal(readFileSync(position, 'utf8'), custom);
+    const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
+    assert.match(main, /Message::Settings\(update\)/); assert.match(main, /webview\.evaluate_script\(script\)/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

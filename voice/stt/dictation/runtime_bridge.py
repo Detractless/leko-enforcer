@@ -5,6 +5,7 @@ import time
 from .capture_adapter import CaptureAdapter
 from .integration import confirm_limited_turn, finish_background
 from ..parakeet_fallback import maybe_retry_with_parakeet
+from voice.session.turn_context.context import note_audio
 
 
 def handle_captured_speech(controller, audio, token, voice, record_voiceprint, confirmation, is_filler):
@@ -77,6 +78,7 @@ def handle_captured_speech(controller, audio, token, voice, record_voiceprint, c
                     text,
                     force=bool(getattr(controller, 'force_parakeet_retry', False)),
                 )
+            note_audio(audio)
             result = 'text' if text else 'empty'
         except Exception as exc:
             dismiss_preview()

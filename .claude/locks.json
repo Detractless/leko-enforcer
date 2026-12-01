@@ -833,6 +833,22 @@
           "sha256": "aaeebe2b28633fd498ef50e8ec4d7cdaf5cf0b165941c3af004f720346a812e7"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/native-leko-glide-router.md",
+      "sha256": "563277e6c82e3bb939eddb2b89e2d70ddc53172f3633f434affc7d7dc63b1d20",
+      "state": "locked",
+      "reason": "contract \"native-leko-glide-router\" opened by the user: The contract looks great. Here are my answers to the 5 decision-page items (plus one tiny clarification on AC-005):\n\n1. **PR #73 Parakeet hook:** PR #73 is already merged into `origin/main` (this checkout is just one commit behind at `bf90847`). Please fetch `origin/main` and base the feature branch on `origin/main` so PR #73 is present. Keep the retry as an injected callback for clean unit testing, and wire the default production callback directly to PR #73's Parakeet retry hook (gracefully falling back if Parakeet weights are not installed).\n2. **Stock model location:** Approved as recommended (`LEKO_GLIDE_MODEL_DIR` with local HF cache fallback, zero downloads in tests, deterministic fallback when offline/missing).\n3. **`__pycache__` & 8-entry cap:** Approved as recommended (gitignored `__pycache__` does not count; use `voice/routing/glide/`, `voice/session/turn_context/`, and `tests/python/glide_router/`).\n4. **Decision log contents:** Approved as recommended (utterance, engine, probabilities, latency, outcome in private app-support JSONL; raw audio never written to disk).\n5. **Test command:** Approved—please run `unittest` discovery using the project's Python venv (e.g. `talk-venv`) alongside `check_structure.py` so tests don't hit missing system-Python deps.\n\nOne tiny clarification on AC-005: make sure `pivot_abort_immediate_exit` clears any `pending_action` for the aborted request so no stale confirmation lingers, while an explicit `cancel_draft` in `gate0_draft` still clears `active_draft`.\n\n/contract open native-leko-glide-router",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-01T20:57:46.449Z",
+      "history": [
+        {
+          "at": "2026-12-01T20:57:46.449Z",
+          "event": "lock",
+          "sha256": "563277e6c82e3bb939eddb2b89e2d70ddc53172f3633f434affc7d7dc63b1d20"
+        }
+      ]
     }
   ]
 }

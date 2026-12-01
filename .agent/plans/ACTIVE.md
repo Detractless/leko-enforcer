@@ -223,3 +223,84 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** A missing events file produces no event, an unchanged config emits nothing, and a failed read keeps the previous snapshot.
 **Criterion:** AC-006: leko-pill hot-reloads theme, quiet timer, and timer threshold from pill-config.json without restarting.
 **Split justification:** The polling thread is separate from change detection and application.
+
+### voice/routing/glide/config.py
+**Purpose:** Resolve engine selection, stock model directory, and private decision log path from environment variables.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n LEKO_ENABLE_LLM_ROUTER voice/routing/deterministic_router.py` shows only the LLM flag, with no GLiDE or decision log configuration.
+**Failure paths:** An unknown engine name falls back to deterministic, a missing model directory uses the local cache, and a test override keeps the log out of the app-support dir.
+**Criterion:** AC-002: GlideDecisionEngine loads stock weights from LEKO_GLIDE_MODEL_DIR or the local cache with no tuned checkpoint.
+**Split justification:** Configuration is separate from classification and from log writing.
+
+### voice/routing/glide/prompts.py
+**Purpose:** Hold the verbatim Pass K classifier questions and option labels with no brand names.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'scope gate' -e 'literal command' /Users/calibro/.t3/scratch/glide-eval/run_pass_k.py` shows the verified prompts live only in scratch runners.
+**Failure paths:** A renamed label or softened question breaks the frozen replay, and a brand name in a prompt changes stock model behavior.
+**Criterion:** AC-018: A frozen replay reproduces the Pass K results on the unchanged fixtures.
+**Split justification:** Verbatim prompt data is separate from the engine that sends it and the stages that interpret it.
+
+### voice/routing/glide/engine.py
+**Purpose:** Define the DecisionEngine interface, stock GLiDE implementation, deterministic adapter, and test injection.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n '^class' voice/routing` finds no engine interface, while src/daemon/decision_engine.py is a separate safety classifier.
+**Failure paths:** A missing model falls back to deterministic, a mock engine avoids GPU and network, and an invalid engine name never loads weights.
+**Criterion:** AC-003: A mock DecisionEngine can be injected at the routing entry point so a whole voice turn runs with zero GPU and zero network calls.
+**Split justification:** Engine lifecycle is separate from prompt data and stage logic.
+
+### voice/routing/glide/pivot.py
+**Purpose:** Detect pivots, strip pivot words, handle standalone cancels, and clear pending action on weak abort.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n pivot voice/routing` finds no pivot logic, while scratch Pass K implements extraction in run_pass_j.py.
+**Failure paths:** An empty stripped payload is ignored, a cancel acts immediately, and a weak abort clears pending action without losing the draft.
+**Criterion:** AC-005: A weak-moment pullback routes to pivot_abort_immediate_exit, clears pending_action, and preserves active_draft.
+**Split justification:** Pivot preprocessing is separate from the tiered classifier stages that consume its payload.
+
+### voice/routing/glide/stages.py
+**Purpose:** Run scope gate, post split, tier loops, capability guard, and borderline literal guard.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'tier1_outcome' -e 'none_of_these' voice/routing` finds no tiered routing, and Pass K thresholds live only in scratch.
+**Failure paths:** A narrow margin loops back once, dual none ejects only closed branches, and a missing retry callback never blocks the reply.
+**Criterion:** AC-006: The scope gate exits early only when out_of_scope_or_gibberish wins above probability 0.50.
+**Split justification:** Tiered classification is separate from the guards that consume its outcome.
+
+### voice/routing/glide/guards.py
+**Purpose:** Implement draft, recent, seal choice, seal method, and question phrasing guards with entity injection.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'gate0_draft' -e 'stage_seal' voice/routing` finds no gate implementations, though query_flow handles pending requests.
+**Failure paths:** A self-contained request keeps its own target, a stale entity is ignored, and a question phrased command is verified.
+**Criterion:** AC-011: last_entities is injected only when the downstream intent needs a target not already extracted from the current utterance.
+**Split justification:** Multi-turn guards are separate from the single-turn stages and from turn state storage.
+
+### voice/routing/glide/decision_log.py
+**Purpose:** Append one atomic JSON line per routing decision to a private configurable log.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'session_log' -e 'decision_log' voice/session` shows session logs already use private local files with partial-write protection.
+**Failure paths:** A crash leaves the old file intact, a corrupt line is skipped, and a test path override avoids production storage.
+**Criterion:** AC-016: Each live routing decision is appended as one JSON line with a test-overridable path.
+**Split justification:** Logging is separate from decision computation and from model lifecycle.
+
+### voice/session/turn_context/context.py
+**Purpose:** Hold per-turn assistant state in RAM with a bounded TTL after speech finishes.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'pending_action' -e 'last_assistant_reply' voice/session` shows state lives only in the conversation object with no TTL.
+**Failure paths:** Expiry drops stale entities, a new session starts empty, and no transcript is written to disk.
+**Criterion:** AC-012: TurnContext holds five state fields in RAM for 45 to 60 seconds after Maeve finishes speaking, then expires without writing to disk.
+**Split justification:** State expiry is separate from draft construction and verification selection.
+
+### voice/session/turn_context/draft_builder.py
+**Purpose:** Pre-fill missing fields, ask for seal choice, and preserve draft state across glossary questions.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'normalize_written_text' -e 'REQUEST_UPDATE_TOOL' voice` shows ITN and field extraction already exist but no guided builder.
+**Failure paths:** A volunteered field is not re-asked, a glossary answer keeps the draft, and a missing seal choice gets one question.
+**Criterion:** AC-013: DraftBuilder pre-fills from existing extraction and answers a canonical glossary question mid-draft without losing draft state.
+**Split justification:** Draft construction is separate from turn state expiry and verification style selection.
+
+### voice/session/turn_context/verification.py
+**Purpose:** Decide when verification is required and rotate through three non-repeating complete-sentence styles.
+**Feature:** native-leko-glide-router
+**Existing code checked:** `rg -n -e 'verify' -e 'confirmation' voice/session/query_flow.py` shows confirmations are tied to pending actions with no style rotation.
+**Failure paths:** Low-risk actions execute immediately, a high-impact one-shot is verified, the last style never repeats, and aborts are never verified.
+**Criterion:** AC-015: Verification runs only on the four trigger classes, rotates Styles A, B, and C, and never runs after a weak-moment abort.
+**Split justification:** Verification policy is separate from the guard classifiers and from the draft state machine.
+

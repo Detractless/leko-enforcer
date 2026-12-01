@@ -33,10 +33,16 @@ class TestExtensionDaemonIntegration(unittest.TestCase):
     def tearDownClass(cls):
         return
 
+    @staticmethod
+    def _safe_payload(payload: dict) -> dict:
+        safe = dict(payload)
+        safe["is_test"] = True
+        return safe
+
     def _post_evaluate(self, payload: dict) -> dict:
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/evaluate",
-            data=json.dumps(payload).encode("utf-8"),
+            data=json.dumps(self._safe_payload(payload)).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -116,6 +122,14 @@ class TestExtensionDaemonIntegration(unittest.TestCase):
         res = self._post_evaluate(profile_payload)
         self.assertEqual(res["verdict"], "ALLOW")
         self.assertIsNone(res["policy_triggered"])
+
+
+class TestIntegrationPayloadSafety(unittest.TestCase):
+    def test_every_evaluate_payload_is_marked_as_a_test(self):
+        payload = TestExtensionDaemonIntegration._safe_payload(
+            {"url": "https://example.com", "is_test": False})
+        self.assertIs(payload["is_test"], True)
+        self.assertEqual(payload["url"], "https://example.com")
 
 
 if __name__ == "__main__":

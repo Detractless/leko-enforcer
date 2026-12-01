@@ -270,11 +270,11 @@ class RuntimeController:
             data = self.bridge._consume_block_handoff()
             if data:
                 text = data.get("speech") or "{} is blocked. {}".format(data.get("domain") or "This site", data.get("reason") or "blocked")
-                self.bridge.emit_reply_card(text)
 
                 def started(event):
                     if event.get("status") == "started":
                         seconds = float(event.get("expected_duration_seconds") or 0)
+                        self.bridge.emit_reply_card(text)
                         self.bridge.emit_speaking(text, duration_ms=int(seconds * 1000) or None,
                                                   word_timings_ms=event.get("word_timings_ms"),
                                                   reveal_mode=event.get("reveal_mode"))

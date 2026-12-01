@@ -97,6 +97,7 @@ class BlockedPageTests(unittest.TestCase):
             try:
                 event = bridge._consume_block_handoff()
                 self.assertEqual(event["domain"], "example.com")
+                self.assertFalse(target.exists())
                 self.assertIsNone(bridge._consume_block_handoff())
             finally:
                 ui_bridge.BLOCK_HANDOFF = original
@@ -150,6 +151,47 @@ class BlockedPageTests(unittest.TestCase):
         self.assertEqual(len(spoken), 2)
         self.assertEqual(spoken[1][1]["duration_ms"], 1200)
         self.assertEqual(levels, [(0.4, 0.06)])
+
+    def test_runtime_watcher_hides_card_until_audio_starts(self):
+        from voice.session import runtime
+        event = {"event": "block_handoff", "domain": "example.com", "reason": "Focus rule", "id": "two"}
+        shown = []
+
+        class Bridge:
+            def __init__(self):
+                self.first = True
+
+            def _consume_block_handoff(self):
+                if self.first:
+                    self.first = False
+                    return event
+                return None
+
+            def emit_reply_card(self, text):
+                shown.append(text)
+
+            def emit_speaking(self, text, **kwargs):
+                pass
+
+            def emit_rms_level(self, rms, ceiling=None):
+                pass
+
+        controller = runtime.RuntimeController.__new__(runtime.RuntimeController)
+        controller.bridge = Bridge()
+        controller.shutdown = threading.Event()
+        controller.worker = type('Worker', (), {'is_superseded': lambda self, seq: False})()
+        controller.submit_response = lambda fn: fn(1)
+
+        def silent_speak(text, **kwargs):
+            controller.shutdown.set()
+
+        original = runtime.voice.speak
+        runtime.voice.speak = silent_speak
+        try:
+            controller._watch_block_handoff()
+        finally:
+            runtime.voice.speak = original
+        self.assertEqual(shown, [])
 
     def test_v2_status_reaches_the_spoken_handoff(self):
         print("v2 status reaches the spoken handoff")

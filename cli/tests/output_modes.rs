@@ -330,3 +330,14 @@ fn pill_config_command_reads_and_writes_atomically() {
     assert_eq!(run(&["settings", "theme", "dark", "--json"], &mut out, &mut err), 0); assert!(position.exists());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn legacy_settings_subcommands_still_route_to_the_settings_service() {
+    for action in ["path", "validate", "init", "import"] {
+        let (code, out, err) = call(&["settings", action, "--json"]);
+        assert_eq!(code, 0, "{} {}", action, err);
+        assert!(out.contains("store_path"), "{}", action);
+    }
+    let (code, out, err) = call(&["settings", "bogus"]);
+    assert_ne!(code, 0); assert!(out.is_empty()); assert!(!err.is_empty());
+}

@@ -57,7 +57,7 @@ fn enforcer(paths: &Paths) -> String {
         array(&[
             exe.display().to_string(),
             "enforce".to_string(),
-            paths.settings_path().display().to_string(),
+            paths.rules_path().display().to_string(),
             "--pill-events".to_string(),
             paths.pill_events_path().display().to_string(),
         ]),
@@ -90,6 +90,7 @@ fn daemon(paths: &Paths) -> String {
 }
 
 fn pill(paths: &Paths) -> String {
+    let logs = paths.pill_config_dir.join("logs");
     let venv_bin = paths.pill_python.parent().unwrap_or(&paths.pill_python);
     let path_value = format!(
         "{}:{}",
@@ -106,6 +107,8 @@ fn pill(paths: &Paths) -> String {
         ]),
         kv("WorkingDirectory", &paths.project_root.display().to_string()),
         kv("LimitLoadToSessionType", "Aqua"),
+        kv("StandardErrorPath", &logs.join("com.leko.pill.err.log").display().to_string()),
+        kv("StandardOutPath", &logs.join("com.leko.pill.out.log").display().to_string()),
         environment(&[
             ("LEKO_STT_BACKEND", "kroko".to_string()),
             ("LEKO_KROKO_MODEL_DIR", paths.model_dir().display().to_string()),
@@ -237,6 +240,19 @@ mod tests {
         assert_eq!(second.1.len(), 3);
         let bytes = fs::read(paths.plist_path(PILL_LABEL)).unwrap();
         assert!(String::from_utf8(bytes).unwrap().contains("LimitLoadToSessionType"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn enforcer_uses_the_rules_store_and_pill_logs_errors() {
+        let dir = root("store");
+        let paths = Paths::for_test(&dir);
+        let plans = plan(&paths);
+        let enforcer = plans.iter().find(|item| item.label == ENFORCER_LABEL).unwrap();
+        assert!(enforcer.content.contains(&paths.rules_path().display().to_string()));
+        assert!(!enforcer.content.contains("leko-settings.json"));
+        let pill = plans.iter().find(|item| item.label == PILL_LABEL).unwrap();
+        assert!(pill.content.contains("com.leko.pill.err.log"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

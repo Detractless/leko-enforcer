@@ -90,6 +90,17 @@ impl Paths {
         self.pill_config_dir.join("leko-settings.json")
     }
 
+    pub fn rules_path(&self) -> PathBuf {
+        let configured = fs::read_to_string(self.settings_path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|value| value.get("store_path").and_then(|item| item.as_str()).map(str::to_string));
+        match configured {
+            Some(path) if Path::new(&path).is_absolute() => PathBuf::from(path),
+            _ => self.pill_config_dir.join("rules.json"),
+        }
+    }
+
     pub fn pill_events_path(&self) -> PathBuf {
         self.pill_config_dir.join("pill-events.json")
     }

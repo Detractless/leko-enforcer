@@ -72,6 +72,7 @@ fn enforcer(paths: &Paths) -> String {
 }
 
 fn daemon(paths: &Paths) -> String {
+    let logs = paths.pill_config_dir.join("logs");
     let body = [
         kv("Label", DAEMON_LABEL),
         array(&[
@@ -80,7 +81,12 @@ fn daemon(paths: &Paths) -> String {
             "src.daemon.server".to_string(),
         ]),
         kv("WorkingDirectory", &paths.project_root.display().to_string()),
-        environment(&[("LEKO_DAEMON_PORT", paths.daemon_port.to_string())]),
+        kv("StandardErrorPath", &logs.join("com.leko.daemon.err.log").display().to_string()),
+        kv("StandardOutPath", &logs.join("com.leko.daemon.out.log").display().to_string()),
+        environment(&[
+            ("LEKO_DAEMON_PORT", paths.daemon_port.to_string()),
+            ("PATH", std::env::var("PATH").unwrap_or_default()),
+        ]),
         "  <key>RunAtLoad</key>\n  <true/>".to_string(),
         "  <key>KeepAlive</key>\n  <true/>".to_string(),
         "  <key>ThrottleInterval</key>\n  <integer>10</integer>".to_string(),
@@ -253,6 +259,17 @@ mod tests {
         assert!(!enforcer.content.contains("leko-settings.json"));
         let pill = plans.iter().find(|item| item.label == PILL_LABEL).unwrap();
         assert!(pill.content.contains("com.leko.pill.err.log"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn daemon_keeps_node_on_path_and_logs_failures() {
+        let dir = root("daemon-path");
+        let paths = Paths::for_test(&dir);
+        let plans = plan(&paths);
+        let daemon = plans.iter().find(|item| item.label == DAEMON_LABEL).unwrap();
+        assert!(daemon.content.contains("PATH"));
+        assert!(daemon.content.contains("com.leko.daemon.err.log"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

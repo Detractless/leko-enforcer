@@ -1,8 +1,15 @@
+use std::path::Path;
+
 use leko_glide::pass_k::route_turn;
 use leko_glide::scoring::Scorer;
 use leko_glide::DecisionError;
+use serde_json::json;
 
-use crate::turn_context::TurnContext;
+use crate::spoken_to_written::normalize_written_text;
+use crate::turn_context::{
+    append_decision_log, build_draft, execute_core_command, next_verification_style,
+    should_verify, TurnContext,
+};
 use crate::workers::{SttBackend, TtsBackend};
 
 pub const REPLY_GREETING: &str = "I'm here. What do you need?";
@@ -47,7 +54,28 @@ pub fn handle_voice_turn(
     audio_16k: &[f32],
     initial_transcript: &str,
 ) -> Result<VoiceTurnResult, DecisionError> {
-    if is_greeting(initial_transcript) {
+    let empty = Path::new("");
+    handle_voice_turn_with_paths(scorer, stt, tts, ctx, audio_16k, initial_transcript, empty, empty, empty)
+}
+
+/// Live-wired voice turn: ITN -> Pass K -> Parakeet retry -> TurnContext/Draft/Verification -> leko-core -> decision_log.
+#[allow(clippy::too_many_arguments)]
+pub fn handle_voice_turn_with_paths(
+    scorer: &dyn Scorer,
+    stt: &dyn SttBackend,
+    tts: &dyn TtsBackend,
+    ctx: &mut TurnContext,
+    audio_16k: &[f32],
+    initial_transcript: &str,
+    rules_path: &Path,
+    pill_config_path: &Path,
+    decision_log_path: &Path,
+) -> Result<VoiceTurnResult, DecisionError> {
+    if ctx.is_expired(std::time::Instant::now()) {
+        *ctx = TurnContext::default();
+    }
+    let normalized = normalize_written_text(initial_transcript);
+    if is_greeting(&normalized) {
         let _ = tts.speak(REPLY_GREETING);
         return Ok(VoiceTurnResult {
             predicted: "greeting".to_string(),
@@ -56,7 +84,7 @@ pub fn handle_voice_turn(
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
-    if is_ack(initial_transcript) {
+    if is_ack(&normalized) {
         let _ = tts.speak(REPLY_ACK);
         return Ok(VoiceTurnResult {
             predicted: "acknowledgment".to_string(),
@@ -66,15 +94,32 @@ pub fn handle_voice_turn(
         });
     }
 
-    let mut out = route_turn(scorer, initial_transcript, "tier1_outcome", "")?;
+    let mut active_text = normalized;
+    let mut out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
     let mut retried = false;
     if out.needs_stt_retry {
         retried = true;
         if let Ok(retry_text) = stt.transcribe_parakeet_retry(audio_16k) {
-            if !retry_text.trim().is_empty() && retry_text.trim() != initial_transcript.trim() {
-                out = route_turn(scorer, &retry_text, "tier1_outcome", "")?;
+            let norm_retry = normalize_written_text(&retry_text);
+            if !norm_retry.trim().is_empty() && norm_retry.trim() != active_text.trim() {
+                active_text = norm_retry;
+                out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
             }
         }
+    }
+
+    if !decision_log_path.as_os_str().is_empty() {
+        let _ = append_decision_log(
+            decision_log_path,
+            &json!({
+                "engine": "glide",
+                "utterance": active_text,
+                "outcome": out.predicted,
+                "path": out.path,
+                "needs_stt_retry": retried,
+                "weak_moment_abort": out.weak_moment_abort,
+            }),
+        );
     }
 
     if out.weak_moment_abort {
@@ -88,9 +133,37 @@ pub fn handle_voice_turn(
     }
 
     let speech = match out.predicted.as_str() {
+        "change_state" => {
+            let extracted = ctx.active_draft.clone().unwrap_or_default();
+            let step = build_draft(&active_text, &extracted, false);
+            let lower = active_text.to_lowercase();
+            let high_impact = lower.contains("seal") || lower.contains("delete") || lower.contains("remove");
+            let question_phrased = active_text.trim_end().ends_with('?');
+            if should_verify(out.weak_moment_abort, false, high_impact, question_phrased, !step.missing.is_empty(), 0.25)
+                && ctx.pending_action.is_none()
+            {
+                ctx.pending_action = Some(json!(active_text.clone()));
+                ctx.active_draft = Some(step.prefilled.clone());
+                let (_style, prompt) = next_verification_style(ctx);
+                let q = step.question.unwrap_or_default();
+                Some(format!("{prompt} {q}").trim().to_string())
+            } else {
+                ctx.pending_action = None;
+                ctx.active_draft = None;
+                execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path)
+                    .or(step.question)
+                    .or_else(|| Some("Done.".to_string()))
+            }
+        }
+        "inspect_state" => {
+            execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path)
+                .or_else(|| Some("Everything looks clear right now.".to_string()))
+        }
         "unsupported_feature_request" => Some(REPLY_UNSUPPORTED.to_string()),
         "gibberish_or_aborted" => {
             if out.path == "standalone_cancel_immediate_exit" {
+                ctx.active_draft = None;
+                ctx.pending_action = None;
                 Some(REPLY_CANCEL.to_string())
             } else {
                 Some(REPLY_GIBBERISH.to_string())

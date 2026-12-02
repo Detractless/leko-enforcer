@@ -7,12 +7,14 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use leko_voice::audio::MicCapture;
-use leko_voice::replies::handle_voice_turn;
+use leko_voice::audio::{normalize_quiet_speech, MicCapture};
+use leko_voice::replies::handle_voice_turn_with_paths;
+use leko_voice::spoken_to_written::normalize_written_text;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::{
-    consume_block_handoff, default_handoff_path, event_reply_card, event_speaking, event_state,
-    event_thinking, process_phys_footprint_bytes,
+    consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
+    event_reset, event_speaking, event_state, event_thinking, process_phys_footprint_bytes,
+    verify_speaker_voiceprint,
 };
 use leko_voice::workers::{GlideWorker, NativeOsTts, SherpaOnnxSttWorker, SttBackend, TtsBackend};
 use serde_json::Value;
@@ -104,7 +106,11 @@ fn default_glide_worker() -> Arc<GlideWorker> {
         .unwrap_or_else(|| PathBuf::from("glide-eval-cli"));
     let ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| "cpu".to_string());
     let warm = app_support_dir().join("models/glide-0.4b-onnx/model_int8.onnx");
-    GlideWorker::new(bin, ep, warm.is_file().then_some(warm), Duration::from_secs(30))
+    let idle_secs: u64 = std::env::var("LEKO_GLIDE_IDLE_UNLOAD_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300);
+    GlideWorker::new(bin, ep, warm.is_file().then_some(warm), Duration::from_secs(idle_secs))
 }
 
 fn spawn_speech(
@@ -143,6 +149,9 @@ fn spawn_speech(
 fn run_ui_loop() {
     let support = app_support_dir();
     let actions_path = support.join("pill-actions.json");
+    let rules_path = support.join("rules.json");
+    let pill_config_path = support.join("pill-config.json");
+    let decision_log_path = support.join("decision_log.jsonl");
     let handoff_path = default_handoff_path();
     let (act_tx, act_rx) = mpsc::channel::<String>();
 
@@ -183,6 +192,7 @@ fn run_ui_loop() {
             match action.as_str() {
                 "ptt_start" => {
                     speech_cancel.store(true, Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(30));
                     if let Some(prev) = mic.take() {
                         let _ = prev.stop();
                     }
@@ -204,16 +214,21 @@ fn run_ui_loop() {
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
                     }
-                    glide.stop();
+                    emit_event(&sink, &event_card_dismiss());
+                    emit_event(&sink, &event_reset());
                     emit_event(&sink, &event_state("idle", None));
                 }
                 "ptt_end" => {
-                    let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
+                    let mut pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
                     eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
-                    emit_event(&sink, &event_thinking(None));
                     if pcm.is_empty() {
-                        glide.stop();
+                        emit_event(&sink, &event_state("idle", None));
+                        continue;
+                    }
+                    normalize_quiet_speech(&mut pcm);
+                    if !verify_speaker_voiceprint(&pcm, &support) {
+                        eprintln!("[leko-voice] voiceprint mismatch; ignoring utterance");
                         emit_event(&sink, &event_state("idle", None));
                         continue;
                     }
@@ -224,16 +239,29 @@ fn run_ui_loop() {
                             emit_event(&sink, &event_state("error", Some(&e)));
                             thread::sleep(Duration::from_millis(800));
                             emit_event(&sink, &event_state("idle", None));
-                            glide.stop();
                             stt.unload();
                             continue;
                         }
                     };
-                    eprintln!("[leko-voice] transcript={initial:?}");
-                    if !initial.trim().is_empty() {
-                        emit_event(&sink, &event_thinking(Some(&initial)));
+                    let normalized = normalize_written_text(&initial);
+                    eprintln!("[leko-voice] transcript={normalized:?}");
+                    if normalized.trim().is_empty() {
+                        emit_event(&sink, &event_state("idle", None));
+                        stt.unload();
+                        continue;
                     }
-                    match handle_voice_turn(&*glide, &stt, &noop_tts, &mut ctx, &pcm, &initial) {
+                    emit_event(&sink, &event_thinking(Some(&normalized)));
+                    match handle_voice_turn_with_paths(
+                        &*glide,
+                        &stt,
+                        &noop_tts,
+                        &mut ctx,
+                        &pcm,
+                        &normalized,
+                        &rules_path,
+                        &pill_config_path,
+                        &decision_log_path,
+                    ) {
                         Ok(res) => {
                             let reply = res.speech.unwrap_or_default();
                             spawn_speech(&tts, &sink, &mut speech_cancel, reply);
@@ -246,7 +274,6 @@ fn run_ui_loop() {
                             emit_event(&sink, &event_state("idle", None));
                         }
                     }
-                    glide.stop();
                     stt.unload();
                 }
                 _ => {}
@@ -269,6 +296,7 @@ fn run_ui_loop() {
             }
         }
 
+        glide.maybe_unload_if_idle();
         thread::sleep(Duration::from_millis(15));
     }
 }

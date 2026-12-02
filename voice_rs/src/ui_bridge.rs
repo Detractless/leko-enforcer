@@ -151,3 +151,68 @@ pub fn consume_block_handoff(path: &Path, last_id: &mut String) -> Option<Value>
     let _ = fs::remove_file(path);
     Some(val)
 }
+
+/// Exits-when-idle `alkove` speaker verification against `voiceprint.json` (plus rolling 20-turn update).
+/// Fail-open (`true`) if `voiceprint.json` is absent, `alkove` is unavailable, or check times out (10s).
+pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {
+    let vp_path = support_dir.join("voiceprint.json");
+    if !vp_path.is_file() || pcm_16k.len() < 3_200 {
+        return true;
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let py = std::env::var_os("LEKO_PTTS_PYTHON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(home).join(".t3/scratch/phone-pilot/talk-venv/bin/python"));
+    if !py.is_file() {
+        return true;
+    }
+    let tmp = std::env::temp_dir().join(format!("leko-vp-{}.wav", std::process::id()));
+    if crate::audio::write_wav_16k_mono(&tmp, pcm_16k).is_err() {
+        return true;
+    }
+    let script = r#"import sys, json, wave, numpy as np, alkove
+from pathlib import Path
+wav_p, vp_p = sys.argv[1], Path(sys.argv[2])
+with wave.open(wav_p, "rb") as w:
+    pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+raw = json.loads(vp_p.read_text("utf-8"))
+vp = alkove.Voiceprint.from_json(raw.get("voiceprint", raw))
+_, matched = alkove.isolate(pcm, sample_rate=16000, voiceprint=vp)
+if matched and len(pcm) >= 24000 and float(np.sqrt(np.mean(pcm * pcm))) >= 0.002:
+    hist_p = vp_p.with_name("voiceprint-history.json")
+    hist = json.loads(hist_p.read_text("utf-8")) if hist_p.is_file() else {"turns": []}
+    turns = hist.get("turns", [])
+    emb = vp.to_json() if hasattr(vp, "to_json") else raw.get("voiceprint", raw)
+    turns.append(emb); hist["turns"] = turns[-20:]
+    hist_p.write_text(json.dumps(hist), "utf-8")
+print("MATCH" if matched else "REJECT")
+"#;
+    let mut cmd = std::process::Command::new(py);
+    cmd.args(["-c", script, &tmp.to_string_lossy(), &vp_path.to_string_lossy()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let Ok(mut child) = cmd.spawn() else {
+        let _ = fs::remove_file(&tmp);
+        return true;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let matched = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                let out = child.wait_with_output().ok();
+                let s = out.map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+                break !s.lines().any(|l| l.trim() == "REJECT");
+            }
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                eprintln!("[leko-voice] alkove voiceprint check timed out (10s), failing open");
+                break true;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(_) => break true,
+        }
+    };
+    let _ = fs::remove_file(&tmp);
+    matched
+}

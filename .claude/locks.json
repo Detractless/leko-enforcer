@@ -849,6 +849,22 @@
           "sha256": "563277e6c82e3bb939eddb2b89e2d70ddc53172f3633f434affc7d7dc63b1d20"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/native-leko-glide-rust.md",
+      "sha256": "38b88ed0ed2271243cb8354a08df7a698e22f7126f7ff30dfbac6ce18f1f13fb",
+      "state": "locked",
+      "reason": "contract \"native-leko-glide-rust\" opened by the user: /contract open native-leko-glide-rust",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-02T15:32:55.547Z",
+      "history": [
+        {
+          "at": "2026-12-02T15:32:55.547Z",
+          "event": "lock",
+          "sha256": "38b88ed0ed2271243cb8354a08df7a698e22f7126f7ff30dfbac6ce18f1f13fb"
+        }
+      ]
     }
   ]
 }

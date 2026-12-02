@@ -304,3 +304,125 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Criterion:** AC-015: Verification runs only on the four trigger classes, rotates Styles A, B, and C, and never runs after a weak-moment abort.
 **Split justification:** Verification policy is separate from the guard classifiers and from the draft state machine.
 
+
+### tools/glide-export/export_glide.py
+**Purpose:** Export stock GLiDE-0.4B ModernBERT backbone and readout head to FP16 and INT8 ONNX with disk-space cleanup and atomic manifest generation.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e onnx -e export tools` shows only contract-runtime/check_structure.py and no ONNX model exporter.
+**Failure paths:** Insufficient free disk space aborts before exporting, missing source snapshots fail closed, and FP32 intermediates are removed after conversion.
+**Criterion:** AC-001: Offline export tooling outside the shipped Rust runtime exports stock fastino/GLiDE-0.4B to ONNX, checks disk space, and deletes FP32 intermediates cleanly.
+
+### tools/glide-export/compare_variants.py
+**Purpose:** Compare PyTorch BF16, ONNX FP16, and ONNX INT8 variants across probability parity, RSS memory, reload speed, and EP latency.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e compare_variants -e glide-export tools` returns no matches in tools.
+**Failure paths:** Missing model files, invalid JSONL fixtures, or parity threshold breaches return non-zero exit codes without modifying models.
+**Criterion:** AC-001: Offline export tooling outside the shipped Rust runtime exports stock fastino/GLiDE-0.4B to ONNX, checks disk space, and deletes FP32 intermediates cleanly.
+**Split justification:** Parity and benchmark comparison across exported variants is separate from model graph export and quantization.
+
+### glide/src/types.rs
+**Purpose:** Define configuration, execution provider selection, manifest metadata, request/result structs, and error types for leko-glide.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e GlideConfig -e ExecutionProvider core cli ui audio` finds no existing GLiDE Rust types.
+**Failure paths:** Invalid config values, missing manifest keys, or empty option maps return structured DecisionError values.
+**Criterion:** AC-002: leko-glide formats choice and noul prompts identically to stock GLiDE-0.4B and computes softmax probabilities and margin.
+
+### glide/src/prompt.rs
+**Purpose:** Render quick-empty-think-medium-v1 chat prompts and choice/noul option blocks matching stock GLiDE-0.4B.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e quick-empty-think -e Prompter core cli ui audio` finds no Rust prompt builder.
+**Failure paths:** Empty criteria maps or option counts exceeding 255 fail cleanly with DecisionError.
+**Criterion:** AC-002: leko-glide formats choice and noul prompts identically to stock GLiDE-0.4B and computes softmax probabilities and margin.
+
+### glide/src/tokenizer.rs
+**Purpose:** Load ModernBERT tokenizer.json with middle truncation and left padding for single and batched ONNX inputs.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e tokenizers -e trunc_head core cli ui audio` finds no Rust tokenizer wrapper.
+**Failure paths:** Missing or corrupt tokenizer.json files return DecisionError without panicking or writing disk files.
+**Criterion:** AC-002: leko-glide formats choice and noul prompts identically to stock GLiDE-0.4B and computes softmax probabilities and margin.
+
+### glide/src/scoring.rs
+**Purpose:** Implement the mockable Scorer trait, temperature-scaled f64 softmax, and choice/noul probability and margin scoring.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e score_choice -e score_noul core cli ui audio` finds no Rust GLiDE scorer.
+**Failure paths:** Non-finite logits, mismatched option counts, or empty slices return explicit scoring errors.
+**Criterion:** AC-006: Headless unit tests using synthetic fixtures and a mock scorer pass in CI with zero weights, GPU, or network.
+
+### glide/src/lifecycle.rs
+**Purpose:** Manage ONNX Runtime sessions, configurable idle unload, background 1 MiB page-cache warming, SHA-256 verification, and RSS measurement.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e warm_model_file -e idle_timeout core cli ui audio` finds no ONNX lifecycle loader.
+**Failure paths:** Missing model files, SHA-256 mismatches, or unloaded sessions fail closed or reload atomically without leaking RAM.
+**Criterion:** AC-004: GlideEngine unloads its ort::Session after a configurable idle timeout and triggers a 1 MiB OS page-cache pre-warm.
+
+### glide/src/website_verdict.rs
+**Purpose:** Run 3-tier streaming, nsfw, and policy-pack website verdict trees with shadow_mode false and non-overridable nsfw invariants.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e TUNED_TREE -e evaluate_pack core cli ui audio` finds no Rust website verdict evaluator.
+**Failure paths:** Empty page summaries, invalid pack configs, or classifier failures propagate without enabling shadow mode or bypassing nsfw.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/pass_k/prompts.rs
+**Purpose:** Store verbatim Pass K voice routing questions, option descriptions, and pivot regex patterns in Rust.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e SCOPE_QUESTION -e LITERAL_GUARD core cli ui audio` finds no Rust Pass K prompt definitions.
+**Failure paths:** Invalid regex compilation or missing branch gate mappings are prevented at compile/init time.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/pass_k/pivot.rs
+**Purpose:** Detect standalone cancel phrases and strip pre-pivot clauses with at least two non-filler words in zero milliseconds.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e extract_post_pivot_payload -e STANDALONE_CANCELS core cli ui audio` finds no Rust pivot detector.
+**Failure paths:** Empty strings, filler-only prefixes, and empty post-pivot payloads exit safely without classifier calls.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/pass_k/guards.rs
+**Purpose:** Implement gate0_draft, gate0_recent, stage_seal_choice, stage_seal_method, and question-phrasing guards.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e gate0_draft -e stage_seal_method core cli ui audio` finds no Rust guard stage functions.
+**Failure paths:** Narrow margins, negative lock polarity, or empty utterances fall back to safe non-mutating outcomes.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/pass_k/stages.rs
+**Purpose:** Execute scope gate, post split, Tier 1/2 loopback, capability guard, borderline literal guard, and pivot routing.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e verified_tier1 -e scope_tier1 core cli ui audio` finds no Rust Pass K stage router.
+**Failure paths:** Low-margin classifications trigger single loopback or literal guard probes and never execute unverified mutations.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/pass_k/mod.rs
+**Purpose:** Expose the Pass K voice routing pipeline modules and shared TurnRouteOutcome types.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e TurnRouteOutcome -e route_turn core cli ui audio` finds no Rust Pass K module root.
+**Failure paths:** Unsupported gate names default safely to deterministic surface grammar checks without mutating state.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+
+### glide/src/bin/glide_eval_cli.rs
+**Purpose:** Provide the JSON-lines stdin/stdout CLI runner for choice, noul, Pass K, website verdicts, and benchmarking.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e glide-eval-cli -e glide_eval_cli core cli ui audio` finds no existing GLiDE CLI binary.
+**Failure paths:** Bad CLI flags, malformed JSON lines, or missing model files print errors to stderr and exit non-zero cleanly.
+**Criterion:** AC-007: The glide-eval-cli JSON-lines runner reads requests on stdin, writes JSON verdicts to stdout, and handles empty or bad input safely.
+
+### glide/src/lib.rs
+**Purpose:** Export public leko-glide API modules for prompt rendering, tokenization, scoring, lifecycle management, Pass K, and website verdicts.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e leko_glide -e GlideEngine core cli ui audio` finds no existing GLiDE library crate.
+**Failure paths:** Invalid configuration, missing weights, or scoring errors surface via DecisionError without panicking.
+**Criterion:** AC-002: leko-glide formats choice and noul prompts identically to stock GLiDE-0.4B and computes softmax probabilities and margin.
+
+### glide/src/model_store.rs
+**Purpose:** Resolve local ONNX model directories, verify SHA-256 manifests, stream 1 MiB OS page-cache warming, and measure physical memory footprint.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e validate_model_dir -e process_phys_footprint_bytes glide/src` shows lifecycle.rs exceeds the 350-line cap when combining storage verification and session lifecycle.
+**Failure paths:** Missing directories, empty assets, or SHA-256 mismatches fail closed without overwriting disk files.
+**Criterion:** AC-004: GlideEngine unloads its ort::Session after a configurable idle timeout and triggers a 1 MiB OS page-cache pre-warm.
+**Split justification:** On-disk manifest verification and OS footprint probing are separate from ONNX Runtime session lifecycle management.
+
+### glide/src/pass_k/pivot_route.rs
+**Purpose:** Execute Pass K pivot reversal routing, stage-cancel fast exits, and read-only info routing after pivot payload extraction.
+**Feature:** native-leko-glide-rust
+**Existing code checked:** `rg -n -e route_pivot glide/src/pass_k` shows stages.rs exceeds the 350-line cap when holding both Tier 1/2 verification and pivot reversal routing.
+**Failure paths:** Empty post-pivot payloads and stage cancels exit immediately with zero classifier calls, and weak-moment aborts mark weak_moment_abort true.
+**Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
+**Split justification:** Post-pivot reversal routing is separate from standard scope and Tier 1/2 loopback verification.

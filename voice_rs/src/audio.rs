@@ -198,26 +198,65 @@ pub fn read_wav_pcm(path: &Path) -> Result<(Vec<f32>, u32), String> {
     Err("no data chunk in WAV".to_string())
 }
 
-/// Synthesize via macOS `say` to a short-lived 16 kHz WAV, stream 40 ms RMS `audio_level` events during `afplay`, and delete the temp file.
 #[cfg(target_os = "macos")]
-pub fn speak_macos_say_with_levels<F>(text: &str, stamp: u64, mut on_level: F) -> Result<u64, String>
+fn ptts_python_bin() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("LEKO_PTTS_PYTHON") {
+        let pb = std::path::PathBuf::from(p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let talk_venv = std::path::PathBuf::from(home).join(".t3/scratch/phone-pilot/talk-venv/bin/python");
+    talk_venv.is_file().then_some(talk_venv)
+}
+
+#[cfg(target_os = "macos")]
+fn synthesize_ptts_zoey_wav(text: &str, out_wav: &Path) -> bool {
+    let Some(py) = ptts_python_bin() else {
+        return false;
+    };
+    let script = r#"import sys, wave, numpy as np, ptts
+text, out = sys.argv[1], sys.argv[2]
+tts = ptts.TTS("hf://gradium/phonon-31m-en", lang="en", quant="f32", voice_catalog="hf://gradium/phonon-voices")
+pcm = np.asarray(tts.synth(text, voice="Zoey"), dtype=np.float32).reshape(-1)
+sr = int(getattr(tts, "sample_rate", 24000) or 24000)
+i16 = (np.clip(pcm, -1.0, 1.0) * 32767.0).astype("<i2")
+with wave.open(out, "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(i16.tobytes())
+"#;
+    std::process::Command::new(py)
+        .args(["-c", script, text, &out_wav.to_string_lossy()])
+        .status()
+        .map(|s| s.success() && out_wav.is_file())
+        .unwrap_or(false)
+}
+
+/// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`, or macOS `say` fallback) to a temp WAV,
+/// call `on_ready(duration_ms)`, stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV.
+#[cfg(target_os = "macos")]
+pub fn speak_macos_with_levels<R, F>(text: &str, stamp: u64, mut on_ready: R, mut on_level: F) -> Result<u64, String>
 where
+    R: FnMut(u64),
     F: FnMut(Value),
 {
     let tmp = std::env::temp_dir().join(format!("leko-tts-{}-{}.wav", std::process::id(), stamp));
-    let say_ok = std::process::Command::new("say")
-        .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !say_ok || !tmp.is_file() {
+    let ok = synthesize_ptts_zoey_wav(text, &tmp)
+        || std::process::Command::new("say")
+            .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
+            .status()
+            .map(|s| s.success() && tmp.is_file())
+            .unwrap_or(false);
+    if !ok {
         let _ = std::fs::remove_file(&tmp);
+        on_ready(0);
         let _ = std::process::Command::new("say").arg(text).status();
         return Ok(0);
     }
     let (pcm, sr) = read_wav_pcm(&tmp).unwrap_or_default();
-    let levels = crate::ui_bridge::sample_pcm_rms_levels(&pcm, sr.max(16_000), 0.25);
+    let levels = crate::ui_bridge::sample_pcm_rms_levels(&pcm, sr.max(16_000), 0.15);
     let duration_ms = ((pcm.len() as u64) * 1000) / (sr.max(16_000) as u64);
+    on_ready(duration_ms);
     let mut child = std::process::Command::new("afplay")
         .arg(&tmp)
         .spawn()

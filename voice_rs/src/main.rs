@@ -1,6 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode};
+use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,6 +15,8 @@ use leko_voice::ui_bridge::{
 };
 use leko_voice::workers::{GlideWorker, NativeOsTts, SherpaOnnxSttWorker, SttBackend, TtsBackend};
 use serde_json::Value;
+
+type PillSink = Arc<Mutex<Option<ChildStdin>>>;
 
 fn parse_args(args: &[String]) -> Result<bool, String> {
     let mut ui = false;
@@ -31,13 +35,16 @@ fn app_support_dir() -> PathBuf {
     PathBuf::from(home).join("Library/Application Support/Leko")
 }
 
-fn emit_event(events_path: &Path, event: &Value) {
-    if let Some(parent) = events_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let tmp = events_path.with_extension("tmp");
-    if fs::write(&tmp, event.to_string()).is_ok() {
-        let _ = fs::rename(&tmp, events_path);
+fn emit_event(sink: &PillSink, event: &Value) {
+    let Ok(mut guard) = sink.lock() else {
+        return;
+    };
+    let Some(stdin) = guard.as_mut() else {
+        return;
+    };
+    let line = format!("{}\n", event);
+    if stdin.write_all(line.as_bytes()).is_err() || stdin.flush().is_err() {
+        *guard = None;
     }
 }
 
@@ -48,34 +55,18 @@ fn consume_action(actions_path: &Path) -> Option<String> {
     parsed.get("action").and_then(|v| v.as_str()).map(|s| s.to_string())
 }
 
-fn ensure_pill_running() -> Option<Child> {
-    let already = Command::new("pgrep")
-        .args(["-x", "leko-pill"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    if already {
-        return None;
-    }
+fn spawn_pill_with_stdin() -> Option<(Child, ChildStdin)> {
+    let _ = Command::new("pkill").args(["-x", "leko-pill"]).status();
+    thread::sleep(Duration::from_millis(80));
     let bin = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("leko-pill")))?;
-    if bin.is_file() {
-        Command::new(bin).spawn().ok()
-    } else {
-        None
+    if !bin.is_file() {
+        return None;
     }
-}
-
-fn speak_and_idle(tts: &NativeOsTts, events_path: &Path, text: &str) {
-    if text.trim().is_empty() {
-        emit_event(events_path, &event_state("idle", None));
-        return;
-    }
-    emit_event(events_path, &event_reply_card(text));
-    emit_event(events_path, &event_speaking(text, None));
-    let _ = tts.speak_with_levels(text, |lvl| emit_event(events_path, &lvl));
-    emit_event(events_path, &event_state("idle", None));
+    let mut child = Command::new(bin).stdin(Stdio::piped()).spawn().ok()?;
+    let stdin = child.stdin.take()?;
+    Some((child, stdin))
 }
 
 struct NoopTts;
@@ -89,7 +80,7 @@ impl TtsBackend for NoopTts {
     fn unload(&self) {}
 }
 
-fn default_glide_worker() -> std::sync::Arc<GlideWorker> {
+fn default_glide_worker() -> Arc<GlideWorker> {
     let bin = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("glide-eval-cli")))
@@ -99,13 +90,33 @@ fn default_glide_worker() -> std::sync::Arc<GlideWorker> {
     GlideWorker::new(bin, ep, None, Duration::from_secs(30))
 }
 
+fn speak_and_idle(tts: &NativeOsTts, sink: &PillSink, text: &str) {
+    if text.trim().is_empty() {
+        emit_event(sink, &event_state("idle", None));
+        return;
+    }
+    let _ = tts.speak_with_ready_and_levels(
+        text,
+        |duration_ms| {
+            emit_event(sink, &event_reply_card(text));
+            emit_event(sink, &event_speaking(text, (duration_ms > 0).then_some(duration_ms)));
+        },
+        |lvl| emit_event(sink, &lvl),
+    );
+    emit_event(sink, &event_state("idle", None));
+}
+
 fn run_ui_loop() {
     let support = app_support_dir();
     let actions_path = support.join("pill-actions.json");
-    let events_path = support.join("pill-events.json");
     let handoff_path = default_handoff_path();
 
-    let mut _pill_child = ensure_pill_running();
+    let (mut pill_child, pill_stdin) = match spawn_pill_with_stdin() {
+        Some((c, s)) => (Some(c), Some(s)),
+        None => (None, None),
+    };
+    let sink: PillSink = Arc::new(Mutex::new(pill_stdin));
+
     let stt = SherpaOnnxSttWorker::default();
     let tts = NativeOsTts::default();
     let noop_tts = NoopTts;
@@ -116,6 +127,17 @@ fn run_ui_loop() {
     let mut last_handoff_poll = Instant::now();
 
     loop {
+        if let Some(ref mut child) = pill_child {
+            if child.try_wait().ok().flatten().is_some() {
+                if let Some((c, s)) = spawn_pill_with_stdin() {
+                    *child = c;
+                    if let Ok(mut g) = sink.lock() {
+                        *g = Some(s);
+                    }
+                }
+            }
+        }
+
         if let Some(action) = consume_action(&actions_path) {
             match action.as_str() {
                 "ptt_start" => {
@@ -123,14 +145,14 @@ fn run_ui_loop() {
                         let _ = prev.stop();
                     }
                     glide.prespawn_on_ptt_start();
-                    emit_event(&events_path, &event_state("listening", None));
-                    let ep = events_path.clone();
-                    match MicCapture::start(move |lvl| emit_event(&ep, &lvl)) {
+                    emit_event(&sink, &event_state("listening", None));
+                    let sink_c = Arc::clone(&sink);
+                    match MicCapture::start(move |lvl| emit_event(&sink_c, &lvl)) {
                         Ok(cap) => mic = Some(cap),
                         Err(e) => {
-                            emit_event(&events_path, &event_state("error", Some(&e)));
+                            emit_event(&sink, &event_state("error", Some(&e)));
                             thread::sleep(Duration::from_millis(600));
-                            emit_event(&events_path, &event_state("idle", None));
+                            emit_event(&sink, &event_state("idle", None));
                         }
                     }
                 }
@@ -139,37 +161,40 @@ fn run_ui_loop() {
                         let _ = cap.stop();
                     }
                     glide.stop();
-                    emit_event(&events_path, &event_state("idle", None));
+                    emit_event(&sink, &event_state("idle", None));
                 }
                 "ptt_end" => {
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
-                    emit_event(&events_path, &event_thinking(None));
+                    emit_event(&sink, &event_thinking(None));
                     if pcm.is_empty() {
                         glide.stop();
-                        emit_event(&events_path, &event_state("idle", None));
+                        emit_event(&sink, &event_state("idle", None));
                         continue;
                     }
                     let initial = match stt.transcribe_primary(&pcm) {
                         Ok(t) => t,
                         Err(e) => {
-                            emit_event(&events_path, &event_state("error", Some(&e)));
+                            emit_event(&sink, &event_state("error", Some(&e)));
                             thread::sleep(Duration::from_millis(800));
-                            emit_event(&events_path, &event_state("idle", None));
+                            emit_event(&sink, &event_state("idle", None));
                             glide.stop();
                             stt.unload();
                             continue;
                         }
                     };
+                    if !initial.trim().is_empty() {
+                        emit_event(&sink, &event_thinking(Some(&initial)));
+                    }
                     match handle_voice_turn(&*glide, &stt, &noop_tts, &mut ctx, &pcm, &initial) {
                         Ok(res) => {
                             let reply = res.speech.as_deref().unwrap_or("");
-                            speak_and_idle(&tts, &events_path, reply);
+                            speak_and_idle(&tts, &sink, reply);
                         }
                         Err(e) => {
                             let msg = format!("{e:?}");
-                            emit_event(&events_path, &event_state("error", Some(&msg)));
+                            emit_event(&sink, &event_state("error", Some(&msg)));
                             thread::sleep(Duration::from_millis(800));
-                            emit_event(&events_path, &event_state("idle", None));
+                            emit_event(&sink, &event_state("idle", None));
                         }
                     }
                     glide.stop();
@@ -189,7 +214,7 @@ fn run_ui_loop() {
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
                 if !text.is_empty() {
-                    speak_and_idle(&tts, &events_path, text);
+                    speak_and_idle(&tts, &sink, text);
                 }
             }
         }

@@ -45,36 +45,13 @@ impl MicCapture {
         let cb_c = Arc::clone(&cb);
         let err_fn = |err| eprintln!("cpal input error: {err}");
 
-        let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => device.build_input_stream(
-                &config.into(),
-                move |data: &[f32], _| {
-                    push_mono_16k(data, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c);
-                },
-                err_fn,
-                None,
-            ),
-            cpal::SampleFormat::I16 => device.build_input_stream(
-                &config.into(),
-                move |data: &[i16], _| {
-                    let f: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
-                    push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c);
-                },
-                err_fn,
-                None,
-            ),
-            cpal::SampleFormat::U16 => device.build_input_stream(
-                &config.into(),
-                move |data: &[u16], _| {
-                    let f: Vec<f32> = data.iter().map(|&s| (s as f32 - 32768.0) / 32768.0).collect();
-                    push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c);
-                },
-                err_fn,
-                None,
-            ),
-            other => return Err(format!("unsupported sample format: {other:?}")),
-        }
-        .map_err(|e| format!("build_input_stream failed: {e}"))?;
+    let stream = match config.sample_format() {
+        cpal::SampleFormat::F32 => device.build_input_stream(&config.into(), move |d: &[f32], _| push_mono_16k(d, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c), err_fn, None),
+        cpal::SampleFormat::I16 => device.build_input_stream(&config.into(), move |d: &[i16], _| { let f: Vec<f32> = d.iter().map(|&s| s as f32 / 32768.0).collect(); push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
+        cpal::SampleFormat::U16 => device.build_input_stream(&config.into(), move |d: &[u16], _| { let f: Vec<f32> = d.iter().map(|&s| (s as f32 - 32768.0) / 32768.0).collect(); push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
+        other => return Err(format!("unsupported sample format: {other:?}")),
+    }
+    .map_err(|e| format!("build_input_stream failed: {e}"))?;
 
         stream
             .play()

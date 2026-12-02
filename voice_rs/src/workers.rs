@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,10 +64,14 @@ impl Default for NativeOsTts {
     }
 }
 
-impl TtsBackend for NativeOsTts {
-    fn speak(&self, text: &str) -> Result<(), String> {
+impl NativeOsTts {
+    /// Synthesize to a short-lived 16 kHz WAV, stream 40 ms RMS `audio_level` events during playback, and delete the temp file.
+    pub fn speak_with_levels<F>(&self, text: &str, on_level: F) -> Result<u64, String>
+    where
+        F: FnMut(serde_json::Value),
+    {
         if text.trim().is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         if let Some(ref bin) = self.custom_cmd {
             let status = Command::new(bin)
@@ -77,13 +81,23 @@ impl TtsBackend for NativeOsTts {
             if !status.success() {
                 return Err("tts worker exited non-zero".to_string());
             }
-            return Ok(());
+            return Ok(0);
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = Command::new("say").arg(text).status();
+            crate::audio::speak_macos_say_with_levels(text, now_ms(), on_level)
         }
-        Ok(())
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = &mut on_level;
+            Ok(0)
+        }
+    }
+}
+
+impl TtsBackend for NativeOsTts {
+    fn speak(&self, text: &str) -> Result<(), String> {
+        self.speak_with_levels(text, |_| ()).map(|_| ())
     }
 
     fn is_loaded(&self) -> bool {
@@ -104,21 +118,30 @@ impl Default for SherpaOnnxSttWorker {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
         let base = PathBuf::from(home).join("Library/Application Support/Leko/models");
+        let kroko_model_dir = std::env::var_os("LEKO_KROKO_MODEL_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| base.join("kroko-asr-xl-en-offline"));
+        let parakeet_model_dir = std::env::var_os("LEKO_PARAKEET_MODEL_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| base.join("parakeet-tdt-0.6b-v2-int8"));
         Self {
-            kroko_model_dir: base.join("kroko-asr-xl-en-offline"),
-            parakeet_model_dir: base.join("parakeet-tdt-0.6b-v2-int8"),
+            kroko_model_dir,
+            parakeet_model_dir,
             warm_count: AtomicU64::new(0),
         }
     }
 }
 
 impl SttBackend for SherpaOnnxSttWorker {
-    fn transcribe_primary(&self, _audio_16k: &[f32]) -> Result<String, String> {
-        Ok(String::new())
+    fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String> {
+        crate::audio::run_sherpa_offline(&self.kroko_model_dir, audio_16k, now_ms())
     }
 
-    fn transcribe_parakeet_retry(&self, _audio_16k: &[f32]) -> Result<String, String> {
-        Ok(String::new())
+    fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String> {
+        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") {
+            return Ok(String::new());
+        }
+        crate::audio::run_sherpa_offline(&self.parakeet_model_dir, audio_16k, now_ms())
     }
 
     fn is_loaded(&self) -> bool {

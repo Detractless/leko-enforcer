@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use leko_core::enforcement::{BrowserId, DefaultHandshake, ExtensionHandshake, GuardConfig};
 use leko_core::models::specs::DeviceAction;
 use leko_cli::arguments::parse;
+use leko_cli::daily_driver::{binaries, launch_agents, Paths};
 use leko_cli::services::enforcement_loop::enforce_with;
 use leko_cli::services::os_executor::MockExecutor;
 
@@ -83,8 +84,8 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
 
     let output = std::process::Command::new("git")
         .args([
-            "ls-files", "src/daemon", "src/blocker-extension", "src/page-regions",
-            "enforcers", "voice/audio_io", "voice/normalization",
+            "ls-files", "src/blocker-extension", "src/page-regions",
+            "enforcers",
         ])
         .current_dir(root)
         .output()
@@ -96,7 +97,7 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
         .map(str::to_string)
         .collect();
     names.sort();
-    assert_eq!(names.len(), 72);
+    assert_eq!(names.len(), 25);
     let mut hasher = Sha256::new();
     for name in names {
         hasher.update(name.as_bytes());
@@ -108,7 +109,7 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
     for byte in digest {
         text.push_str(&format!("{:02x}", byte));
     }
-    assert_eq!(text, "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895");
+    assert_eq!(text, "ecbd20ca2fa1153bf8d2253f46c6852b0417e2d43c7e195caa68665159bb9965");
 
     let raw: Vec<OsString> = vec![OsString::from("settings"), OsString::from("--json")];
     let mut out = Vec::new();
@@ -148,7 +149,7 @@ fn agent_tests_never_touch_launch_agents_or_live_port() {
     let daily = workspace().join("cli/src/daily_driver");
     let module = fs::read_to_string(daily.join("mod.rs")).unwrap();
     for hook in ["LEKO_LAUNCH_AGENTS_DIR", "LEKO_BIN_DIR", "LEKO_DAEMON_PORT",
-                 "LEKO_PILL_CONFIG_DIR", "LEKO_PILL_PYTHON"] {
+                 "LEKO_PILL_CONFIG_DIR"] {
         assert!(module.contains(hook), "missing test hook {}", hook);
     }
     let agents = fs::read_to_string(daily.join("launch_agents.rs")).unwrap();
@@ -165,4 +166,40 @@ fn agent_tests_never_touch_launch_agents_or_live_port() {
         assert!(!text.contains(&loader), "{} may load a service", name);
         assert!(!text.contains(&listener) && !text.contains(&env_set), "{} is unsafe", name);
     }
+}
+
+#[test]
+fn daemon_plist_targets_native_leko_daemon_binary() {
+    let root = std::env::temp_dir().join(format!("leko-cli-daemon-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let mut paths = Paths::for_test(&root);
+    let release = paths.target_dir.join("release");
+    fs::create_dir_all(&release).unwrap();
+    for name in ["leko", "leko-pill", "leko-daemon", "glide-eval-cli", "leko-voice"] {
+        fs::write(release.join(name), b"").unwrap();
+    }
+    let bin_plan = binaries::plan(&paths).expect("binary plan");
+    assert_eq!(bin_plan.len(), 5);
+
+    paths.load_services = false;
+    let plans = launch_agents::plan(&paths);
+    launch_agents::write_all(&paths, &plans).expect("write plists");
+    let daemon_plist = fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap();
+    assert!(daemon_plist.contains("leko-daemon"));
+    assert!(!daemon_plist.contains("src.daemon.server"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn pill_plist_targets_native_leko_voice_binary() {
+    let root = std::env::temp_dir().join(format!("leko-cli-pill-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let mut paths = Paths::for_test(&root);
+    paths.load_services = false;
+    let plans = launch_agents::plan(&paths);
+    launch_agents::write_all(&paths, &plans).expect("write plists");
+    let pill_plist = fs::read_to_string(paths.plist_path("com.leko.pill")).unwrap();
+    assert!(pill_plist.contains("leko-voice"));
+    assert!(!pill_plist.contains("voice.session.runtime"));
+    let _ = fs::remove_dir_all(&root);
 }

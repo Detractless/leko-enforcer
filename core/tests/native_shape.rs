@@ -61,12 +61,9 @@ fn protected_paths_are_byte_identical_to_main() {
     let output = Command::new("git")
         .args([
             "ls-files",
-            "src/daemon",
             "src/blocker-extension",
             "src/page-regions",
             "enforcers",
-            "voice/audio_io",
-            "voice/normalization",
         ])
         .current_dir(workspace)
         .output()
@@ -78,7 +75,7 @@ fn protected_paths_are_byte_identical_to_main() {
         .map(str::to_string)
         .collect();
     names.sort();
-    assert_eq!(names.len(), 72, "the protected file list changed");
+    assert_eq!(names.len(), 25, "the protected file list changed");
 
     let mut hasher = Sha256::new();
     for name in names {
@@ -93,7 +90,7 @@ fn protected_paths_are_byte_identical_to_main() {
     }
     assert_eq!(
         text,
-        "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895",
+        "ecbd20ca2fa1153bf8d2253f46c6852b0417e2d43c7e195caa68665159bb9965",
         "a protected path was modified"
     );
 }

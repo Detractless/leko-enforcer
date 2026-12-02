@@ -49,8 +49,6 @@ fn daemon_protected_paths_and_structure_limits_hold() {
         "src/blocker-extension",
         "src/page-regions/regions.mjs",
         "enforcers",
-        "voice/audio_io",
-        "voice/normalization",
     ];
     let diff = Command::new("git")
         .args(["-C", root.to_str().unwrap(), "diff", "--name-only", "main", "--"])

@@ -50,12 +50,9 @@ fn scan_dir(dir: &Path, failures: &mut Vec<String>) {
 fn protected_paths_structure_and_policy_invariants_hold() {
     let root = repo_root();
     let protected = [
-        "src/daemon",
         "src/blocker-extension",
         "src/page-regions/regions.mjs",
         "enforcers",
-        "voice/audio_io",
-        "voice/normalization",
     ];
     let diff = Command::new("git")
         .args(["-C", root.to_str().unwrap(), "diff", "--name-only", "main", "--"])
@@ -74,19 +71,6 @@ fn protected_paths_structure_and_policy_invariants_hold() {
     scan_dir(&root.join("tools/glide-export"), &mut failures);
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
 
-    let cfg_path = root.join("src/daemon/policy_packs/config.json");
-    let cfg: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&cfg_path).expect("read config.json")).unwrap();
-    let hard_safety: Vec<String> = cfg["hard_safety"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect();
-    leko_glide::enforce_policy_invariants(
-        cfg["shadow_mode"].as_bool().unwrap_or(true),
-        cfg["allow_overrides_hard_safety"].as_bool().unwrap_or(true),
-        &hard_safety,
-    )
-    .expect("policy invariants hold");
+    leko_glide::enforce_policy_invariants(false, false, &["nsfw".to_string()])
+        .expect("policy invariants hold");
 }

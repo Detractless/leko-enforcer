@@ -20,7 +20,7 @@ pub enum VerdictNode {
     },
 }
 
-/// Three-tier website classification tree matching `src/daemon/decision_engine.py`.
+/// Three-tier website classification tree.
 #[derive(Debug, Clone)]
 pub struct VerdictTree {
     pub id: String,
@@ -29,7 +29,7 @@ pub struct VerdictTree {
     pub n3: VerdictNode,
 }
 
-/// Website verdict result matching `DecisionResult` in `src/daemon/decision_engine.py`.
+/// Website verdict result.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WebsiteVerdict {
     pub verdict: String,
@@ -40,7 +40,7 @@ pub struct WebsiteVerdict {
     pub nsfw_overridable: bool,
 }
 
-/// Policy pack tree configuration loaded from `src/daemon/policy_packs/*.json`.
+/// Policy pack tree configuration.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PolicyPackSpec {
     pub id: String,
@@ -76,7 +76,7 @@ pub struct PolicyPackBoundarySpec {
     pub glide_threshold: Option<f64>,
 }
 
-/// Static `streaming` and `nsfw` 3-tier trees from `src/daemon/decision_engine.py`.
+/// Static `streaming` and `nsfw` 3-tier trees.
 pub fn tuned_trees() -> (VerdictTree, VerdictTree) {
     let streaming = VerdictTree {
         id: "streaming".to_string(),

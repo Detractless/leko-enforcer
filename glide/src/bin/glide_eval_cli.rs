@@ -1,0 +1,172 @@
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use leko_glide::{
+    evaluate_website, route_turn, ChoiceRequest, DecisionError, ExecutionProvider, GlideConfig,
+    GlideEngine, NoulRequest, Scorer,
+};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum CliRequest {
+    Choice {
+        state: String,
+        instructions: String,
+        options: Vec<(String, String)>,
+    },
+    Noul {
+        state: String,
+        instructions: String,
+        true_label: Option<String>,
+        false_label: Option<String>,
+    },
+    PassK {
+        text: String,
+        #[serde(default = "default_gate")]
+        gate: String,
+        #[serde(default)]
+        question: String,
+    },
+    Website {
+        text: String,
+    },
+}
+
+fn default_gate() -> String {
+    "tier1_outcome".to_string()
+}
+
+fn parse_args(args: &[String]) -> Result<GlideConfig, String> {
+    let mut cfg = GlideConfig {
+        idle_timeout: None,
+        ..GlideConfig::default()
+    };
+    if let Ok(ep_env) = std::env::var("LEKO_GLIDE_EP") {
+        cfg.execution_provider = ExecutionProvider::parse(&ep_env).map_err(|e| e.to_string())?;
+    }
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => return Err("usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|coreml] [--no-sha]".to_string()),
+            "--model-dir" => {
+                i += 1;
+                let val = args.get(i).ok_or("missing value for --model-dir")?;
+                cfg.model_dir = Some(PathBuf::from(val));
+            }
+            "--variant" => {
+                i += 1;
+                let val = args.get(i).ok_or("missing value for --variant")?;
+                let v = leko_glide::ModelVariant::parse(val).map_err(|e| e.to_string())?;
+                cfg.model_filename = Some(v.filename().to_string());
+            }
+            "--ep" => {
+                i += 1;
+                let val = args.get(i).ok_or("missing value for --ep")?;
+                cfg.execution_provider = ExecutionProvider::parse(val).map_err(|e| e.to_string())?;
+            }
+            "--no-sha" => cfg.verify_sha256 = false,
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        i += 1;
+    }
+    Ok(cfg)
+}
+
+fn handle_line(engine: &GlideEngine, line: &str) -> Result<String, DecisionError> {
+    let req: CliRequest = serde_json::from_str(line)
+        .map_err(|e| DecisionError::InvalidInput(format!("invalid json request: {e}")))?;
+    match req {
+        CliRequest::Choice {
+            state,
+            instructions,
+            options,
+        } => {
+            let res = engine.score_choice(&ChoiceRequest {
+                state,
+                instructions,
+                options,
+            })?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::Noul {
+            state,
+            instructions,
+            true_label,
+            false_label,
+        } => {
+            let res = engine.score_noul(&NoulRequest {
+                state,
+                instructions,
+                true_label,
+                false_label,
+            })?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::PassK {
+            text,
+            gate,
+            question,
+        } => {
+            let res = route_turn(engine, &text, &gate, &question)?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::Website { text } => {
+            let res = evaluate_website(engine, &text)?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cfg = match parse_args(&args) {
+        Ok(c) => c,
+        Err(msg) => {
+            let mut err = io::stderr().lock();
+            let _ = writeln!(err, "{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    let stdin = io::stdin();
+    let lines: Vec<String> = stdin
+        .lock()
+        .lines()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+
+    let engine = match GlideEngine::open(cfg) {
+        Ok(e) => e,
+        Err(e) => {
+            let mut err = io::stderr().lock();
+            let _ = writeln!(err, "error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    if lines.is_empty() {
+        let mut out = io::stdout().lock();
+        let _ = writeln!(out, "{{\"processed\":0}}");
+        return ExitCode::SUCCESS;
+    }
+
+    let mut out = io::stdout().lock();
+    for line in lines {
+        match handle_line(&engine, &line) {
+            Ok(json) => {
+                if writeln!(out, "{json}").is_err() {
+                    return ExitCode::from(1);
+                }
+            }
+            Err(e) => {
+                let mut err = io::stderr().lock();
+                let _ = writeln!(err, "error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    ExitCode::SUCCESS
+}

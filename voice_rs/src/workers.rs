@@ -257,6 +257,17 @@ impl GlideWorker {
             self.trigger_warm();
         }
     }
+
+    /// Unload the child worker if it has been idle longer than `self.idle_timeout`.
+    pub fn maybe_unload_if_idle(&self) {
+        if !self.is_running() || self.idle_timeout.is_zero() {
+            return;
+        }
+        let last = self.last_used_ms.load(Ordering::Acquire);
+        if last > 0 && now_ms().saturating_sub(last) >= self.idle_timeout.as_millis() as u64 {
+            self.stop();
+        }
+    }
 }
 
 impl GlideWorker {

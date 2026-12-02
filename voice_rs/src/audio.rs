@@ -121,6 +121,16 @@ fn push_mono_16k<F>(
     }
 }
 
+/// Normalize quiet 16 kHz speech toward target RMS (~0.08) with gain cap 8.0 and peak clamp.
+pub fn normalize_quiet_speech(pcm: &mut [f32]) {
+    if pcm.is_empty() { return; }
+    let rms = (pcm.iter().map(|&s| s * s).sum::<f32>() / pcm.len() as f32).sqrt();
+    if rms > 0.001 && rms < 0.06 {
+        let gain = (0.08 / rms).min(8.0);
+        for s in pcm.iter_mut() { *s = (*s * gain).clamp(-0.98, 0.98); }
+    }
+}
+
 /// Write 16 kHz mono f32 PCM as a 16-bit signed LE WAV file.
 pub fn write_wav_16k_mono(path: &Path, pcm: &[f32]) -> Result<(), String> {
     let data_bytes = (pcm.len() * 2) as u32;
@@ -189,26 +199,19 @@ fn ptts_python_bin() -> Option<std::path::PathBuf> {
     talk_venv.is_file().then_some(talk_venv)
 }
 
-fn run_with_timeout(
-    mut cmd: std::process::Command,
-    timeout_ms: u64,
-    label: &str,
-    cancel: Option<&AtomicBool>,
-) -> Result<std::process::Output, String> {
+fn run_with_timeout(mut cmd: std::process::Command, timeout_ms: u64, label: &str, cancel: Option<&AtomicBool>) -> Result<std::process::Output, String> {
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("{label} spawn failed: {e}"))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
     loop {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = child.kill(); let _ = child.wait();
             return Err(format!("{label} cancelled"));
         }
         match child.try_wait() {
             Ok(Some(_)) => return child.wait_with_output().map_err(|e| format!("{label} output failed: {e}")),
             Ok(None) if std::time::Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.kill(); let _ = child.wait();
                 return Err(format!("{label} timeout ({timeout_ms}ms)"));
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
@@ -241,17 +244,8 @@ with wave.open(out, "wb") as w:
 /// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`, or macOS `say` fallback) to a temp WAV,
 /// call `on_ready(duration_ms)`, stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV.
 #[cfg(target_os = "macos")]
-pub fn speak_macos_with_levels<R, F>(
-    text: &str,
-    stamp: u64,
-    cancel: Option<&AtomicBool>,
-    mut on_ready: R,
-    mut on_level: F,
-) -> Result<u64, String>
-where
-    R: FnMut(u64),
-    F: FnMut(Value),
-{
+pub fn speak_macos_with_levels<R, F>(text: &str, stamp: u64, cancel: Option<&AtomicBool>, mut on_ready: R, mut on_level: F) -> Result<u64, String>
+where R: FnMut(u64), F: FnMut(Value) {
     let tmp = std::env::temp_dir().join(format!("leko-tts-{}-{}.wav", std::process::id(), stamp));
     let ok = synthesize_ptts_zoey_wav(text, &tmp, cancel)
         || (!cancel.is_some_and(|c| c.load(Ordering::Relaxed))

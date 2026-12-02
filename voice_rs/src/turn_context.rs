@@ -155,3 +155,183 @@ pub fn append_decision_log(path: &Path, entry: &Value) -> Result<(), String> {
     writeln!(file, "{line}").map_err(|e| e.to_string())?;
     file.flush().map_err(|e| e.to_string())
 }
+
+fn extract_domain(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    for tok in lower.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| !c.is_alphanumeric() && c != '.' && c != '-');
+        if clean.contains('.') && !clean.ends_with('.') && clean.len() > 3 {
+            return Some(clean.to_string());
+        }
+    }
+    for (kw, dom) in [
+        ("reddit", "reddit.com"),
+        ("youtube", "youtube.com"),
+        ("twitter", "x.com"),
+        ("instagram", "instagram.com"),
+        ("tiktok", "tiktok.com"),
+        ("hacker news", "news.ycombinator.com"),
+    ] {
+        if lower.contains(kw) {
+            return Some(dom.to_string());
+        }
+    }
+    None
+}
+
+fn update_pill_config(path: &Path, lower: &str) -> Option<String> {
+    if path.as_os_str().is_empty() {
+        return None;
+    }
+    let mut cfg: Value = fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(|v: &Value| v.is_object())
+        .unwrap_or_else(|| json!({"theme":"dark","anchor":"bottom-center","quiet_timer":false,"threshold_minutes":10}));
+    let mut msg = None;
+    if lower.contains("light mode") || lower.contains("light theme") || lower.contains("light pill") {
+        cfg["theme"] = json!("light");
+        msg = Some("Switched the pill to light theme.".to_string());
+    } else if lower.contains("dark mode") || lower.contains("dark theme") || lower.contains("dark pill") {
+        cfg["theme"] = json!("dark");
+        msg = Some("Switched the pill to dark theme.".to_string());
+    } else if lower.contains("quiet timer") {
+        let on = !lower.contains("off") && !lower.contains("disable");
+        cfg["quiet_timer"] = json!(on);
+        msg = Some(format!("Quiet timer is now {}.", if on { "on" } else { "off" }));
+    } else {
+        for (phrase, corner) in [
+            ("top left", "top-left"), ("top right", "top-right"), ("top center", "top-center"),
+            ("bottom left", "bottom-left"), ("bottom right", "bottom-right"), ("bottom center", "bottom-center"),
+        ] {
+            if lower.contains(phrase) {
+                cfg["anchor"] = json!(corner);
+                msg = Some(format!("Moved the pill anchor to {corner}."));
+                break;
+            }
+        }
+    }
+    if msg.is_some() {
+        if let Some(p) = path.parent() { let _ = fs::create_dir_all(p); }
+        let tmp = path.with_extension("tmp");
+        if fs::write(&tmp, cfg.to_string()).is_ok() {
+            let _ = fs::rename(&tmp, path);
+        }
+    }
+    msg
+}
+
+/// Execute real `leko-core` `rules.json`, `pass_state`, `usage_state`, or `pill-config.json` commands.
+pub fn execute_core_command(
+    predicted: &str,
+    normalized: &str,
+    rules_path: &Path,
+    pill_config_path: &Path,
+) -> Option<String> {
+    if rules_path.as_os_str().is_empty() && pill_config_path.as_os_str().is_empty() {
+        return None;
+    }
+    let lower = normalized.to_lowercase();
+    if predicted == "change_state" {
+        if let Some(reply) = update_pill_config(pill_config_path, &lower) {
+            return Some(reply);
+        }
+        if rules_path.as_os_str().is_empty() {
+            return None;
+        }
+        let mut store = leko_core::store::atomic::load(rules_path)
+            .unwrap_or_else(|_| leko_core::store::native_json::NativeStore { version: 1, rules: Vec::new() });
+        let dom = extract_domain(&lower);
+        if lower.contains("delete") || lower.contains("remove") {
+            let before = store.rules.len();
+            store.rules.retain(|r| {
+                let sealed = !matches!(r.seal, leko_core::models::Seal::NoSeal);
+                if sealed { return true; }
+                if let Some(ref d) = dom {
+                    !r.name.to_lowercase().contains(d)
+                        && !format!("{:?}", r.target).to_lowercase().contains(d)
+                } else {
+                    false
+                }
+            });
+            if store.rules.len() < before {
+                let _ = leko_core::store::atomic::save(rules_path, &store);
+                return Some("Removed that rule.".to_string());
+            }
+            return Some("No matching unsealed rule was found to delete.".to_string());
+        }
+        if lower.contains("seal") || lower.contains("lock") {
+            if let Some(rule) = store.rules.iter_mut().find(|r| {
+                dom.as_ref().is_none_or(|d| r.name.to_lowercase().contains(d) || format!("{:?}", r.target).to_lowercase().contains(d))
+            }) {
+                rule.seal = leko_core::models::Seal::CountdownSeal { wait_seconds: 300, unseal_requested_at: None };
+                let name = rule.name.clone();
+                let _ = leko_core::store::atomic::save(rules_path, &store);
+                return Some(format!("Sealed {name} with a 5-minute countdown."));
+            }
+        }
+        if lower.contains("pass") || lower.contains("unblock") {
+            let pass_path = leko_core::services::pass_state::state_path(rules_path);
+            let mut ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
+            let rule_id = store.rules.first().map(|r| r.id.as_str()).unwrap_or("default");
+            ps.passes.insert(
+                rule_id.to_string(),
+                leko_core::services::pass_state::StoredPass {
+                    rule_id: rule_id.to_string(),
+                    requirement: "voice".to_string(),
+                    earned_at: "2026-12-02T00:00:00Z".to_string(),
+                    window_key: "daily".to_string(),
+                    used_in_window: 1,
+                },
+            );
+            let _ = leko_core::services::pass_state::save(&pass_path, &ps);
+            return Some("Granted a pass.".to_string());
+        }
+        if lower.contains("disable") || lower.contains("enable") || lower.contains("edit") {
+            let enable = lower.contains("enable");
+            if let Some(rule) = store.rules.iter_mut().find(|r| {
+                dom.as_ref().is_none_or(|d| r.name.to_lowercase().contains(d) || format!("{:?}", r.target).to_lowercase().contains(d))
+            }) {
+                rule.enabled = enable;
+                let name = rule.name.clone();
+                let _ = leko_core::store::atomic::save(rules_path, &store);
+                return Some(format!("{name} is now {}.", if enable { "enabled" } else { "disabled" }));
+            }
+        }
+        let site = dom.unwrap_or_else(|| "distracting.example".to_string());
+        let id = format!("rule-{}", store.rules.len() + 1);
+        let rule = leko_core::models::TechnologyManagementRule {
+            id,
+            name: format!("Block {site}"),
+            enabled: true,
+            target: leko_core::models::Target::SpecificWebsites { sites: vec![site.clone()] },
+            schedule: leko_core::models::Schedule::default(),
+            penalty: Some(leko_core::models::Penalty::ForceClosePenalty),
+            pass: leko_core::models::Pass::NoPass,
+            seal: leko_core::models::Seal::NoSeal,
+            created_at: "2026-12-02T00:00:00Z".to_string(),
+            updated_at: "2026-12-02T00:00:00Z".to_string(),
+        };
+        if rule.validate().is_ok() {
+            store.rules.push(rule);
+            let _ = leko_core::store::atomic::save(rules_path, &store);
+            return Some(format!("Created a rule blocking {site}."));
+        }
+        return None;
+    }
+    if predicted == "inspect_state" && !rules_path.as_os_str().is_empty() {
+        let store = leko_core::store::atomic::load(rules_path)
+            .unwrap_or_else(|_| leko_core::store::native_json::NativeStore { version: 1, rules: Vec::new() });
+        let pass_path = leko_core::services::pass_state::state_path(rules_path);
+        let ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
+        let active: Vec<&str> = store.rules.iter().filter(|r| r.enabled).map(|r| r.name.as_str()).collect();
+        if lower.contains("pass") {
+            return Some(format!("You have {} recorded passes.", ps.passes.len()));
+        }
+        if active.is_empty() {
+            return Some("You have no active rules right now.".to_string());
+        }
+        return Some(format!("You have {} active rules: {}.", active.len(), active.join(", ")));
+    }
+    None
+}

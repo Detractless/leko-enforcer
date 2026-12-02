@@ -11,7 +11,7 @@ pub struct BinaryPlan {
     pub target: PathBuf,
 }
 
-const NAMES: [&str; 4] = ["leko", "leko-pill", "leko-daemon", "glide-eval-cli"];
+const NAMES: [&str; 5] = ["leko", "leko-pill", "leko-daemon", "glide-eval-cli", "leko-voice"];
 
 fn release_sources(paths: &Paths) -> Option<PathBuf> {
     let release = paths.target_dir.join("release");

@@ -1,0 +1,24 @@
+[package]
+name = "leko-voice"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Native Rust voice assistant host for Leko with exits-when-idle GLiDE, STT, and TTS workers."
+
+[lib]
+name = "leko_voice"
+path = "src/lib.rs"
+
+[[bin]]
+name = "leko-voice"
+path = "src/main.rs"
+
+[dependencies]
+leko-core = { path = "../core" }
+leko-glide = { path = "../glide" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -189,11 +189,21 @@ fn ptts_python_bin() -> Option<std::path::PathBuf> {
     talk_venv.is_file().then_some(talk_venv)
 }
 
-fn run_with_timeout(mut cmd: std::process::Command, timeout_ms: u64, label: &str) -> Result<std::process::Output, String> {
+fn run_with_timeout(
+    mut cmd: std::process::Command,
+    timeout_ms: u64,
+    label: &str,
+    cancel: Option<&AtomicBool>,
+) -> Result<std::process::Output, String> {
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("{label} spawn failed: {e}"))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
     loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("{label} cancelled"));
+        }
         match child.try_wait() {
             Ok(Some(_)) => return child.wait_with_output().map_err(|e| format!("{label} output failed: {e}")),
             Ok(None) if std::time::Instant::now() >= deadline => {
@@ -208,7 +218,7 @@ fn run_with_timeout(mut cmd: std::process::Command, timeout_ms: u64, label: &str
 }
 
 #[cfg(target_os = "macos")]
-fn synthesize_ptts_zoey_wav(text: &str, out_wav: &Path) -> bool {
+fn synthesize_ptts_zoey_wav(text: &str, out_wav: &Path, cancel: Option<&AtomicBool>) -> bool {
     let Some(py) = ptts_python_bin() else {
         return false;
     };
@@ -223,7 +233,7 @@ with wave.open(out, "wb") as w:
 "#;
     let mut cmd = std::process::Command::new(py);
     cmd.args(["-c", script, text, &out_wav.to_string_lossy()]);
-    run_with_timeout(cmd, 20_000, "ptts")
+    run_with_timeout(cmd, 20_000, "ptts", cancel)
         .map(|o| o.status.success() && out_wav.is_file())
         .unwrap_or(false)
 }
@@ -231,22 +241,27 @@ with wave.open(out, "wb") as w:
 /// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`, or macOS `say` fallback) to a temp WAV,
 /// call `on_ready(duration_ms)`, stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV.
 #[cfg(target_os = "macos")]
-pub fn speak_macos_with_levels<R, F>(text: &str, stamp: u64, mut on_ready: R, mut on_level: F) -> Result<u64, String>
+pub fn speak_macos_with_levels<R, F>(
+    text: &str,
+    stamp: u64,
+    cancel: Option<&AtomicBool>,
+    mut on_ready: R,
+    mut on_level: F,
+) -> Result<u64, String>
 where
     R: FnMut(u64),
     F: FnMut(Value),
 {
     let tmp = std::env::temp_dir().join(format!("leko-tts-{}-{}.wav", std::process::id(), stamp));
-    let ok = synthesize_ptts_zoey_wav(text, &tmp)
-        || std::process::Command::new("say")
-            .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
-            .status()
-            .map(|s| s.success() && tmp.is_file())
-            .unwrap_or(false);
-    if !ok {
+    let ok = synthesize_ptts_zoey_wav(text, &tmp, cancel)
+        || (!cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+            && std::process::Command::new("say")
+                .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
+                .status()
+                .map(|s| s.success() && tmp.is_file())
+                .unwrap_or(false));
+    if !ok || cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
         let _ = std::fs::remove_file(&tmp);
-        on_ready(0);
-        let _ = std::process::Command::new("say").arg(text).status();
         return Ok(0);
     }
     let (pcm, sr) = read_wav_pcm(&tmp).unwrap_or_default();
@@ -258,6 +273,10 @@ where
         .spawn()
         .map_err(|e| format!("afplay failed: {e}"))?;
     for lvl in levels {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            break;
+        }
         if child.try_wait().ok().flatten().is_some() { break; }
         on_level(lvl);
         std::thread::sleep(std::time::Duration::from_millis(40));
@@ -302,7 +321,7 @@ pub fn run_sherpa_offline(model_dir: &Path, audio_16k: &[f32], stamp: u64) -> Re
         cmd.arg(format!("--joiner={}", joiner.display()));
     }
     cmd.arg(&tmp);
-    let out = run_with_timeout(cmd, 15_000, "sherpa-onnx-offline");
+    let out = run_with_timeout(cmd, 15_000, "sherpa-onnx-offline", None);
     let _ = std::fs::remove_file(&tmp);
     let out = out?;
     if !out.status.success() {

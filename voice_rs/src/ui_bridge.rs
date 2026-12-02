@@ -52,7 +52,7 @@ pub fn default_handoff_path() -> PathBuf {
     PathBuf::from(home).join("Library/Application Support/Leko/block-handoff.json")
 }
 
-/// Build JSON event lines matching `voice/core/ui_bridge.py`.
+/// Build JSON event lines for the pill UI.
 pub fn event_state(state: &str, label: Option<&str>) -> Value {
     let mut obj = json!({ "type": "state", "state": state });
     if let Some(lbl) = label {

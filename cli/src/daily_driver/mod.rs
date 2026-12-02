@@ -11,8 +11,6 @@ pub const DAEMON_LABEL: &str = "com.leko.daemon";
 pub const PILL_LABEL: &str = "com.leko.pill";
 pub const LABELS: [&str; 3] = [ENFORCER_LABEL, DAEMON_LABEL, PILL_LABEL];
 
-pub const DEFAULT_PILL_PYTHON: &str =
-    "/Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python3";
 pub const DEFAULT_DAEMON_PORT: u16 = 8765;
 
 #[derive(Clone, Debug)]
@@ -21,7 +19,6 @@ pub struct Paths {
     pub bin_dir: PathBuf,
     pub daemon_port: u16,
     pub pill_config_dir: PathBuf,
-    pub pill_python: PathBuf,
     pub target_dir: PathBuf,
     pub project_root: PathBuf,
     pub load_services: bool,
@@ -47,9 +44,6 @@ impl Paths {
         let pill_config_dir = std::env::var_os("LEKO_PILL_CONFIG_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join("Library/Application Support/Leko"));
-        let pill_python = std::env::var_os("LEKO_PILL_PYTHON")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_PILL_PYTHON));
         let project_root = project_root();
         let target_dir = project_root.join("target");
         let load_services = std::env::var_os("LEKO_LAUNCH_AGENTS_DIR").is_none();
@@ -58,7 +52,6 @@ impl Paths {
             bin_dir,
             daemon_port,
             pill_config_dir,
-            pill_python,
             target_dir,
             project_root,
             load_services,
@@ -71,7 +64,6 @@ impl Paths {
             bin_dir: root.join("bin"),
             daemon_port: DEFAULT_DAEMON_PORT,
             pill_config_dir: root.join("support"),
-            pill_python: root.join("venv/bin/python3"),
             target_dir: root.join("target"),
             project_root: root.to_path_buf(),
             load_services: false,
@@ -113,7 +105,7 @@ impl Paths {
 pub fn project_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         for ancestor in exe.ancestors() {
-            if ancestor.join("src/daemon/server.py").exists() {
+            if ancestor.join("Cargo.toml").exists() && ancestor.join("daemon").is_dir() {
                 return ancestor.to_path_buf();
             }
         }

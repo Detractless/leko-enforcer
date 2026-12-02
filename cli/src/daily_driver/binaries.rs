@@ -112,11 +112,11 @@ mod tests {
             fs::write(release.join(name), b"binary").unwrap();
         }
         let (changed, unchanged) = install(&paths).unwrap();
-        assert_eq!(changed.len(), 2);
+        assert_eq!(changed.len(), 5);
         assert!(unchanged.is_empty());
-        assert_eq!(install(&paths).unwrap().1.len(), 2);
+        assert_eq!(install(&paths).unwrap().1.len(), 5);
         assert!(fs::read_link(paths.bin_dir.join("leko")).is_ok());
-        assert_eq!(uninstall(&paths).len(), 2);
+        assert_eq!(uninstall(&paths).len(), 5);
         assert!(release.join("leko").exists());
 
         fs::write(paths.bin_dir.join("leko"), b"user file").unwrap();

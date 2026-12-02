@@ -61,7 +61,7 @@ pub fn display_site(domain_or_url: &str) -> String {
     }
 }
 
-/// Deterministic spoken block sentence matching `src/daemon/server.py:format_block_speech`.
+/// Deterministic spoken block sentence.
 pub fn format_block_speech(
     domain_or_url: &str,
     reason: &str,

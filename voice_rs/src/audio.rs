@@ -147,20 +147,21 @@ fn push_mono_16k<F>(
 /// Write 16 kHz mono f32 PCM as a 16-bit signed LE WAV file.
 pub fn write_wav_16k_mono(path: &Path, pcm: &[f32]) -> Result<(), String> {
     let data_bytes = (pcm.len() * 2) as u32;
-    let riff_size = 36 + data_bytes;
     let mut f = File::create(path).map_err(|e| format!("create wav failed: {e}"))?;
-    f.write_all(b"RIFF").map_err(|e| e.to_string())?;
-    f.write_all(&riff_size.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(b"WAVEfmt ").map_err(|e| e.to_string())?;
-    f.write_all(&16u32.to_le_bytes()).map_err(|e| e.to_string())?; // PCM chunk size
-    f.write_all(&1u16.to_le_bytes()).map_err(|e| e.to_string())?; // PCM format
-    f.write_all(&1u16.to_le_bytes()).map_err(|e| e.to_string())?; // mono
-    f.write_all(&TARGET_RATE.to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&(TARGET_RATE * 2).to_le_bytes()).map_err(|e| e.to_string())?;
-    f.write_all(&2u16.to_le_bytes()).map_err(|e| e.to_string())?; // block align
-    f.write_all(&16u16.to_le_bytes()).map_err(|e| e.to_string())?; // bits per sample
-    f.write_all(b"data").map_err(|e| e.to_string())?;
-    f.write_all(&data_bytes.to_le_bytes()).map_err(|e| e.to_string())?;
+    let mut hdr = Vec::with_capacity(44);
+    hdr.extend_from_slice(b"RIFF");
+    hdr.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    hdr.extend_from_slice(b"WAVEfmt ");
+    hdr.extend_from_slice(&16u32.to_le_bytes());
+    hdr.extend_from_slice(&1u16.to_le_bytes());
+    hdr.extend_from_slice(&1u16.to_le_bytes());
+    hdr.extend_from_slice(&TARGET_RATE.to_le_bytes());
+    hdr.extend_from_slice(&(TARGET_RATE * 2).to_le_bytes());
+    hdr.extend_from_slice(&2u16.to_le_bytes());
+    hdr.extend_from_slice(&16u16.to_le_bytes());
+    hdr.extend_from_slice(b"data");
+    hdr.extend_from_slice(&data_bytes.to_le_bytes());
+    f.write_all(&hdr).map_err(|e| e.to_string())?;
     for &s in pcm {
         let clamped = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
         f.write_all(&clamped.to_le_bytes()).map_err(|e| e.to_string())?;
@@ -211,6 +212,24 @@ fn ptts_python_bin() -> Option<std::path::PathBuf> {
     talk_venv.is_file().then_some(talk_venv)
 }
 
+fn run_with_timeout(mut cmd: std::process::Command, timeout_ms: u64, label: &str) -> Result<std::process::Output, String> {
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("{label} spawn failed: {e}"))?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().map_err(|e| format!("{label} output failed: {e}")),
+            Ok(None) if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{label} timeout ({timeout_ms}ms)"));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(e) => return Err(format!("{label} wait failed: {e}")),
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn synthesize_ptts_zoey_wav(text: &str, out_wav: &Path) -> bool {
     let Some(py) = ptts_python_bin() else {
@@ -225,10 +244,10 @@ i16 = (np.clip(pcm, -1.0, 1.0) * 32767.0).astype("<i2")
 with wave.open(out, "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(i16.tobytes())
 "#;
-    std::process::Command::new(py)
-        .args(["-c", script, text, &out_wav.to_string_lossy()])
-        .status()
-        .map(|s| s.success() && out_wav.is_file())
+    let mut cmd = std::process::Command::new(py);
+    cmd.args(["-c", script, text, &out_wav.to_string_lossy()]);
+    run_with_timeout(cmd, 20_000, "ptts")
+        .map(|o| o.status.success() && out_wav.is_file())
         .unwrap_or(false)
 }
 
@@ -262,9 +281,7 @@ where
         .spawn()
         .map_err(|e| format!("afplay failed: {e}"))?;
     for lvl in levels {
-        if child.try_wait().ok().flatten().is_some() {
-            break;
-        }
+        if child.try_wait().ok().flatten().is_some() { break; }
         on_level(lvl);
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
@@ -308,9 +325,9 @@ pub fn run_sherpa_offline(model_dir: &Path, audio_16k: &[f32], stamp: u64) -> Re
         cmd.arg(format!("--joiner={}", joiner.display()));
     }
     cmd.arg(&tmp);
-    let out = cmd.output();
+    let out = run_with_timeout(cmd, 15_000, "sherpa-onnx-offline");
     let _ = std::fs::remove_file(&tmp);
-    let out = out.map_err(|e| format!("STT binary ({}) failed: {e}", bin.display()))?;
+    let out = out?;
     if !out.status.success() {
         return Err(format!("STT binary exited with {}", out.status));
     }

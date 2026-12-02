@@ -1,5 +1,24 @@
 """Test helpers for the GLiDE router: scripted engines with no model or network."""
 
+import atexit
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+_TEMP_LOG_DIR = tempfile.mkdtemp(prefix="leko-glide-router-tests-")
+_PREVIOUS_LOG_PATH = os.environ.get("LEKO_DECISION_LOG_PATH")
+os.environ["LEKO_DECISION_LOG_PATH"] = str(Path(_TEMP_LOG_DIR) / "decision_log.jsonl")
+
+
+@atexit.register
+def _restore_log_path() -> None:
+    if _PREVIOUS_LOG_PATH is None:
+        os.environ.pop("LEKO_DECISION_LOG_PATH", None)
+    else:
+        os.environ["LEKO_DECISION_LOG_PATH"] = _PREVIOUS_LOG_PATH
+    shutil.rmtree(_TEMP_LOG_DIR, ignore_errors=True)
+
 
 def _response(label, probabilities=None, margin=0.9):
     probs = probabilities or {label: 0.9}

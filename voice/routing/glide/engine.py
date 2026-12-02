@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 from typing import Any, Mapping, Protocol, runtime_checkable
@@ -80,8 +81,19 @@ class GlideDecisionEngine:
             raise FileNotFoundError("GLiDE model is not in the local Hugging Face cache")
         return "fastino/GLiDE-0.4B"
 
+    def _import_root(self) -> Path:
+        if self.requested_dir is not None:
+            return self.requested_dir
+        cache = Path.home() / ".cache" / "huggingface" / "hub" / "models--fastino--GLiDE-0.4B"
+        snapshots = sorted((cache / "snapshots").iterdir()) if (cache / "snapshots").exists() else []
+        return snapshots[-1] if snapshots else cache
+
     def _load(self) -> None:
         import torch
+
+        root = self._import_root()
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
         from glide import Glide
 
         device = self.device or ("mps" if torch.backends.mps.is_available() else "cpu")

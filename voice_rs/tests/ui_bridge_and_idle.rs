@@ -48,18 +48,35 @@ fn wav_roundtrip_and_pill_action_event_cycle_hold_headless() {
         assert!((a - b).abs() < 1e-3);
     }
 
-    // Verify pill-events.json sequence: listening -> thinking -> speaking -> idle, and error -> idle.
-    let events_path = dir.path().join("pill-events.json");
-    for ev in [
+    // Verify JSONL stdin protocol compatibility with ui/src/main.rs and ui/src/web/pill.js:
+    // 1. audio_level: { type: "audio_level", level: number }
+    let lvl = rms_to_audio_level(0.03, 0.06);
+    assert_eq!(lvl["type"], "audio_level");
+    assert!(lvl["level"].is_f64());
+
+    // 2. listening -> thinking (with query) -> reply_card -> speaking (with text, label, duration_ms) -> idle
+    let events = [
         event_state("listening", None),
-        event_thinking(None),
-        event_speaking("Done.", None),
+        event_thinking(Some("Hello, is anyone there?")),
+        event_reply_card("Hi, I'm here."),
+        event_speaking("Hi, I'm here.", Some(1200)),
         event_state("error", Some("missing stt")),
         event_state("idle", None),
-    ] {
-        std::fs::write(&events_path, ev.to_string()).expect("write event");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&events_path).unwrap()).unwrap();
-        assert!(parsed.get("state").is_some());
-    }
+    ];
+    let jsonl: String = events.iter().map(|e| format!("{e}\n")).collect();
+    let lines: Vec<serde_json::Value> = jsonl
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("valid jsonl"))
+        .collect();
+    assert_eq!(lines[0]["state"], "listening");
+    assert_eq!(lines[1]["state"], "thinking");
+    assert_eq!(lines[1]["query"], "Hello, is anyone there?");
+    assert_eq!(lines[2]["type"], "reply_card");
+    assert_eq!(lines[2]["text"], "Hi, I'm here.");
+    assert_eq!(lines[3]["state"], "speaking");
+    assert_eq!(lines[3]["text"], "Hi, I'm here.");
+    assert_eq!(lines[3]["label"], "Maeve Speaking...");
+    assert_eq!(lines[3]["duration_ms"], 1200);
+    assert_eq!(lines[4]["state"], "error");
+    assert_eq!(lines[5]["state"], "idle");
 }

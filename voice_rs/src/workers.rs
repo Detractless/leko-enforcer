@@ -1,6 +1,6 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -65,15 +65,22 @@ impl Default for NativeOsTts {
 }
 
 impl NativeOsTts {
-    /// Synthesize to a short-lived 16 kHz WAV, stream 40 ms RMS `audio_level` events during playback, and delete the temp file.
-    pub fn speak_with_levels<F>(&self, text: &str, on_level: F) -> Result<u64, String>
+    /// Synthesize via exits-when-idle `ptts` ("Zoey") or OS fallback, calling `on_ready(duration_ms)` before playback and streaming 40 ms RMS `audio_level` events.
+    pub fn speak_with_ready_and_levels<R, F>(
+        &self,
+        text: &str,
+        mut on_ready: R,
+        on_level: F,
+    ) -> Result<u64, String>
     where
+        R: FnMut(u64),
         F: FnMut(serde_json::Value),
     {
         if text.trim().is_empty() {
             return Ok(0);
         }
         if let Some(ref bin) = self.custom_cmd {
+            on_ready(0);
             let status = Command::new(bin)
                 .arg(text)
                 .status()
@@ -85,11 +92,11 @@ impl NativeOsTts {
         }
         #[cfg(target_os = "macos")]
         {
-            crate::audio::speak_macos_say_with_levels(text, now_ms(), on_level)
+            crate::audio::speak_macos_with_levels(text, now_ms(), on_ready, on_level)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = &mut on_level;
+            let _ = (&mut on_ready, &on_level);
             Ok(0)
         }
     }
@@ -97,7 +104,7 @@ impl NativeOsTts {
 
 impl TtsBackend for NativeOsTts {
     fn speak(&self, text: &str) -> Result<(), String> {
-        self.speak_with_levels(text, |_| ()).map(|_| ())
+        self.speak_with_ready_and_levels(text, |_| (), |_| ()).map(|_| ())
     }
 
     fn is_loaded(&self) -> bool {

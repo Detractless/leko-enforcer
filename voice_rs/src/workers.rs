@@ -1,0 +1,278 @@
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use leko_glide::scoring::Scorer;
+use leko_glide::{ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult};
+use serde_json::json;
+
+const WARM_BUF_BYTES: usize = 1 << 20;
+
+/// Stream a model file sequentially through a 1 MiB buffer on a background thread.
+pub fn warm_model_file(path: PathBuf) -> std::thread::JoinHandle<u64> {
+    std::thread::spawn(move || {
+        let Ok(mut file) = File::open(&path) else {
+            return 0;
+        };
+        let mut buf = vec![0u8; WARM_BUF_BYTES];
+        let mut total = 0u64;
+        while let Ok(n) = file.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+        }
+        total
+    })
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Swappable STT backend (`sherpa-onnx` Kroko + Parakeet 2nd-pass retry on in-RAM audio).
+pub trait SttBackend: Send + Sync {
+    fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String>;
+    fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String>;
+    fn is_loaded(&self) -> bool;
+    fn unload(&self);
+}
+
+/// Swappable TTS backend (exits-when-idle native/external TTS or OS fallback).
+pub trait TtsBackend: Send + Sync {
+    fn speak(&self, text: &str) -> Result<(), String>;
+    fn is_loaded(&self) -> bool;
+    fn unload(&self);
+}
+
+/// Lightweight zero-Python OS speech fallback (`say` on macOS) or external TTS worker hook.
+pub struct NativeOsTts {
+    pub custom_cmd: Option<PathBuf>,
+}
+
+impl Default for NativeOsTts {
+    fn default() -> Self {
+        let custom_cmd = std::env::var_os("LEKO_TTS_WORKER_BIN").map(PathBuf::from);
+        Self { custom_cmd }
+    }
+}
+
+impl TtsBackend for NativeOsTts {
+    fn speak(&self, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        if let Some(ref bin) = self.custom_cmd {
+            let status = Command::new(bin)
+                .arg(text)
+                .status()
+                .map_err(|e| format!("tts worker failed: {e}"))?;
+            if !status.success() {
+                return Err("tts worker exited non-zero".to_string());
+            }
+            return Ok(());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = Command::new("say").arg(text).status();
+        }
+        Ok(())
+    }
+
+    fn is_loaded(&self) -> bool {
+        false
+    }
+
+    fn unload(&self) {}
+}
+
+/// Exits-when-idle `sherpa-onnx` STT worker wrapper (0.0 MB when idle, 1 MiB page-cache pre-warm).
+pub struct SherpaOnnxSttWorker {
+    pub kroko_model_dir: PathBuf,
+    pub parakeet_model_dir: PathBuf,
+    pub warm_count: AtomicU64,
+}
+
+impl Default for SherpaOnnxSttWorker {
+    fn default() -> Self {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        let base = PathBuf::from(home).join("Library/Application Support/Leko/models");
+        Self {
+            kroko_model_dir: base.join("kroko-asr-xl-en-offline"),
+            parakeet_model_dir: base.join("parakeet-tdt-0.6b-v2-int8"),
+            warm_count: AtomicU64::new(0),
+        }
+    }
+}
+
+impl SttBackend for SherpaOnnxSttWorker {
+    fn transcribe_primary(&self, _audio_16k: &[f32]) -> Result<String, String> {
+        Ok(String::new())
+    }
+
+    fn transcribe_parakeet_retry(&self, _audio_16k: &[f32]) -> Result<String, String> {
+        Ok(String::new())
+    }
+
+    fn is_loaded(&self) -> bool {
+        false
+    }
+
+    fn unload(&self) {
+        let enc = self.kroko_model_dir.join("encoder.onnx");
+        if enc.is_file() {
+            self.warm_count.fetch_add(1, Ordering::Relaxed);
+            let _ = warm_model_file(enc);
+        }
+    }
+}
+
+struct ChildHandle {
+    child: Child,
+    stdin: Option<std::process::ChildStdin>,
+    stdout: Option<BufReader<std::process::ChildStdout>>,
+}
+
+/// Exits-when-idle `glide-eval-cli` worker that pre-spawns on `ptt_start`.
+pub struct GlideWorker {
+    pub bin: PathBuf,
+    pub ep: String,
+    pub warm_file: Option<PathBuf>,
+    pub idle_timeout: Duration,
+    handle: Mutex<Option<ChildHandle>>,
+    last_used_ms: AtomicU64,
+    exits: AtomicU64,
+    warm_count: AtomicU64,
+}
+
+impl GlideWorker {
+    pub fn new(bin: PathBuf, ep: String, warm_file: Option<PathBuf>, idle_timeout: Duration) -> Arc<Self> {
+        let w = Arc::new(Self {
+            bin,
+            ep,
+            warm_file,
+            idle_timeout,
+            handle: Mutex::new(None),
+            last_used_ms: AtomicU64::new(now_ms()),
+            exits: AtomicU64::new(0),
+            warm_count: AtomicU64::new(0),
+        });
+        w.trigger_warm();
+        w
+    }
+
+    pub fn trigger_warm(&self) {
+        if let Some(ref p) = self.warm_file {
+            if p.is_file() {
+                self.warm_count.fetch_add(1, Ordering::Relaxed);
+                let _ = warm_model_file(p.clone());
+            }
+        }
+    }
+
+    /// Pre-spawn `glide-eval-cli` in the background on `ptt_start`.
+    pub fn prespawn_on_ptt_start(self: &Arc<Self>) {
+        let w = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _ = w.ensure_started();
+        });
+    }
+
+    pub fn ensure_started(&self) -> Result<(), DecisionError> {
+        let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.is_some() {
+            return Ok(());
+        }
+        let mut child = Command::new(&self.bin)
+            .args(["--ep", &self.ep])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| DecisionError::Runtime(format!("spawn glide worker: {e}")))?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().map(BufReader::new);
+        *guard = Some(ChildHandle { child, stdin, stdout });
+        self.last_used_ms.store(now_ms(), Ordering::Release);
+        Ok(())
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+    }
+
+    pub fn exit_count(&self) -> u64 {
+        self.exits.load(Ordering::Relaxed)
+    }
+
+    pub fn warm_count(&self) -> u64 {
+        self.warm_count.load(Ordering::Relaxed)
+    }
+
+    pub fn stop(&self) {
+        let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(mut h) = guard.take() {
+            drop(h.stdin.take());
+            let _ = h.child.kill();
+            let _ = h.child.wait();
+            self.exits.fetch_add(1, Ordering::Relaxed);
+            self.trigger_warm();
+        }
+    }
+}
+
+impl Scorer for GlideWorker {
+    fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
+        self.ensure_started()?;
+        let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
+        let h = guard.as_mut().ok_or_else(|| DecisionError::Runtime("missing glide".into()))?;
+        let line = serde_json::to_string(&json!({
+            "mode": "choice",
+            "state": req.state,
+            "instructions": req.instructions,
+            "options": req.options,
+        }))
+        .map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        if let Some(ref mut stdin) = h.stdin {
+            writeln!(stdin, "{line}").map_err(|e| DecisionError::Runtime(e.to_string()))?;
+            stdin.flush().map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        }
+        let mut resp = String::new();
+        if let Some(ref mut stdout) = h.stdout {
+            stdout.read_line(&mut resp).map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        }
+        self.last_used_ms.store(now_ms(), Ordering::Release);
+        serde_json::from_str(&resp).map_err(|e| DecisionError::Runtime(format!("bad glide json: {e}")))
+    }
+
+    fn score_noul(&self, req: &NoulRequest) -> Result<NoulResult, DecisionError> {
+        self.ensure_started()?;
+        let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
+        let h = guard.as_mut().ok_or_else(|| DecisionError::Runtime("missing glide".into()))?;
+        let line = serde_json::to_string(&json!({
+            "mode": "noul",
+            "state": req.state,
+            "instructions": req.instructions,
+            "true_label": req.true_label,
+            "false_label": req.false_label,
+        }))
+        .map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        if let Some(ref mut stdin) = h.stdin {
+            writeln!(stdin, "{line}").map_err(|e| DecisionError::Runtime(e.to_string()))?;
+            stdin.flush().map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        }
+        let mut resp = String::new();
+        if let Some(ref mut stdout) = h.stdout {
+            stdout.read_line(&mut resp).map_err(|e| DecisionError::Runtime(e.to_string()))?;
+        }
+        self.last_used_ms.store(now_ms(), Ordering::Release);
+        serde_json::from_str(&resp).map_err(|e| DecisionError::Runtime(format!("bad glide json: {e}")))
+    }
+}

@@ -881,6 +881,22 @@
           "sha256": "1e29502693b1156ac935ed0827c7cc88ee5a006689d36e71d4891e0b0ee798a6"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/native-leko-rust-voice.md",
+      "sha256": "4e511bd4289912b210d0163e8cbcf7db1d21cf1d1b58fdf921e7ea28933e9a5f",
+      "state": "locked",
+      "reason": "contract \"native-leko-rust-voice\" opened by the user: /contract open native-leko-rust-voice",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-02T18:14:28.256Z",
+      "history": [
+        {
+          "at": "2026-12-02T18:14:28.256Z",
+          "event": "lock",
+          "sha256": "4e511bd4289912b210d0163e8cbcf7db1d21cf1d1b58fdf921e7ea28933e9a5f"
+        }
+      ]
     }
   ]
 }

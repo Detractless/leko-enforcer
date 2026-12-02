@@ -1895,6 +1895,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "leko-voice"
+version = "0.0.1"
+dependencies = [
+ "leko-core",
+ "leko-glide",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

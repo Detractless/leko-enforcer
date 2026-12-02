@@ -468,3 +468,52 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Existing code checked:** `rg -n -e policy-events -e block-handoff core cli glide` finds no Rust HTTP/SSE server for port 8765.
 **Failure paths:** Invalid JSON returns 400 invalid_json; unknown paths return 404 not_found with CORS headers preserved.
 **Criterion:** AC-001: leko-daemon serves drop-in HTTP/SSE compatibility on 127.0.0.1:8765 for all extension and runtime endpoints.
+
+### voice_rs/src/lib.rs
+**Purpose:** Export leko-voice modules for UI bridge, exits-when-idle workers, TurnContext, ITN, and calm Maeve replies.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e leko_voice -e TurnContext core cli ui glide daemon` finds no existing Rust voice runtime crate.
+**Failure paths:** Invalid config, missing models, or worker errors surface cleanly without panicking or touching audio hardware.
+**Criterion:** AC-001: leko-voice runs the Option B idle-RAM host with leko-pill JSON events, handoff polling, and TTS RMS levels.
+
+### voice_rs/src/main.rs
+**Purpose:** Parse leko-voice CLI flags (--ui, --help) and run the native voice runtime loop.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e leko-voice core cli ui glide daemon` finds no existing leko-voice binary entrypoint.
+**Failure paths:** Bad CLI flags print usage to stderr and exit non-zero; missing UI binary degrades safely.
+**Criterion:** AC-006: leko-voice CLI flags and headless unit/integration tests run with mock backends and zero audio hardware.
+
+### voice_rs/src/ui_bridge.rs
+**Purpose:** Emit leko-pill JSON events, poll block-handoff.json every 0.2s, compute 40ms TTS RMS levels, and measure physical footprint.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e emit_rms_level -e _consume_block_handoff core cli ui` finds no Rust UI bridge.
+**Failure paths:** Missing or malformed block-handoff.json is ignored without overwriting; zeroed PCM yields 0.0 RMS.
+**Criterion:** AC-001: leko-voice runs the Option B idle-RAM host with leko-pill JSON events, handoff polling, and TTS RMS levels.
+
+### voice_rs/src/workers.rs
+**Purpose:** Pre-spawn glide-eval-cli on ptt_start, manage exits-when-idle SttBackend and TtsBackend workers, and pre-warm OS page cache.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e SttBackend -e TtsBackend core cli ui glide daemon` finds no Rust voice worker traits.
+**Failure paths:** Worker crashes or missing weights fall back cleanly and trigger 1 MiB sequential page-cache pre-warming on exit.
+**Criterion:** AC-002: Pressing the pill pre-spawns glide-eval-cli while speaking, and workers exit after idle timeout with 1 MiB pre-warm.
+
+### voice_rs/src/turn_context.rs
+**Purpose:** Maintain 45-60s in-RAM TurnContext, DraftBuilder, Selective Verification Styles A/B/C, and atomic decision_log.jsonl append.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e DraftBuilder -e decision_log core cli ui glide` finds no Rust TurnContext or DraftBuilder.
+**Failure paths:** Expired TTL resets state without disk writes; corrupt decision_log.jsonl lines never overwrite prior entries.
+**Criterion:** AC-003: leko-voice implements Pass K router, TurnContext TTL, DraftBuilder, Selective Verification, and decision_log.jsonl.
+
+### voice_rs/src/spoken_to_written.rs
+**Purpose:** Normalize spoken English numbers, ordinals, and units into written text for DraftBuilder and STT post-processing.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e normalize_written_text core cli ui glide` finds no Rust ITN normalizer.
+**Failure paths:** Empty or non-numeric strings pass through unchanged without panicking.
+**Criterion:** AC-003: leko-voice implements Pass K router, TurnContext TTL, DraftBuilder, Selective Verification, and decision_log.
+
+### voice_rs/src/replies.rs
+**Purpose:** Route voice turns through Pass K and leko-core, wiring Maeve's calm non-action replies and single Parakeet retry.
+**Feature:** native-leko-rust-voice
+**Existing code checked:** `rg -n -e weak_moment_abort -e coaching_or_venting core cli ui daemon` finds no Rust Maeve reply router.
+**Failure paths:** Gibberish triggers at most one Parakeet retry; weak_moment_abort stays silent and clears pending_action.
+**Criterion:** AC-004: Maeve's calm non-action replies are wired directly to speech with single Parakeet retry and mid-draft preservation.

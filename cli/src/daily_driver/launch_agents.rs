@@ -103,20 +103,15 @@ fn daemon(paths: &Paths) -> String {
 
 fn pill(paths: &Paths) -> String {
     let logs = paths.pill_config_dir.join("logs");
-    let venv_bin = paths.pill_python.parent().unwrap_or(&paths.pill_python);
+    let voice_bin = paths.bin_dir.join("leko-voice").display().to_string();
     let path_value = format!(
         "{}:{}",
-        venv_bin.display(),
+        paths.bin_dir.display(),
         std::env::var("PATH").unwrap_or_default()
     );
     let body = [
         kv("Label", PILL_LABEL),
-        array(&[
-            paths.pill_python.display().to_string(),
-            "-m".to_string(),
-            "voice.session.runtime".to_string(),
-            "--ui".to_string(),
-        ]),
+        array(&[voice_bin, "--ui".to_string()]),
         kv("WorkingDirectory", &paths.project_root.display().to_string()),
         kv("LimitLoadToSessionType", "Aqua"),
         kv("StandardErrorPath", &logs.join("com.leko.pill.err.log").display().to_string()),

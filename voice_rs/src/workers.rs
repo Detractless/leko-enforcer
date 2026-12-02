@@ -69,6 +69,7 @@ impl NativeOsTts {
     pub fn speak_with_ready_and_levels<R, F>(
         &self,
         text: &str,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
         mut on_ready: R,
         on_level: F,
     ) -> Result<u64, String>
@@ -92,11 +93,11 @@ impl NativeOsTts {
         }
         #[cfg(target_os = "macos")]
         {
-            crate::audio::speak_macos_with_levels(text, now_ms(), on_ready, on_level)
+            crate::audio::speak_macos_with_levels(text, now_ms(), cancel, on_ready, on_level)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (&mut on_ready, &on_level);
+            let _ = (cancel, &mut on_ready, &on_level);
             Ok(0)
         }
     }
@@ -104,7 +105,7 @@ impl NativeOsTts {
 
 impl TtsBackend for NativeOsTts {
     fn speak(&self, text: &str) -> Result<(), String> {
-        self.speak_with_ready_and_levels(text, |_| (), |_| ()).map(|_| ())
+        self.speak_with_ready_and_levels(text, None, |_| (), |_| ()).map(|_| ())
     }
 
     fn is_loaded(&self) -> bool {

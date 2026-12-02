@@ -865,6 +865,22 @@
           "sha256": "38b88ed0ed2271243cb8354a08df7a698e22f7126f7ff30dfbac6ce18f1f13fb"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/native-leko-rust-daemon.md",
+      "sha256": "1e29502693b1156ac935ed0827c7cc88ee5a006689d36e71d4891e0b0ee798a6",
+      "state": "locked",
+      "reason": "contract \"native-leko-rust-daemon\" opened by the user: /contract open native-leko-rust-daemon",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-02T17:49:28.114Z",
+      "history": [
+        {
+          "at": "2026-12-02T17:49:28.114Z",
+          "event": "lock",
+          "sha256": "1e29502693b1156ac935ed0827c7cc88ee5a006689d36e71d4891e0b0ee798a6"
+        }
+      ]
     }
   ]
 }

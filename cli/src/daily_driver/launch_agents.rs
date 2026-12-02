@@ -73,19 +73,25 @@ fn enforcer(paths: &Paths) -> String {
 
 fn daemon(paths: &Paths) -> String {
     let logs = paths.pill_config_dir.join("logs");
+    let daemon_bin = paths.bin_dir.join("leko-daemon").display().to_string();
+    let path_value = format!(
+        "{}:{}",
+        paths.bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
     let body = [
         kv("Label", DAEMON_LABEL),
         array(&[
-            paths.pill_python.display().to_string(),
-            "-m".to_string(),
-            "src.daemon.server".to_string(),
+            daemon_bin,
+            "--port".to_string(),
+            paths.daemon_port.to_string(),
         ]),
         kv("WorkingDirectory", &paths.project_root.display().to_string()),
         kv("StandardErrorPath", &logs.join("com.leko.daemon.err.log").display().to_string()),
         kv("StandardOutPath", &logs.join("com.leko.daemon.out.log").display().to_string()),
         environment(&[
             ("LEKO_DAEMON_PORT", paths.daemon_port.to_string()),
-            ("PATH", std::env::var("PATH").unwrap_or_default()),
+            ("PATH", path_value),
         ]),
         "  <key>RunAtLoad</key>\n  <true/>".to_string(),
         "  <key>KeepAlive</key>\n  <true/>".to_string(),

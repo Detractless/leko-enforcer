@@ -74,9 +74,10 @@ class EngineTests(unittest.TestCase):
             Path(folder, "config.json").write_text("{}")
             with patch.dict(os.environ, {"LEKO_GLIDE_MODEL_DIR": folder}), patch.dict(
                 sys.modules, {"glide": fake_glide, "torch": fake_torch}
-            ):
+            ), patch.object(sys, "path", list(sys.path)):
                 engine = GlideDecisionEngine()
                 out = engine.decide("question", {"a": "A", "b": "B"})
+                self.assertIn(folder, sys.path)
                 self.assertEqual(out["predicted"], "a")
                 self.assertEqual(calls["path"], folder)
                 self.assertNotIn("lora", json.dumps(calls["kwargs"]).lower())

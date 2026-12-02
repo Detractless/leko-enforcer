@@ -86,8 +86,9 @@ fn default_glide_worker() -> Arc<GlideWorker> {
         .and_then(|p| p.parent().map(|d| d.join("glide-eval-cli")))
         .filter(|p| p.is_file())
         .unwrap_or_else(|| PathBuf::from("glide-eval-cli"));
-    let ep = app_support_dir().join("glide.sock").to_string_lossy().to_string();
-    GlideWorker::new(bin, ep, None, Duration::from_secs(30))
+    let ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| "cpu".to_string());
+    let warm = app_support_dir().join("models/glide-0.4b-onnx/model_int8.onnx");
+    GlideWorker::new(bin, ep, warm.is_file().then_some(warm), Duration::from_secs(30))
 }
 
 fn speak_and_idle(tts: &NativeOsTts, sink: &PillSink, text: &str) {
@@ -150,6 +151,7 @@ fn run_ui_loop() {
                     match MicCapture::start(move |lvl| emit_event(&sink_c, &lvl)) {
                         Ok(cap) => mic = Some(cap),
                         Err(e) => {
+                            eprintln!("[leko-voice] mic error: {e}");
                             emit_event(&sink, &event_state("error", Some(&e)));
                             thread::sleep(Duration::from_millis(600));
                             emit_event(&sink, &event_state("idle", None));
@@ -174,6 +176,7 @@ fn run_ui_loop() {
                     let initial = match stt.transcribe_primary(&pcm) {
                         Ok(t) => t,
                         Err(e) => {
+                            eprintln!("[leko-voice] mic error: {e}");
                             emit_event(&sink, &event_state("error", Some(&e)));
                             thread::sleep(Duration::from_millis(800));
                             emit_event(&sink, &event_state("idle", None));
@@ -192,6 +195,7 @@ fn run_ui_loop() {
                         }
                         Err(e) => {
                             let msg = format!("{e:?}");
+                            eprintln!("[leko-voice] turn error: {msg}");
                             emit_event(&sink, &event_state("error", Some(&msg)));
                             thread::sleep(Duration::from_millis(800));
                             emit_event(&sink, &event_state("idle", None));

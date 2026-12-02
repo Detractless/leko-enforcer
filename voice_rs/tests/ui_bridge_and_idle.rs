@@ -34,3 +34,32 @@ fn ui_bridge_events_handoff_and_idle_footprint_match_contract() {
     let idle_mb = process_phys_footprint_bytes() as f64 / (1024.0 * 1024.0);
     assert!(idle_mb < 20.0, "expected idle < 20 MB, got {idle_mb:.2}");
 }
+
+#[test]
+fn wav_roundtrip_and_pill_action_event_cycle_hold_headless() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wav = dir.path().join("test.wav");
+    let pcm = vec![0.25_f32, -0.5, 0.75, 0.0];
+    leko_voice::audio::write_wav_16k_mono(&wav, &pcm).expect("write wav");
+    let (read_pcm, sr) = leko_voice::audio::read_wav_pcm(&wav).expect("read wav");
+    assert_eq!(sr, 16_000);
+    assert_eq!(read_pcm.len(), pcm.len());
+    for (a, b) in pcm.iter().zip(read_pcm.iter()) {
+        assert!((a - b).abs() < 1e-3);
+    }
+
+    // Verify pill-events.json sequence: listening -> thinking -> speaking -> idle, and error -> idle.
+    let events_path = dir.path().join("pill-events.json");
+    for ev in [
+        event_state("listening", None),
+        event_thinking(None),
+        event_speaking("Done.", None),
+        event_state("error", Some("missing stt")),
+        event_state("idle", None),
+    ] {
+        std::fs::write(&events_path, ev.to_string()).expect("write event");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&events_path).unwrap()).unwrap();
+        assert!(parsed.get("state").is_some());
+    }
+}

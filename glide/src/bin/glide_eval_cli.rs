@@ -129,16 +129,6 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let stdin = io::stdin();
-    let lines: Vec<String> = stdin
-        .lock()
-        .lines()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-
     let engine = match GlideEngine::open(cfg) {
         Ok(e) => e,
         Err(e) => {
@@ -147,17 +137,19 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    if lines.is_empty() {
-        let mut out = io::stdout().lock();
-        let _ = writeln!(out, "{{\"processed\":0}}");
-        return ExitCode::SUCCESS;
-    }
 
+    let stdin = io::stdin();
     let mut out = io::stdout().lock();
-    for line in lines {
+    let mut processed = 0usize;
+    for raw in stdin.lock().lines() {
+        let Ok(line) = raw else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        processed += 1;
         match handle_line(&engine, &line) {
             Ok(json) => {
-                if writeln!(out, "{json}").is_err() {
+                if writeln!(out, "{json}").is_err() || out.flush().is_err() {
                     return ExitCode::from(1);
                 }
             }
@@ -167,6 +159,10 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
         }
+    }
+    if processed == 0 {
+        let _ = writeln!(out, "{{\"processed\":0}}");
+        let _ = out.flush();
     }
     ExitCode::SUCCESS
 }

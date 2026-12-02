@@ -258,11 +258,52 @@ impl GlideWorker {
     }
 }
 
-impl Scorer for GlideWorker {
-    fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
+impl GlideWorker {
+    fn send_and_recv(&self, line: &str) -> Result<String, DecisionError> {
         self.ensure_started()?;
         let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
         let h = guard.as_mut().ok_or_else(|| DecisionError::Runtime("missing glide".into()))?;
+        if let Some(ref mut stdin) = h.stdin {
+            if let Err(e) = writeln!(stdin, "{line}").and_then(|_| stdin.flush()) {
+                let _ = h.child.kill();
+                let _ = h.child.wait();
+                *guard = None;
+                return Err(DecisionError::Runtime(format!("glide write: {e}")));
+            }
+        }
+        let Some(mut stdout) = h.stdout.take() else {
+            return Err(DecisionError::Runtime("missing glide stdout".into()));
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut resp = String::new();
+            let res = stdout.read_line(&mut resp).map(|_| resp);
+            let _ = tx.send((stdout, res));
+        });
+        match rx.recv_timeout(Duration::from_secs(12)) {
+            Ok((stdout_back, Ok(resp))) => {
+                h.stdout = Some(stdout_back);
+                self.last_used_ms.store(now_ms(), Ordering::Release);
+                Ok(resp)
+            }
+            Ok((_, Err(e))) => {
+                let _ = h.child.kill();
+                let _ = h.child.wait();
+                *guard = None;
+                Err(DecisionError::Runtime(format!("glide read: {e}")))
+            }
+            Err(_) => {
+                let _ = h.child.kill();
+                let _ = h.child.wait();
+                *guard = None;
+                Err(DecisionError::Runtime("glide worker timeout (12s)".into()))
+            }
+        }
+    }
+}
+
+impl Scorer for GlideWorker {
+    fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
         let line = serde_json::to_string(&json!({
             "mode": "choice",
             "state": req.state,
@@ -270,22 +311,11 @@ impl Scorer for GlideWorker {
             "options": req.options,
         }))
         .map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        if let Some(ref mut stdin) = h.stdin {
-            writeln!(stdin, "{line}").map_err(|e| DecisionError::Runtime(e.to_string()))?;
-            stdin.flush().map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        }
-        let mut resp = String::new();
-        if let Some(ref mut stdout) = h.stdout {
-            stdout.read_line(&mut resp).map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        }
-        self.last_used_ms.store(now_ms(), Ordering::Release);
+        let resp = self.send_and_recv(&line)?;
         serde_json::from_str(&resp).map_err(|e| DecisionError::Runtime(format!("bad glide json: {e}")))
     }
 
     fn score_noul(&self, req: &NoulRequest) -> Result<NoulResult, DecisionError> {
-        self.ensure_started()?;
-        let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
-        let h = guard.as_mut().ok_or_else(|| DecisionError::Runtime("missing glide".into()))?;
         let line = serde_json::to_string(&json!({
             "mode": "noul",
             "state": req.state,
@@ -294,15 +324,7 @@ impl Scorer for GlideWorker {
             "false_label": req.false_label,
         }))
         .map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        if let Some(ref mut stdin) = h.stdin {
-            writeln!(stdin, "{line}").map_err(|e| DecisionError::Runtime(e.to_string()))?;
-            stdin.flush().map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        }
-        let mut resp = String::new();
-        if let Some(ref mut stdout) = h.stdout {
-            stdout.read_line(&mut resp).map_err(|e| DecisionError::Runtime(e.to_string()))?;
-        }
-        self.last_used_ms.store(now_ms(), Ordering::Release);
+        let resp = self.send_and_recv(&line)?;
         serde_json::from_str(&resp).map_err(|e| DecisionError::Runtime(format!("bad glide json: {e}")))
     }
 }

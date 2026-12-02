@@ -426,3 +426,45 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** Empty post-pivot payloads and stage cancels exit immediately with zero classifier calls, and weak-moment aborts mark weak_moment_abort true.
 **Criterion:** AC-003: Full 328-case Pass K voice parity and website-verdict parity match src/daemon/decision_engine.py.
 **Split justification:** Post-pivot reversal routing is separate from standard scope and Tier 1/2 loopback verification.
+
+### daemon/src/lib.rs
+**Purpose:** Export leko-daemon modules for HTTP/SSE serving, in-process leko-core policy evaluation, spoken block copy, and exits-when-idle AI workers.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e leko_daemon -e GlideWorker core cli ui glide` finds no existing Rust daemon crate.
+**Failure paths:** Invalid configuration, missing rules, or worker failures surface as structured HTTP/JSON errors without panicking.
+**Criterion:** AC-001: leko-daemon serves drop-in HTTP/SSE compatibility on 127.0.0.1:8765 for all extension and runtime endpoints.
+
+### daemon/src/main.rs
+**Purpose:** Parse CLI flags (--port, --help) and run the axum HTTP/SSE leko-daemon server with graceful shutdown.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e leko-daemon core cli ui glide` finds no existing daemon binary entrypoint.
+**Failure paths:** Invalid CLI flags print usage to stderr and exit non-zero; port bind errors exit cleanly without touching live services.
+**Criterion:** AC-006: leko-daemon CLI flags and headless integration tests run with mock workers and zero port-8765 conflicts.
+
+### daemon/src/policy.rs
+**Purpose:** Evaluate v2 rules, schedules, usage limits, and passes via leko-core, format spoken block copy, and write block-handoff.json atomically.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e format_block_speech -e emit_block_handoff core cli` finds no Rust spoken block formatter or handoff writer.
+**Failure paths:** Missing settings.zip returns empty fail-safe policy; missing handoff parent dirs are created and debounced at 3.0s.
+**Criterion:** AC-002: leko-daemon evaluates v2 rules via leko-core, formats spoken block sentences, and atomically writes block-handoff.json.
+
+### daemon/src/workers.rs
+**Purpose:** Manage exits-when-idle GlideWorker and LlamaWorker child processes with 1 MiB OS page-cache pre-warming and parallel pre-spawn.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e LlamaWorker -e GlideWorker core cli glide` finds no Rust exits-when-idle child worker manager.
+**Failure paths:** Worker crashes or timeouts clean up child processes, return structured errors, and re-warm page cache on exit.
+**Criterion:** AC-003: GlideWorker and LlamaWorker spawn on demand, exit after idle timeout, pre-warm OS page cache, and pre-spawn in parallel.
+
+### daemon/src/evaluate.rs
+**Purpose:** Run domain-purpose gating, 3600s domain_cache, extract-single-page.mjs, tesseract OCR, LFM3 summarization, GLiDE trees, and evaluations.jsonl logging.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e domain_cache -e evaluate_page core cli glide` finds no Rust page evaluation pipeline.
+**Failure paths:** Concurrent URL evaluations deduplicate in-flight work; subprocess timeouts or missing packs fail closed or skip safely.
+**Criterion:** AC-001: leko-daemon serves drop-in HTTP/SSE compatibility on 127.0.0.1:8765 for all extension and runtime endpoints.
+
+### daemon/src/server.rs
+**Purpose:** Implement the axum HTTP/SSE router, CORS headers, /api/policy-events SSE stream, and JSON error responses.
+**Feature:** native-leko-rust-daemon
+**Existing code checked:** `rg -n -e policy-events -e block-handoff core cli glide` finds no Rust HTTP/SSE server for port 8765.
+**Failure paths:** Invalid JSON returns 400 invalid_json; unknown paths return 404 not_found with CORS headers preserved.
+**Criterion:** AC-001: leko-daemon serves drop-in HTTP/SSE compatibility on 127.0.0.1:8765 for all extension and runtime endpoints.

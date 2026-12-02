@@ -1,0 +1,29 @@
+[package]
+name = "leko-daemon"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Native Rust HTTP/SSE daemon for Leko with in-process leko-core and exits-when-idle AI workers."
+
+[lib]
+name = "leko_daemon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "leko-daemon"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", features = ["std", "clock"] }
+chrono-tz = "0.10"
+leko-core = { path = "../core" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -93,6 +93,25 @@ pub fn handle_voice_turn_with_paths(
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
+    let lower_norm = normalized.to_lowercase();
+    if lower_norm.contains("light mode")
+        || lower_norm.contains("light theme")
+        || lower_norm.contains("light pill")
+        || lower_norm.contains("dark mode")
+        || lower_norm.contains("dark theme")
+        || lower_norm.contains("dark pill")
+        || lower_norm.contains("quiet timer")
+    {
+        if let Some(reply) = execute_core_command("change_state", &normalized, rules_path, pill_config_path) {
+            let _ = tts.speak(&reply);
+            return Ok(VoiceTurnResult {
+                predicted: "change_state".to_string(),
+                speech: Some(reply),
+                parakeet_retried: false,
+                draft_preserved: ctx.active_draft.is_some(),
+            });
+        }
+    }
 
     let mut active_text = normalized;
     let mut out = route_turn(scorer, &active_text, "tier1_outcome", "")?;

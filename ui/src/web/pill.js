@@ -147,23 +147,27 @@
   function openQueryCard(query, label) {
     const updating = card.classList.contains('is-thinking');
     clearTimeout(cardDismissTimer); cardDismissTimer = null; card.style.opacity = ''; card.style.transform = ''; card.style.pointerEvents = '';
+    const wasActive = cardActive;
     clearCardTimers(); cardActive = true; cardSpeaking = false; cardSpeechDone = false;
     window.__lekoQueryPreview.set(query, updating);
     card.classList.add('is-thinking', 'has-query'); cardUser.hidden = false;
     cardBody.textContent = label || 'Thinking...'; cardTable.hidden = true;
-    document.body.classList.add('has-card'); card.hidden = false;
+    document.body.classList.add('has-card');
+    if (!wasActive) { requestAnimationFrame(function () { if (cardActive) { card.hidden = false; syncCardFade(); } }); } else { card.hidden = false; }
     if (cardScroll && !updating) { cardScroll.scrollTop = 0; }
     syncCardFade();
   }
   function openCard(event) {
     if (moveMode) { moveMode = keyboardMove = false; pill.classList.remove('move-mode'); post('move_toggle'); }
     clearTimeout(cardDismissTimer); cardDismissTimer = null; card.style.opacity = ''; card.style.transform = ''; card.style.pointerEvents = '';
+    const wasActive = cardActive;
     clearCardTimers(); cardActive = true; cardSpeaking = state === 'speaking'; cardSpeechDone = false; holdSpokenPill = cardSpeaking;
     card.classList.remove('is-thinking');
     const q = event.query || window.__lekoQueryPreview.get();
     if (q) { card.classList.add('has-query'); window.__lekoQueryPreview.set(q, q === window.__lekoQueryPreview.get()); cardUser.hidden = false; }
     else { card.classList.remove('has-query'); cardUser.hidden = true; }
-    document.body.classList.add('has-card'); card.hidden = false;
+    document.body.classList.add('has-card');
+    if (!wasActive) { requestAnimationFrame(function () { if (cardActive) { card.hidden = false; syncCardFade(); } }); } else { card.hidden = false; }
     streamText(event.text || '', event.duration_ms || 0, event.word_timings_ms, event.reveal_mode);
     renderTable(event.columns || [], event.rows || []);
     if (cardScroll) { cardScroll.scrollTop = 0; }

@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use leko_glide::{
-    evaluate_website, route_turn, ChoiceRequest, DecisionError, ExecutionProvider, GlideConfig,
-    GlideEngine, NoulRequest, Scorer,
+    evaluate_custom_rule_choice, evaluate_website, route_turn, ChoiceRequest, DecisionError,
+    ExecutionProvider, GlideConfig, GlideEngine, NoulRequest, Scorer,
 };
 use serde::Deserialize;
 
@@ -31,6 +31,12 @@ enum CliRequest {
     },
     Website {
         text: String,
+    },
+    CustomRule {
+        text: String,
+        rule: String,
+        #[serde(default)]
+        threshold: Option<f64>,
     },
 }
 
@@ -114,6 +120,14 @@ fn handle_line(engine: &GlideEngine, line: &str) -> Result<String, DecisionError
         }
         CliRequest::Website { text } => {
             let res = evaluate_website(engine, &text)?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::CustomRule {
+            text,
+            rule,
+            threshold,
+        } => {
+            let res = evaluate_custom_rule_choice(engine, &text, &rule, threshold)?;
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
     }

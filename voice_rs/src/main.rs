@@ -165,6 +165,7 @@ fn run_ui_loop() {
     let tts = Arc::new(NativeOsTts::default());
     let noop_tts = NoopTts;
     let glide = default_glide_worker();
+    glide.trigger_warm();
     let mut ctx = TurnContext::default();
     let mut mic: Option<MicCapture> = None;
     let mut speech_cancel = Arc::new(AtomicBool::new(false));

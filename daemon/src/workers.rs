@@ -125,6 +125,10 @@ pub struct GlideScore {
     pub probabilities: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default)]
     pub noul: Option<f64>,
+    #[serde(default)]
+    pub verdict: Option<String>,
+    #[serde(default)]
+    pub policy_triggered: Option<String>,
 }
 
 struct ChildHandle {
@@ -166,15 +170,9 @@ impl WorkerPool {
 
     pub fn warm_all(&self) {
         if let Some(ref p) = self.cfg.glide_warm_file {
-            if p.is_file() {
-                self.warm_count.fetch_add(1, Ordering::Relaxed);
-                let _ = warm_model_file(p.clone());
-            }
+            if p.is_file() { self.warm_count.fetch_add(1, Ordering::Relaxed); let _ = warm_model_file(p.clone()); }
         }
-        if self.cfg.llama_model.is_file() {
-            self.warm_count.fetch_add(1, Ordering::Relaxed);
-            let _ = warm_model_file(self.cfg.llama_model.clone());
-        }
+        if self.cfg.llama_model.is_file() { self.warm_count.fetch_add(1, Ordering::Relaxed); let _ = warm_model_file(self.cfg.llama_model.clone()); }
     }
 
     fn spawn_reaper(pool: Arc<Self>) {

@@ -47,6 +47,10 @@ pub struct EvaluateRequest {
     pub chunks: Option<Vec<Value>>,
     #[serde(default)]
     pub total_extracted: usize,
+    #[serde(default)]
+    pub custom_rules: Vec<String>,
+    #[serde(default)]
+    pub custom_rule_threshold: Option<f64>,
 }
 
 fn default_url() -> String {
@@ -225,7 +229,7 @@ impl DaemonService {
             .and_then(|u| u.host_str().map(str::to_string))
             .unwrap_or_else(|| "example.com".to_string());
 
-        if !req.force_evaluate {
+        if !req.force_evaluate && req.custom_rules.is_empty() {
             let guard = self.domain_cache.lock().unwrap_or_else(|p| p.into_inner());
             if let Some((ts, cached)) = guard.get(&domain) {
                 if ts.elapsed() < Duration::from_secs(DOMAIN_CACHE_TTL_SECS) {
@@ -286,9 +290,17 @@ impl DaemonService {
             "mode": "website",
             "text": glide_input,
         }));
-        let (verdict, policy_triggered) = verdict_res
+        let (mut verdict, mut policy_triggered) = verdict_res
             .map(|score| verdict_from_glide(&score))
             .unwrap_or_else(|_| ("ALLOW".to_string(), None));
+        if verdict == "ALLOW" && !req.custom_rules.is_empty() {
+            (verdict, policy_triggered) = crate::policy::evaluate_custom_rules(
+                &self.workers,
+                &glide_input,
+                &req.custom_rules,
+                req.custom_rule_threshold,
+            );
+        }
 
         let record = EvaluationRecord {
             url: req.url.clone(),
@@ -300,10 +312,9 @@ impl DaemonService {
             latency_ms: started.elapsed().as_secs_f64() * 1000.0,
             cached: false,
         };
-        self.domain_cache
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(domain, (Instant::now(), record.clone()));
+        if req.custom_rules.is_empty() {
+            self.domain_cache.lock().unwrap_or_else(|p| p.into_inner()).insert(domain, (Instant::now(), record.clone()));
+        }
         if let Some(n) = self
             .in_flight
             .lock()

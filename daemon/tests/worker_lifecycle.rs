@@ -168,9 +168,90 @@ async fn klm_fallback_to_lfm3_or_title_preserves_website_verdict_invariants() {
             is_test: true,
             chunks: None,
             total_extracted: 0,
+            custom_rules: Vec::new(),
+            custom_rule_threshold: None,
         })
         .await;
     assert_eq!(rec.verdict, "ALLOW");
     assert!(!rec.shadow_mode);
     assert!(!rec.nsfw_overridable);
+}
+
+#[tokio::test]
+async fn custom_rule_block_and_allow_route_through_daemon_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mock_glide = tmp.path().join("mock-glide-custom.sh");
+    fs::write(
+        &mock_glide,
+        "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"mode\":\"custom_rule\"'*)\n      case \"$line\" in\n        *'Lazada'*)\n          echo '{\"verdict\":\"BLOCK\",\"score\":0.35,\"threshold\":0.3}' ;;\n        *)\n          echo '{\"verdict\":\"ALLOW\",\"score\":0.15,\"threshold\":0.3}' ;;\n      esac\n      ;;\n    *)\n      echo '{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}' ;;\n  esac\ndone\n",
+    )
+    .unwrap();
+    fs::set_permissions(&mock_glide, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let pool = WorkerPool::new(WorkerConfig {
+        glide_bin: mock_glide,
+        glide_ep: "cpu".to_string(),
+        glide_model_dir: None,
+        glide_warm_file: None,
+        llama_bin: tmp.path().join("missing-llama"),
+        llama_model: tmp.path().join("missing-model.gguf"),
+        llama_port: 18996,
+        idle_timeout: Duration::from_secs(10),
+    });
+    let klm = KlmWorker::new(KlmConfig {
+        python_bin: tmp.path().join("missing-python"),
+        model_dir: tmp.path().join("missing-klm"),
+        script_override: None,
+        backend: "lfm3".to_string(),
+        idle_timeout: Duration::from_secs(10),
+    });
+    let svc = DaemonService::with_klm(
+        pool,
+        klm,
+        tmp.path().to_path_buf(),
+        tmp.path().join("missing.mjs"),
+    );
+
+    let blocked = svc
+        .evaluate_page(EvaluateRequest {
+            url: "https://lazada.com.ph".to_string(),
+            html: String::new(),
+            title: "Lazada Online Shopping".to_string(),
+            text: String::new(),
+            dom_method: String::new(),
+            image_b64: None,
+            force_evaluate: false,
+            is_test: true,
+            chunks: None,
+            total_extracted: 0,
+            custom_rules: vec!["Block online shopping pages.".to_string()],
+            custom_rule_threshold: None,
+        })
+        .await;
+    assert_eq!(blocked.verdict, "BLOCK");
+    assert_eq!(
+        blocked.policy_triggered.as_deref(),
+        Some("custom_rule:Block online shopping pages.")
+    );
+    assert!(!blocked.shadow_mode);
+    assert!(!blocked.nsfw_overridable);
+
+    let allowed = svc
+        .evaluate_page(EvaluateRequest {
+            url: "https://docs.python.org".to_string(),
+            html: String::new(),
+            title: "Python Docs".to_string(),
+            text: String::new(),
+            dom_method: String::new(),
+            image_b64: None,
+            force_evaluate: false,
+            is_test: true,
+            chunks: None,
+            total_extracted: 0,
+            custom_rules: vec!["Block online shopping pages.".to_string()],
+            custom_rule_threshold: None,
+        })
+        .await;
+    assert_eq!(allowed.verdict, "ALLOW");
+    assert_eq!(allowed.policy_triggered, None);
 }

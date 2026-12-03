@@ -152,9 +152,10 @@ pub fn consume_block_handoff(path: &Path, last_id: &mut String) -> Option<Value>
     Some(val)
 }
 
-/// Exits-when-idle `alkove` speaker isolation & verification against `voiceprint.json` (plus rolling 20-turn update).
+/// Exits-when-idle `alkove` speaker isolation & verification against `voiceprint.json`.
+/// Replaces `pcm_16k` with `alkove`'s isolated audio (stripping other speakers) before STT.
 /// Fail-open (`true`) if `voiceprint.json` is absent, `alkove` is unavailable, or check times out (10s).
-pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {
+pub fn isolate_and_verify_speaker(pcm_16k: &mut Vec<f32>, support_dir: &Path) -> bool {
     let vp_path = support_dir.join("voiceprint.json");
     if !vp_path.is_file() || pcm_16k.len() < 3_200 {
         return true;
@@ -178,16 +179,13 @@ with wave.open(wav_p, "rb") as w:
 raw = json.loads(vp_p.read_text("utf-8"))
 vp = alkove.Voiceprint.from_json(raw.get("voiceprint", raw))
 models = alkove.Models.load(["focus", "cue", "timbre"])
-out = np.asarray(alkove.process(models, pcm, rate=16000, focus=False, voiceprint=vp, cue=False, normalize=True).audio, dtype=np.float32).reshape(-1)
+out = np.asarray(alkove.process(models, pcm, rate=16000, focus=False, voiceprint=vp, cue=False, normalize=False).audio, dtype=np.float32).reshape(-1)
 rms_out = float(np.sqrt(np.mean(out * out))) if out.size else 0.0
 matched = rms_out >= 0.0015
-if matched and len(pcm) >= 24000 and rms_out >= 0.002:
-    hist_p = vp_p.with_name("voiceprint-history.json")
-    hist = json.loads(hist_p.read_text("utf-8")) if hist_p.is_file() else {"turns": []}
-    turns = hist.get("turns", [])
-    emb = vp.to_json() if hasattr(vp, "to_json") else raw.get("voiceprint", raw)
-    turns.append(emb); hist["turns"] = turns[-20:]
-    hist_p.write_text(json.dumps(hist), "utf-8")
+if matched and out.size:
+    i16 = (np.clip(out, -1.0, 1.0) * 32767.0).astype("<i2")
+    with wave.open(wav_p, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(i16.tobytes())
 print(f"{'MATCH' if matched else 'REJECT'} rms={rms_out:.5f}")
 "#;
     let mut cmd = std::process::Command::new(py);
@@ -207,7 +205,15 @@ print(f"{'MATCH' if matched else 'REJECT'} rms={rms_out:.5f}")
                 if !s.trim().is_empty() {
                     eprintln!("[leko-voice] alkove {}", s.trim());
                 }
-                break !s.lines().any(|l| l.starts_with("REJECT"));
+                let ok = !s.lines().any(|l| l.starts_with("REJECT"));
+                if ok {
+                    if let Ok((iso, _)) = crate::audio::read_wav_pcm(&tmp) {
+                        if !iso.is_empty() {
+                            *pcm_16k = iso;
+                        }
+                    }
+                }
+                break ok;
             }
             Ok(None) if std::time::Instant::now() >= deadline => {
                 let _ = child.kill();
@@ -221,4 +227,9 @@ print(f"{'MATCH' if matched else 'REJECT'} rms={rms_out:.5f}")
     };
     let _ = fs::remove_file(&tmp);
     matched
+}
+
+pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {
+    let mut buf = pcm_16k.to_vec();
+    isolate_and_verify_speaker(&mut buf, support_dir)
 }

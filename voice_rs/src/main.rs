@@ -13,8 +13,8 @@ use leko_voice::spoken_to_written::normalize_written_text;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
-    event_reset, event_speaking, event_state, event_thinking, process_phys_footprint_bytes,
-    verify_speaker_voiceprint,
+    event_reset, event_speaking, event_state, event_thinking, isolate_and_verify_speaker,
+    process_phys_footprint_bytes,
 };
 use leko_voice::workers::{GlideWorker, NativeOsTts, SherpaOnnxSttWorker, SttBackend, TtsBackend};
 use serde_json::Value;
@@ -228,7 +228,7 @@ fn run_ui_loop() {
                         continue;
                     }
                     normalize_quiet_speech(&mut pcm);
-                    if !verify_speaker_voiceprint(&pcm, &support) {
+                    if !isolate_and_verify_speaker(&mut pcm, &support) {
                         eprintln!("[leko-voice] voiceprint mismatch; ignoring utterance");
                         emit_event(&sink, &event_state("idle", None));
                         continue;

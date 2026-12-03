@@ -9,9 +9,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::workers::{resolve_tesseract_bin, WorkerPool};
+use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
 const DOMAIN_CACHE_TTL_SECS: u64 = 3600;
+
+/// Map a real `WebsiteVerdict` response to the daemon verdict and triggered category.
+pub fn verdict_from_glide(score: &GlideScore) -> (String, Option<String>) {
+    let verdict = score.verdict.clone().or_else(|| score.predicted.clone()).unwrap_or_else(|| "ALLOW".to_string());
+    if verdict == "BLOCK" {
+        let category = score.policy_triggered.clone().filter(|c| !c.is_empty()).unwrap_or_else(|| "nsfw".to_string());
+        ("BLOCK".to_string(), Some(category))
+    } else {
+        ("ALLOW".to_string(), None)
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct EvaluateRequest {
@@ -253,19 +264,9 @@ impl DaemonService {
             "mode": "website",
             "text": glide_input,
         }));
-        let (verdict, policy_triggered) = match verdict_res {
-            Ok(score) => {
-                let v = score
-                    .predicted
-                    .unwrap_or_else(|| "ALLOW".to_string());
-                if v == "BLOCK" {
-                    ("BLOCK".to_string(), Some("nsfw".to_string()))
-                } else {
-                    ("ALLOW".to_string(), None)
-                }
-            }
-            Err(_) => ("ALLOW".to_string(), None),
-        };
+        let (verdict, policy_triggered) = verdict_res
+            .map(|score| verdict_from_glide(&score))
+            .unwrap_or_else(|_| ("ALLOW".to_string(), None));
 
         let record = EvaluationRecord {
             url: req.url.clone(),

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::klm_worker::{KlmConfig, KlmWorker};
 use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
 const DOMAIN_CACHE_TTL_SECS: u64 = 3600;
@@ -66,6 +67,7 @@ pub struct EvaluationRecord {
 
 pub struct DaemonService {
     pub workers: Arc<WorkerPool>,
+    pub klm: Arc<KlmWorker>,
     pub runtime_dir: PathBuf,
     pub extract_mjs: PathBuf,
     domain_cache: Mutex<HashMap<String, (Instant, EvaluationRecord)>>,
@@ -74,8 +76,18 @@ pub struct DaemonService {
 
 impl DaemonService {
     pub fn new(workers: Arc<WorkerPool>, runtime_dir: PathBuf, extract_mjs: PathBuf) -> Self {
+        Self::with_klm(workers, KlmWorker::new(KlmConfig::default()), runtime_dir, extract_mjs)
+    }
+
+    pub fn with_klm(
+        workers: Arc<WorkerPool>,
+        klm: Arc<KlmWorker>,
+        runtime_dir: PathBuf,
+        extract_mjs: PathBuf,
+    ) -> Self {
         Self {
             workers,
+            klm,
             runtime_dir,
             extract_mjs,
             domain_cache: Mutex::new(HashMap::new()),
@@ -252,9 +264,19 @@ impl DaemonService {
             format!("{facts}\n{ocr}")
         };
         let summary = if combined.trim().len() >= 100 && word_count >= 10 {
-            self.summarize_with_llama(&combined)
+            let klm = Arc::clone(&self.klm);
+            let facts_for_klm = combined.clone();
+            let klm_summary = tokio::task::spawn_blocking(move || klm.summarize(&facts_for_klm))
                 .await
-                .unwrap_or_else(|| format!("This webpage is {}", req.title))
+                .ok()
+                .flatten();
+            if let Some(s) = klm_summary {
+                s
+            } else {
+                self.summarize_with_llama(&combined)
+                    .await
+                    .unwrap_or_else(|| format!("This webpage is {}", req.title))
+            }
         } else {
             format!("This webpage is {}", req.title)
         };

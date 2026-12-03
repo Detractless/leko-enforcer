@@ -149,8 +149,21 @@
     function step() {
       if (!cardActive) { return; }
       if ((window.innerWidth >= 300 && window.innerHeight >= 200) || performance.now() - start >= 120) {
-        card.style.opacity = '0'; card.style.transform = 'translateY(6px)'; card.hidden = false;
-        requestAnimationFrame(function () { if (cardActive) { card.style.opacity = ''; card.style.transform = ''; syncCardFade(); } });
+        card.style.transition = 'none';
+        card.style.opacity = '0';
+        card.style.transform = 'translateY(6px)';
+        card.hidden = false;
+        void card.offsetHeight;
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (cardActive) {
+              card.style.transition = '';
+              card.style.opacity = '';
+              card.style.transform = '';
+              syncCardFade();
+            }
+          });
+        });
         return;
       }
       requestAnimationFrame(step);

@@ -80,3 +80,19 @@ fn wav_roundtrip_and_pill_action_event_cycle_hold_headless() {
     assert_eq!(lines[4]["state"], "error");
     assert_eq!(lines[5]["state"], "idle");
 }
+
+#[test]
+fn ptt_start_opens_mic_first_and_voiceprint_keeps_quiet_onsets() {
+    let main = include_str!("../src/main.rs");
+    let start = main.find("\"ptt_start\" =>").expect("ptt_start branch");
+    let end = main.find("\"ptt_cancel\" | \"stop\" =>").expect("stop branch");
+    let branch = &main[start..end];
+    let mic = branch.find("MicCapture::start").expect("mic start");
+    let prespawn = branch.find("prespawn_on_ptt_start").expect("glide prespawn");
+    assert!(mic < prespawn, "mic must open before glide prespawn");
+    assert!(!branch.contains("from_millis(30)"), "no 30 ms delay before capture");
+
+    let bridge = include_str!("../src/ui_bridge.rs");
+    assert!(!bridge.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
+    assert!(bridge.contains("if co < 0.003"), "absolute frame gate retained");
+}

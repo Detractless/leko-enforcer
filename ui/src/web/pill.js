@@ -240,15 +240,15 @@
   }
   function releaseHold(force) {
     if (stopPress) { stopPress = false; if (!localTimer && state === 'stopped') { setState(restState()); } return; }
+    if (force && !localPressed && state === 'listening') { return; }
     const heldFor = performance.now() - pressedAt;
     const wasPressed = localPressed;
     localPressed = false;
-    if (state !== 'held' && !(state === 'listening' && (wasPressed || force))) { return; }
+    if (state !== 'held' && !(state === 'listening' && wasPressed)) { return; }
     if (wasPressed) {
       post(heldFor <= 200 ? 'ptt_cancel' : 'ptt_end');
       localFeedback(heldFor);
     } else {
-      if (force) { post('ptt_end'); }
       setState(restState());
     }
   }

@@ -243,7 +243,7 @@
     const heldFor = performance.now() - pressedAt;
     const wasPressed = localPressed;
     localPressed = false;
-    if (state !== 'held' && !(force && state === 'listening')) { return; }
+    if (state !== 'held' && !(state === 'listening' && (wasPressed || force))) { return; }
     if (wasPressed) {
       post(heldFor <= 200 ? 'ptt_cancel' : 'ptt_end');
       localFeedback(heldFor);
@@ -313,7 +313,7 @@
     }
     if (next === 'timer_stop') { timerText = ''; setState('idle'); return; }
     if (next === 'held' && !localPressed) { return; }
-    if (localPressed && state === 'held' && next === 'idle') { return; }
+    if (localPressed && (state === 'held' || state === 'listening') && next === 'idle') { return; }
     if (state === 'stopped' && (stopPress || localTimer) && (next === 'idle' || next === 'speaking')) { return; }
     if (next === 'speaking') {
       localPressed = false;

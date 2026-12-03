@@ -144,9 +144,7 @@ fn main() {
                 .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
                 .unwrap_or(first);
             if let Some(action) = value.get("action").and_then(|v| v.as_str()) {
-                if !action.starts_with("card_") && !action.starts_with("move_") {
-                    write_action(action);
-                }
+                if !action.starts_with("card_") && !action.starts_with("move_") { eprintln!("[leko-pill] ui_action: {action}"); write_action(action); }
                 let _ = handler_proxy.send_event(Message::Event(value.to_string()));
             }
         });
@@ -326,9 +324,7 @@ fn main() {
                     unsafe { set_ignores_mouse(ptr, input.ignores_mouse); }
                     delay.store(input.cadence_ms(), Ordering::Relaxed);
                 }
-                if value.get("action").is_none() {
-                    let _ = webview.evaluate_script(&format!("window.__leko_on_event({});", raw));
-                }
+                if value.get("action").is_none() { if value.get("type").and_then(|v| v.as_str()) != Some("audio_level") { eprintln!("[leko-pill] view_event: {raw}"); } let _ = webview.evaluate_script(&format!("window.__leko_on_event({});", raw)); }
             }
             Event::UserEvent(Message::Timer(text)) => {
                 let _ = webview.evaluate_script(&format!(

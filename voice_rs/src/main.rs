@@ -222,7 +222,8 @@ fn run_ui_loop() {
                     let mut pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
                     eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
-                    if pcm.is_empty() {
+                    if pcm.len() < 2400 {
+                        eprintln!("[leko-voice] short tap ({} samples < 2400); ignoring", pcm.len());
                         emit_event(&sink, &event_state("idle", None));
                         continue;
                     }

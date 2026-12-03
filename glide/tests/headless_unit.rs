@@ -5,9 +5,10 @@ use leko_glide::pass_k::pivot::extract_post_pivot_payload;
 use leko_glide::pass_k::route_turn;
 use leko_glide::tokenizer::{left_pad_sequences, truncate_and_wrap};
 use leko_glide::{
-    build_choice_result, build_noul_result, enforce_policy_invariants, evaluate_policy_pack,
-    evaluate_website, softmax_slice, ChoiceRequest, ChoiceResult, DecisionError, NoulRequest,
-    NoulResult, PolicyPackSpec, Prompter, Scorer,
+    build_choice_result, build_noul_result, enforce_policy_invariants, evaluate_custom_rule_choice,
+    evaluate_policy_pack, evaluate_website, softmax_slice, ChoiceRequest, ChoiceResult,
+    DecisionError, NoulRequest, NoulResult, PolicyPackSpec, Prompter, Scorer,
+    DEFAULT_CUSTOM_RULE_THRESHOLD,
 };
 
 struct MockScorer {
@@ -158,4 +159,77 @@ fn headless_suite_runs_without_weights_gpu_or_network() {
     .unwrap();
     let pack_out = evaluate_policy_pack(&scorer, "allow.example", &pack).unwrap();
     assert_eq!(pack_out["matched"], serde_json::json!(false));
+}
+
+struct ThresholdChoiceScorer {
+    violate_prob: f64,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl Scorer for ThresholdChoiceScorer {
+    fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
+        self.calls.lock().unwrap().push(req.instructions.clone());
+        let mut probs = BTreeMap::new();
+        probs.insert(req.options[0].0.clone(), self.violate_prob);
+        probs.insert(req.options[1].0.clone(), 1.0 - self.violate_prob);
+        Ok(ChoiceResult {
+            predicted: req.options[0].0.clone(),
+            probabilities: probs,
+            margin: (2.0 * self.violate_prob - 1.0).abs(),
+            latency_ms: 0.5,
+        })
+    }
+
+    fn score_noul(&self, _req: &NoulRequest) -> Result<NoulResult, DecisionError> {
+        Ok(NoulResult {
+            noul: 0.90,
+            confidence: 0.80,
+            latency_ms: 0.5,
+        })
+    }
+}
+
+#[test]
+fn work_pack_skips_boundary_when_veto_disabled_and_custom_rule_uses_calibrated_choice() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let scorer = ThresholdChoiceScorer {
+        violate_prob: 0.80,
+        calls: Arc::clone(&calls),
+    };
+    let work_pack: PolicyPackSpec = serde_json::from_str(
+        r#"{"id":"work","effect":"allow","tree":{"gate":{"instructions":"Work?","glide_threshold":0.4},"intent":{"instructions":"Shipping work?","signals":["code"],"glide_threshold":0.45},"boundary":{"exempt_signals":[],"veto_on_exempt":false}}}"#,
+    )
+    .unwrap();
+    let out = evaluate_policy_pack(&scorer, "huggingface.co model repo", &work_pack).unwrap();
+    assert_eq!(out["matched"], serde_json::json!(true));
+    assert_eq!(out["scores"], serde_json::json!([0.9, 0.8, 1.0]));
+    assert!(!calls.lock().unwrap().iter().any(|c| c.contains("policy scope")));
+
+    let games_pack: PolicyPackSpec = serde_json::from_str(
+        r#"{"id":"games","effect":"block","tree":{"gate":{"instructions":"Games?"},"intent":{"instructions":"Play?","signals":["arcade"]},"boundary":{"exempt_signals":["news"],"veto_on_exempt":true}}}"#,
+    )
+    .unwrap();
+    calls.lock().unwrap().clear();
+    let games_out = evaluate_policy_pack(&scorer, "arcade.example", &games_pack).unwrap();
+    assert_eq!(games_out["matched"], serde_json::json!(true));
+    assert!(calls.lock().unwrap().iter().any(|c| c.contains("policy scope")));
+
+    let mid_scorer = ThresholdChoiceScorer {
+        violate_prob: 0.35,
+        calls: Arc::new(Mutex::new(Vec::new())),
+    };
+    let rule_block =
+        evaluate_custom_rule_choice(&mid_scorer, "Lazada online shopping", "Block online shopping pages.", None)
+            .unwrap();
+    assert_eq!(rule_block["verdict"], serde_json::json!("BLOCK"));
+    assert_eq!(rule_block["threshold"], serde_json::json!(DEFAULT_CUSTOM_RULE_THRESHOLD));
+
+    let low_scorer = ThresholdChoiceScorer {
+        violate_prob: 0.20,
+        calls: Arc::new(Mutex::new(Vec::new())),
+    };
+    let rule_allow =
+        evaluate_custom_rule_choice(&low_scorer, "University lecture notes", "Block online shopping pages.", None)
+            .unwrap();
+    assert_eq!(rule_allow["verdict"], serde_json::json!("ALLOW"));
 }

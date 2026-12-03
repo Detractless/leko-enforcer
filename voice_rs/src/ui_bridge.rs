@@ -1,7 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread::JoinHandle;
 
 use serde_json::{json, Value};
+
+use crate::replies::{run_turn, TurnSignal};
+use crate::turn_context::TurnContext;
+use crate::workers::{GlideWorker, SherpaOnnxSttWorker};
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -156,6 +163,18 @@ pub fn consume_block_handoff(path: &Path, last_id: &mut String) -> Option<Value>
 /// Replaces `pcm_16k` with `alkove`'s isolated audio (stripping other speakers) before STT.
 /// Fail-open (`true`) if `voiceprint.json` is absent, `alkove` is unavailable, or check times out (10s).
 pub fn isolate_and_verify_speaker(pcm_16k: &mut Vec<f32>, support_dir: &Path) -> bool {
+    isolate_and_verify_speaker_cancellable(pcm_16k, support_dir, None)
+}
+
+/// Cancellable variant of [`isolate_and_verify_speaker`]; returns `false` and kills `alkove` on cancel.
+pub fn isolate_and_verify_speaker_cancellable(
+    pcm_16k: &mut Vec<f32>,
+    support_dir: &Path,
+    cancel: Option<&AtomicBool>,
+) -> bool {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return false;
+    }
     let vp_path = support_dir.join("voiceprint.json");
     if !vp_path.is_file() || pcm_16k.len() < 3_200 {
         return true;
@@ -187,8 +206,7 @@ matched = (rms_out >= 0.008) and (ratio >= 0.20)
 if matched and out.size:
     for i in range(0, min(out.size, pcm.size), 640):
         co = float(np.sqrt(np.mean(out[i:i+640] ** 2)))
-        ci = float(np.sqrt(np.mean(pcm[i:i+640] ** 2)))
-        if co < 0.006 or co < 0.15 * ci:
+        if co < 0.003:
             out[i:i+640] = 0.0
     i16 = (np.clip(out, -1.0, 1.0) * 32767.0).astype("<i2")
     with wave.open(wav_p, "wb") as w:
@@ -205,6 +223,11 @@ print(f"{'MATCH' if matched else 'REJECT'} rms={rms_out:.5f} ratio={ratio:.3f}")
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let matched = loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
         match child.try_wait() {
             Ok(Some(_)) => {
                 let out = child.wait_with_output().ok();
@@ -239,4 +262,79 @@ print(f"{'MATCH' if matched else 'REJECT'} rms={rms_out:.5f} ratio={ratio:.3f}")
 pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {
     let mut buf = pcm_16k.to_vec();
     isolate_and_verify_speaker(&mut buf, support_dir)
+}
+
+pub struct TurnRequest {
+    pub support_dir: PathBuf,
+    pub rules_path: PathBuf,
+    pub pill_config_path: PathBuf,
+    pub decision_log_path: PathBuf,
+    pub stt: Arc<SherpaOnnxSttWorker>,
+    pub glide: Arc<GlideWorker>,
+    pub ctx: TurnContext,
+    pub pcm: Vec<f32>,
+}
+
+pub struct TurnRunner {
+    tx: mpsc::Sender<TurnSignal>,
+    rx: mpsc::Receiver<TurnSignal>,
+    cancel_token: Arc<AtomicBool>,
+    active_id: u64,
+    next_id: u64,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Default for TurnRunner {
+    fn default() -> Self { Self::new() }
+}
+
+impl TurnRunner {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { tx, rx, cancel_token: Arc::new(AtomicBool::new(false)), active_id: u64::MAX, next_id: 1, handle: None }
+    }
+
+    pub fn is_current(&self, turn_id: u64) -> bool { self.active_id == turn_id }
+
+    pub fn cancel(&mut self) { self.cancel_token.store(true, Ordering::SeqCst); }
+
+    pub fn start(&mut self, req: TurnRequest) {
+        self.cancel();
+        let token = Arc::new(AtomicBool::new(false));
+        self.cancel_token = Arc::clone(&token);
+        let turn_id = self.next_id;
+        self.next_id += 1;
+        self.active_id = turn_id;
+        req.glide.set_turn_cancel(Some(Arc::clone(&token)));
+        let tx = self.tx.clone();
+        self.handle = Some(std::thread::spawn(move || {
+            let result = run_turn(&req, &token, &tx, turn_id);
+            let _ = tx.send(TurnSignal::Done { turn_id, result });
+        }));
+    }
+
+    pub fn poll(&mut self) -> Option<TurnSignal> {
+        if let Some(handle) = self.handle.take() {
+            if handle.is_finished() { let _ = handle.join(); } else { self.handle = Some(handle); }
+        }
+        self.rx.try_recv().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_runner_rejects_stale_ids_and_cancel_sets_token() {
+        let mut runner = TurnRunner::new();
+        assert!(!runner.is_current(1));
+        runner.active_id = 5;
+        assert!(runner.is_current(5));
+        assert!(!runner.is_current(4));
+        let token = Arc::clone(&runner.cancel_token);
+        assert!(!token.load(Ordering::Relaxed));
+        runner.cancel();
+        assert!(token.load(Ordering::Relaxed));
+    }
 }

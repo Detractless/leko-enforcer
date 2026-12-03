@@ -72,10 +72,12 @@ impl Machine {
                 }
             }
             "thinking" => {
-                self.state = PillState::Thinking;
-                if let Some(q) = value.get("query").and_then(|v| v.as_str()) {
-                    if !q.is_empty() {
-                        self.card.open(q.to_string(), vec![], vec![]);
+                if !(self.state == PillState::Stopped && now < self.stopped_until) {
+                    self.state = PillState::Thinking;
+                    if let Some(q) = value.get("query").and_then(|v| v.as_str()) {
+                        if !q.is_empty() {
+                            self.card.open(q.to_string(), vec![], vec![]);
+                        }
                     }
                 }
             }
@@ -192,4 +194,22 @@ impl Machine {
 pub fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn late_thinking_does_not_revive_stopped_pill() {
+        let mut machine = Machine::new(false);
+        machine.apply_value(&json!({"event": "stop"}), 100.0, 0.0);
+        assert_eq!(machine.state, PillState::Stopped);
+        machine.apply_value(&json!({"event": "thinking", "query": "late query"}), 101.0, 0.0);
+        assert_eq!(machine.state, PillState::Stopped);
+        assert!(!machine.card.active);
+        machine.apply_value(&json!({"event": "check"}), 103.0, 0.0);
+        assert_eq!(machine.state, PillState::Idle);
+    }
 }

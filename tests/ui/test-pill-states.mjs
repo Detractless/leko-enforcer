@@ -129,7 +129,7 @@ test('hold_and_click_actions_are_written_with_stdout_flush', () => {
   assert.match(js, /pointerup/);
   assert.match(js, /pointercancel/);
   assert.match(js, /state !== 'held'/);
-  assert.match(js, /state === 'held' && next === 'idle'/);
+  assert.match(js, /\(state === 'held' \|\| state === 'listening'\) && next === 'idle'/);
   assert.match(js, /next === 'blocked' \|\| next === 'error'/);
   assert.match(js, /heldFor <= 200/);
   assert.match(js, /window\.ipc\.postMessage/);
@@ -295,23 +295,13 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
 });
 
 test('stop_during_thinking_or_speaking_shows_red_stopped_state', () => {
-  const fromThinking = headless([
-    { event: 'ptt_start', now_ms: 0 },
-    { event: 'ptt_end', now_ms: 300 },
-    { event: 'thinking', now_ms: 320 },
-    { event: 'stop', now_ms: 500 },
-    { event: 'check', now_ms: 2000 },
-  ]);
+  const fromThinking = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'ptt_end', now_ms: 300 }, { event: 'thinking', now_ms: 320 }, { event: 'stop', now_ms: 500 }, { event: 'check', now_ms: 2000 }]);
   assert.deepEqual(fromThinking.map((s) => s.state), ['held', 'listening', 'thinking', 'stopped', 'idle']);
   assert.equal(fromThinking[3].text, '');
   assert.equal(fromThinking[3].width, 112);
   assert.equal(fromThinking[3].bars, 7);
 
-  const fromSpeaking = headless([
-    { event: 'speaking', now_ms: 0 },
-    { event: 'stop', now_ms: 200 },
-    { event: 'check', now_ms: 1600 },
-  ]);
+  const fromSpeaking = headless([{ event: 'speaking', now_ms: 0 }, { event: 'stop', now_ms: 200 }, { event: 'check', now_ms: 1600 }]);
   assert.deepEqual(fromSpeaking.map((s) => s.state), ['speaking', 'stopped', 'idle']);
 
   const tokens = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
@@ -324,6 +314,14 @@ test('stop_during_thinking_or_speaking_shows_red_stopped_state', () => {
   assert.match(js, /state === 'thinking' \|\| state === 'speaking'/);
   assert.match(js, /post\('stop'\)/);
   assert.match(js, /stopPress/);
+});
+
+test('late_thinking_after_stop_does_not_revive_thinking_state', () => {
+  const states = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'thinking', now_ms: 300 }, { event: 'stop', now_ms: 400 }, { event: 'thinking', now_ms: 500, query: 'late query' }, { event: 'check', now_ms: 1800 }]);
+  assert.deepEqual(states.map((s) => s.state), ['held', 'thinking', 'stopped', 'stopped', 'idle']);
+  assert.equal(states[3].card_active, false);
+  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
+  assert.match(js, /state === 'stopped' && \(stopPress \|\| localTimer\)/);
 });
 
 test('pill config hot reload preserves custom position', () => {

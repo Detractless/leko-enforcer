@@ -282,6 +282,14 @@ where R: FnMut(u64), F: FnMut(Value) {
 
 /// Run `sherpa-onnx-offline` on a 16 kHz mono buffer via a short-lived temp WAV and parse JSON `text`.
 pub fn run_sherpa_offline(model_dir: &Path, audio_16k: &[f32], stamp: u64) -> Result<String, String> {
+    run_sherpa_offline_cancellable(model_dir, audio_16k, stamp, None)
+}
+
+/// Cancellable variant of [`run_sherpa_offline`]; kills `sherpa-onnx-offline` if `cancel` is set.
+pub fn run_sherpa_offline_cancellable(model_dir: &Path, audio_16k: &[f32], stamp: u64, cancel: Option<&AtomicBool>) -> Result<String, String> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err("sherpa-onnx-offline cancelled".to_string());
+    }
     if audio_16k.is_empty() {
         return Ok(String::new());
     }
@@ -315,7 +323,7 @@ pub fn run_sherpa_offline(model_dir: &Path, audio_16k: &[f32], stamp: u64) -> Re
         cmd.arg(format!("--joiner={}", joiner.display()));
     }
     cmd.arg(&tmp);
-    let out = run_with_timeout(cmd, 15_000, "sherpa-onnx-offline", None);
+    let out = run_with_timeout(cmd, 15_000, "sherpa-onnx-offline", cancel);
     let _ = std::fs::remove_file(&tmp);
     let out = out?;
     if !out.status.success() {

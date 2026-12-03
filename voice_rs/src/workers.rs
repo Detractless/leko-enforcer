@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -41,6 +41,14 @@ fn now_ms() -> u64 {
 pub trait SttBackend: Send + Sync {
     fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String>;
     fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String>;
+    fn transcribe_primary_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
+        if cancel.load(Ordering::Relaxed) { return Err("stt cancelled".to_string()); }
+        self.transcribe_primary(audio_16k)
+    }
+    fn transcribe_parakeet_retry_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
+        if cancel.load(Ordering::Relaxed) { return Err("stt cancelled".to_string()); }
+        self.transcribe_parakeet_retry(audio_16k)
+    }
     fn is_loaded(&self) -> bool;
     fn unload(&self);
 }
@@ -107,11 +115,7 @@ impl TtsBackend for NativeOsTts {
     fn speak(&self, text: &str) -> Result<(), String> {
         self.speak_with_ready_and_levels(text, None, |_| (), |_| ()).map(|_| ())
     }
-
-    fn is_loaded(&self) -> bool {
-        false
-    }
-
+    fn is_loaded(&self) -> bool { false }
     fn unload(&self) {}
 }
 
@@ -126,17 +130,9 @@ impl Default for SherpaOnnxSttWorker {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
         let base = PathBuf::from(home).join("Library/Application Support/Leko/models");
-        let kroko_model_dir = std::env::var_os("LEKO_KROKO_MODEL_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| base.join("kroko-asr-xl-en-offline"));
-        let parakeet_model_dir = std::env::var_os("LEKO_PARAKEET_MODEL_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| base.join("parakeet-tdt-0.6b-v2-int8"));
-        Self {
-            kroko_model_dir,
-            parakeet_model_dir,
-            warm_count: AtomicU64::new(0),
-        }
+        let kroko_model_dir = std::env::var_os("LEKO_KROKO_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("kroko-asr-xl-en-offline"));
+        let parakeet_model_dir = std::env::var_os("LEKO_PARAKEET_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("parakeet-tdt-0.6b-v2-int8"));
+        Self { kroko_model_dir, parakeet_model_dir, warm_count: AtomicU64::new(0) }
     }
 }
 
@@ -144,18 +140,18 @@ impl SttBackend for SherpaOnnxSttWorker {
     fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String> {
         crate::audio::run_sherpa_offline(&self.kroko_model_dir, audio_16k, now_ms())
     }
-
     fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String> {
-        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") {
-            return Ok(String::new());
-        }
+        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
         crate::audio::run_sherpa_offline(&self.parakeet_model_dir, audio_16k, now_ms())
     }
-
-    fn is_loaded(&self) -> bool {
-        false
+    fn transcribe_primary_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
+        crate::audio::run_sherpa_offline_cancellable(&self.kroko_model_dir, audio_16k, now_ms(), Some(cancel))
     }
-
+    fn transcribe_parakeet_retry_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
+        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
+        crate::audio::run_sherpa_offline_cancellable(&self.parakeet_model_dir, audio_16k, now_ms(), Some(cancel))
+    }
+    fn is_loaded(&self) -> bool { false }
     fn unload(&self) {
         let enc = self.kroko_model_dir.join("encoder.onnx");
         if enc.is_file() {
@@ -178,6 +174,7 @@ pub struct GlideWorker {
     pub warm_file: Option<PathBuf>,
     pub idle_timeout: Duration,
     handle: Mutex<Option<ChildHandle>>,
+    turn_cancel: Mutex<Option<Arc<AtomicBool>>>,
     last_used_ms: AtomicU64,
     exits: AtomicU64,
     warm_count: AtomicU64,
@@ -191,12 +188,18 @@ impl GlideWorker {
             warm_file,
             idle_timeout,
             handle: Mutex::new(None),
+            turn_cancel: Mutex::new(None),
             last_used_ms: AtomicU64::new(now_ms()),
             exits: AtomicU64::new(0),
             warm_count: AtomicU64::new(0),
         });
         w.trigger_warm();
         w
+    }
+
+    /// Bind the active turn's cancel token so an in-flight Glide call aborts on stop.
+    pub fn set_turn_cancel(&self, cancel: Option<Arc<AtomicBool>>) {
+        *self.turn_cancel.lock().unwrap_or_else(|p| p.into_inner()) = cancel;
     }
 
     pub fn trigger_warm(&self) {
@@ -235,17 +238,9 @@ impl GlideWorker {
         Ok(())
     }
 
-    pub fn is_running(&self) -> bool {
-        self.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some()
-    }
-
-    pub fn exit_count(&self) -> u64 {
-        self.exits.load(Ordering::Relaxed)
-    }
-
-    pub fn warm_count(&self) -> u64 {
-        self.warm_count.load(Ordering::Relaxed)
-    }
+    pub fn is_running(&self) -> bool { self.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some() }
+    pub fn exit_count(&self) -> u64 { self.exits.load(Ordering::Relaxed) }
+    pub fn warm_count(&self) -> u64 { self.warm_count.load(Ordering::Relaxed) }
 
     pub fn stop(&self) {
         let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
@@ -272,14 +267,16 @@ impl GlideWorker {
 
 impl GlideWorker {
     fn send_and_recv(&self, line: &str) -> Result<String, DecisionError> {
+        let cancel = self.turn_cancel.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(DecisionError::Runtime("glide cancelled".into()));
+        }
         self.ensure_started()?;
         let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
         let h = guard.as_mut().ok_or_else(|| DecisionError::Runtime("missing glide".into()))?;
         if let Some(ref mut stdin) = h.stdin {
             if let Err(e) = writeln!(stdin, "{line}").and_then(|_| stdin.flush()) {
-                let _ = h.child.kill();
-                let _ = h.child.wait();
-                *guard = None;
+                let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
                 return Err(DecisionError::Runtime(format!("glide write: {e}")));
             }
         }
@@ -292,23 +289,27 @@ impl GlideWorker {
             let res = stdout.read_line(&mut resp).map(|_| resp);
             let _ = tx.send((stdout, res));
         });
-        match rx.recv_timeout(Duration::from_secs(12)) {
-            Ok((stdout_back, Ok(resp))) => {
-                h.stdout = Some(stdout_back);
-                self.last_used_ms.store(now_ms(), Ordering::Release);
-                Ok(resp)
+        let deadline = std::time::Instant::now() + Duration::from_secs(12);
+        loop {
+            if cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+                let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
+                return Err(DecisionError::Runtime("glide cancelled".into()));
             }
-            Ok((_, Err(e))) => {
-                let _ = h.child.kill();
-                let _ = h.child.wait();
-                *guard = None;
-                Err(DecisionError::Runtime(format!("glide read: {e}")))
-            }
-            Err(_) => {
-                let _ = h.child.kill();
-                let _ = h.child.wait();
-                *guard = None;
-                Err(DecisionError::Runtime("glide worker timeout (12s)".into()))
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok((stdout_back, Ok(resp))) => {
+                    h.stdout = Some(stdout_back);
+                    self.last_used_ms.store(now_ms(), Ordering::Release);
+                    return Ok(resp);
+                }
+                Ok((_, Err(e))) => {
+                    let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
+                    return Err(DecisionError::Runtime(format!("glide read: {e}")));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if std::time::Instant::now() < deadline => continue,
+                Err(_) => {
+                    let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
+                    return Err(DecisionError::Runtime("glide worker timeout (12s)".into()));
+                }
             }
         }
     }

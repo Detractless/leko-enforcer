@@ -1,15 +1,19 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use leko_glide::pass_k::route_turn;
 use leko_glide::scoring::Scorer;
 use leko_glide::DecisionError;
 use serde_json::json;
 
+use crate::audio::normalize_quiet_speech;
 use crate::spoken_to_written::normalize_written_text;
 use crate::turn_context::{
     append_decision_log, build_draft, execute_core_command, next_verification_style,
     should_verify, TurnContext,
 };
+use crate::ui_bridge::{isolate_and_verify_speaker_cancellable, TurnRequest};
 use crate::workers::{SttBackend, TtsBackend};
 
 pub const REPLY_GREETING: &str = "I'm here. What do you need?";
@@ -58,6 +62,10 @@ pub fn handle_voice_turn(
     handle_voice_turn_with_paths(scorer, stt, tts, ctx, audio_16k, initial_transcript, empty, empty, empty)
 }
 
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+}
+
 /// Live-wired voice turn: ITN -> Pass K -> Parakeet retry -> TurnContext/Draft/Verification -> leko-core -> decision_log.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_voice_turn_with_paths(
@@ -71,11 +79,45 @@ pub fn handle_voice_turn_with_paths(
     pill_config_path: &Path,
     decision_log_path: &Path,
 ) -> Result<VoiceTurnResult, DecisionError> {
+    handle_voice_turn_cancellable(
+        scorer,
+        stt,
+        tts,
+        ctx,
+        audio_16k,
+        initial_transcript,
+        rules_path,
+        pill_config_path,
+        decision_log_path,
+        None,
+    )
+}
+
+/// Cancellable voice turn handler; aborts cleanly before side effects when `cancel` is set.
+#[allow(clippy::too_many_arguments)]
+pub fn handle_voice_turn_cancellable(
+    scorer: &dyn Scorer,
+    stt: &dyn SttBackend,
+    tts: &dyn TtsBackend,
+    ctx: &mut TurnContext,
+    audio_16k: &[f32],
+    initial_transcript: &str,
+    rules_path: &Path,
+    pill_config_path: &Path,
+    decision_log_path: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<VoiceTurnResult, DecisionError> {
+    if is_cancelled(cancel) {
+        return Err(DecisionError::Runtime("turn cancelled".to_string()));
+    }
     if ctx.is_expired(std::time::Instant::now()) {
         *ctx = TurnContext::default();
     }
     let normalized = normalize_written_text(initial_transcript);
     if is_greeting(&normalized) {
+        if is_cancelled(cancel) {
+            return Err(DecisionError::Runtime("turn cancelled".to_string()));
+        }
         let _ = tts.speak(REPLY_GREETING);
         return Ok(VoiceTurnResult {
             predicted: "greeting".to_string(),
@@ -85,6 +127,9 @@ pub fn handle_voice_turn_with_paths(
         });
     }
     if is_ack(&normalized) {
+        if is_cancelled(cancel) {
+            return Err(DecisionError::Runtime("turn cancelled".to_string()));
+        }
         let _ = tts.speak(REPLY_ACK);
         return Ok(VoiceTurnResult {
             predicted: "acknowledgment".to_string(),
@@ -102,6 +147,9 @@ pub fn handle_voice_turn_with_paths(
         || lower_norm.contains("dark pill")
         || lower_norm.contains("quiet timer")
     {
+        if is_cancelled(cancel) {
+            return Err(DecisionError::Runtime("turn cancelled".to_string()));
+        }
         if let Some(reply) = execute_core_command("change_state", &normalized, rules_path, pill_config_path) {
             let _ = tts.speak(&reply);
             return Ok(VoiceTurnResult {
@@ -115,16 +163,29 @@ pub fn handle_voice_turn_with_paths(
 
     let mut active_text = normalized;
     let mut out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
+    if is_cancelled(cancel) {
+        return Err(DecisionError::Runtime("turn cancelled".to_string()));
+    }
     let mut retried = false;
     if out.needs_stt_retry {
         retried = true;
-        if let Ok(retry_text) = stt.transcribe_parakeet_retry(audio_16k) {
+        let retry_res = match cancel {
+            Some(c) => stt.transcribe_parakeet_retry_cancellable(audio_16k, c),
+            None => stt.transcribe_parakeet_retry(audio_16k),
+        };
+        if is_cancelled(cancel) {
+            return Err(DecisionError::Runtime("turn cancelled".to_string()));
+        }
+        if let Ok(retry_text) = retry_res {
             let norm_retry = normalize_written_text(&retry_text);
             if !norm_retry.trim().is_empty() && norm_retry.trim() != active_text.trim() {
                 active_text = norm_retry;
                 out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
             }
         }
+    }
+    if is_cancelled(cancel) {
+        return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
 
     if !decision_log_path.as_os_str().is_empty() {
@@ -194,6 +255,9 @@ pub fn handle_voice_turn_with_paths(
         _ => None,
     };
 
+    if is_cancelled(cancel) {
+        return Err(DecisionError::Runtime("turn cancelled".to_string()));
+    }
     if let Some(ref s) = speech {
         let _ = tts.speak(s);
     }
@@ -204,4 +268,56 @@ pub fn handle_voice_turn_with_paths(
         parakeet_retried: retried,
         draft_preserved: ctx.active_draft.is_some(),
     })
+}
+
+#[derive(Debug)]
+pub enum TurnResult {
+    Cancelled,
+    Ignored,
+    Completed { speech: Option<String>, ctx: TurnContext },
+    Error(String),
+}
+
+#[derive(Debug)]
+pub enum TurnSignal {
+    Thinking { turn_id: u64, query: String },
+    Done { turn_id: u64, result: TurnResult },
+}
+
+impl TurnSignal {
+    pub fn turn_id(&self) -> u64 {
+        match self { TurnSignal::Thinking { turn_id, .. } | TurnSignal::Done { turn_id, .. } => *turn_id }
+    }
+}
+
+struct SilentTts;
+impl TtsBackend for SilentTts {
+    fn speak(&self, _text: &str) -> Result<(), String> { Ok(()) }
+    fn is_loaded(&self) -> bool { false }
+    fn unload(&self) {}
+}
+
+pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSignal>, turn_id: u64) -> TurnResult {
+    let mut pcm = req.pcm.clone();
+    normalize_quiet_speech(&mut pcm);
+    if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
+    if !isolate_and_verify_speaker_cancellable(&mut pcm, &req.support_dir, Some(cancel)) {
+        return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };
+    }
+    let initial = match req.stt.transcribe_primary_cancellable(&pcm, cancel) {
+        Ok(text) => text,
+        Err(e) => { req.stt.unload(); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
+    };
+    req.stt.unload();
+    let query = normalize_written_text(&initial);
+    if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
+    if query.trim().is_empty() { return TurnResult::Ignored; }
+    let _ = tx.send(TurnSignal::Thinking { turn_id, query: query.clone() });
+    if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
+    let mut ctx = req.ctx.clone();
+    match handle_voice_turn_cancellable(req.glide.as_ref(), req.stt.as_ref(), &SilentTts, &mut ctx, &pcm, &query, &req.rules_path, &req.pill_config_path, &req.decision_log_path, Some(cancel)) {
+        Ok(res) if !cancel.load(Ordering::Relaxed) => TurnResult::Completed { speech: res.speech, ctx },
+        Err(e) if !cancel.load(Ordering::Relaxed) => TurnResult::Error(format!("{e:?}")),
+        _ => TurnResult::Cancelled,
+    }
 }

@@ -28,29 +28,13 @@
   const CHEVRON_DOWN = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4l4 4 4-4"/></svg>';
   const CHEVRON_UP = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 8l4-4 4 4"/></svg>';
   let queryFull = '', queryExpanded = false;
-  for (let i = 0; i < 7; i += 1) {
-    const bar = document.createElement('span');
-    bar.className = 'bar';
-    bar.style.setProperty('--bar-index', i);
-    bars.appendChild(bar);
-  }
+  for (let i = 0; i < 7; i += 1) { const bar = document.createElement('span'); bar.className = 'bar'; bar.style.setProperty('--bar-index', i); bars.appendChild(bar); }
   const barEls = Array.from(bars.children);
-  function clearCardTimers() {
-    clearTimeout(cardCollapseTimer); cardCollapseTimer = null;
-    clearTimeout(cardSpeechGraceTimer); cardSpeechGraceTimer = null;
-    clearTimeout(streamTimer); streamTimer = null;
-    clearTimeout(streamStartTimer); streamStartTimer = null;
-  }
+  function clearCardTimers() { clearTimeout(cardCollapseTimer); cardCollapseTimer = null; clearTimeout(cardSpeechGraceTimer); cardSpeechGraceTimer = null; clearTimeout(streamTimer); streamTimer = null; clearTimeout(streamStartTimer); streamStartTimer = null; }
   function canDismissOutside() { return cardActive && cardSpeechDone && cardTextDone; }
   function scheduleCollapse(ms) { clearTimeout(cardCollapseTimer); cardCollapseTimer = setTimeout(function () { if (!cardHovered) { dismissCard(); } }, ms); }
   function maybeScheduleCollapse(ms) { if (canDismissOutside() && !cardHovered) { scheduleCollapse(ms); } }
-  function tokenWeight(token) {
-    const t = token.trim();
-    const letters = t.replace(/[^a-zA-Z]/g, '').length;
-    const digits = t.replace(/[^0-9]/g, '').length;
-    const pause = /[.!?]$/.test(t) ? 4.2 : /[,;:]$/.test(t) ? 2.0 : 0;
-    return 1.6 + letters + digits * 2.2 + pause;
-  }
+  function tokenWeight(token) { const t = token.trim(); const letters = t.replace(/[^a-zA-Z]/g, '').length; const digits = t.replace(/[^0-9]/g, '').length; const pause = /[.!?]$/.test(t) ? 4.2 : /[,;:]$/.test(t) ? 2.0 : 0; return 1.6 + letters + digits * 2.2 + pause; }
   function tokenizeStream(text) {
     return ((text || '').match(/\S+\s*/g) || []).map(function (t) { return { text: t, weight: tokenWeight(t) }; });
   }
@@ -93,16 +77,7 @@
     const rem = streamTokens.slice(streamIdx);
     const deadlines = resolveDeadlines(rem, performance.now(), durationMs, timingsMs);
     const baseIdx = streamIdx;
-    function tick() {
-      streamTimer = null;
-      if (!cardActive) { return; }
-      const now = performance.now();
-      while (streamIdx < streamTokens.length && deadlines[streamIdx - baseIdx] <= now + 4) { streamIdx += 1; }
-      cardBody.textContent = streamTokens.slice(0, streamIdx).map(function (t) { return t.text; }).join('');
-      syncCardFade();
-      if (streamIdx >= streamTokens.length) { cardTextDone = true; maybeScheduleCollapse(3500); return; }
-      streamTimer = setTimeout(tick, Math.max(8, Math.round(deadlines[streamIdx - baseIdx] - now)));
-    }
+    function tick() { streamTimer = null; if (!cardActive) { return; } const now = performance.now(); while (streamIdx < streamTokens.length && deadlines[streamIdx - baseIdx] <= now + 4) { streamIdx += 1; } cardBody.textContent = streamTokens.slice(0, streamIdx).map(function (t) { return t.text; }).join(''); syncCardFade(); if (streamIdx >= streamTokens.length) { cardTextDone = true; maybeScheduleCollapse(3500); return; } streamTimer = setTimeout(tick, Math.max(8, Math.round(deadlines[streamIdx - baseIdx] - now))); }
     tick();
   }
   function streamText(text, durationMs, timingsMs, mode) {
@@ -124,17 +99,8 @@
   function renderTable(columns, rows) {
     cardHead.innerHTML = ''; cardRows.innerHTML = '';
     if (!Array.isArray(rows) || rows.length === 0) { cardTable.hidden = true; return; }
-    if (Array.isArray(columns) && columns.length > 0) {
-      const tr = document.createElement('tr');
-      columns.forEach(function (col) { const th = document.createElement('th'); th.textContent = String(col); tr.appendChild(th); });
-      cardHead.appendChild(tr);
-    }
-    rows.forEach(function (row) {
-      if (!Array.isArray(row)) { return; }
-      const tr = document.createElement('tr');
-      row.forEach(function (cell) { const td = document.createElement('td'); td.textContent = String(cell); tr.appendChild(td); });
-      cardRows.appendChild(tr);
-    });
+    if (Array.isArray(columns) && columns.length > 0) { const tr = document.createElement('tr'); columns.forEach(function (col) { const th = document.createElement('th'); th.textContent = String(col); tr.appendChild(th); }); cardHead.appendChild(tr); }
+    rows.forEach(function (row) { if (!Array.isArray(row)) { return; } const tr = document.createElement('tr'); row.forEach(function (cell) { const td = document.createElement('td'); td.textContent = String(cell); tr.appendChild(td); }); cardRows.appendChild(tr); });
     cardTable.hidden = false;
   }
   function syncCardFade() {
@@ -149,21 +115,9 @@
     function step() {
       if (!cardActive) { return; }
       if ((window.innerWidth >= 300 && window.innerHeight >= 200) || performance.now() - start >= 120) {
-        card.style.transition = 'none';
-        card.style.opacity = '0';
-        card.style.transform = 'translateY(6px)';
-        card.hidden = false;
+        card.style.transition = 'none'; card.style.opacity = '0'; card.style.transform = 'translateY(6px)'; card.hidden = false;
         void card.offsetHeight;
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () {
-            if (cardActive) {
-              card.style.transition = '';
-              card.style.opacity = '';
-              card.style.transform = '';
-              syncCardFade();
-            }
-          });
-        });
+        requestAnimationFrame(function () { requestAnimationFrame(function () { if (cardActive) { card.style.transition = ''; card.style.opacity = ''; card.style.transform = ''; syncCardFade(); } }); });
         return;
       }
       requestAnimationFrame(step);
@@ -324,7 +278,11 @@
       return;
     }
     if (next === 'card_dismiss') { dismissCard(); return; }
-    if (next === 'thinking') { localPressed = false; setState('thinking'); if (event.query) { openQueryCard(event.query, event.label); } return; }
+    if (next === 'thinking') {
+      localPressed = false;
+      if (state === 'stopped' && (stopPress || localTimer)) { return; }
+      setState('thinking'); if (event.query) { openQueryCard(event.query, event.label); } return;
+    }
     if (next === 'hover_on' || next === 'hover_off') { hovered = next === 'hover_on'; render(); return; }
     if (next === 'card_cursor') {
       const active = cardActive && !card.hidden;

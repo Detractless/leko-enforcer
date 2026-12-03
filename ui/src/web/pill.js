@@ -144,6 +144,19 @@
     card.classList.toggle('at-bottom', atBottom);
   }
   if (cardScroll) { cardScroll.addEventListener('scroll', syncCardFade); }
+  function revealCardWhenReady() {
+    const start = performance.now();
+    function step() {
+      if (!cardActive) { return; }
+      if ((window.innerWidth >= 300 && window.innerHeight >= 200) || performance.now() - start >= 120) {
+        card.style.opacity = '0'; card.style.transform = 'translateY(6px)'; card.hidden = false;
+        requestAnimationFrame(function () { if (cardActive) { card.style.opacity = ''; card.style.transform = ''; syncCardFade(); } });
+        return;
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
   function openQueryCard(query, label) {
     const updating = card.classList.contains('is-thinking');
     clearTimeout(cardDismissTimer); cardDismissTimer = null; card.style.opacity = ''; card.style.transform = ''; card.style.pointerEvents = '';
@@ -153,10 +166,7 @@
     card.classList.add('is-thinking', 'has-query'); cardUser.hidden = false;
     cardBody.textContent = label || 'Thinking...'; cardTable.hidden = true;
     document.body.classList.add('has-card');
-    if (!wasActive) {
-      card.style.opacity = '0'; card.style.transform = 'translateY(6px)'; card.hidden = false;
-      requestAnimationFrame(function () { if (cardActive) { card.style.opacity = ''; card.style.transform = ''; syncCardFade(); } });
-    } else { card.hidden = false; }
+    if (!wasActive) { revealCardWhenReady(); } else { card.hidden = false; }
     if (cardScroll && !updating) { cardScroll.scrollTop = 0; }
     syncCardFade();
   }
@@ -170,10 +180,7 @@
     if (q) { card.classList.add('has-query'); window.__lekoQueryPreview.set(q, q === window.__lekoQueryPreview.get()); cardUser.hidden = false; }
     else { card.classList.remove('has-query'); cardUser.hidden = true; }
     document.body.classList.add('has-card');
-    if (!wasActive) {
-      card.style.opacity = '0'; card.style.transform = 'translateY(6px)'; card.hidden = false;
-      requestAnimationFrame(function () { if (cardActive) { card.style.opacity = ''; card.style.transform = ''; syncCardFade(); } });
-    } else { card.hidden = false; }
+    if (!wasActive) { revealCardWhenReady(); } else { card.hidden = false; }
     streamText(event.text || '', event.duration_ms || 0, event.word_timings_ms, event.reveal_mode);
     renderTable(event.columns || [], event.rows || []);
     if (cardScroll) { cardScroll.scrollTop = 0; }

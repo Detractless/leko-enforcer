@@ -207,7 +207,7 @@ pub unsafe fn resize_panel(
         size: Size { width, height },
     };
     let object = window as *mut AnyObject;
-    let _: () = msg_send![object, setFrame: frame display: true animate: false];
+    let _: () = msg_send![object, setFrame: frame display: false animate: false];
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -3,19 +3,37 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Execution provider selection for ONNX Runtime inference.
+/// Execution provider selection for GLiDE inference (MSI Metal/CPU default, optional ORT fallback).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionProvider {
     Cpu,
     CoreMl,
+    MsiMetal,
+    MsiCpu,
+    #[cfg(feature = "ort-fallback")]
+    OrtCpu,
 }
 
 impl ExecutionProvider {
+    /// Default execution provider for the current platform (`MsiMetal` on macOS arm64, `MsiCpu` elsewhere).
+    pub fn default_for_platform() -> Self {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            Self::MsiMetal
+        } else {
+            Self::MsiCpu
+        }
+    }
+
     /// Parse `LEKO_GLIDE_EP` or CLI strings into an execution provider.
     pub fn parse(raw: &str) -> Result<Self, DecisionError> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "cpu" | "cpuexecutionprovider" => Ok(Self::Cpu),
+            "" | "auto" => Ok(Self::default_for_platform()),
+            "metal" | "msi-metal" | "msimetal" => Ok(Self::MsiMetal),
+            "msi-cpu" | "msicpu" => Ok(Self::MsiCpu),
+            "cpu" | "cpuexecutionprovider" => Ok(Self::Cpu),
             "coreml" | "coremlexecutionprovider" => Ok(Self::CoreMl),
+            #[cfg(feature = "ort-fallback")]
+            "ort" | "ort-cpu" => Ok(Self::OrtCpu),
             other => Err(DecisionError::InvalidInput(format!(
                 "unsupported execution provider: {other}"
             ))),
@@ -24,15 +42,24 @@ impl ExecutionProvider {
 
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::Cpu => "CPUExecutionProvider",
-            Self::CoreMl => "CoreMLExecutionProvider",
+            Self::Cpu => "MsiCpu",
+            Self::CoreMl | Self::MsiMetal => "MsiMetal",
+            Self::MsiCpu => "MsiCpu",
+            #[cfg(feature = "ort-fallback")]
+            Self::OrtCpu => "CPUExecutionProvider",
         }
+    }
+
+    pub fn uses_metal(&self) -> bool {
+        matches!(self, Self::MsiMetal | Self::CoreMl)
+            && cfg!(all(target_os = "macos", target_arch = "aarch64"))
     }
 }
 
-/// ONNX weight variant stored inside the resolved model directory.
+/// Weight variant stored inside the resolved model directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelVariant {
+    MsiFp16,
     Int8,
     Fp16,
     Fp32,
@@ -41,6 +68,7 @@ pub enum ModelVariant {
 impl ModelVariant {
     pub fn filename(&self) -> &'static str {
         match self {
+            Self::MsiFp16 => "glide-0.4b-fp16.glidem",
             Self::Int8 => "model_int8.onnx",
             Self::Fp16 => "model_fp16.onnx",
             Self::Fp32 => "model_fp32.onnx",
@@ -49,6 +77,7 @@ impl ModelVariant {
 
     pub fn parse(raw: &str) -> Result<Self, DecisionError> {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "msi" | "msi_fp16" | "glidem" => Ok(Self::MsiFp16),
             "int8" => Ok(Self::Int8),
             "fp16" => Ok(Self::Fp16),
             "fp32" => Ok(Self::Fp32),
@@ -76,7 +105,7 @@ impl Default for GlideConfig {
         Self {
             model_dir: None,
             model_filename: None,
-            execution_provider: ExecutionProvider::Cpu,
+            execution_provider: ExecutionProvider::default_for_platform(),
             idle_timeout: Some(Duration::from_secs(30)),
             keep_model_warm: true,
             verify_sha256: true,

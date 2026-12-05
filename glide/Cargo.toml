@@ -3,7 +3,7 @@ name = "leko-glide"
 version = "0.0.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Cross-platform ONNX Runtime GLiDE-0.4B scoring engine with idle unload and OS page-cache pre-warming."
+description = "Model-Specific Inference (MSI) GLiDE-0.4B scoring engine with idle unload and optional ORT fallback."
 
 [lib]
 name = "leko_glide"
@@ -13,14 +13,26 @@ path = "src/lib.rs"
 name = "glide-eval-cli"
 path = "src/bin/glide_eval_cli.rs"
 
+[features]
+default = []
+ort-fallback = ["dep:ort"]
+
 [dependencies]
+half = "2"
+memmap2 = "0.9"
 ndarray = "0.17"
-ort = { version = "2.0.0-rc.15", features = ["ndarray", "coreml"] }
+ort = { version = "2.0.0-rc.15", features = ["ndarray", "coreml"], optional = true }
+rayon = "1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSError", "NSString", "NSURL"] }
+objc2-metal = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

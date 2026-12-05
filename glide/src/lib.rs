@@ -1,5 +1,6 @@
 pub mod lifecycle;
 pub mod model_store;
+pub mod msi;
 pub mod pass_k;
 pub mod prompt;
 pub mod scoring;

@@ -92,8 +92,17 @@ fn default_glide_worker() -> Arc<GlideWorker> {
         .and_then(|p| p.parent().map(|d| d.join("glide-eval-cli")))
         .filter(|p| p.is_file())
         .unwrap_or_else(|| PathBuf::from("glide-eval-cli"));
-    let ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| "cpu".to_string());
-    let warm = app_support_dir().join("models/glide-0.4b-onnx/model_int8.onnx");
+    let ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "metal"
+        } else {
+            "cpu"
+        }
+        .to_string()
+    });
+    let msi_warm = app_support_dir().join("models/glide-0.4b-msi/glide-0.4b-fp16.glidem");
+    let onnx_warm = app_support_dir().join("models/glide-0.4b-onnx/model_fp16.onnx");
+    let warm = if msi_warm.is_file() { msi_warm } else { onnx_warm };
     let idle_secs: u64 = std::env::var("LEKO_GLIDE_IDLE_UNLOAD_SECONDS")
         .ok()
         .and_then(|s| s.parse().ok())

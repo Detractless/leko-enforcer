@@ -49,21 +49,27 @@ pub fn process_phys_footprint_bytes() -> u64 {
     }
 }
 
-/// Resolve permanent local ONNX model directory via override, `LEKO_GLIDE_ONNX_DIR`, or OS default.
+/// Resolve permanent local GLiDE model directory via override, env var, or OS default (`glide-0.4b-msi`).
 pub fn resolve_model_dir(explicit: Option<&Path>) -> Result<PathBuf, DecisionError> {
     if let Some(p) = explicit {
         return Ok(p.to_path_buf());
     }
-    if let Ok(env_dir) = std::env::var("LEKO_GLIDE_ONNX_DIR") {
-        let trimmed = env_dir.trim();
-        if !trimmed.is_empty() {
-            return Ok(PathBuf::from(trimmed));
+    for var in ["LEKO_GLIDE_MSI_DIR", "LEKO_GLIDE_ONNX_DIR"] {
+        if let Ok(env_dir) = std::env::var(var) {
+            let trimmed = env_dir.trim();
+            if !trimmed.is_empty() {
+                return Ok(PathBuf::from(trimmed));
+            }
         }
     }
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var("HOME")
             .map_err(|_| DecisionError::MissingModel("HOME is not set".to_string()))?;
+        let msi = PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-msi");
+        if msi.is_dir() {
+            return Ok(msi);
+        }
         Ok(PathBuf::from(home).join("Library/Application Support/Leko/models/glide-0.4b-onnx"))
     }
     #[cfg(target_os = "windows")]
@@ -71,17 +77,29 @@ pub fn resolve_model_dir(explicit: Option<&Path>) -> Result<PathBuf, DecisionErr
         let local = std::env::var("LOCALAPPDATA")
             .or_else(|_| std::env::var("USERPROFILE").map(|h| format!("{h}\\AppData\\Local")))
             .map_err(|_| DecisionError::MissingModel("LOCALAPPDATA is not set".to_string()))?;
+        let msi = PathBuf::from(&local).join("Leko\\models\\glide-0.4b-msi");
+        if msi.is_dir() {
+            return Ok(msi);
+        }
         Ok(PathBuf::from(local).join("Leko\\models\\glide-0.4b-onnx"))
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
             if !xdg.trim().is_empty() {
+                let msi = PathBuf::from(&xdg).join("leko/models/glide-0.4b-msi");
+                if msi.is_dir() {
+                    return Ok(msi);
+                }
                 return Ok(PathBuf::from(xdg).join("leko/models/glide-0.4b-onnx"));
             }
         }
         let home = std::env::var("HOME")
             .map_err(|_| DecisionError::MissingModel("HOME is not set".to_string()))?;
+        let msi = PathBuf::from(&home).join(".local/share/leko/models/glide-0.4b-msi");
+        if msi.is_dir() {
+            return Ok(msi);
+        }
         Ok(PathBuf::from(home).join(".local/share/leko/models/glide-0.4b-onnx"))
     }
 }
@@ -173,13 +191,13 @@ fn select_onnx_filename(
     if let Some(ref variant) = manifest.selected_variant {
         return Ok(ModelVariant::parse(variant)?.filename().to_string());
     }
-    for candidate in ["model_int8.onnx", "model_fp16.onnx", "model.onnx"] {
+    for candidate in ["glide-0.4b-fp16.glidem", "model_int8.onnx", "model_fp16.onnx", "model.onnx"] {
         if manifest.files.contains_key(candidate) {
             return Ok(candidate.to_string());
         }
     }
     Err(DecisionError::CorruptModel(
-        "manifest.json lists no supported ONNX model file".to_string(),
+        "manifest.json lists no supported model file".to_string(),
     ))
 }
 

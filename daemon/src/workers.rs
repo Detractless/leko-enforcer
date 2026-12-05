@@ -89,13 +89,12 @@ pub struct WorkerConfig {
 impl Default for WorkerConfig {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        let glide_ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| {
-            if cfg!(target_os = "macos") { "coreml" } else { "cpu" }.to_string()
-        });
+        let ep_def = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { "metal" } else { "cpu" };
+        let glide_ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| ep_def.to_string());
         let glide_bin = std::env::var_os("LEKO_GLIDE_BIN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("glide-eval-cli"));
-        let glide_model_dir = std::env::var_os("LEKO_GLIDE_ONNX_DIR").map(PathBuf::from);
-        let glide_warm_file = glide_model_dir.as_ref().map(|d| d.join("model_fp16.onnx")).or_else(|| {
-            Some(PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-onnx/model_fp16.onnx"))
+        let glide_model_dir = std::env::var_os("LEKO_GLIDE_MSI_DIR").or_else(|| std::env::var_os("LEKO_GLIDE_ONNX_DIR")).map(PathBuf::from);
+        let glide_warm_file = glide_model_dir.as_ref().map(|d| d.join("glide-0.4b-fp16.glidem")).or_else(|| {
+            Some(PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-msi/glide-0.4b-fp16.glidem"))
         });
         let llama_bin = std::env::var_os("LEKO_LLAMA_BIN").map(PathBuf::from).unwrap_or_else(|| {
             PathBuf::from("/Users/calibro/.t3/scratch/2026-10-29-based-on-these-documents-what-d76b9ec3/voice-beta/.runtime/llama-b11980/llama-server")

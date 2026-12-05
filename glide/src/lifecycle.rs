@@ -1,22 +1,30 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "ort-fallback")]
 use ort::environment::Environment;
+#[cfg(feature = "ort-fallback")]
 use ort::ep;
+#[cfg(feature = "ort-fallback")]
 use ort::session::builder::GraphOptimizationLevel;
+#[cfg(feature = "ort-fallback")]
 use ort::session::Session;
+#[cfg(feature = "ort-fallback")]
 use ort::value::TensorRef;
 
 use crate::model_store::{resolve_model_dir, validate_model_dir, warm_model_file};
+use crate::msi::MsiSession;
 use crate::prompt::Prompter;
 use crate::scoring::{build_choice_result, build_noul_result, Scorer};
 use crate::tokenizer::GlideTokenizer;
+#[cfg(feature = "ort-fallback")]
+use crate::types::ExecutionProvider;
 use crate::types::{
-    ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, ExecutionProvider, GlideConfig,
-    NoulRequest, NoulResult,
+    ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, GlideConfig, NoulRequest,
+    NoulResult,
 };
 
 fn now_epoch_ms() -> u64 {
@@ -26,29 +34,20 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn shared_ort_env() -> Result<Arc<Environment>, DecisionError> {
-    static ENV: OnceLock<Result<Arc<Environment>, String>> = OnceLock::new();
-    match ENV.get_or_init(|| {
-        ort::init()
-            .with_name("leko-glide")
-            .build()
-            .map(Arc::new)
-            .map_err(|e| format!("ort init failed: {e}"))
-    }) {
-        Ok(env) => Ok(Arc::clone(env)),
-        Err(msg) => Err(DecisionError::Runtime(msg.clone())),
-    }
+enum LoadedBackend {
+    Msi(MsiSession),
+    #[cfg(feature = "ort-fallback")]
+    Ort(Session),
 }
 
-/// ONNX Runtime GLiDE engine with configurable idle unload and 1 MiB OS page-cache pre-warming.
+/// GLiDE inference engine (MSI Metal/CPU default, optional ORT fallback) with idle unload.
 pub struct GlideEngine {
     config: GlideConfig,
     model_path: PathBuf,
     decision_cfg: DecisionConfig,
     prompter: Prompter,
     tokenizer: GlideTokenizer,
-    env: Arc<Environment>,
-    session: Mutex<Option<Session>>,
+    session: Mutex<Option<LoadedBackend>>,
     last_used_ms: AtomicU64,
     generation: AtomicU64,
     unload_count: AtomicU64,
@@ -67,7 +66,6 @@ impl GlideEngine {
         )?;
         let prompter = Prompter::from_config(&decision_cfg)?;
         let tokenizer = GlideTokenizer::from_file(&tok_path, Some(&decision_cfg))?;
-        let env = shared_ort_env()?;
 
         let engine = Arc::new(Self {
             config,
@@ -75,7 +73,6 @@ impl GlideEngine {
             decision_cfg,
             prompter,
             tokenizer,
-            env,
             session: Mutex::new(None),
             last_used_ms: AtomicU64::new(now_epoch_ms()),
             generation: AtomicU64::new(0),
@@ -157,46 +154,35 @@ impl GlideEngine {
         &self.model_path
     }
 
-    fn build_session(&self) -> Result<Session, DecisionError> {
-        let mut builder = Session::builder(&self.env)
-            .map_err(|e| DecisionError::Runtime(format!("session builder failed: {e}")))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| DecisionError::Runtime(format!("opt level failed: {e}")))?
-            .with_intra_threads(self.config.intra_threads)
-            .map_err(|e| DecisionError::Runtime(format!("intra_threads failed: {e}")))?;
-
-        builder = match self.config.execution_provider {
-            ExecutionProvider::Cpu => builder
+    fn build_session(&self) -> Result<LoadedBackend, DecisionError> {
+        #[cfg(feature = "ort-fallback")]
+        if self.config.execution_provider == ExecutionProvider::OrtCpu {
+            let env = ort::init()
+                .with_name("leko-glide")
+                .build()
+                .map_err(|e| DecisionError::Runtime(format!("ort init failed: {e}")))?;
+            let builder = Session::builder(&env)
+                .map_err(|e| DecisionError::Runtime(format!("session builder failed: {e}")))?
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .map_err(|e| DecisionError::Runtime(format!("opt level failed: {e}")))?
+                .with_intra_threads(self.config.intra_threads)
+                .map_err(|e| DecisionError::Runtime(format!("intra_threads failed: {e}")))?
                 .with_execution_providers([ep::CPU::default().build()])
-                .map_err(|e| DecisionError::Runtime(format!("CPU EP failed: {e}")))?,
-            ExecutionProvider::CoreMl => {
-                #[cfg(target_os = "macos")]
-                {
-                    builder
-                        .with_execution_providers([
-                            ep::CoreML::default().build(),
-                            ep::CPU::default().build(),
-                        ])
-                        .map_err(|e| DecisionError::Runtime(format!("CoreML EP failed: {e}")))?
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    builder
-                        .with_execution_providers([ep::CPU::default().build()])
-                        .map_err(|e| DecisionError::Runtime(format!("CPU EP failed: {e}")))?
-                }
-            }
-        };
+                .map_err(|e| DecisionError::Runtime(format!("CPU EP failed: {e}")))?;
+            let sess = builder.commit_from_file(&self.model_path).map_err(|e| {
+                DecisionError::CorruptModel(format!(
+                    "failed to load ONNX session {}: {e}",
+                    self.model_path.display()
+                ))
+            })?;
+            return Ok(LoadedBackend::Ort(sess));
+        }
 
-        builder.commit_from_file(&self.model_path).map_err(|e| {
-            DecisionError::CorruptModel(format!(
-                "failed to load ONNX session {}: {e}",
-                self.model_path.display()
-            ))
-        })
+        let use_metal = self.config.execution_provider.uses_metal();
+        Ok(LoadedBackend::Msi(MsiSession::open(&self.model_path, use_metal)?))
     }
 
-    /// Explicitly ensure the ONNX Runtime session is loaded and return load duration in ms.
+    /// Explicitly ensure the inference session is loaded and return load duration in ms.
     pub fn ensure_loaded(&self) -> Result<f64, DecisionError> {
         let started = Instant::now();
         let mut guard = self.session.lock().unwrap_or_else(|p| p.into_inner());
@@ -208,29 +194,69 @@ impl GlideEngine {
         Ok(started.elapsed().as_secs_f64() * 1000.0)
     }
 
-    fn run_prompt(&self, prompt: &str) -> Result<(Vec<f32>, f64), DecisionError> {
-        let (ids, mask) = self.tokenizer.encode_batch_left_padded(&[prompt])?;
+    fn run_prompts(&self, prompts: &[&str]) -> Result<(Vec<Vec<f32>>, f64), DecisionError> {
+        let (ids, mask) = self.tokenizer.encode_batch_left_padded(prompts)?;
+        let (batch, seq_len) = ids.dim();
+        let ids_flat: Vec<i64> = ids.iter().copied().collect();
+        let mask_flat: Vec<i64> = mask.iter().copied().collect();
+
         let mut guard = self.session.lock().unwrap_or_else(|p| p.into_inner());
         if guard.is_none() {
             *guard = Some(self.build_session()?);
         }
-        let session = guard.as_mut().expect("session populated");
+        let backend = guard.as_mut().expect("session populated");
         let started = Instant::now();
-        let ids_ref = TensorRef::from_array_view(&ids)
-            .map_err(|e| DecisionError::Runtime(format!("tensor input_ids failed: {e}")))?;
-        let mask_ref = TensorRef::from_array_view(&mask)
-            .map_err(|e| DecisionError::Runtime(format!("tensor attention_mask failed: {e}")))?;
-        let outputs = session
-            .run(ort::inputs!["input_ids" => ids_ref, "attention_mask" => mask_ref])
-            .map_err(|e| DecisionError::Runtime(format!("ONNX inference failed: {e}")))?;
-        let logits_arr = outputs["logits"]
-            .try_extract_array::<f32>()
-            .map_err(|e| DecisionError::Runtime(format!("extract logits failed: {e}")))?;
-        let row: Vec<f32> = logits_arr.iter().copied().collect();
+        let logits_batch = match backend {
+            LoadedBackend::Msi(msi) => {
+                msi.forward_batch_ids(&ids_flat, &mask_flat, batch, seq_len)?
+            }
+            #[cfg(feature = "ort-fallback")]
+            LoadedBackend::Ort(session) => {
+                let ids_ref = TensorRef::from_array_view(&ids)
+                    .map_err(|e| DecisionError::Runtime(format!("tensor input_ids failed: {e}")))?;
+                let mask_ref = TensorRef::from_array_view(&mask)
+                    .map_err(|e| DecisionError::Runtime(format!("tensor attention_mask failed: {e}")))?;
+                let outputs = session
+                    .run(ort::inputs!["input_ids" => ids_ref, "attention_mask" => mask_ref])
+                    .map_err(|e| DecisionError::Runtime(format!("ONNX inference failed: {e}")))?;
+                let arr = outputs["logits"]
+                    .try_extract_array::<f32>()
+                    .map_err(|e| DecisionError::Runtime(format!("extract logits failed: {e}")))?;
+                let cols = arr.shape()[1];
+                let flat: Vec<f32> = arr.iter().copied().collect();
+                flat.chunks_exact(cols).map(|c| c.to_vec()).collect()
+            }
+        };
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         self.generation.fetch_add(1, Ordering::Release);
         self.last_used_ms.store(now_epoch_ms(), Ordering::Release);
-        Ok((row, elapsed_ms))
+        Ok((logits_batch, elapsed_ms))
+    }
+
+    /// Score a batch of `ChoiceRequest` items in a single forward pass.
+    pub fn score_choice_batch(&self, reqs: &[ChoiceRequest]) -> Result<Vec<ChoiceResult>, DecisionError> {
+        if reqs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut prompts = Vec::with_capacity(reqs.len());
+        let mut keys_list = Vec::with_capacity(reqs.len());
+        for req in reqs {
+            prompts.push(self.prompter.format_choice(req)?);
+            keys_list.push(req.options.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>());
+        }
+        let prompt_refs: Vec<&str> = prompts.iter().map(|s| s.as_str()).collect();
+        let (logits_batch, total_ms) = self.run_prompts(&prompt_refs)?;
+        let per_item_ms = total_ms / (reqs.len() as f64);
+        let mut out = Vec::with_capacity(reqs.len());
+        for (keys, logits) in keys_list.iter().zip(logits_batch.iter()) {
+            out.push(build_choice_result(
+                keys,
+                logits,
+                self.decision_cfg.temperature,
+                per_item_ms,
+            )?);
+        }
+        Ok(out)
     }
 }
 
@@ -244,13 +270,13 @@ impl Scorer for GlideEngine {
     fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
         let prompt = self.prompter.format_choice(req)?;
         let keys: Vec<String> = req.options.iter().map(|(k, _)| k.clone()).collect();
-        let (logits, latency_ms) = self.run_prompt(&prompt)?;
-        build_choice_result(&keys, &logits, self.decision_cfg.temperature, latency_ms)
+        let (mut logits, latency_ms) = self.run_prompts(&[&prompt])?;
+        build_choice_result(&keys, &logits.remove(0), self.decision_cfg.temperature, latency_ms)
     }
 
     fn score_noul(&self, req: &NoulRequest) -> Result<NoulResult, DecisionError> {
         let (prompt, _) = self.prompter.format_noul(req)?;
-        let (logits, latency_ms) = self.run_prompt(&prompt)?;
-        build_noul_result(&logits, self.decision_cfg.temperature, latency_ms)
+        let (mut logits, latency_ms) = self.run_prompts(&[&prompt])?;
+        build_noul_result(&logits.remove(0), self.decision_cfg.temperature, latency_ms)
     }
 }

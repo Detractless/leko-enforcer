@@ -16,6 +16,9 @@ enum CliRequest {
         instructions: String,
         options: Vec<(String, String)>,
     },
+    BatchChoice {
+        items: Vec<ChoiceItem>,
+    },
     Noul {
         state: String,
         instructions: String,
@@ -38,6 +41,13 @@ enum CliRequest {
         #[serde(default)]
         threshold: Option<f64>,
     },
+}
+
+#[derive(Debug, Deserialize)]
+struct ChoiceItem {
+    state: String,
+    instructions: String,
+    options: Vec<(String, String)>,
 }
 
 fn default_gate() -> String {
@@ -94,6 +104,18 @@ fn handle_line(engine: &GlideEngine, line: &str) -> Result<String, DecisionError
                 instructions,
                 options,
             })?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::BatchChoice { items } => {
+            let reqs: Vec<ChoiceRequest> = items
+                .into_iter()
+                .map(|it| ChoiceRequest {
+                    state: it.state,
+                    instructions: it.instructions,
+                    options: it.options,
+                })
+                .collect();
+            let res = engine.score_choice_batch(&reqs)?;
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
         CliRequest::Noul {

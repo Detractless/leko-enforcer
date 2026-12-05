@@ -225,7 +225,7 @@ impl GlideWorker {
             return Ok(());
         }
         let mut child = Command::new(&self.bin)
-            .args(["--ep", &self.ep])
+            .args(["--ep", &self.ep, "--no-sha"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

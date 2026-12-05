@@ -243,7 +243,7 @@ impl WorkerPool {
             return Ok(());
         }
         let mut cmd = Command::new(&self.cfg.glide_bin);
-        cmd.args(["--ep", &self.cfg.glide_ep])
+        cmd.args(["--ep", &self.cfg.glide_ep, "--no-sha"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());

@@ -108,10 +108,11 @@ fn open_metal(weights: &Path) -> Option<MsiSession> {
     }
     match MsiSession::open(weights, true) {
         Ok(s) => Some(s),
-        Err(e) => {
+        Err(e) if e.to_string().contains("no Metal GPU device") => {
             eprintln!("metal_parity: SKIP, Metal unavailable: {e}");
             None
         }
+        Err(e) => panic!("Metal session failed: {e}"),
     }
 }
 
@@ -134,6 +135,8 @@ fn max_abs(a: &[f32], b: &[f32]) -> f32 {
 
 /// Compare one CPU row with one Metal row; returns (logit max-abs, prob max-abs).
 fn compare_row(fx: &Fixture, case: &Case, cpu: &[f32], gpu: &[f32], tag: &str) -> (f32, f64) {
+    // Half-staged activations overflow past 65504 as inf or NaN, so check every logit first.
+    assert!(gpu.iter().all(|x| x.is_finite()), "{tag} {}: non-finite Metal logit", case.label);
     let p_cpu = softmax_slice(cpu, case.num_options, fx.temperature).expect("softmax cpu");
     let p_gpu = softmax_slice(gpu, case.num_options, fx.temperature).expect("softmax gpu");
     let prob_diff = p_cpu.iter().zip(&p_gpu).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);

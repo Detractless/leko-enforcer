@@ -13,18 +13,19 @@ use objc2_metal::{
     MTLPipelineOption, MTLResourceOptions,
 };
 
+use crate::msi::metal::gemm::{variant_pipelines, VARIANT};
 use crate::types::DecisionError;
 
-const SHADER_SOURCE: &str = include_str!("shaders.metal");
+/// Every kernel; the GEMM lives in its own file. The archive name hashes this whole source.
+pub(super) const SHADER_SOURCE: &str = concat!(include_str!("shaders.metal"), include_str!("gemm_simd.metal"));
 
-/// Kernels built at start-up, in `MetalContext` field order.
-const KERNELS: [&str; 7] =
-    ["embed_and_norm", "layer_norm_no_bias", "gemm_nt_f32_f16", "rope_qkv", "attn_bidirectional", "geglu_exact", "pool_last2"];
+/// Kernels built at start-up, in `MetalContext` field order, before the GEMM variant.
+const KERNELS: [&str; 6] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_bidirectional", "geglu_exact", "pool_last2"];
 
 type Pso = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
 type Archive = Retained<ProtocolObject<dyn MTLBinaryArchive>>;
 /// Pipeline label (for errors) and its descriptor.
-type Pipeline = (String, Retained<MTLComputePipelineDescriptor>);
+pub(super) type Pipeline = (String, Retained<MTLComputePipelineDescriptor>);
 
 /// Where this start-up got its compiled shaders (contract AC-004).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +44,12 @@ pub struct MetalContext {
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     pub pso_embed_norm: Pso,
     pub pso_layer_norm: Pso,
-    pub pso_gemm_nt: Pso,
     pub pso_rope_qkv: Pso,
     pub pso_attn: Pso,
     pub pso_geglu: Pso,
     pub pso_pool_last2: Pso,
+    /// The `gemm::VARIANT` specialization of `gemm_nt_f32_f16_simd`.
+    pub pso_gemm: Pso,
     pub archive_state: ArchiveState,
 }
 
@@ -165,12 +167,13 @@ impl MetalContext {
         let lib = device
             .newLibraryWithSource_options_error(&NSString::from_str(SHADER_SOURCE), None)
             .map_err(|e| DecisionError::Runtime(format!("Metal shader compile failed: {e}")))?;
-        let pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
+        let mut pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
+        pipelines.extend(variant_pipelines(&lib, &[VARIANT])?);
         let (psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
-        let [pso_embed_norm, pso_layer_norm, pso_gemm_nt, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2] =
+        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm] =
             <[Pso; 7]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
         Ok(Self {
-            device, queue, pso_embed_norm, pso_layer_norm, pso_gemm_nt, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2,
+            device, queue, pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm,
             archive_state,
         })
     }
@@ -312,10 +315,11 @@ mod tests {
         assert_ne!(path, changed, "a changed shader must get a new archive name");
         let open = || match MetalContext::new(&path) {
             Ok(ctx) => Some(ctx.archive_state),
-            Err(e) => {
+            Err(e) if e.to_string().contains("no Metal GPU device") => {
                 eprintln!("archive: SKIP, Metal unavailable: {e}");
                 None
             }
+            Err(e) => panic!("Metal context failed: {e}"),
         };
         let Some(first) = open() else { return };
         assert_eq!(first, ArchiveState::Built, "a missing archive is compiled and written");

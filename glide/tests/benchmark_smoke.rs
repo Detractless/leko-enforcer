@@ -14,6 +14,9 @@ const WARMUPS: usize = 3;
 const SHORT_RUNS: usize = 15;
 const LONG_RUNS: usize = 8;
 const BATCH_REPS: usize = 3;
+/// Contract AC-006: the Metal warm short-prompt median after the plan step 4 GEMM.
+#[cfg(target_os = "macos")]
+const METAL_SHORT_MAX_MS: f64 = 60.0;
 const INSTR: &str = "Which broad outcome best matches the user's request?";
 const SHORT_STATE: &str = "block youtube for one hour";
 const LONG_STATE: &str = "I have a big exam on Thursday and I keep losing whole evenings to videos and feeds. \
@@ -148,4 +151,10 @@ fn benchmark_runner_emits_rss_load_and_ep_latencies() {
         "metal": metal_report,
     });
     println!("GLIDE_BENCHMARK_JSON={combined}");
+
+    #[cfg(target_os = "macos")]
+    {
+        let short = combined["metal"]["warm_short_ms"]["median"].as_f64().expect("metal short median");
+        assert!(short <= METAL_SHORT_MAX_MS, "Metal warm short median {short:.2} ms > {METAL_SHORT_MAX_MS} ms");
+    }
 }

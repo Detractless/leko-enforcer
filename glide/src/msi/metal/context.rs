@@ -1,12 +1,14 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::OnceLock;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::{NSArray, NSString, NSURL};
 use objc2_metal::{
-    MTLBinaryArchive, MTLBinaryArchiveDescriptor, MTLCommandQueue, MTLComputePipelineDescriptor,
+    MTLBinaryArchive, MTLBinaryArchiveDescriptor, MTLCommandBuffer, MTLCommandEncoder,
+    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineDescriptor,
     MTLComputePipelineState, MTLCreateSystemDefaultDevice, MTLDevice, MTLLibrary,
     MTLPipelineOption, MTLResourceOptions,
 };
@@ -143,4 +145,101 @@ impl MetalContext {
                 DecisionError::Runtime("newBufferWithBytesNoCopy failed (check 16 KiB alignment)".to_string())
             })
     }
+}
+
+/// Env flag for opt-in per-stage GPU timing (profiling only; production never sets it).
+pub const GPU_STAGES_ENV: &str = "LEKO_GLIDE_GPU_STAGES";
+
+type CmdBuf = Retained<ProtocolObject<dyn MTLCommandBuffer>>;
+type Encoder = Retained<ProtocolObject<dyn MTLComputeCommandEncoder>>;
+
+/// True when `LEKO_GLIDE_GPU_STAGES=1`; read once per process.
+pub fn gpu_stages_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var(GPU_STAGES_ENV).is_ok_and(|v| v == "1"))
+}
+
+fn open_encoder(queue: &ProtocolObject<dyn MTLCommandQueue>) -> Result<(CmdBuf, Encoder), DecisionError> {
+    let cmd = queue
+        .commandBuffer()
+        .ok_or_else(|| DecisionError::Runtime("commandBuffer failed".to_string()))?;
+    let enc = cmd
+        .computeCommandEncoder()
+        .ok_or_else(|| DecisionError::Runtime("computeCommandEncoder failed".to_string()))?;
+    Ok((cmd, enc))
+}
+
+/// Records one Metal forward pass.
+/// Default: one command buffer and one compute encoder for the whole pass, exactly as before.
+/// With `LEKO_GLIDE_GPU_STAGES=1`: every `stage` call gets its own command buffer, GPU time
+/// (`GPUEndTime - GPUStartTime`) is summed per stage name, and one JSON line per forward is
+/// printed to stderr, prefixed `glide-gpu-stages `.
+pub struct StageEncoder<'q> {
+    queue: &'q ProtocolObject<dyn MTLCommandQueue>,
+    timed: bool,
+    cmd: CmdBuf,
+    enc: Encoder,
+    current: Option<&'static str>,
+    done: Vec<(&'static str, CmdBuf)>,
+}
+
+impl<'q> StageEncoder<'q> {
+    pub fn begin(queue: &'q ProtocolObject<dyn MTLCommandQueue>) -> Result<Self, DecisionError> {
+        let (cmd, enc) = open_encoder(queue)?;
+        let timed = gpu_stages_enabled();
+        Ok(Self { queue, timed, cmd, enc, current: None, done: Vec::new() })
+    }
+
+    /// Encoder for the next dispatch, labeled `name`. Untimed: always the same encoder.
+    pub fn stage(
+        &mut self,
+        name: &'static str,
+    ) -> Result<&ProtocolObject<dyn MTLComputeCommandEncoder>, DecisionError> {
+        if self.timed {
+            if let Some(prev) = self.current.replace(name) {
+                self.enc.endEncoding();
+                self.cmd.commit();
+                let (cmd, enc) = open_encoder(self.queue)?;
+                self.enc = enc;
+                let old = std::mem::replace(&mut self.cmd, cmd);
+                self.done.push((prev, old));
+            }
+        }
+        Ok(&self.enc)
+    }
+
+    /// End encoding, commit, and wait for the GPU. Timed: print the per-stage report.
+    pub fn finish(self, batch: usize, seq_len: usize) {
+        let Self { timed, cmd, enc, current, mut done, .. } = self;
+        enc.endEncoding();
+        cmd.commit();
+        cmd.waitUntilCompleted();
+        if !timed {
+            return;
+        }
+        if let Some(name) = current {
+            done.push((name, cmd));
+        }
+        report_stages(&done, batch, seq_len);
+    }
+}
+
+fn report_stages(done: &[(&'static str, CmdBuf)], batch: usize, seq_len: usize) {
+    let mut stages = serde_json::Map::new();
+    let mut total = 0.0_f64;
+    for (name, cmd) in done {
+        cmd.waitUntilCompleted();
+        let ms = (cmd.GPUEndTime() - cmd.GPUStartTime()) * 1000.0;
+        total += ms;
+        let prev = stages.get(*name).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        stages.insert((*name).to_string(), serde_json::json!(prev + ms));
+    }
+    let line = serde_json::json!({
+        "batch": batch,
+        "seq_len": seq_len,
+        "command_buffers": done.len(),
+        "gpu_total_ms": total,
+        "stages_ms": stages,
+    });
+    eprintln!("glide-gpu-stages {line}");
 }

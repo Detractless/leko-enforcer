@@ -4,11 +4,11 @@ use std::ptr::NonNull;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLBarrierScope, MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
-    MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice, MTLResourceOptions, MTLSize,
+    MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice,
+    MTLResourceOptions, MTLSize,
 };
 
-use crate::msi::metal::context::MetalContext;
+use crate::msi::metal::context::{MetalContext, StageEncoder};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
 
@@ -110,17 +110,11 @@ impl MetalRunner {
         let pooled_buf = shared_buf(dev, batch * h * f32_sz)?;
         let logits_buf = shared_buf(dev, batch * num_opts * f32_sz)?;
 
-        let cmd = self
-            .ctx
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| DecisionError::Runtime("commandBuffer failed".to_string()))?;
-        let enc = cmd
-            .computeCommandEncoder()
-            .ok_or_else(|| DecisionError::Runtime("computeCommandEncoder failed".to_string()))?;
+        let mut rec = StageEncoder::begin(&self.ctx.queue)?;
 
         let tok_emb_off = weights.tensor_offset(-1, TensorKind::TokEmb)?;
         let emb_norm_off = weights.tensor_offset(-1, TensorKind::EmbNorm)?;
+        let enc = rec.stage("embed_norm")?;
         enc.setComputePipelineState(&self.ctx.pso_embed_norm);
         unsafe {
             enc.setBuffer_offset_atIndex(Some(&ids_buf), 0, 0);
@@ -132,7 +126,8 @@ impl MetalRunner {
         set_f32(&enc, eps, 5);
         enc.dispatchThreadgroups_threadsPerThreadgroup(sz(total_tokens, 1, 1), sz(256, 1, 1));
 
-        let dispatch_gemm = |a_buf: &ProtocolObject<dyn MTLBuffer>,
+        let dispatch_gemm = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
+                             a_buf: &ProtocolObject<dyn MTLBuffer>,
                              w_off: usize,
                              c_buf: &ProtocolObject<dyn MTLBuffer>,
                              m: usize,
@@ -156,7 +151,8 @@ impl MetalRunner {
             );
         };
 
-        let dispatch_ln = |x_buf: &ProtocolObject<dyn MTLBuffer>,
+        let dispatch_ln = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
+                           x_buf: &ProtocolObject<dyn MTLBuffer>,
                            w_off: usize,
                            out_buf: &ProtocolObject<dyn MTLBuffer>| {
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
@@ -177,13 +173,14 @@ impl MetalRunner {
                 &hidden_buf
             } else {
                 let an_off = weights.tensor_offset(l_i32, TensorKind::AttnNorm)?;
-                dispatch_ln(&hidden_buf, an_off, &norm_buf);
+                dispatch_ln(rec.stage("attn_norm")?, &hidden_buf, an_off, &norm_buf);
                 &norm_buf
             };
 
             let wqkv_off = weights.tensor_offset(l_i32, TensorKind::Wqkv)?;
-            dispatch_gemm(attn_in, wqkv_off, &qkv_buf, total_tokens, 3 * h, h, 0);
+            dispatch_gemm(rec.stage("qkv_gemm")?, attn_in, wqkv_off, &qkv_buf, total_tokens, 3 * h, h, 0);
 
+            let enc = rec.stage("rope")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_rope_qkv);
             unsafe {
@@ -199,6 +196,7 @@ impl MetalRunner {
             );
 
             let win = if layer % global_every == 0 { -1 } else { window_half };
+            let enc = rec.stage("attention")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_attn);
             unsafe {
@@ -216,14 +214,15 @@ impl MetalRunner {
             );
 
             let wo_off = weights.tensor_offset(l_i32, TensorKind::Wo)?;
-            dispatch_gemm(&attn_buf, wo_off, &hidden_buf, total_tokens, h, h, 1);
+            dispatch_gemm(rec.stage("wo_gemm")?, &attn_buf, wo_off, &hidden_buf, total_tokens, h, h, 1);
 
             let mn_off = weights.tensor_offset(l_i32, TensorKind::MlpNorm)?;
-            dispatch_ln(&hidden_buf, mn_off, &norm_buf);
+            dispatch_ln(rec.stage("mlp_norm")?, &hidden_buf, mn_off, &norm_buf);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
-            dispatch_gemm(&norm_buf, wi_off, &wi_buf, total_tokens, 2 * inter, h, 0);
+            dispatch_gemm(rec.stage("wi_gemm")?, &norm_buf, wi_off, &wi_buf, total_tokens, 2 * inter, h, 0);
 
+            let enc = rec.stage("geglu")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_geglu);
             unsafe {
@@ -236,12 +235,13 @@ impl MetalRunner {
             enc.dispatchThreads_threadsPerThreadgroup(sz(total_inter, 1, 1), sz(tg_w, 1, 1));
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
-            dispatch_gemm(&act_buf, mlp_wo_off, &hidden_buf, total_tokens, h, inter, 1);
+            dispatch_gemm(rec.stage("mlp_wo_gemm")?, &act_buf, mlp_wo_off, &hidden_buf, total_tokens, h, inter, 1);
         }
 
         let fn_off = weights.tensor_offset(-1, TensorKind::FinalNorm)?;
-        dispatch_ln(&hidden_buf, fn_off, &norm_buf);
+        dispatch_ln(rec.stage("final_norm")?, &hidden_buf, fn_off, &norm_buf);
 
+        let enc = rec.stage("pool")?;
         enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
         enc.setComputePipelineState(&self.ctx.pso_pool_last2);
         unsafe {
@@ -254,11 +254,9 @@ impl MetalRunner {
         enc.dispatchThreads_threadsPerThreadgroup(sz(batch * h, 1, 1), sz(tg_p, 1, 1));
 
         let ro_off = weights.tensor_offset(-1, TensorKind::Readout)?;
-        dispatch_gemm(&pooled_buf, ro_off, &logits_buf, batch, num_opts, h, 0);
+        dispatch_gemm(rec.stage("readout_gemm")?, &pooled_buf, ro_off, &logits_buf, batch, num_opts, h, 0);
 
-        enc.endEncoding();
-        cmd.commit();
-        cmd.waitUntilCompleted();
+        rec.finish(batch, seq_len);
 
         let ptr = logits_buf.contents().as_ptr() as *const f32;
         let flat = unsafe { std::slice::from_raw_parts(ptr, batch * num_opts) };

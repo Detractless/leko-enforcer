@@ -1,9 +1,66 @@
+//! AC-005 benchmark report, held to the speed-probe standard: cold apart from warm, 3 discarded
+//! warm-ups, median and p95, short vs long prompt, batch of 8 vs the same 8 one by one, and
+//! memory footprint before load, while active, after warm runs, and after unload.
+//! Prints one `GLIDE_BENCHMARK_JSON=` line. Skips (passes) when the model files are missing.
+
 use std::time::Instant;
 
 use leko_glide::{
     process_phys_footprint_bytes, resolve_model_dir, warm_model_file, ChoiceRequest,
     ExecutionProvider, GlideConfig, GlideEngine, Scorer,
 };
+
+const WARMUPS: usize = 3;
+const SHORT_RUNS: usize = 15;
+const LONG_RUNS: usize = 8;
+const BATCH_REPS: usize = 3;
+const INSTR: &str = "Which broad outcome best matches the user's request?";
+const SHORT_STATE: &str = "block youtube for one hour";
+const LONG_STATE: &str = "I have a big exam on Thursday and I keep losing whole evenings to videos and feeds. \
+Please block youtube, reddit, twitter and instagram on this laptop from six in the evening \
+until midnight every weekday this week, but keep the university portal, the library site, \
+google docs and my email open because I need them to study and to send drafts to my group. \
+If I try to open one of the blocked sites, show me a short reminder about the exam instead of \
+the page, and do not let me turn the block off from the menu bar unless I wait ten minutes. \
+On Saturday and Sunday the block can stop at nine in the evening so I can relax a bit, and \
+please also mute notifications from the chat apps during the same hours if that is possible.";
+
+fn choice(state: &str) -> ChoiceRequest {
+    ChoiceRequest {
+        state: state.to_string(),
+        instructions: INSTR.to_string(),
+        options: vec![
+            ("change_state".to_string(), "Change rules".to_string()),
+            ("inspect_state".to_string(), "Inspect rules".to_string()),
+            ("conversation_or_help".to_string(), "Talk or explain".to_string()),
+        ],
+    }
+}
+
+fn mb(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0)
+}
+
+/// Nearest-rank percentile, the same rule as the speed-probe script.
+fn pct(sorted: &[f64], p: f64) -> f64 {
+    let i = ((p / 100.0) * sorted.len() as f64).ceil() as usize;
+    sorted[i.clamp(1, sorted.len()) - 1]
+}
+
+fn stats(mut xs: Vec<f64>) -> serde_json::Value {
+    xs.sort_by(|a, b| a.total_cmp(b));
+    serde_json::json!({ "n": xs.len(), "median": pct(&xs, 50.0), "p95": pct(&xs, 95.0), "min": xs[0] })
+}
+
+fn time_ms<T>(f: impl FnOnce() -> T) -> f64 {
+    let t0 = Instant::now();
+    let _ = f();
+    t0.elapsed().as_secs_f64() * 1000.0
+}
+
+fn timed_runs(engine: &GlideEngine, req: &ChoiceRequest, n: usize) -> Vec<f64> {
+    (0..n).map(|_| time_ms(|| engine.score_choice(req).expect("infer"))).collect()
+}
 
 fn bench_ep(model_dir: std::path::PathBuf, ep: ExecutionProvider) -> serde_json::Value {
     let baseline = process_phys_footprint_bytes();
@@ -13,32 +70,36 @@ fn bench_ep(model_dir: std::path::PathBuf, ep: ExecutionProvider) -> serde_json:
         execution_provider: ep,
         idle_timeout: None,
         keep_model_warm: false,
-        verify_sha256: true,
+        verify_sha256: false,
         intra_threads: 4,
     })
     .expect("open engine");
 
+    // Cold: load, then the first request, kept apart from the warm numbers.
     let cold_load_ms = engine.ensure_loaded().expect("cold load");
     let active = process_phys_footprint_bytes();
+    let (short, long) = (choice(SHORT_STATE), choice(LONG_STATE));
+    let first_request_ms = time_ms(|| engine.score_choice(&short).expect("first request"));
 
-    let req = ChoiceRequest {
-        state: "block youtube for one hour".to_string(),
-        instructions: "Which broad outcome best matches the user's request?".to_string(),
-        options: vec![
-            ("change_state".to_string(), "Change rules".to_string()),
-            ("inspect_state".to_string(), "Inspect rules".to_string()),
-            ("conversation_or_help".to_string(), "Talk or explain".to_string()),
-        ],
-    };
-    let _ = engine.score_choice(&req).expect("warmup");
-    let mut latencies = Vec::new();
-    for _ in 0..5 {
-        let t0 = Instant::now();
-        let _ = engine.score_choice(&req).expect("infer");
-        latencies.push(t0.elapsed().as_secs_f64() * 1000.0);
+    let _ = timed_runs(&engine, &short, WARMUPS);
+    let short_ms = timed_runs(&engine, &short, SHORT_RUNS);
+    let _ = timed_runs(&engine, &long, 1);
+    let long_ms = timed_runs(&engine, &long, LONG_RUNS);
+
+    let items: Vec<ChoiceRequest> = (0..8)
+        .map(|i| if i % 2 == 1 { choice(LONG_STATE) } else { choice(&format!("{SHORT_STATE} {i}")) })
+        .collect();
+    let mut batch_ms = Vec::new();
+    let mut one_by_one_ms = Vec::new();
+    for rep in 0..=BATCH_REPS {
+        let b = time_ms(|| engine.score_choice_batch(&items).expect("batch"));
+        let s: f64 = items.iter().map(|it| time_ms(|| engine.score_choice(it).expect("one"))).sum();
+        if rep > 0 {
+            batch_ms.push(b);
+            one_by_one_ms.push(s);
+        }
     }
-    latencies.sort_by(|a, b| a.total_cmp(b));
-    let median_ms = latencies[latencies.len() / 2];
+    let after_warm = process_phys_footprint_bytes();
 
     engine.unload();
     let idle = process_phys_footprint_bytes();
@@ -46,14 +107,22 @@ fn bench_ep(model_dir: std::path::PathBuf, ep: ExecutionProvider) -> serde_json:
     let warm_reload_ms = engine.ensure_loaded().expect("warm reload");
     engine.unload();
 
+    let short_stats = stats(short_ms);
     serde_json::json!({
         "ep": ep.as_str(),
-        "baseline_mb": baseline as f64 / (1024.0 * 1024.0),
-        "active_mb": active as f64 / (1024.0 * 1024.0),
-        "idle_mb": idle as f64 / (1024.0 * 1024.0),
+        "verify_sha256": false,
+        "baseline_mb": mb(baseline),
+        "active_mb": mb(active),
+        "after_warm_mb": mb(after_warm),
+        "idle_mb": mb(idle),
         "cold_load_ms": cold_load_ms,
+        "first_request_ms": first_request_ms,
         "warm_reload_ms": warm_reload_ms,
-        "warm_infer_median_ms": median_ms,
+        "warm_infer_median_ms": short_stats["median"],
+        "warm_short_ms": short_stats,
+        "warm_long_ms": stats(long_ms),
+        "batch8_ms": stats(batch_ms),
+        "one_by_one8_ms": stats(one_by_one_ms),
     })
 }
 
@@ -61,7 +130,7 @@ fn bench_ep(model_dir: std::path::PathBuf, ep: ExecutionProvider) -> serde_json:
 fn benchmark_runner_emits_rss_load_and_ep_latencies() {
     let model_dir = resolve_model_dir(None).expect("resolve dir");
     if !model_dir.join("manifest.json").is_file() {
-        let dry = serde_json::json!({"mode": "headless_skip", "reason": "no local onnx model"});
+        let dry = serde_json::json!({"mode": "headless_skip", "reason": "no local model"});
         assert_eq!(dry["mode"], "headless_skip");
         return;
     }

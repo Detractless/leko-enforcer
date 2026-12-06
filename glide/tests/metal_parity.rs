@@ -184,3 +184,58 @@ fn metal_full_forward_matches_cpu_batch1_and_batch3() {
         fx.cases.len()
     );
 }
+
+/// MSM-02: one Metal session reused across shapes must give the same logit bits as a fresh
+/// session for every call: short, long, short, a padded batch of 2 (kept buffers grow), a batch
+/// of 8 long prompts (too big to keep, so one-off buffers), then short again on the kept buffers.
+#[test]
+fn reused_metal_scratch_is_bit_exact_with_fresh_runner() {
+    let Some(fx) = fixture() else { return };
+    let Some(reused) = open_metal(&fx.weights) else { return };
+    let find = |l: &str| fx.cases.iter().find(|c| c.label == l).map(|c| c.prompt.as_str()).expect("probe case");
+    let (short, long) = (find("probe-short"), find("probe-long"));
+    let calls: [(&str, Vec<&str>); 6] = [
+        ("short", vec![short]),
+        ("long", vec![long]),
+        ("short", vec![short]),
+        ("batch2", vec![long, short]),
+        ("batch8-long", vec![long; 8]),
+        ("short", vec![short]),
+    ];
+    for (tag, prompts) in &calls {
+        let got = forward(&reused, &fx.tok, prompts);
+        let fresh = open_metal(&fx.weights).expect("fresh Metal session");
+        let want = forward(&fresh, &fx.tok, prompts);
+        drop(fresh);
+        assert_eq!(got.len(), want.len(), "{tag}: row count differs");
+        let worst = got.iter().zip(&want).map(|(g, w)| max_abs(g, w)).fold(0.0, f32::max);
+        let same_bits = got.iter().zip(&want).all(|(g, w)| g.iter().zip(w).all(|(a, b)| a.to_bits() == b.to_bits()));
+        println!("scratch_reuse {tag:<12} rows {} logit max-abs {worst}", got.len());
+        assert!(same_bits && worst == 0.0, "{tag}: reused scratch differs from a fresh runner (max-abs {worst})");
+    }
+}
+
+/// MSM-02 lock: two threads sharing one Metal session must still get exact per-call logits,
+/// because the scratch lock is held until the GPU finishes and the logits are read back.
+#[test]
+fn concurrent_metal_calls_do_not_share_scratch() {
+    let Some(fx) = fixture() else { return };
+    let Some(sess) = open_metal(&fx.weights) else { return };
+    let find = |l: &str| fx.cases.iter().find(|c| c.label == l).map(|c| c.prompt.as_str()).expect("probe case");
+    let (short, long) = (find("probe-short"), find("probe-long"));
+    let want_short = forward(&sess, &fx.tok, &[short]);
+    let want_long = forward(&sess, &fx.tok, &[long]);
+    std::thread::scope(|scope| {
+        for t in 0..2 {
+            let (sess, fx, want_short, want_long) = (&sess, &fx, &want_short, &want_long);
+            scope.spawn(move || {
+                for i in 0..6 {
+                    let (prompt, want) = if (i + t) % 2 == 0 { (short, want_short) } else { (long, want_long) };
+                    let got = forward(sess, &fx.tok, &[prompt]);
+                    assert!(got[0].iter().zip(&want[0]).all(|(a, b)| a.to_bits() == b.to_bits()), "thread {t} call {i} differs");
+                }
+            });
+        }
+    });
+    println!("scratch_reuse concurrent: 2 threads x 6 calls, all bit-exact");
+}

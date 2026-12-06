@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::sync::{Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -16,6 +17,8 @@ use crate::types::DecisionError;
 pub struct MetalRunner {
     ctx: MetalContext,
     weights_buf: Retained<ProtocolObject<dyn MTLBuffer>>,
+    /// Reused upload and scratch buffers (MSM-02). The lock is held for a whole forward.
+    scratch: Mutex<Option<Scratch>>,
 }
 
 unsafe impl Send for MetalRunner {}
@@ -45,18 +48,74 @@ fn shared_buf(
         .ok_or_else(|| DecisionError::Runtime("Metal buffer allocation failed".to_string()))
 }
 
-fn shared_buf_from_slice<T: Copy>(
-    device: &ProtocolObject<dyn MTLDevice>,
-    slice: &[T],
-) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, DecisionError> {
-    let bytes = std::mem::size_of_val(slice);
-    let nn = NonNull::new(slice.as_ptr() as *mut c_void)
-        .ok_or_else(|| DecisionError::Runtime("null slice pointer".to_string()))?;
-    unsafe {
-        device
-            .newBufferWithBytes_length_options(nn, bytes, MTLResourceOptions::StorageModeShared)
-            .ok_or_else(|| DecisionError::Runtime("Metal upload buffer failed".to_string()))
+/// Scratch bytes kept between forwards (about 580 tokens). A bigger forward, such as a large
+/// batch, gets one-off buffers that are freed right after, so RAM while loaded stays small.
+const RETAIN_BYTES: usize = 32 << 20;
+
+type Buf = Retained<ProtocolObject<dyn MTLBuffer>>;
+
+/// Model sizes that decide the scratch buffer lengths.
+#[derive(Clone, Copy)]
+struct Dims {
+    h: usize,
+    inter: usize,
+    opts: usize,
+}
+
+/// Upload (ids, mask, pos) and scratch buffers for up to `tokens` tokens and `batch` rows.
+/// Every kernel fully overwrites the part it uses (masked queries write zeros), so reuse
+/// needs no clearing.
+struct Scratch {
+    tokens: usize,
+    batch: usize,
+    ids: Buf,
+    mask: Buf,
+    pos: Buf,
+    hidden: Buf,
+    norm: Buf,
+    qkv: Buf,
+    attn: Buf,
+    wi: Buf,
+    act: Buf,
+    pooled: Buf,
+    logits: Buf,
+}
+
+impl Scratch {
+    fn bytes(d: Dims, tokens: usize, batch: usize) -> usize {
+        tokens * (3 * 8 + (6 * d.h + 3 * d.inter) * 4) + batch * (d.h + d.opts) * 4
     }
+
+    fn new(dev: &ProtocolObject<dyn MTLDevice>, d: Dims, tokens: usize, batch: usize) -> Result<Self, DecisionError> {
+        let f32s = |n: usize| shared_buf(dev, n * 4);
+        let i64s = |n: usize| shared_buf(dev, n * 8);
+        Ok(Self {
+            tokens,
+            batch,
+            ids: i64s(tokens)?,
+            mask: i64s(tokens)?,
+            pos: i64s(tokens)?,
+            hidden: f32s(tokens * d.h)?,
+            norm: f32s(tokens * d.h)?,
+            qkv: f32s(tokens * 3 * d.h)?,
+            attn: f32s(tokens * d.h)?,
+            wi: f32s(tokens * 2 * d.inter)?,
+            act: f32s(tokens * d.inter)?,
+            pooled: f32s(batch * d.h)?,
+            logits: f32s(batch * d.opts)?,
+        })
+    }
+
+    fn fits(&self, tokens: usize, batch: usize) -> bool {
+        tokens <= self.tokens && batch <= self.batch
+    }
+}
+
+/// Copy `src` to the start of a shared buffer; CPU and GPU see the same memory.
+fn upload(buf: &ProtocolObject<dyn MTLBuffer>, src: &[i64]) {
+    assert!(buf.length() >= std::mem::size_of_val(src), "Metal upload buffer too small");
+    let dst = buf.contents().as_ptr().cast::<i64>();
+    unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
 }
 
 fn sz(w: usize, h: usize, d: usize) -> MTLSize {
@@ -71,7 +130,7 @@ impl MetalRunner {
     pub fn new(ctx: MetalContext, weights: &PackedWeights) -> Result<Self, DecisionError> {
         let (ptr, len) = weights.payload_ptr_and_len();
         let weights_buf = unsafe { ctx.wrap_no_copy(ptr, len)? };
-        Ok(Self { ctx, weights_buf })
+        Ok(Self { ctx, weights_buf, scratch: Mutex::new(None) })
     }
 
     pub fn forward_batch_ids(
@@ -95,20 +154,28 @@ impl MetalRunner {
         let total_tokens = batch * seq_len;
         let num_opts = weights.header.num_options as usize;
 
+        let dims = Dims { h, inter, opts: num_opts };
         let dev = &self.ctx.device;
-        let ids_buf = shared_buf_from_slice(dev, ids)?;
-        let mask_buf = shared_buf_from_slice(dev, mask)?;
-        let pos_buf = shared_buf_from_slice(dev, pos_ids)?;
-
-        let f32_sz = std::mem::size_of::<f32>();
-        let hidden_buf = shared_buf(dev, total_tokens * h * f32_sz)?;
-        let norm_buf = shared_buf(dev, total_tokens * h * f32_sz)?;
-        let qkv_buf = shared_buf(dev, total_tokens * 3 * h * f32_sz)?;
-        let attn_buf = shared_buf(dev, total_tokens * h * f32_sz)?;
-        let wi_buf = shared_buf(dev, total_tokens * 2 * inter * f32_sz)?;
-        let act_buf = shared_buf(dev, total_tokens * inter * f32_sz)?;
-        let pooled_buf = shared_buf(dev, batch * h * f32_sz)?;
-        let logits_buf = shared_buf(dev, batch * num_opts * f32_sz)?;
+        // Held until the logits are read back, so two calls never share buffers on the GPU.
+        let mut guard = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        let one_off;
+        let s: &Scratch = if Scratch::bytes(dims, total_tokens, batch) <= RETAIN_BYTES {
+            if !guard.as_ref().is_some_and(|s| s.fits(total_tokens, batch)) {
+                let (t, b) = guard.as_ref().map_or((0, 0), |s| (s.tokens, s.batch));
+                *guard = None;
+                *guard = Some(Scratch::new(dev, dims, t.max(total_tokens), b.max(batch))?);
+            }
+            guard.as_ref().expect("scratch was just set")
+        } else {
+            one_off = Scratch::new(dev, dims, total_tokens, batch)?;
+            &one_off
+        };
+        upload(&s.ids, ids);
+        upload(&s.mask, mask);
+        upload(&s.pos, pos_ids);
+        let (ids_buf, mask_buf, pos_buf) = (&*s.ids, &*s.mask, &*s.pos);
+        let (hidden_buf, norm_buf, qkv_buf, attn_buf) = (&*s.hidden, &*s.norm, &*s.qkv, &*s.attn);
+        let (wi_buf, act_buf, pooled_buf, logits_buf) = (&*s.wi, &*s.act, &*s.pooled, &*s.logits);
 
         let mut rec = StageEncoder::begin(&self.ctx.queue)?;
 
@@ -117,10 +184,10 @@ impl MetalRunner {
         let enc = rec.stage("embed_norm")?;
         enc.setComputePipelineState(&self.ctx.pso_embed_norm);
         unsafe {
-            enc.setBuffer_offset_atIndex(Some(&ids_buf), 0, 0);
+            enc.setBuffer_offset_atIndex(Some(ids_buf), 0, 0);
             enc.setBuffer_offset_atIndex(Some(&self.weights_buf), tok_emb_off, 1);
             enc.setBuffer_offset_atIndex(Some(&self.weights_buf), emb_norm_off, 2);
-            enc.setBuffer_offset_atIndex(Some(&hidden_buf), 0, 3);
+            enc.setBuffer_offset_atIndex(Some(hidden_buf), 0, 3);
         }
         set_u32(&enc, h as u32, 4);
         set_f32(&enc, eps, 5);
@@ -170,22 +237,22 @@ impl MetalRunner {
         for layer in 0..num_layers {
             let l_i32 = layer as i32;
             let attn_in: &ProtocolObject<dyn MTLBuffer> = if layer == 0 {
-                &hidden_buf
+                hidden_buf
             } else {
                 let an_off = weights.tensor_offset(l_i32, TensorKind::AttnNorm)?;
-                dispatch_ln(rec.stage("attn_norm")?, &hidden_buf, an_off, &norm_buf);
-                &norm_buf
+                dispatch_ln(rec.stage("attn_norm")?, hidden_buf, an_off, norm_buf);
+                norm_buf
             };
 
             let wqkv_off = weights.tensor_offset(l_i32, TensorKind::Wqkv)?;
-            dispatch_gemm(rec.stage("qkv_gemm")?, attn_in, wqkv_off, &qkv_buf, total_tokens, 3 * h, h, 0);
+            dispatch_gemm(rec.stage("qkv_gemm")?, attn_in, wqkv_off, qkv_buf, total_tokens, 3 * h, h, 0);
 
             let enc = rec.stage("rope")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_rope_qkv);
             unsafe {
-                enc.setBuffer_offset_atIndex(Some(&qkv_buf), 0, 0);
-                enc.setBuffer_offset_atIndex(Some(&pos_buf), 0, 1);
+                enc.setBuffer_offset_atIndex(Some(qkv_buf), 0, 0);
+                enc.setBuffer_offset_atIndex(Some(pos_buf), 0, 1);
             }
             set_u32(&enc, num_heads as u32, 2);
             set_u32(&enc, head_dim as u32, 3);
@@ -200,9 +267,9 @@ impl MetalRunner {
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_attn);
             unsafe {
-                enc.setBuffer_offset_atIndex(Some(&qkv_buf), 0, 0);
-                enc.setBuffer_offset_atIndex(Some(&mask_buf), 0, 1);
-                enc.setBuffer_offset_atIndex(Some(&attn_buf), 0, 2);
+                enc.setBuffer_offset_atIndex(Some(qkv_buf), 0, 0);
+                enc.setBuffer_offset_atIndex(Some(mask_buf), 0, 1);
+                enc.setBuffer_offset_atIndex(Some(attn_buf), 0, 2);
             }
             set_u32(&enc, seq_len as u32, 3);
             set_u32(&enc, num_heads as u32, 4);
@@ -214,20 +281,20 @@ impl MetalRunner {
             );
 
             let wo_off = weights.tensor_offset(l_i32, TensorKind::Wo)?;
-            dispatch_gemm(rec.stage("wo_gemm")?, &attn_buf, wo_off, &hidden_buf, total_tokens, h, h, 1);
+            dispatch_gemm(rec.stage("wo_gemm")?, attn_buf, wo_off, hidden_buf, total_tokens, h, h, 1);
 
             let mn_off = weights.tensor_offset(l_i32, TensorKind::MlpNorm)?;
-            dispatch_ln(rec.stage("mlp_norm")?, &hidden_buf, mn_off, &norm_buf);
+            dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
-            dispatch_gemm(rec.stage("wi_gemm")?, &norm_buf, wi_off, &wi_buf, total_tokens, 2 * inter, h, 0);
+            dispatch_gemm(rec.stage("wi_gemm")?, norm_buf, wi_off, wi_buf, total_tokens, 2 * inter, h, 0);
 
             let enc = rec.stage("geglu")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_geglu);
             unsafe {
-                enc.setBuffer_offset_atIndex(Some(&wi_buf), 0, 0);
-                enc.setBuffer_offset_atIndex(Some(&act_buf), 0, 1);
+                enc.setBuffer_offset_atIndex(Some(wi_buf), 0, 0);
+                enc.setBuffer_offset_atIndex(Some(act_buf), 0, 1);
             }
             set_u32(&enc, inter as u32, 2);
             let total_inter = total_tokens * inter;
@@ -235,18 +302,18 @@ impl MetalRunner {
             enc.dispatchThreads_threadsPerThreadgroup(sz(total_inter, 1, 1), sz(tg_w, 1, 1));
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
-            dispatch_gemm(rec.stage("mlp_wo_gemm")?, &act_buf, mlp_wo_off, &hidden_buf, total_tokens, h, inter, 1);
+            dispatch_gemm(rec.stage("mlp_wo_gemm")?, act_buf, mlp_wo_off, hidden_buf, total_tokens, h, inter, 1);
         }
 
         let fn_off = weights.tensor_offset(-1, TensorKind::FinalNorm)?;
-        dispatch_ln(rec.stage("final_norm")?, &hidden_buf, fn_off, &norm_buf);
+        dispatch_ln(rec.stage("final_norm")?, hidden_buf, fn_off, norm_buf);
 
         let enc = rec.stage("pool")?;
         enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
         enc.setComputePipelineState(&self.ctx.pso_pool_last2);
         unsafe {
-            enc.setBuffer_offset_atIndex(Some(&norm_buf), 0, 0);
-            enc.setBuffer_offset_atIndex(Some(&pooled_buf), 0, 1);
+            enc.setBuffer_offset_atIndex(Some(norm_buf), 0, 0);
+            enc.setBuffer_offset_atIndex(Some(pooled_buf), 0, 1);
         }
         set_u32(&enc, seq_len as u32, 2);
         set_u32(&enc, h as u32, 3);
@@ -254,7 +321,7 @@ impl MetalRunner {
         enc.dispatchThreads_threadsPerThreadgroup(sz(batch * h, 1, 1), sz(tg_p, 1, 1));
 
         let ro_off = weights.tensor_offset(-1, TensorKind::Readout)?;
-        dispatch_gemm(rec.stage("readout_gemm")?, &pooled_buf, ro_off, &logits_buf, batch, num_opts, h, 0);
+        dispatch_gemm(rec.stage("readout_gemm")?, pooled_buf, ro_off, logits_buf, batch, num_opts, h, 0);
 
         rec.finish(batch, seq_len);
 

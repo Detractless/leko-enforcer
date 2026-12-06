@@ -1,4 +1,5 @@
 use half::f16;
+use half::slice::HalfFloatSliceExt;
 use rayon::prelude::*;
 
 #[cfg(target_os = "macos")]
@@ -47,7 +48,26 @@ pub fn layer_norm_no_bias_inplace(x: &mut [f32], weight: &[f16], hidden: usize, 
     });
 }
 
+/// f32 values of B each worker converts per N-tile: 512 KB, small enough to stay in cache.
+pub const GEMM_TILE_ELEMS: usize = 1 << 17;
+
+/// Output pointer shared by the GEMM workers; each worker writes only its own columns of C.
+#[derive(Clone, Copy)]
+struct OutPtr(*mut f32);
+unsafe impl Send for OutPtr {}
+unsafe impl Sync for OutPtr {}
+
+impl OutPtr {
+    fn get(self) -> *mut f32 {
+        self.0
+    }
+}
+
 /// Compute `C[m, n] = A[m, k] @ B[n, k]^T` where `B` is stored row-major FP16.
+/// B is split into N-tiles of about `GEMM_TILE_ELEMS` values. Each rayon worker owns one
+/// tile-sized slot of `scratch_b` (so it holds at most workers x 512 KB), converts its tiles
+/// there with NEON, and runs one `cblas_sgemm` per tile into columns `n0..n0 + nt` of C.
+/// No full f32 copy of B is ever made.
 pub fn gemm_nt_f16(
     m: usize,
     n: usize,
@@ -57,48 +77,62 @@ pub fn gemm_nt_f16(
     scratch_b: &mut Vec<f32>,
     c: &mut [f32],
 ) {
-    scratch_b.resize(n * k, 0.0);
-    scratch_b
-        .par_iter_mut()
-        .zip(b_f16.par_iter())
-        .for_each(|(dst, src)| {
-            *dst = src.to_f32();
-        });
+    assert!(a.len() >= m * k && b_f16.len() >= n * k && c.len() >= m * n, "gemm_nt_f16 shape");
+    if m == 0 || n == 0 || k == 0 {
+        c[..m * n].fill(0.0);
+        return;
+    }
+    let rows = (GEMM_TILE_ELEMS / k).clamp(1, n);
+    let tiles = n.div_ceil(rows);
+    let workers = rayon::current_num_threads().clamp(1, tiles);
+    let slot = rows * k;
+    if scratch_b.len() < workers * slot {
+        scratch_b.resize(workers * slot, 0.0);
+    }
+    let out = OutPtr(c.as_mut_ptr());
+    scratch_b[..workers * slot].par_chunks_mut(slot).enumerate().for_each(|(w, slot_buf)| {
+        for t in (w..tiles).step_by(workers) {
+            let n0 = t * rows;
+            let nt = rows.min(n - n0);
+            let tile = &mut slot_buf[..nt * k];
+            b_f16[n0 * k..(n0 + nt) * k].convert_to_f32_slice(tile);
+            // SAFETY: tiles cover disjoint column ranges of C, and C holds at least m * n values.
+            unsafe { gemm_tile(m, nt, k, a, tile, out.get().add(n0), n) };
+        }
+    });
+}
 
+/// One tile: `C[:, n0..n0 + nt] = A @ tile^T`, with `c` at column n0 and row stride `ldc`.
+unsafe fn gemm_tile(m: usize, nt: usize, k: usize, a: &[f32], tile: &[f32], c: *mut f32, ldc: usize) {
     #[cfg(target_os = "macos")]
     unsafe {
-        // CblasRowMajor=101, CblasNoTrans=111, CblasTrans=112
+        // CblasRowMajor=101, CblasNoTrans=111, CblasTrans=112.
         cblas_sgemm(
             101,
             111,
             112,
             m as i32,
-            n as i32,
+            nt as i32,
             k as i32,
             1.0,
             a.as_ptr(),
             k as i32,
-            scratch_b.as_ptr(),
+            tile.as_ptr(),
             k as i32,
             0.0,
-            c.as_mut_ptr(),
-            n as i32,
+            c,
+            ldc as i32,
         );
     }
 
     #[cfg(not(target_os = "macos"))]
-    {
-        c.par_chunks_exact_mut(n).enumerate().for_each(|(row, c_row)| {
-            let a_row = &a[row * k..(row + 1) * k];
-            for col in 0..n {
-                let b_row = &scratch_b[col * k..(col + 1) * k];
-                let mut acc = 0.0_f32;
-                for i in 0..k {
-                    acc += a_row[i] * b_row[i];
-                }
-                c_row[col] = acc;
-            }
-        });
+    for row in 0..m {
+        let a_row = &a[row * k..(row + 1) * k];
+        for col in 0..nt {
+            let b_row = &tile[col * k..(col + 1) * k];
+            let acc: f32 = a_row.iter().zip(b_row).fold(0.0, |s, (x, y)| s + x * y);
+            unsafe { *c.add(row * ldc + col) = acc };
+        }
     }
 }
 

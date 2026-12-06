@@ -1,6 +1,7 @@
 //! M1 parity tests: each faster CPU kernel against a frozen copy of the code it replaced.
 
 mod attention_parity;
+mod gemm_parity;
 
 /// Deterministic pseudo-random values in `[-scale, scale)` (xorshift64*), so runs are repeatable.
 pub(super) fn seeded(n: usize, seed: u64, scale: f32) -> Vec<f32> {

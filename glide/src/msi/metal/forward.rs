@@ -1,16 +1,13 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::{Mutex, PoisonError};
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::{
-    MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice,
-    MTLResourceOptions,
-};
+use objc2_metal::{MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState};
 
 use crate::msi::metal::context::{MetalContext, StageEncoder};
 use crate::msi::metal::gemm::{encode_gemm, set_u32, sz, GemmShape};
+use crate::msi::metal::scratch::{lease, Dims, ScratchSlot};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
 
@@ -19,7 +16,7 @@ pub struct MetalRunner {
     ctx: MetalContext,
     weights_buf: Retained<ProtocolObject<dyn MTLBuffer>>,
     /// Reused upload and scratch buffers (MSM-02). The lock is held for a whole forward.
-    scratch: Mutex<Option<Scratch>>,
+    scratch: ScratchSlot,
 }
 
 unsafe impl Send for MetalRunner {}
@@ -35,90 +32,11 @@ fn set_f32(enc: &ProtocolObject<dyn MTLComputeCommandEncoder>, val: f32, idx: us
     unsafe { enc.setBytes_length_atIndex(nn, std::mem::size_of::<f32>(), idx) };
 }
 
-fn shared_buf(
-    device: &ProtocolObject<dyn MTLDevice>,
-    bytes: usize,
-) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>, DecisionError> {
-    device
-        .newBufferWithLength_options(bytes.max(64), MTLResourceOptions::StorageModeShared)
-        .ok_or_else(|| DecisionError::Runtime("Metal buffer allocation failed".to_string()))
-}
-
-/// Scratch bytes kept between forwards (about 580 tokens). A bigger forward, such as a large
-/// batch, gets one-off buffers that are freed right after, so RAM while loaded stays small.
-const RETAIN_BYTES: usize = 32 << 20;
-
-type Buf = Retained<ProtocolObject<dyn MTLBuffer>>;
-
-/// Model sizes that decide the scratch buffer lengths.
-#[derive(Clone, Copy)]
-struct Dims {
-    h: usize,
-    inter: usize,
-    opts: usize,
-}
-
-/// Upload (ids, mask, pos) and scratch buffers for up to `tokens` tokens and `batch` rows.
-/// Every kernel fully overwrites the part it uses (masked queries write zeros), so reuse
-/// needs no clearing.
-struct Scratch {
-    tokens: usize,
-    batch: usize,
-    ids: Buf,
-    mask: Buf,
-    pos: Buf,
-    hidden: Buf,
-    norm: Buf,
-    qkv: Buf,
-    attn: Buf,
-    wi: Buf,
-    act: Buf,
-    pooled: Buf,
-    logits: Buf,
-}
-
-impl Scratch {
-    fn bytes(d: Dims, tokens: usize, batch: usize) -> usize {
-        tokens * (3 * 8 + (6 * d.h + 3 * d.inter) * 4) + batch * (d.h + d.opts) * 4
-    }
-
-    fn new(dev: &ProtocolObject<dyn MTLDevice>, d: Dims, tokens: usize, batch: usize) -> Result<Self, DecisionError> {
-        let f32s = |n: usize| shared_buf(dev, n * 4);
-        let i64s = |n: usize| shared_buf(dev, n * 8);
-        Ok(Self {
-            tokens,
-            batch,
-            ids: i64s(tokens)?,
-            mask: i64s(tokens)?,
-            pos: i64s(tokens)?,
-            hidden: f32s(tokens * d.h)?,
-            norm: f32s(tokens * d.h)?,
-            qkv: f32s(tokens * 3 * d.h)?,
-            attn: f32s(tokens * d.h)?,
-            wi: f32s(tokens * 2 * d.inter)?,
-            act: f32s(tokens * d.inter)?,
-            pooled: f32s(batch * d.h)?,
-            logits: f32s(batch * d.opts)?,
-        })
-    }
-
-    fn fits(&self, tokens: usize, batch: usize) -> bool {
-        tokens <= self.tokens && batch <= self.batch
-    }
-}
-
-/// Copy `src` to the start of a shared buffer; CPU and GPU see the same memory.
-fn upload(buf: &ProtocolObject<dyn MTLBuffer>, src: &[i64]) {
-    assert!(buf.length() >= std::mem::size_of_val(src), "Metal upload buffer too small");
-    let dst = buf.contents().as_ptr().cast::<i64>();
-    unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
-}
-
 impl MetalRunner {
     pub fn new(ctx: MetalContext, weights: &PackedWeights) -> Result<Self, DecisionError> {
         let (ptr, len) = weights.payload_ptr_and_len();
         let weights_buf = unsafe { ctx.wrap_no_copy(ptr, len)? };
-        Ok(Self { ctx, weights_buf, scratch: Mutex::new(None) })
+        Ok(Self { ctx, weights_buf, scratch: ScratchSlot::new(None) })
     }
 
     pub fn forward_batch_ids(
@@ -143,24 +61,9 @@ impl MetalRunner {
         let num_opts = weights.header.num_options as usize;
 
         let dims = Dims { h, inter, opts: num_opts };
-        let dev = &self.ctx.device;
         // Held until the logits are read back, so two calls never share buffers on the GPU.
-        let mut guard = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
-        let one_off;
-        let s: &Scratch = if Scratch::bytes(dims, total_tokens, batch) <= RETAIN_BYTES {
-            if !guard.as_ref().is_some_and(|s| s.fits(total_tokens, batch)) {
-                let (t, b) = guard.as_ref().map_or((0, 0), |s| (s.tokens, s.batch));
-                *guard = None;
-                *guard = Some(Scratch::new(dev, dims, t.max(total_tokens), b.max(batch))?);
-            }
-            guard.as_ref().expect("scratch was just set")
-        } else {
-            one_off = Scratch::new(dev, dims, total_tokens, batch)?;
-            &one_off
-        };
-        upload(&s.ids, ids);
-        upload(&s.mask, mask);
-        upload(&s.pos, pos_ids);
+        let s = lease(&self.scratch, &self.ctx.device, dims, total_tokens, batch)?;
+        s.upload_inputs(ids, mask, pos_ids);
         let (ids_buf, mask_buf, pos_buf) = (&*s.ids, &*s.mask, &*s.pos);
         let (hidden_buf, norm_buf, qkv_buf, attn_buf) = (&*s.hidden, &*s.norm, &*s.qkv, &*s.attn);
         let (wi_buf, act_buf, pooled_buf, logits_buf) = (&*s.wi, &*s.act, &*s.pooled, &*s.logits);

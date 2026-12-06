@@ -6,10 +6,11 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
     MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice,
-    MTLResourceOptions, MTLSize,
+    MTLResourceOptions,
 };
 
 use crate::msi::metal::context::{MetalContext, StageEncoder};
+use crate::msi::metal::gemm::{encode_gemm, set_u32, sz, GemmShape};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
 
@@ -23,11 +24,6 @@ pub struct MetalRunner {
 
 unsafe impl Send for MetalRunner {}
 unsafe impl Sync for MetalRunner {}
-
-fn set_u32(enc: &ProtocolObject<dyn MTLComputeCommandEncoder>, val: u32, idx: usize) {
-    let nn = NonNull::from(&val).cast::<c_void>();
-    unsafe { enc.setBytes_length_atIndex(nn, std::mem::size_of::<u32>(), idx) };
-}
 
 fn set_i32(enc: &ProtocolObject<dyn MTLComputeCommandEncoder>, val: i32, idx: usize) {
     let nn = NonNull::from(&val).cast::<c_void>();
@@ -118,14 +114,6 @@ fn upload(buf: &ProtocolObject<dyn MTLBuffer>, src: &[i64]) {
     unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
 }
 
-fn sz(w: usize, h: usize, d: usize) -> MTLSize {
-    MTLSize {
-        width: w,
-        height: h,
-        depth: d,
-    }
-}
-
 impl MetalRunner {
     pub fn new(ctx: MetalContext, weights: &PackedWeights) -> Result<Self, DecisionError> {
         let (ptr, len) = weights.payload_ptr_and_len();
@@ -193,30 +181,8 @@ impl MetalRunner {
         set_f32(&enc, eps, 5);
         enc.dispatchThreadgroups_threadsPerThreadgroup(sz(total_tokens, 1, 1), sz(256, 1, 1));
 
-        let dispatch_gemm = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
-                             a_buf: &ProtocolObject<dyn MTLBuffer>,
-                             w_off: usize,
-                             c_buf: &ProtocolObject<dyn MTLBuffer>,
-                             m: usize,
-                             n: usize,
-                             k: usize,
-                             add_res: u32| {
-            enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
-            enc.setComputePipelineState(&self.ctx.pso_gemm_nt);
-            unsafe {
-                enc.setBuffer_offset_atIndex(Some(a_buf), 0, 0);
-                enc.setBuffer_offset_atIndex(Some(&self.weights_buf), w_off, 1);
-                enc.setBuffer_offset_atIndex(Some(c_buf), 0, 2);
-            }
-            set_u32(&enc, m as u32, 3);
-            set_u32(&enc, n as u32, 4);
-            set_u32(&enc, k as u32, 5);
-            set_u32(&enc, add_res, 6);
-            enc.dispatchThreadgroups_threadsPerThreadgroup(
-                sz(n.div_ceil(32), m.div_ceil(32), 1),
-                sz(128, 1, 1),
-            );
-        };
+        let (ctx, wb) = (&self.ctx, &*self.weights_buf);
+        let gemm = |m: usize, n: usize, k: usize| GemmShape { m, n, k };
 
         let dispatch_ln = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
                            x_buf: &ProtocolObject<dyn MTLBuffer>,
@@ -245,7 +211,7 @@ impl MetalRunner {
             };
 
             let wqkv_off = weights.tensor_offset(l_i32, TensorKind::Wqkv)?;
-            dispatch_gemm(rec.stage("qkv_gemm")?, attn_in, wqkv_off, qkv_buf, total_tokens, 3 * h, h, 0);
+            encode_gemm(ctx, rec.stage("qkv_gemm")?, attn_in, (wb, wqkv_off), qkv_buf, gemm(total_tokens, 3 * h, h), false);
 
             let enc = rec.stage("rope")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
@@ -281,13 +247,13 @@ impl MetalRunner {
             );
 
             let wo_off = weights.tensor_offset(l_i32, TensorKind::Wo)?;
-            dispatch_gemm(rec.stage("wo_gemm")?, attn_buf, wo_off, hidden_buf, total_tokens, h, h, 1);
+            encode_gemm(ctx, rec.stage("wo_gemm")?, attn_buf, (wb, wo_off), hidden_buf, gemm(total_tokens, h, h), true);
 
             let mn_off = weights.tensor_offset(l_i32, TensorKind::MlpNorm)?;
             dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
-            dispatch_gemm(rec.stage("wi_gemm")?, norm_buf, wi_off, wi_buf, total_tokens, 2 * inter, h, 0);
+            encode_gemm(ctx, rec.stage("wi_gemm")?, norm_buf, (wb, wi_off), wi_buf, gemm(total_tokens, 2 * inter, h), false);
 
             let enc = rec.stage("geglu")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
@@ -302,7 +268,8 @@ impl MetalRunner {
             enc.dispatchThreads_threadsPerThreadgroup(sz(total_inter, 1, 1), sz(tg_w, 1, 1));
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
-            dispatch_gemm(rec.stage("mlp_wo_gemm")?, act_buf, mlp_wo_off, hidden_buf, total_tokens, h, inter, 1);
+            let mlp_wo = gemm(total_tokens, h, inter);
+            encode_gemm(ctx, rec.stage("mlp_wo_gemm")?, act_buf, (wb, mlp_wo_off), hidden_buf, mlp_wo, true);
         }
 
         let fn_off = weights.tensor_offset(-1, TensorKind::FinalNorm)?;
@@ -321,7 +288,7 @@ impl MetalRunner {
         enc.dispatchThreads_threadsPerThreadgroup(sz(batch * h, 1, 1), sz(tg_p, 1, 1));
 
         let ro_off = weights.tensor_offset(-1, TensorKind::Readout)?;
-        dispatch_gemm(rec.stage("readout_gemm")?, pooled_buf, ro_off, logits_buf, batch, num_opts, h, 0);
+        encode_gemm(ctx, rec.stage("readout_gemm")?, pooled_buf, (wb, ro_off), logits_buf, gemm(batch, num_opts, h), false);
 
         rec.finish(batch, seq_len);
 

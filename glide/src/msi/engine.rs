@@ -5,7 +5,7 @@ use crate::msi::layers::{
     rope_qkv_inplace,
 };
 #[cfg(target_os = "macos")]
-use crate::msi::metal::{MetalContext, MetalRunner};
+use crate::msi::metal::{context::archive_path_for, MetalContext, MetalRunner};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
 
@@ -22,8 +22,7 @@ impl MsiSession {
         let weights = PackedWeights::open(weights_path)?;
         #[cfg(target_os = "macos")]
         let metal = if use_metal {
-            let archive_path = weights_path.with_extension("metallib_archive");
-            let ctx = MetalContext::new(&archive_path)?;
+            let ctx = MetalContext::new(&archive_path_for(weights_path))?;
             Some(MetalRunner::new(ctx, &weights)?)
         } else {
             None

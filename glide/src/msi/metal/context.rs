@@ -1,5 +1,5 @@
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 
@@ -17,112 +17,161 @@ use crate::types::DecisionError;
 
 const SHADER_SOURCE: &str = include_str!("shaders.metal");
 
+/// Kernels built at start-up, in `MetalContext` field order.
+const KERNELS: [&str; 7] =
+    ["embed_and_norm", "layer_norm_no_bias", "gemm_nt_f32_f16", "rope_qkv", "attn_bidirectional", "geglu_exact", "pool_last2"];
+
+type Pso = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
+type Archive = Retained<ProtocolObject<dyn MTLBinaryArchive>>;
+/// Pipeline label (for errors) and its descriptor.
+type Pipeline = (String, Retained<MTLComputePipelineDescriptor>);
+
+/// Where this start-up got its compiled shaders (contract AC-004).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveState {
+    /// Every pipeline came from the archive for this shader source.
+    Loaded,
+    /// Compiled from source, and a fresh archive was written through a temp file and rename.
+    Built,
+    /// Compiled from source; the archive could not be written.
+    Unavailable,
+}
+
 /// Holds Metal device, command queue, compiled compute pipelines, and `MTLBinaryArchive` cache.
 pub struct MetalContext {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-    pub pso_embed_norm: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_layer_norm: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_gemm_nt: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_rope_qkv: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_attn: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_geglu: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
-    pub pso_pool_last2: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
+    pub pso_embed_norm: Pso,
+    pub pso_layer_norm: Pso,
+    pub pso_gemm_nt: Pso,
+    pub pso_rope_qkv: Pso,
+    pub pso_attn: Pso,
+    pub pso_geglu: Pso,
+    pub pso_pool_last2: Pso,
+    pub archive_state: ArchiveState,
 }
 
-fn make_pso(
-    device: &ProtocolObject<dyn MTLDevice>,
-    lib: &ProtocolObject<dyn MTLLibrary>,
-    fn_name: &str,
-    archive: Option<&ProtocolObject<dyn MTLBinaryArchive>>,
-) -> Result<Retained<ProtocolObject<dyn MTLComputePipelineState>>, DecisionError> {
-    let name_ns = NSString::from_str(fn_name);
+/// FNV-1a 64-bit: the archive key only has to change when the shader source changes.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Hash of the shader source that names the binary archive.
+pub fn shader_hash() -> u64 {
+    fnv1a64(SHADER_SOURCE.as_bytes())
+}
+
+/// Archive next to the weights, `<weights stem>.<16 hex of shader_hash>.metallib_archive`, so a
+/// changed shader never loads a stale archive. The old unkeyed archive is simply never opened.
+pub fn archive_path_for(weights_path: &Path) -> PathBuf {
+    keyed_archive_path(weights_path, shader_hash())
+}
+
+fn keyed_archive_path(weights_path: &Path, hash: u64) -> PathBuf {
+    weights_path.with_extension(format!("{hash:016x}.metallib_archive"))
+}
+
+fn file_url(path: &Path) -> Retained<NSURL> {
+    NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
+}
+
+fn pipeline(lib: &ProtocolObject<dyn MTLLibrary>, fn_name: &str) -> Result<Pipeline, DecisionError> {
     let func = lib
-        .newFunctionWithName(&name_ns)
+        .newFunctionWithName(&NSString::from_str(fn_name))
         .ok_or_else(|| DecisionError::Runtime(format!("missing Metal function {fn_name}")))?;
     let desc = MTLComputePipelineDescriptor::new();
     desc.setComputeFunction(Some(&func));
-    if let Some(arch) = archive {
-        let arr = NSArray::from_slice(&[arch]);
-        desc.setBinaryArchives(Some(&arr));
-    }
+    Ok((fn_name.to_string(), desc))
+}
+
+/// Build every pipeline. With an archive, a pipeline missing from it is an error instead of a
+/// silent compile, so a stale archive is noticed.
+fn make_psos(
+    device: &ProtocolObject<dyn MTLDevice>,
+    pipelines: &[Pipeline],
+    archive: Option<&ProtocolObject<dyn MTLBinaryArchive>>,
+) -> Result<Vec<Pso>, DecisionError> {
+    let option = if archive.is_some() { MTLPipelineOption::FailOnBinaryArchiveMiss } else { MTLPipelineOption::None };
+    let archives = archive.map(|a| NSArray::from_slice(&[a]));
+    pipelines
+        .iter()
+        .map(|(name, desc)| {
+            desc.setBinaryArchives(archives.as_deref());
+            let pso = device.newComputePipelineStateWithDescriptor_options_reflection_error(desc, option, None);
+            desc.setBinaryArchives(None);
+            pso.map_err(|e| DecisionError::Runtime(format!("pipeline {name} failed: {e}")))
+        })
+        .collect()
+}
+
+fn load_archive(device: &ProtocolObject<dyn MTLDevice>, path: &Path) -> Result<Archive, DecisionError> {
+    let desc = MTLBinaryArchiveDescriptor::new();
+    desc.setUrl(Some(&file_url(path)));
     device
-        .newComputePipelineStateWithDescriptor_options_reflection_error(
-            &desc,
-            MTLPipelineOption::None,
-            None,
-        )
-        .map_err(|e| DecisionError::Runtime(format!("pipeline {fn_name} failed: {e}")))
+        .newBinaryArchiveWithDescriptor_error(&desc)
+        .map_err(|e| DecisionError::Runtime(format!("archive load failed: {e}")))
+}
+
+/// Serialize every pipeline into a fresh archive: a temp file first, then a rename, so a crash
+/// leaves the old archive or none, never a half-written one.
+fn write_archive(device: &ProtocolObject<dyn MTLDevice>, pipelines: &[Pipeline], path: &Path) -> Result<(), String> {
+    let arch = device
+        .newBinaryArchiveWithDescriptor_error(&MTLBinaryArchiveDescriptor::new())
+        .map_err(|e| format!("create: {e}"))?;
+    for (name, desc) in pipelines {
+        arch.addComputePipelineFunctionsWithDescriptor_error(desc).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let res = arch
+        .serializeToURL_error(&file_url(&tmp))
+        .map_err(|e| format!("serialize: {e}"))
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("rename: {e}")));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Load every pipeline from the shader-keyed archive, or compile from source and write a fresh
+/// archive. A missing, empty or corrupt archive costs one stderr line and never stops start-up.
+type Built = Result<(Vec<Pso>, ArchiveState), DecisionError>;
+fn build_pipelines(device: &ProtocolObject<dyn MTLDevice>, pipelines: &[Pipeline], path: &Path) -> Built {
+    let reason = if path.is_file() {
+        match load_archive(device, path).and_then(|a| make_psos(device, pipelines, Some(&a))) {
+            Ok(psos) => return Ok((psos, ArchiveState::Loaded)),
+            Err(e) => e.to_string(),
+        }
+    } else {
+        "missing".to_string()
+    };
+    let psos = make_psos(device, pipelines, None)?;
+    let (state, outcome) = match write_archive(device, pipelines, path) {
+        Ok(()) => (ArchiveState::Built, "wrote a new one".to_string()),
+        Err(e) => (ArchiveState::Unavailable, format!("could not write a new one: {e}")),
+    };
+    eprintln!("glide: shader archive {} not used ({reason}); compiled from source and {outcome}", path.display());
+    Ok((psos, state))
 }
 
 impl MetalContext {
-    /// Initialize Metal device, queue, and pipelines, caching compiled binaries via `MTLBinaryArchive`.
+    /// Initialize Metal device, queue, and pipelines, caching compiled binaries in the
+    /// shader-keyed archive at `archive_path` (see `archive_path_for`).
     pub fn new(archive_path: &Path) -> Result<Self, DecisionError> {
         let device = MTLCreateSystemDefaultDevice()
             .ok_or_else(|| DecisionError::Runtime("no Metal GPU device available".to_string()))?;
         let queue = device
             .newCommandQueue()
             .ok_or_else(|| DecisionError::Runtime("failed to create MTLCommandQueue".to_string()))?;
-
-        let src_ns = NSString::from_str(SHADER_SOURCE);
         let lib = device
-            .newLibraryWithSource_options_error(&src_ns, None)
+            .newLibraryWithSource_options_error(&NSString::from_str(SHADER_SOURCE), None)
             .map_err(|e| DecisionError::Runtime(format!("Metal shader compile failed: {e}")))?;
-
-        let archive_url = NSURL::fileURLWithPath(&NSString::from_str(
-            &archive_path.to_string_lossy(),
-        ));
-        let mut loaded_archive: Option<Retained<ProtocolObject<dyn MTLBinaryArchive>>> = None;
-        if archive_path.is_file() {
-            let desc = MTLBinaryArchiveDescriptor::new();
-            desc.setUrl(Some(&archive_url));
-            if let Ok(arch) = device.newBinaryArchiveWithDescriptor_error(&desc) {
-                loaded_archive = Some(arch);
-            }
-        }
-
-        let arch_ref = loaded_archive.as_deref();
-        let pso_embed_norm = make_pso(&device, &lib, "embed_and_norm", arch_ref)?;
-        let pso_layer_norm = make_pso(&device, &lib, "layer_norm_no_bias", arch_ref)?;
-        let pso_gemm_nt = make_pso(&device, &lib, "gemm_nt_f32_f16", arch_ref)?;
-        let pso_rope_qkv = make_pso(&device, &lib, "rope_qkv", arch_ref)?;
-        let pso_attn = make_pso(&device, &lib, "attn_bidirectional", arch_ref)?;
-        let pso_geglu = make_pso(&device, &lib, "geglu_exact", arch_ref)?;
-        let pso_pool_last2 = make_pso(&device, &lib, "pool_last2", arch_ref)?;
-
-        if loaded_archive.is_none() {
-            let desc = MTLBinaryArchiveDescriptor::new();
-            if let Ok(arch) = device.newBinaryArchiveWithDescriptor_error(&desc) {
-                for fn_name in [
-                    "embed_and_norm",
-                    "layer_norm_no_bias",
-                    "gemm_nt_f32_f16",
-                    "rope_qkv",
-                    "attn_bidirectional",
-                    "geglu_exact",
-                    "pool_last2",
-                ] {
-                    let name_ns = NSString::from_str(fn_name);
-                    if let Some(func) = lib.newFunctionWithName(&name_ns) {
-                        let pdesc = MTLComputePipelineDescriptor::new();
-                        pdesc.setComputeFunction(Some(&func));
-                        let _ = arch.addComputePipelineFunctionsWithDescriptor_error(&pdesc);
-                    }
-                }
-                let _ = arch.serializeToURL_error(&archive_url);
-            }
-        }
-
+        let pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
+        let (psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
+        let [pso_embed_norm, pso_layer_norm, pso_gemm_nt, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2] =
+            <[Pso; 7]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
         Ok(Self {
-            device,
-            queue,
-            pso_embed_norm,
-            pso_layer_norm,
-            pso_gemm_nt,
-            pso_rope_qkv,
-            pso_attn,
-            pso_geglu,
-            pso_pool_last2,
+            device, queue, pso_embed_norm, pso_layer_norm, pso_gemm_nt, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2,
+            archive_state,
         })
     }
 
@@ -242,4 +291,43 @@ fn report_stages(done: &[(&'static str, CmdBuf)], batch: usize, seq_len: usize) 
         "stages_ms": stages,
     });
     eprintln!("glide-gpu-stages {line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contract AC-004 with DATA-1 to DATA-3: the archive name follows the shader source, and a
+    /// missing, empty, corrupt or truncated archive is rebuilt through a temp file and then loads.
+    #[test]
+    fn archive_is_keyed_by_shader_and_survives_corrupt_file() {
+        assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let weights = dir.path().join("glide-test.glidem");
+        let path = archive_path_for(&weights);
+        let name = path.file_name().and_then(|n| n.to_str()).expect("archive name");
+        assert_eq!(name, format!("glide-test.{:016x}.metallib_archive", shader_hash()));
+        let changed = keyed_archive_path(&weights, fnv1a64(b"a changed shader"));
+        assert_ne!(path, changed, "a changed shader must get a new archive name");
+        let open = || match MetalContext::new(&path) {
+            Ok(ctx) => Some(ctx.archive_state),
+            Err(e) => {
+                eprintln!("archive: SKIP, Metal unavailable: {e}");
+                None
+            }
+        };
+        let Some(first) = open() else { return };
+        assert_eq!(first, ArchiveState::Built, "a missing archive is compiled and written");
+        assert_eq!(open(), Some(ArchiveState::Loaded), "the next start loads it");
+        let good = std::fs::read(&path).expect("archive bytes");
+        let bad: [(&str, &[u8]); 3] = [("empty", b""), ("corrupt", b"not a metal archive"), ("truncated", &good[..good.len() / 2])];
+        for (what, bytes) in bad {
+            std::fs::write(&path, bytes).expect("write bad archive");
+            assert_eq!(open(), Some(ArchiveState::Built), "{what} archive: start-up continues and rebuilds it");
+            assert_eq!(open(), Some(ArchiveState::Loaded), "{what} archive: the rebuilt one loads");
+        }
+        let left: Vec<_> = std::fs::read_dir(dir.path()).expect("dir").map(|e| e.expect("entry").file_name()).collect();
+        assert_eq!(left.len(), 1, "only the archive is left, no temp files: {left:?}");
+    }
 }

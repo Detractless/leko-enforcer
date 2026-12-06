@@ -205,6 +205,7 @@ fn run_ui_loop() {
                         }
                     }
                     glide.prespawn_on_ptt_start();
+                    stt.prespawn_on_ptt_start();
                     emit_event(&sink, &event_state("listening", None));
                 }
                 "ptt_cancel" | "stop" => {
@@ -272,6 +273,7 @@ fn run_ui_loop() {
         }
 
         glide.maybe_unload_if_idle();
+        stt.maybe_unload_if_idle();
         thread::sleep(Duration::from_millis(5));
     }
 }

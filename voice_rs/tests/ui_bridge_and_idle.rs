@@ -1,8 +1,17 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
 use leko_voice::ui_bridge::{
     consume_block_handoff, event_card_dismiss, event_draft, event_reply_card, event_reset,
     event_speaking, event_state, event_thinking, process_phys_footprint_bytes, rms_to_audio_level,
     sample_pcm_rms_levels,
 };
+use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
 
 #[test]
 fn ui_bridge_events_handoff_and_idle_footprint_match_contract() {
@@ -90,9 +99,69 @@ fn ptt_start_opens_mic_first_and_voiceprint_keeps_quiet_onsets() {
     let mic = branch.find("MicCapture::start").expect("mic start");
     let prespawn = branch.find("prespawn_on_ptt_start").expect("glide prespawn");
     assert!(mic < prespawn, "mic must open before glide prespawn");
+    let stt_prespawn = branch.find("stt.prespawn_on_ptt_start").expect("stt prespawn");
+    assert!(mic < stt_prespawn, "mic must open before the stt prespawn");
     assert!(!branch.contains("from_millis(30)"), "no 30 ms delay before capture");
 
     let bridge = include_str!("../src/ui_bridge.rs");
     assert!(!bridge.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
     assert!(bridge.contains("if co < 0.003"), "absolute frame gate retained");
+}
+
+/// Mock `--stt-worker`: logs each spawn to `<script>.spawns`, waits `ready` s before its ready line,
+/// then answers each request with "mock text" after `decode` s. Returns (script, model dir).
+fn mock_stt(dir: &Path, ready: &str, decode: &str) -> (PathBuf, PathBuf) {
+    let model = dir.join("model");
+    fs::create_dir_all(&model).unwrap();
+    fs::write(model.join("tokens.txt"), "").unwrap();
+    fs::write(model.join("encoder.onnx"), "").unwrap();
+    let script = dir.join("mock-stt.sh");
+    let body = format!(
+        "#!/bin/sh\necho spawn >> \"$0.spawns\"\nsleep {ready}\necho '{{\"ready\":true,\"load_ms\":1,\"version\":\"mock\",\"protocol\":1}}'\nwhile :; do\n  n=$(dd bs=65536 count=1 2>/dev/null | wc -c)\n  [ \"$n\" -gt 0 ] || exit 0\n  sleep {decode}\n  echo '{{\"text\":\"mock text\",\"decode_ms\":1}}'\ndone\n"
+    );
+    fs::write(&script, body).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    (script, model)
+}
+
+fn spawn_count(script: &Path) -> usize {
+    fs::read_to_string(format!("{}.spawns", script.display())).map(|s| s.lines().count()).unwrap_or(0)
+}
+
+#[test]
+fn stt_idle_unload_never_kills_inflight_decode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (script, model) = mock_stt(tmp.path(), "0", "0.3");
+    let mut stt = SherpaOnnxSttWorker::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::from_millis(50));
+    stt.kroko_model_dir = model;
+    let stt = Arc::new(stt);
+    let done = Arc::new(AtomicBool::new(false));
+    let poller = {
+        let (stt, done) = (Arc::clone(&stt), Arc::clone(&done));
+        thread::spawn(move || {
+            let mut unloads = 0;
+            while !done.load(Ordering::SeqCst) {
+                unloads += usize::from(stt.maybe_unload_if_idle());
+                thread::sleep(Duration::from_millis(5));
+            }
+            unloads
+        })
+    };
+    for _ in 0..2 {
+        assert_eq!(stt.transcribe_primary(&[0.1; 160]).expect("decode"), "mock text");
+    }
+    done.store(true, Ordering::SeqCst);
+    assert_eq!(poller.join().unwrap(), 0, "the 50 ms idle gate fired during a 300 ms decode");
+    assert_eq!(spawn_count(&script), 1, "the worker was killed and respawned between requests");
+
+    let pid = stt.worker_pid().expect("worker still loaded");
+    let t0 = Instant::now();
+    while !stt.maybe_unload_if_idle() {
+        assert!(t0.elapsed() < Duration::from_secs(3), "idle worker never unloaded");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!stt.is_loaded());
+    assert_eq!(stt.idle_unloads(), 1);
+    let ps = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&ps.stdout).trim().is_empty(), "idle-killed worker {pid} was not reaped");
 }

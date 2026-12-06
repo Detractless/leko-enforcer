@@ -1,18 +1,20 @@
 //! Persistent Kroko client: one `leko-voice --stt-worker` child keeps the model loaded between turns.
 //! Lazy spawn, one request at a time, 15 s decode timeout. Cancel kills the child. Any start or
 //! decode failure falls back to the one-shot path for that turn. `LEKO_STT_PERSISTENT=0` forces
-//! one-shot. Every child that is dropped is killed and then reaped with `wait`.
+//! one-shot. Every child that is dropped is killed and then reaped with `wait`. Push-to-talk start
+//! prespawns the worker; the idle gate kills it after `LEKO_STT_IDLE_UNLOAD_SECONDS` (300 s).
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::dictation::idle_gate::IdleGate;
 use crate::dictation::oneshot::{quantize_sample, run_sherpa_offline, run_sherpa_offline_cancellable};
 use crate::dictation::worker_main::MAX_SAMPLES;
 use crate::workers::{now_ms, warm_model_file, SttBackend};
@@ -21,6 +23,7 @@ const WORKER_THREADS: &str = "2";
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const DECODE_TIMEOUT: Duration = Duration::from_millis(15_000);
 const POLL: Duration = Duration::from_millis(20);
+const SLOT_WAIT: Duration = Duration::from_millis(5);
 
 enum WorkerError {
     Cancelled,
@@ -42,11 +45,17 @@ impl Drop for WorkerChild {
 }
 
 /// `LEKO_STT_WORKER_CMD`, else this executable (the worker is `leko-voice --stt-worker`).
-fn worker_command() -> PathBuf {
+fn default_worker_command() -> PathBuf {
     std::env::var_os("LEKO_STT_WORKER_CMD")
         .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
         .unwrap_or_else(|| PathBuf::from("leko-voice"))
+}
+
+/// `LEKO_STT_IDLE_UNLOAD_SECONDS`, else 300 s, the same as the Glide worker.
+fn default_idle_timeout() -> Duration {
+    let secs = std::env::var("LEKO_STT_IDLE_UNLOAD_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+    Duration::from_secs(secs)
 }
 
 /// False only when `LEKO_STT_PERSISTENT=0`.
@@ -81,8 +90,8 @@ fn wait_json(lines: &Receiver<String>, timeout: Duration, cancel: Option<&Atomic
     }
 }
 
-fn spawn_worker(model_dir: &Path, cancel: Option<&AtomicBool>) -> Result<WorkerChild, WorkerError> {
-    let mut child = Command::new(worker_command())
+fn spawn_worker(cmd: &Path, model_dir: &Path, cancel: Option<&AtomicBool>) -> Result<WorkerChild, WorkerError> {
+    let mut child = Command::new(cmd)
         .arg("--stt-worker")
         .arg("--model-dir")
         .arg(model_dir)
@@ -140,7 +149,9 @@ pub struct SherpaOnnxSttWorker {
     pub kroko_model_dir: PathBuf,
     pub parakeet_model_dir: PathBuf,
     pub warm_count: AtomicU64,
+    worker_cmd: PathBuf,
     worker: Mutex<Option<WorkerChild>>,
+    gate: IdleGate,
 }
 
 impl Default for SherpaOnnxSttWorker {
@@ -149,13 +160,96 @@ impl Default for SherpaOnnxSttWorker {
         let base = PathBuf::from(home).join("Library/Application Support/Leko/models");
         let kroko_model_dir = std::env::var_os("LEKO_KROKO_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("kroko-asr-xl-en-offline"));
         let parakeet_model_dir = std::env::var_os("LEKO_PARAKEET_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("parakeet-tdt-0.6b-v2-int8"));
-        Self { kroko_model_dir, parakeet_model_dir, warm_count: AtomicU64::new(0), worker: Mutex::new(None) }
+        Self {
+            kroko_model_dir,
+            parakeet_model_dir,
+            warm_count: AtomicU64::new(0),
+            worker_cmd: default_worker_command(),
+            worker: Mutex::new(None),
+            gate: IdleGate::new(default_idle_timeout()),
+        }
     }
 }
 
 impl SherpaOnnxSttWorker {
+    /// Use this worker command instead of `LEKO_STT_WORKER_CMD` (tests point it at a mock).
+    pub fn with_worker_cmd(mut self, cmd: PathBuf) -> Self {
+        self.worker_cmd = cmd;
+        self
+    }
+
+    /// Idle time before the loaded worker is killed; zero never unloads.
+    pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
+        self.gate = IdleGate::new(timeout);
+        self
+    }
+
     fn slot(&self) -> MutexGuard<'_, Option<WorkerChild>> {
         self.worker.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The slot lock, waiting while a prespawn holds it but checking `cancel` every 5 ms.
+    fn acquire_slot(&self, cancel: Option<&AtomicBool>) -> Result<MutexGuard<'_, Option<WorkerChild>>, WorkerError> {
+        loop {
+            match self.worker.try_lock() {
+                Ok(slot) => return Ok(slot),
+                Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
+                Err(TryLockError::WouldBlock) if cancelled(cancel) => return Err(WorkerError::Cancelled),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(SLOT_WAIT),
+            }
+        }
+    }
+
+    fn model_ready(&self) -> bool {
+        let dir = &self.kroko_model_dir;
+        dir.join("tokens.txt").is_file() && dir.join("encoder.onnx").is_file()
+    }
+
+    fn warm_encoder(&self) {
+        let enc = self.kroko_model_dir.join("encoder.onnx");
+        if enc.is_file() {
+            self.warm_count.fetch_add(1, Ordering::Relaxed);
+            let _ = warm_model_file(enc);
+        }
+    }
+
+    /// How many times the idle gate killed the worker.
+    pub fn idle_unloads(&self) -> u64 {
+        self.gate.unload_count()
+    }
+
+    /// Start the worker in the background when push-to-talk begins, so its model load overlaps
+    /// the speech. A request that arrives first waits on the slot and never spawns a second one.
+    pub fn prespawn_on_ptt_start(self: &Arc<Self>) {
+        if !persistent_enabled() || !self.model_ready() || self.is_loaded() {
+            return;
+        }
+        let me = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _borrow = me.gate.begin();
+            let loaded = {
+                let mut slot = me.slot();
+                if slot.is_none() {
+                    match spawn_worker(&me.worker_cmd, &me.kroko_model_dir, None) {
+                        Ok(w) => *slot = Some(w),
+                        Err(WorkerError::Failed(e)) => eprintln!("[stt] prespawn failed: {e}"),
+                        Err(WorkerError::Cancelled) => {}
+                    }
+                }
+                slot.is_some()
+            };
+            me.gate.set_loaded(loaded);
+        });
+    }
+
+    /// Called from the UI loop. Kills the worker after the idle timeout, never while a request
+    /// or prespawn holds a borrow, then re-warms the encoder file. True if it unloaded.
+    pub fn maybe_unload_if_idle(&self) -> bool {
+        let unloaded = self.gate.poll_unload(|| drop(self.slot().take()));
+        if unloaded {
+            self.warm_encoder();
+        }
+        unloaded
     }
 
     /// Process id of the loaded worker child, if any.
@@ -163,15 +257,28 @@ impl SherpaOnnxSttWorker {
         self.slot().as_ref().map(|w| w.child.id())
     }
 
+    /// Lock order: the gate lock is never taken while the slot lock is held.
     fn persistent_decode(&self, pcm: &[f32], cancel: Option<&AtomicBool>) -> Result<String, WorkerError> {
-        let mut slot = self.slot();
-        if slot.is_none() {
-            *slot = Some(spawn_worker(&self.kroko_model_dir, cancel)?);
-        }
-        let result = slot.as_mut().map_or(Err(WorkerError::Failed("no worker".to_string())), |w| w.decode(pcm, cancel));
-        if result.is_err() {
-            *slot = None;
-        }
+        let _borrow = self.gate.begin();
+        let (result, loaded) = {
+            let mut slot = self.acquire_slot(cancel)?;
+            if slot.is_none() {
+                match spawn_worker(&self.worker_cmd, &self.kroko_model_dir, cancel) {
+                    Ok(w) => *slot = Some(w),
+                    Err(e) => {
+                        drop(slot);
+                        self.gate.set_loaded(false);
+                        return Err(e);
+                    }
+                }
+            }
+            let result = slot.as_mut().map_or(Err(WorkerError::Failed("no worker".to_string())), |w| w.decode(pcm, cancel));
+            if result.is_err() {
+                *slot = None;
+            }
+            (result, slot.is_some())
+        };
+        self.gate.set_loaded(loaded);
         result
     }
 
@@ -182,16 +289,14 @@ impl SherpaOnnxSttWorker {
         if pcm.is_empty() {
             return Ok(String::new());
         }
-        let dir = &self.kroko_model_dir;
-        let model_ok = dir.join("tokens.txt").is_file() && dir.join("encoder.onnx").is_file();
-        if persistent_enabled() && model_ok && pcm.len() <= MAX_SAMPLES as usize {
+        if persistent_enabled() && self.model_ready() && pcm.len() <= MAX_SAMPLES as usize {
             match self.persistent_decode(pcm, cancel) {
                 Ok(text) => return Ok(text),
                 Err(WorkerError::Cancelled) => return Err("stt worker cancelled".to_string()),
                 Err(WorkerError::Failed(e)) => eprintln!("[stt] persistent worker failed, one-shot for this turn: {e}"),
             }
         }
-        run_sherpa_offline_cancellable(dir, pcm, now_ms(), cancel)
+        run_sherpa_offline_cancellable(&self.kroko_model_dir, pcm, now_ms(), cancel)
     }
 }
 
@@ -221,11 +326,8 @@ impl SttBackend for SherpaOnnxSttWorker {
     /// Kill and reap the worker child, then re-warm 1 MiB of the encoder as before.
     fn unload(&self) {
         drop(self.slot().take());
-        let enc = self.kroko_model_dir.join("encoder.onnx");
-        if enc.is_file() {
-            self.warm_count.fetch_add(1, Ordering::Relaxed);
-            let _ = warm_model_file(enc);
-        }
+        self.gate.set_loaded(false);
+        self.warm_encoder();
     }
     /// Keep a loaded worker for the next turn; with no child, behave as the old per-turn unload.
     fn finish_turn(&self) {

@@ -231,3 +231,62 @@ fn worker_children_are_reaped_after_cancel_and_kill() {
     assert!(!stt.is_loaded());
     assert_eq!(process_state(second), "", "killed worker {second} was not reaped");
 }
+
+/// Physical footprint of a process in MiB from `/usr/bin/footprint`; None once it is gone.
+fn footprint_mib(pid: u32) -> Option<f64> {
+    let out = Command::new("/usr/bin/footprint").args(["-f", "bytes", "-p", &pid.to_string()]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().find(|l| l.contains("Footprint:"))?;
+    let bytes: f64 = line.split("Footprint:").nth(1)?.split_whitespace().next()?.parse().ok()?;
+    Some(bytes / (1024.0 * 1024.0))
+}
+
+/// Cold release-to-text for 0.5, 1 and 2 s holds of 01-short, with and without the push-to-talk
+/// prespawn, then the worker footprint loaded and after the idle gate kills it.
+#[test]
+#[ignore = "probe: needs the Kroko model, about a minute"]
+fn stt_cold_start_and_footprint_probe() {
+    use_built_worker();
+    let all = clips();
+    let mut rows = Vec::new();
+    for hold_s in [0.5_f64, 1.0, 2.0] {
+        let speech = &all[1].pcm[..(hold_s * 16_000.0) as usize];
+        for prespawn in [false, true] {
+            let mut ms = Vec::new();
+            for _ in 0..3 {
+                let stt = Arc::new(SherpaOnnxSttWorker::default().with_idle_timeout(Duration::ZERO));
+                if prespawn {
+                    stt.prespawn_on_ptt_start();
+                }
+                thread::sleep(Duration::from_secs_f64(hold_s));
+                let release = Instant::now();
+                stt.transcribe_primary(speech).expect("cold decode");
+                ms.push(release.elapsed().as_secs_f64() * 1000.0);
+                assert!(stt.is_loaded(), "cold decode fell back to one-shot");
+                stt.unload();
+            }
+            let (median, _) = median_p95(&ms);
+            println!("hold {hold_s:.1} s  prespawn {prespawn:<5}  release-to-text median {median:>7.1} ms  runs {ms:.1?}");
+            rows.push(json!({"hold_s": hold_s, "prespawn": prespawn, "release_to_text_ms": ms, "median_ms": median}));
+        }
+    }
+    let stt = SherpaOnnxSttWorker::default().with_idle_timeout(Duration::from_millis(500));
+    stt.transcribe_primary(&all[3].pcm).expect("decode 03-long");
+    let pid = stt.worker_pid().expect("worker loaded");
+    let loaded_mib = footprint_mib(pid).expect("footprint of the loaded worker");
+    let t0 = Instant::now();
+    while !stt.maybe_unload_if_idle() {
+        assert!(t0.elapsed() < Duration::from_secs(5), "idle gate never fired");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let after = footprint_mib(pid);
+    assert!(after.is_none() && process_state(pid).is_empty(), "worker {pid} still alive after the idle kill");
+    println!("worker footprint loaded {loaded_mib:.1} MiB, after idle kill: process gone (0 MiB), idle unloads {}", stt.idle_unloads());
+    let report = json!({
+        "harness": "fresh client per run; prespawn at press, sleep the hold, release, transcribe the first hold seconds of 01-short",
+        "cold_start": rows,
+        "worker_footprint_loaded_mib": loaded_mib, "worker_footprint_after_idle_kill_mib": 0.0,
+        "idle_timeout_ms": 500, "idle_unloads": stt.idle_unloads(),
+    });
+    fs::write(plan_dir().join("stt-cold-start-step3.json"), serde_json::to_string_pretty(&report).unwrap()).expect("write json");
+}

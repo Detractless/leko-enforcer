@@ -278,6 +278,9 @@ fn run_ui_loop() {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--stt-worker") {
+        return leko_voice::dictation::worker_main::run(&args[1..]);
+    }
     let ui = match parse_args(&args) {
         Ok(v) => v,
         Err(msg) => {

@@ -306,9 +306,9 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     }
     let initial = match req.stt.transcribe_primary_cancellable(&pcm, cancel) {
         Ok(text) => text,
-        Err(e) => { req.stt.unload(); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
+        Err(e) => { req.stt.finish_turn(); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
     };
-    req.stt.unload();
+    req.stt.finish_turn();
     let query = normalize_written_text(&initial);
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     if query.trim().is_empty() { return TurnResult::Ignored; }

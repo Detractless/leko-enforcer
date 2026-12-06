@@ -30,7 +30,7 @@ pub fn warm_model_file(path: PathBuf) -> std::thread::JoinHandle<u64> {
     })
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -51,7 +51,13 @@ pub trait SttBackend: Send + Sync {
     }
     fn is_loaded(&self) -> bool;
     fn unload(&self);
+    /// Called once after each turn's STT. The default unloads, as every backend did before.
+    fn finish_turn(&self) {
+        self.unload()
+    }
 }
+
+pub use crate::dictation::persistent::SherpaOnnxSttWorker;
 
 /// Swappable TTS backend (exits-when-idle native/external TTS or OS fallback).
 pub trait TtsBackend: Send + Sync {
@@ -117,48 +123,6 @@ impl TtsBackend for NativeOsTts {
     }
     fn is_loaded(&self) -> bool { false }
     fn unload(&self) {}
-}
-
-/// Exits-when-idle `sherpa-onnx` STT worker wrapper (0.0 MB when idle, 1 MiB page-cache pre-warm).
-pub struct SherpaOnnxSttWorker {
-    pub kroko_model_dir: PathBuf,
-    pub parakeet_model_dir: PathBuf,
-    pub warm_count: AtomicU64,
-}
-
-impl Default for SherpaOnnxSttWorker {
-    fn default() -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-        let base = PathBuf::from(home).join("Library/Application Support/Leko/models");
-        let kroko_model_dir = std::env::var_os("LEKO_KROKO_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("kroko-asr-xl-en-offline"));
-        let parakeet_model_dir = std::env::var_os("LEKO_PARAKEET_MODEL_DIR").map(PathBuf::from).unwrap_or_else(|| base.join("parakeet-tdt-0.6b-v2-int8"));
-        Self { kroko_model_dir, parakeet_model_dir, warm_count: AtomicU64::new(0) }
-    }
-}
-
-impl SttBackend for SherpaOnnxSttWorker {
-    fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String> {
-        crate::dictation::oneshot::run_sherpa_offline(&self.kroko_model_dir, audio_16k, now_ms())
-    }
-    fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String> {
-        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
-        crate::dictation::oneshot::run_sherpa_offline(&self.parakeet_model_dir, audio_16k, now_ms())
-    }
-    fn transcribe_primary_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
-        crate::dictation::oneshot::run_sherpa_offline_cancellable(&self.kroko_model_dir, audio_16k, now_ms(), Some(cancel))
-    }
-    fn transcribe_parakeet_retry_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
-        if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
-        crate::dictation::oneshot::run_sherpa_offline_cancellable(&self.parakeet_model_dir, audio_16k, now_ms(), Some(cancel))
-    }
-    fn is_loaded(&self) -> bool { false }
-    fn unload(&self) {
-        let enc = self.kroko_model_dir.join("encoder.onnx");
-        if enc.is_file() {
-            self.warm_count.fetch_add(1, Ordering::Relaxed);
-            let _ = warm_model_file(enc);
-        }
-    }
 }
 
 struct ChildHandle {

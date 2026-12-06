@@ -4,9 +4,14 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use leko_voice::audio::read_wav_pcm;
+use leko_voice::dictation::oneshot::run_sherpa_offline;
 use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
 use serde_json::{json, Value};
 
@@ -144,4 +149,85 @@ fn speed_probe_statistics_match_the_baseline_method() {
     assert_eq!((median, p95), (5.5, 10.0));
     let r = words("Because you were sleeping, a cooing dove.");
     assert_eq!(wer(&r, &words("because you are sleeping a cooing dove")), 1.0 / 7.0);
+}
+
+/// Sherpa prints the config it parsed when `debug=1`. Non-default values make a wrong offset show
+/// up as a default. Bad model paths make sherpa stop before loading anything.
+#[test]
+fn ffi_config_layout_matches_debug_print() {
+    let dir = "/nonexistent/leko-layout-check";
+    let out = Command::new(env!("CARGO_BIN_EXE_leko-voice"))
+        .args(["--stt-worker", "--model-dir", dir, "--threads", "3", "--decoding-method", "modified_beam_search"])
+        .args(["--max-active-paths", "3", "--debug"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run stt worker");
+    let ready = String::from_utf8_lossy(&out.stdout);
+    let printed = String::from_utf8_lossy(&out.stderr);
+    assert!(ready.contains("\"ready\":false"), "bad model paths must fail the ready line: {ready}");
+    let expected = [
+        "sampling_rate=16000".to_string(),
+        "feature_dim=80".to_string(),
+        format!("encoder_filename=\"{dir}/encoder.onnx\""),
+        format!("decoder_filename=\"{dir}/decoder.onnx\""),
+        format!("joiner_filename=\"{dir}/joiner.onnx\""),
+        format!("tokens=\"{dir}/tokens.txt\""),
+        "num_threads=3".to_string(),
+        "debug=True".to_string(),
+        "provider=\"cpu\"".to_string(),
+        "decoding_method=\"modified_beam_search\"".to_string(),
+        "max_active_paths=3".to_string(),
+    ];
+    for field in &expected {
+        assert!(printed.contains(field.as_str()), "sherpa did not print {field}:\n{printed}");
+    }
+}
+
+#[test]
+fn persistent_worker_matches_oneshot_transcripts() {
+    use_built_worker();
+    let stt = SherpaOnnxSttWorker::default();
+    for clip in clips() {
+        let oneshot = run_sherpa_offline(&stt.kroko_model_dir, &clip.pcm, 7).expect("one-shot decode");
+        let persistent = stt.transcribe_primary(&clip.pcm).expect("persistent decode");
+        assert!(stt.is_loaded(), "{}: the persistent worker fell back to one-shot", clip.name);
+        assert_eq!(persistent, oneshot, "{}: persistent text differs from one-shot", clip.name);
+    }
+    stt.unload();
+    assert!(!stt.is_loaded());
+}
+
+/// `ps` state of a process; empty once it has been reaped.
+fn process_state(pid: u32) -> String {
+    let out = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().expect("ps");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[test]
+fn worker_children_are_reaped_after_cancel_and_kill() {
+    use_built_worker();
+    let all = clips();
+    let (short, long) = (&all[0].pcm, &all[3].pcm);
+    let stt = SherpaOnnxSttWorker::default();
+    stt.transcribe_primary(short).expect("first decode");
+    let first = stt.worker_pid().expect("worker loaded");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+    let timer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        flag.store(true, Ordering::Relaxed);
+    });
+    assert!(stt.transcribe_primary_cancellable(long, &cancel).is_err(), "a cancel mid-decode must fail the turn");
+    timer.join().unwrap();
+    assert!(!stt.is_loaded(), "cancel must drop the worker");
+    assert_eq!(process_state(first), "", "cancelled worker {first} was not reaped");
+    stt.transcribe_primary(short).expect("respawn");
+    let second = stt.worker_pid().expect("worker respawned");
+    assert_ne!(first, second);
+    Command::new("kill").args(["-9", &second.to_string()]).status().expect("kill");
+    thread::sleep(Duration::from_millis(100));
+    let text = stt.transcribe_primary(short).expect("one-shot fallback after the worker died");
+    assert!(!text.is_empty());
+    assert!(!stt.is_loaded());
+    assert_eq!(process_state(second), "", "killed worker {second} was not reaped");
 }

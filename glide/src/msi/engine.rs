@@ -9,6 +9,40 @@ use crate::msi::metal::{context::archive_path_for, MetalContext, MetalRunner};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
 
+/// Padding allowed in one length group, as a share of the group's token rows (plan step 5).
+pub const MAX_GROUP_PADDING: f64 = 0.10;
+
+/// Tokens from each row's first real token to the row end, so left padding is not counted.
+/// At least 2, because pooling reads the last two positions.
+pub fn row_spans(mask: &[i64], batch: usize, seq_len: usize) -> Vec<usize> {
+    mask.chunks_exact(seq_len.max(1))
+        .take(batch)
+        .map(|row| (seq_len - row.iter().position(|&m| m != 0).unwrap_or(seq_len)).max(2).min(seq_len))
+        .collect()
+}
+
+/// Item indexes grouped by span: shortest first, and a group takes the next item only while its
+/// padding stays within `MAX_GROUP_PADDING` of the group's rows (items times longest span).
+pub fn length_groups(spans: &[usize]) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by_key(|&i| spans[i]);
+    let (mut groups, mut real): (Vec<Vec<usize>>, usize) = (Vec::new(), 0);
+    for i in order {
+        let rows = groups.last().map_or(0, |g| (g.len() + 1) * spans[i]);
+        match groups.last_mut() {
+            Some(g) if (rows - real - spans[i]) as f64 <= MAX_GROUP_PADDING * rows as f64 => {
+                g.push(i);
+                real += spans[i];
+            }
+            _ => {
+                groups.push(vec![i]);
+                real = spans[i];
+            }
+        }
+    }
+    groups
+}
+
 /// Loaded MSI session (16 KiB-aligned `mmap` weights + optional Apple Silicon Metal runner).
 pub struct MsiSession {
     weights: PackedWeights,
@@ -37,6 +71,8 @@ impl MsiSession {
     }
 
     /// Run a batched ModernBERT forward pass over left-padded `(input_ids, attention_mask)`.
+    /// Items run in length groups (`length_groups`) with the shared left padding cut off, and
+    /// come back in the original order. An empty batch returns an empty result.
     pub fn forward_batch_ids(
         &self,
         ids: &[i64],
@@ -44,9 +80,39 @@ impl MsiSession {
         batch: usize,
         seq_len: usize,
     ) -> Result<Vec<Vec<f32>>, DecisionError> {
+        if batch == 0 && ids.is_empty() && mask.is_empty() {
+            return Ok(Vec::new());
+        }
         if batch == 0 || seq_len < 2 || ids.len() != batch * seq_len || mask.len() != batch * seq_len {
             return Err(DecisionError::InvalidInput("invalid batch tensor dimensions".to_string()));
         }
+        let spans = row_spans(mask, batch, seq_len);
+        let mut out = vec![Vec::new(); batch];
+        for g in length_groups(&spans) {
+            let len = spans[*g.last().expect("a group is never empty")];
+            if g.len() == batch && len == seq_len {
+                return self.forward_group(ids, mask, batch, seq_len);
+            }
+            // Keep the last `len` positions of each row: only left padding is dropped.
+            let crop = |src: &[i64]| -> Vec<i64> {
+                g.iter().flat_map(|&i| &src[(i + 1) * seq_len - len..(i + 1) * seq_len]).copied().collect()
+            };
+            let rows = self.forward_group(&crop(ids), &crop(mask), g.len(), len)?;
+            for (&i, row) in g.iter().zip(rows) {
+                out[i] = row;
+            }
+        }
+        Ok(out)
+    }
+
+    /// One forward over `batch` left-padded rows of `seq_len` tokens, already validated.
+    fn forward_group(
+        &self,
+        ids: &[i64],
+        mask: &[i64],
+        batch: usize,
+        seq_len: usize,
+    ) -> Result<Vec<Vec<f32>>, DecisionError> {
         let total_tokens = batch * seq_len;
         let mut pos_ids = vec![0i64; total_tokens];
         for b in 0..batch {

@@ -156,5 +156,9 @@ fn benchmark_runner_emits_rss_load_and_ep_latencies() {
     {
         let short = combined["metal"]["warm_short_ms"]["median"].as_f64().expect("metal short median");
         assert!(short <= METAL_SHORT_MAX_MS, "Metal warm short median {short:.2} ms > {METAL_SHORT_MAX_MS} ms");
+        // AC-006: length-bucketed batches (plan step 5) make a mixed batch of 8 no slower.
+        let batch8 = combined["metal"]["batch8_ms"]["median"].as_f64().expect("metal batch8 median");
+        let one_by_one = combined["metal"]["one_by_one8_ms"]["median"].as_f64().expect("metal 1x8 median");
+        assert!(batch8 <= one_by_one, "Metal batch of 8 {batch8:.1} ms > one by one {one_by_one:.1} ms");
     }
 }

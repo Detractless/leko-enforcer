@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use leko_glide::msi::MsiSession;
+use leko_glide::msi::{length_groups, row_spans, MsiSession, MAX_GROUP_PADDING};
 use leko_glide::{
     resolve_model_dir, softmax_slice, validate_model_dir, ChoiceRequest, GlideTokenizer,
     NoulRequest, Prompter,
@@ -276,4 +276,53 @@ fn coreml_flag_matches_metal_flag_exactly() {
         }
     }
     println!("backend_flag: --ep coreml and --ep metal give identical probabilities");
+}
+
+fn spans_of(tok: &GlideTokenizer, prompts: &[&str]) -> Vec<usize> {
+    let (_, mask) = tok.encode_batch_left_padded(prompts).expect("encode");
+    let (batch, seq_len) = mask.dim();
+    row_spans(&mask.iter().copied().collect::<Vec<_>>(), batch, seq_len)
+}
+
+/// Plan step 5 (AC-005): a mixed-length batch runs in length groups padded at most 10 percent,
+/// and every item matches running it alone, in the original order.
+#[test]
+fn length_bucketed_batch_matches_one_by_one() {
+    let Some(fx) = fixture() else { return };
+    let Some(metal) = open_metal(&fx.weights) else { return };
+    assert!(metal.forward_batch_ids(&[], &[], 0, 0).expect("empty batch").is_empty());
+
+    // Every case, then the cases reversed: mixed lengths in no sorted order.
+    let items: Vec<&Case> = fx.cases.iter().chain(fx.cases.iter().rev()).take(8).collect();
+    let prompts: Vec<&str> = items.iter().map(|c| c.prompt.as_str()).collect();
+    let spans = spans_of(&fx.tok, &prompts);
+    let groups = length_groups(&spans);
+    let mut seen = groups.concat();
+    seen.sort_unstable();
+    assert_eq!(seen, (0..items.len()).collect::<Vec<_>>(), "every item in exactly one group");
+    assert!(groups.len() > 1, "a mixed batch should split, spans {spans:?}");
+    for g in &groups {
+        let len = g.iter().map(|&i| spans[i]).max().expect("non-empty group");
+        let pad = g.iter().map(|&i| len - spans[i]).sum::<usize>() as f64 / (g.len() * len) as f64;
+        println!("group {g:?} span {len} padding {:.2}%", pad * 100.0);
+        assert!(pad <= MAX_GROUP_PADDING, "group {g:?} padding {pad} > {MAX_GROUP_PADDING}");
+    }
+
+    let batched = forward(&metal, &fx.tok, &prompts);
+    assert_eq!(batched.len(), items.len(), "one result per item");
+    let (mut worst_logit, mut worst_prob) = (0.0_f32, 0.0_f64);
+    for (case, row) in items.iter().zip(&batched) {
+        let alone = forward(&metal, &fx.tok, &[&case.prompt]);
+        let (l, p) = compare_row(&fx, case, &alone[0], row, "bucket");
+        worst_logit = worst_logit.max(l);
+        worst_prob = worst_prob.max(p);
+    }
+    println!(
+        "length_bucketed: {} items in {} groups, worst logit max-abs {worst_logit:.6}, worst prob max-abs {worst_prob:.6}",
+        items.len(),
+        groups.len()
+    );
+
+    let same = vec![items[0].prompt.as_str(); 8];
+    assert_eq!(length_groups(&spans_of(&fx.tok, &same)).len(), 1, "8 equal prompts run as one group");
 }

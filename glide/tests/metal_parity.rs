@@ -239,3 +239,38 @@ fn concurrent_metal_calls_do_not_share_scratch() {
     });
     println!("scratch_reuse concurrent: 2 threads x 6 calls, all bit-exact");
 }
+
+/// MSM-05: the old `coreml` flag must run exactly the `metal` path (same probabilities, to the bit).
+#[test]
+fn coreml_flag_matches_metal_flag_exactly() {
+    use leko_glide::{ExecutionProvider, GlideConfig, GlideEngine, Scorer};
+    let Some(fx) = fixture() else { return };
+    if open_metal(&fx.weights).is_none() {
+        return;
+    }
+    let dir = resolve_model_dir(None).expect("resolve dir");
+    let open = |flag: &str| {
+        let ep = ExecutionProvider::parse(flag).expect("parse flag");
+        assert_eq!(ep.as_str(), "MsiMetal", "--ep {flag} must report MsiMetal");
+        GlideEngine::open(GlideConfig {
+            model_dir: Some(dir.clone()),
+            model_filename: None,
+            execution_provider: ep,
+            idle_timeout: None,
+            keep_model_warm: false,
+            verify_sha256: false,
+            intra_threads: 4,
+        })
+        .expect("open engine")
+    };
+    let (coreml, metal) = (open("coreml"), open("metal"));
+    for state in [SHORT_STATE, LONG_STATE] {
+        let a = coreml.score_choice(&probe_choice(state)).expect("coreml score");
+        let b = metal.score_choice(&probe_choice(state)).expect("metal score");
+        assert_eq!(a.predicted, b.predicted);
+        for (key, p) in &a.probabilities {
+            assert_eq!(p.to_bits(), b.probabilities[key].to_bits(), "{key}: coreml and metal differ");
+        }
+    }
+    println!("backend_flag: --ep coreml and --ep metal give identical probabilities");
+}

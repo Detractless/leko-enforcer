@@ -65,7 +65,7 @@ fn parse_args(args: &[String]) -> Result<GlideConfig, String> {
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
-            "--help" | "-h" => return Err("usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|coreml] [--no-sha]".to_string()),
+            "--help" | "-h" => return Err("usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|metal] [--no-sha]".to_string()),
             "--model-dir" => {
                 i += 1;
                 let val = args.get(i).ok_or("missing value for --model-dir")?;

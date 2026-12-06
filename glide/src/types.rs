@@ -31,7 +31,10 @@ impl ExecutionProvider {
             "metal" | "msi-metal" | "msimetal" => Ok(Self::MsiMetal),
             "msi-cpu" | "msicpu" => Ok(Self::MsiCpu),
             "cpu" | "cpuexecutionprovider" => Ok(Self::Cpu),
-            "coreml" | "coremlexecutionprovider" => Ok(Self::CoreMl),
+            "coreml" | "coremlexecutionprovider" => {
+                note_coreml_alias();
+                Ok(Self::CoreMl)
+            }
             #[cfg(feature = "ort-fallback")]
             "ort" | "ort-cpu" => Ok(Self::OrtCpu),
             other => Err(DecisionError::InvalidInput(format!(
@@ -54,6 +57,15 @@ impl ExecutionProvider {
         matches!(self, Self::MsiMetal | Self::CoreMl)
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
     }
+}
+
+/// `coreml` is an old name kept so old configs still start. Core ML is not used: it runs the
+/// same MsiMetal path as `metal`. Says so once per process on stderr.
+fn note_coreml_alias() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        eprintln!("leko-glide: execution provider \"coreml\" is an old name; it runs MsiMetal, not Core ML");
+    });
 }
 
 /// Weight variant stored inside the resolved model directory.

@@ -139,13 +139,13 @@ fn benchmark_runner_emits_rss_load_and_ep_latencies() {
     assert!(cpu_report["warm_infer_median_ms"].as_f64().unwrap() > 0.0);
 
     #[cfg(target_os = "macos")]
-    let coreml_report = bench_ep(model_dir, ExecutionProvider::CoreMl);
+    let metal_report = bench_ep(model_dir, ExecutionProvider::MsiMetal);
     #[cfg(not(target_os = "macos"))]
-    let coreml_report = serde_json::json!({"ep": "skipped_non_macos"});
+    let metal_report = serde_json::json!({"ep": "skipped_non_macos"});
 
     let combined = serde_json::json!({
         "cpu": cpu_report,
-        "coreml": coreml_report,
+        "metal": metal_report,
     });
     println!("GLIDE_BENCHMARK_JSON={combined}");
 }

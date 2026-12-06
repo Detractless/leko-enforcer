@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod dictation;
 pub mod replies;
 pub mod spoken_to_written;
 pub mod turn_context;

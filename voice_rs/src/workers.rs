@@ -138,18 +138,18 @@ impl Default for SherpaOnnxSttWorker {
 
 impl SttBackend for SherpaOnnxSttWorker {
     fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String> {
-        crate::audio::run_sherpa_offline(&self.kroko_model_dir, audio_16k, now_ms())
+        crate::dictation::oneshot::run_sherpa_offline(&self.kroko_model_dir, audio_16k, now_ms())
     }
     fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String> {
         if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
-        crate::audio::run_sherpa_offline(&self.parakeet_model_dir, audio_16k, now_ms())
+        crate::dictation::oneshot::run_sherpa_offline(&self.parakeet_model_dir, audio_16k, now_ms())
     }
     fn transcribe_primary_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
-        crate::audio::run_sherpa_offline_cancellable(&self.kroko_model_dir, audio_16k, now_ms(), Some(cancel))
+        crate::dictation::oneshot::run_sherpa_offline_cancellable(&self.kroko_model_dir, audio_16k, now_ms(), Some(cancel))
     }
     fn transcribe_parakeet_retry_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
         if std::env::var("LEKO_PARAKEET_AUTO_RETRY").as_deref() == Ok("0") { return Ok(String::new()); }
-        crate::audio::run_sherpa_offline_cancellable(&self.parakeet_model_dir, audio_16k, now_ms(), Some(cancel))
+        crate::dictation::oneshot::run_sherpa_offline_cancellable(&self.parakeet_model_dir, audio_16k, now_ms(), Some(cancel))
     }
     fn is_loaded(&self) -> bool { false }
     fn unload(&self) {

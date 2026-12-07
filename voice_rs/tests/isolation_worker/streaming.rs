@@ -3,7 +3,7 @@
 use std::fs;
 use std::time::Instant;
 
-use leko_voice::isolation::isolate_and_verify_speaker;
+use leko_voice::isolation::oneshot::isolate_and_verify_speaker;
 use serde_json::{json, Value};
 
 use crate::{git_head, median_p95, opt_dir, support_dir, tenth, turn_input, verdict_of, CLIPS, EXPECTED_VERDICTS};

@@ -32,6 +32,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "alkove-core"
+version = "0.5.0"
+source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+dependencies = [
+ "alkove-engine",
+]
+
+[[package]]
+name = "alkove-engine"
+version = "0.5.0"
+source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+
+[[package]]
+name = "alkove-native"
+version = "0.5.0"
+source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+dependencies = [
+ "alkove-core",
+ "alkove-engine",
+]
+
+[[package]]
 name = "alsa"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2004,12 +2026,16 @@ dependencies = [
 name = "leko-voice"
 version = "0.0.1"
 dependencies = [
+ "alkove-core",
+ "alkove-engine",
+ "alkove-native",
  "cpal",
  "leko-core",
  "leko-glide",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

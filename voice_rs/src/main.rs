@@ -283,6 +283,9 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|a| a == "--stt-worker") {
         return leko_voice::dictation::worker_main::run(&args[1..]);
     }
+    if args.first().is_some_and(|a| a == "--isolation-worker") {
+        return leko_voice::isolation::worker_main::run(&args[1..]);
+    }
     let ui = match parse_args(&args) {
         Ok(v) => v,
         Err(msg) => {

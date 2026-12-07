@@ -7,11 +7,19 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use leko_voice::audio::{read_wav_pcm, write_wav_16k_mono};
-use leko_voice::isolation::isolate_and_verify_speaker;
+use leko_voice::dictation::oneshot::quantize_sample;
+use leko_voice::isolation::alkove_files::{load_models, models_dir, read_print};
+use leko_voice::isolation::oneshot::isolate_and_verify_speaker;
+use leko_voice::isolation::verdict::{judge, quantize, rms, to_f32};
+use leko_voice::isolation::worker_client::IsolationClient;
+use leko_voice::isolation::worker_main::engine_output;
 use leko_voice::isolation::oneshot::ISOLATION_SCRIPT;
 use serde_json::{json, Value};
 
-use crate::{git_head, python_path, reference_path, support_dir, turn_input, verdict_of, CLIPS, EXPECTED_VERDICTS};
+use crate::{
+    as_i16, git_head, native_client, python_path, reference_path, sha_f32, sha_i16, support_dir, turn_input, verdict_of, CLIPS,
+    EXPECTED_VERDICTS,
+};
 
 /// Lines added after anchors in today's script; the math and the output are left as they are.
 const DIAG_EDITS: [(&str, &str); 6] = [
@@ -149,4 +157,109 @@ fn capture_python_reference() {
     for c in doc["clips"].as_array().unwrap() {
         println!("{} print {}: {} isolated {}", c["name"], c["print"], c["verdict"], c["isolated_i16_sha256"]);
     }
+}
+
+fn reference() -> Value {
+    serde_json::from_slice(&fs::read(reference_path()).expect("python_reference.json")).unwrap()
+}
+
+/// The isolated 16-bit samples' SHA-256 the client produced, or null when it did not MATCH.
+fn client_turn(client: &IsolationClient, input: &[f32], dir: &Path) -> (&'static str, Value) {
+    let mut turn = input.to_vec();
+    let ok = client.isolate(&mut turn, dir, None);
+    let verdict = verdict_of(ok, input, &turn);
+    (verdict, if verdict == "MATCH" { json!(sha_i16(&as_i16(&turn))) } else { Value::Null })
+}
+
+/// Everything `python_reference.json` records for one clip, computed in process with the native
+/// engine on the same 16-bit input the script reads from its WAV file.
+fn native_clip(models: &alkove_core::Models, name: &str, dir: &Path) -> Value {
+    let (input, gain) = turn_input(name);
+    let wav: Vec<i16> = input.iter().map(|&s| quantize_sample(s)).collect();
+    let pcm = to_f32(&wav);
+    let print = read_print(&dir.join("voiceprint.json")).expect("voiceprint");
+    let mut out = engine_output(models, &print, &pcm).expect("engine");
+    let starts = (0..out.len().min(pcm.len())).step_by(640);
+    let chunk_bits: Vec<u32> = starts.map(|i| rms(&out[i..(i + 640).min(out.len())]).to_bits()).collect();
+    let engine_sha = sha_f32(&out);
+    let out_samples = out.len();
+    let v = judge(&pcm, &mut out);
+    json!({
+        "verdict": if v.matched { "MATCH" } else { "REJECT" },
+        "gain_bits": gain.to_bits(),
+        "samples": pcm.len(),
+        "out_samples": out_samples,
+        "input_i16_sha256": sha_i16(&wav),
+        "engine_f32_sha256": engine_sha,
+        "isolated_i16_sha256": if v.matched { json!(sha_i16(&quantize(&out))) } else { Value::Null },
+        "rms_in_bits": v.rms_in.to_bits(),
+        "rms_out_bits": v.rms_out.to_bits(),
+        "ratio_bits": v.ratio.to_bits(),
+        "chunk_rms_bits": chunk_bits,
+        "gated_chunks": v.gated,
+    })
+}
+
+#[test]
+fn native_isolation_matches_python_reference() {
+    let doc = reference();
+    let tmp = tempfile::tempdir().unwrap();
+    write_print_b(&support_dir().join("voiceprint.json"), tmp.path());
+    let (models, hash_ms) = load_models(&models_dir()).expect("alkove models");
+    let client = native_client();
+    let mut wrong = Vec::new();
+    for want in doc["clips"].as_array().unwrap() {
+        let (name, print) = (want["name"].as_str().unwrap(), want["print"].as_str().unwrap());
+        let dir = if print == "A" { support_dir() } else { tmp.path().to_path_buf() };
+        let got = native_clip(&models, name, &dir);
+        for (key, value) in got.as_object().unwrap() {
+            if want[key] != *value {
+                wrong.push(format!("{name}/{print} {key}"));
+            }
+        }
+        let (verdict, sha) = client_turn(&client, &turn_input(name).0, &dir);
+        if verdict != want["verdict"] || sha != want["isolated_i16_sha256"] {
+            wrong.push(format!("{name}/{print} worker gave {verdict} {sha}"));
+        }
+        println!("{name} print {print}: {verdict} isolated {sha} ({})", client.last_reply());
+    }
+    println!("model hash check {hash_ms:.1} ms, worker spawns {}", client.spawn_count());
+    assert!(wrong.is_empty(), "native output differs from python_reference.json: {wrong:#?}");
+}
+
+#[test]
+fn verdict_math_matches_numpy_bits() {
+    let doc = reference();
+    for row in doc["math"]["pairwise"].as_array().unwrap() {
+        let n = row["n"].as_i64().unwrap();
+        let x: Vec<f32> = (0..n).map(|i| (((i * 7919 + 13) % 65536) - 32768) as f32 / 32768.0).collect();
+        assert_eq!(u64::from(rms(&x).to_bits()), row["rms_bits"].as_u64().unwrap(), "rms bits differ at n={n}");
+    }
+    let bits: Vec<u32> = doc["math"]["quantize_in_bits"].as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u32).collect();
+    assert_eq!(bits, QUANTIZE_VALUES.map(f32::to_bits), "reference inputs changed");
+    let want: Vec<i16> = doc["math"]["quantize_out"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i16).collect();
+    assert_eq!(quantize(&QUANTIZE_VALUES), want);
+}
+
+#[test]
+fn native_voiceprint_reload_matches_reference() {
+    let doc = reference();
+    let clip_ref = |print: &str| {
+        let c = doc["clips"].as_array().unwrap().iter().find(|c| c["name"] == "01-short" && c["print"] == print);
+        let c = c.expect("01-short reference");
+        (c["verdict"].as_str().unwrap().to_string(), c["isolated_i16_sha256"].clone())
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let print = tmp.path().join("voiceprint.json");
+    fs::copy(support_dir().join("voiceprint.json"), &print).unwrap();
+    let client = native_client();
+    let input = turn_input("01-short").0;
+    let (verdict, sha) = client_turn(&client, &input, tmp.path());
+    assert_eq!((verdict.to_string(), sha), clip_ref("A"), "print A");
+    let pid = client.worker_pid();
+    write_print_b(&print, tmp.path());
+    let (verdict, sha) = client_turn(&client, &input, tmp.path());
+    assert_eq!((verdict.to_string(), sha), clip_ref("B"), "print B after the rewrite");
+    assert_eq!((client.worker_pid(), client.spawn_count()), (pid, 1), "the print must reload without a restart");
+    assert!(client.last_reply().ends_with(" reads=2"), "{}", client.last_reply());
 }

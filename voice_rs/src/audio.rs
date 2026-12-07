@@ -121,14 +121,21 @@ fn push_mono_16k<F>(
     }
 }
 
-/// Normalize quiet 16 kHz speech toward target RMS (~0.08) with gain cap 8.0 and peak clamp.
-pub fn normalize_quiet_speech(pcm: &mut [f32]) {
-    if pcm.is_empty() { return; }
+/// The gain `normalize_quiet_speech` would apply: 1.0 unless 0.001 < RMS < 0.06.
+pub fn quiet_speech_gain(pcm: &[f32]) -> f32 {
+    if pcm.is_empty() { return 1.0; }
     let rms = (pcm.iter().map(|&s| s * s).sum::<f32>() / pcm.len() as f32).sqrt();
-    if rms > 0.001 && rms < 0.06 {
-        let gain = (0.08 / rms).min(8.0);
+    if rms > 0.001 && rms < 0.06 { (0.08 / rms).min(8.0) } else { 1.0 }
+}
+
+/// Normalize quiet 16 kHz speech toward target RMS (~0.08) with gain cap 8.0 and peak clamp.
+/// Returns the gain it applied (1.0 when the turn was left alone).
+pub fn normalize_quiet_speech(pcm: &mut [f32]) -> f32 {
+    let gain = quiet_speech_gain(pcm);
+    if gain != 1.0 {
         for s in pcm.iter_mut() { *s = (*s * gain).clamp(-0.98, 0.98); }
     }
+    gain
 }
 
 pub use crate::dictation::oneshot::write_wav_16k_mono;

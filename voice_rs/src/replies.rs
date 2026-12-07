@@ -299,7 +299,8 @@ impl TtsBackend for SilentTts {
 
 pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSignal>, turn_id: u64) -> TurnResult {
     let mut pcm = req.pcm.clone();
-    normalize_quiet_speech(&mut pcm);
+    let gain = normalize_quiet_speech(&mut pcm);
+    eprintln!("[leko-voice] turn gain {gain:.4}");
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     if !isolate_and_verify_speaker_cancellable(&mut pcm, &req.support_dir, Some(cancel)) {
         return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };

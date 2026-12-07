@@ -103,9 +103,13 @@ fn ptt_start_opens_mic_first_and_voiceprint_keeps_quiet_onsets() {
     assert!(mic < stt_prespawn, "mic must open before the stt prespawn");
     assert!(!branch.contains("from_millis(30)"), "no 30 ms delay before capture");
 
+    // The isolation script moved from ui_bridge.rs to isolation/oneshot.rs; check both files.
     let bridge = include_str!("../src/ui_bridge.rs");
-    assert!(!bridge.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
-    assert!(bridge.contains("if co < 0.003"), "absolute frame gate retained");
+    let oneshot = include_str!("../src/isolation/oneshot.rs");
+    for src in [bridge, oneshot] {
+        assert!(!src.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
+    }
+    assert!(oneshot.contains("if co < 0.003"), "absolute frame gate retained");
 }
 
 /// Mock `--stt-worker`: logs each spawn to `<script>.spawns`, waits `ready` s before its ready line,

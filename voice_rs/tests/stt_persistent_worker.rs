@@ -110,6 +110,9 @@ fn stt_turn_speed_probe() {
         assert!(!text.is_empty(), "{} gave empty text", clip.name);
         let (median, p95) = median_p95(&wall_ms[1..]);
         let identical = baseline.get(&clip.name).and_then(Value::as_str) == Some(text.as_str());
+        if !identical {
+            println!("{} text differs from baseline:\n  baseline: {:?}\n  now:      {text:?}", clip.name, baseline.get(&clip.name));
+        }
         let clip_wer = clip.reference.as_ref().map(|r| wer(&words(r), &words(&text)));
         if let (Some(w), Some((_, limit))) = (clip_wer, BASELINE_WER.iter().find(|(n, _)| *n == clip.name)) {
             assert!(w <= limit + 1e-4, "{} WER {w:.4} is worse than baseline {limit}", clip.name);

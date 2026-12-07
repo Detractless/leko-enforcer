@@ -19,7 +19,7 @@ use crate::dictation::oneshot::{quantize_sample, run_sherpa_offline, run_sherpa_
 use crate::dictation::worker_main::MAX_SAMPLES;
 use crate::workers::{now_ms, warm_model_file, SttBackend};
 
-const WORKER_THREADS: &str = "2";
+const WORKER_THREADS: &str = "4";
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const DECODE_TIMEOUT: Duration = Duration::from_millis(15_000);
 const POLL: Duration = Duration::from_millis(20);

@@ -2,8 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use leko_daemon::evaluate::{DaemonService, EvaluateRequest};
-use leko_daemon::klm_worker::{KlmConfig, KlmWorker};
+use leko_daemon::evaluate::{DaemonService, EvaluateRequest, GLIDE_INPUT_MAX_CHARS};
 use leko_daemon::workers::{WorkerConfig, WorkerPool};
 
 #[test]
@@ -85,47 +84,34 @@ fn real_website_verdict_block_propagates_with_nsfw_category() {
     assert_eq!(category.as_deref(), Some("streaming"));
 }
 
-#[test]
-fn klm_worker_lazily_spawns_summarizes_and_exits_when_idle() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mock_klm = tmp.path().join("mock-klm.sh");
-    fs::write(
-        &mock_klm,
-        "#!/bin/sh\nwhile IFS= read -r line; do\n  echo '{\"summary\":\"Mock KLM summary.\"}'\ndone\n",
-    )
-    .unwrap();
-    fs::set_permissions(&mock_klm, fs::Permissions::from_mode(0o755)).unwrap();
-
-    let model_dir = tmp.path().join("klm-1.6-chat");
-    fs::create_dir_all(&model_dir).unwrap();
-    fs::write(model_dir.join("model.safetensors"), vec![1u8; 2 * 1024 * 1024]).unwrap();
-
-    let klm = KlmWorker::new(KlmConfig {
-        python_bin: tmp.path().join("missing-python"),
-        model_dir,
-        script_override: Some(mock_klm),
-        backend: "klm".to_string(),
-        idle_timeout: Duration::from_millis(120),
-    });
-    assert!(klm.warm_count() >= 1);
-    assert!(!klm.is_running());
-
-    let summary = klm.summarize("Sample webpage text for summarization.");
-    assert_eq!(summary.as_deref(), Some("Mock KLM summary."));
-    assert!(klm.is_running());
-
-    std::thread::sleep(Duration::from_millis(260));
-    assert!(!klm.is_running());
-    assert!(klm.exits() >= 1);
+fn page(url: &str, title: &str, text: &str) -> EvaluateRequest {
+    EvaluateRequest {
+        url: url.to_string(),
+        html: String::new(),
+        title: title.to_string(),
+        text: text.to_string(),
+        dom_method: String::new(),
+        image_b64: None,
+        force_evaluate: true,
+        is_test: true,
+        chunks: None,
+        total_extracted: 0,
+        custom_rules: Vec::new(),
+        custom_rule_threshold: None,
+    }
 }
 
 #[tokio::test]
-async fn klm_fallback_to_lfm3_or_title_preserves_website_verdict_invariants() {
+async fn facts_blob_reaches_glide_with_prefix_cap_and_short_page_title_fallback() {
     let tmp = tempfile::tempdir().unwrap();
-    let mock_glide = tmp.path().join("mock-glide-echo.sh");
+    let seen = tmp.path().join("glide-input.jsonl");
+    let mock_glide = tmp.path().join("mock-glide-record.sh");
     fs::write(
         &mock_glide,
-        "#!/bin/sh\nwhile IFS= read -r line; do\n  echo '{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}'\ndone\n",
+        format!(
+            "#!/bin/sh\nwhile IFS= read -r line; do\n  printf \x27%s\\n\x27 \"$line\" >> \x27{}\x27\n  echo \x27{{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}}\x27\ndone\n",
+            seen.display()
+        ),
     )
     .unwrap();
     fs::set_permissions(&mock_glide, fs::Permissions::from_mode(0o755)).unwrap();
@@ -138,43 +124,44 @@ async fn klm_fallback_to_lfm3_or_title_preserves_website_verdict_invariants() {
         llama_bin: tmp.path().join("missing-llama"),
         llama_model: tmp.path().join("missing-model.gguf"),
         llama_port: 18997,
-        idle_timeout: Duration::from_millis(200),
+        idle_timeout: Duration::from_secs(10),
     });
-    let klm = KlmWorker::new(KlmConfig {
-        python_bin: tmp.path().join("missing-python"),
-        model_dir: tmp.path().join("missing-klm"),
-        script_override: None,
-        backend: "lfm3".to_string(),
-        idle_timeout: Duration::from_millis(200),
-    });
-    assert!(!klm.is_available());
-    assert!(klm.summarize("Some webpage text").is_none());
+    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), tmp.path().join("missing.mjs"));
 
-    let svc = DaemonService::with_klm(
-        pool,
-        klm,
-        tmp.path().to_path_buf(),
-        tmp.path().join("missing.mjs"),
-    );
-    let rec = svc
-        .evaluate_page(EvaluateRequest {
-            url: "https://docs.example.com/guide".to_string(),
-            html: String::new(),
-            title: "Docs Guide".to_string(),
-            text: "Documentation ".repeat(20),
-            dom_method: String::new(),
-            image_b64: None,
-            force_evaluate: true,
-            is_test: true,
-            chunks: None,
-            total_extracted: 0,
-            custom_rules: Vec::new(),
-            custom_rule_threshold: None,
-        })
-        .await;
-    assert_eq!(rec.verdict, "ALLOW");
-    assert!(!rec.shadow_mode);
-    assert!(!rec.nsfw_overridable);
+    let normal = "Documentation ".repeat(20);
+    let long = "h\u{e9}llo w\u{f6}rld ".repeat(400);
+    let pages = [
+        page("https://docs.example.com/guide", "Docs Guide", &normal),
+        page("https://tiny.example.com/", "Tiny Page", "just four short words"),
+        page("https://empty.example.com/", "Empty Page", ""),
+        page("https://long.example.com/", "Long Page", &long),
+    ];
+    for req in pages {
+        let rec = svc.evaluate_page(req).await;
+        assert_eq!(rec.verdict, "ALLOW");
+        assert!(!rec.shadow_mode);
+        assert!(!rec.nsfw_overridable);
+    }
+
+    let texts: Vec<String> = fs::read_to_string(&seen)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .inspect(|v| assert_eq!(v["mode"], "website"))
+        .map(|v| v["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(texts.len(), 4, "one GLiDE call per page and nothing else");
+    assert_eq!(texts[0], format!("[Docs Guide | docs.example.com] {}", normal.trim()));
+    assert_eq!(texts[1], "[Tiny Page | tiny.example.com] This webpage is Tiny Page");
+    assert_eq!(texts[2], "[Empty Page | empty.example.com] This webpage is Empty Page");
+    let prefix = "[Long Page | long.example.com] ";
+    assert!(texts[3].starts_with(&format!("{prefix}h\u{e9}llo w\u{f6}rld")));
+    assert_eq!(texts[3].chars().count(), GLIDE_INPUT_MAX_CHARS);
+    assert!(texts[3].len() > GLIDE_INPUT_MAX_CHARS, "cut counts characters, not bytes");
+    for t in &texts {
+        assert_eq!(t.matches(" | ").count(), 1, "prefix appears exactly once: {t}");
+        assert!(!t.contains("Summarize"));
+    }
 }
 
 #[tokio::test]
@@ -198,16 +185,8 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
         llama_port: 18996,
         idle_timeout: Duration::from_secs(10),
     });
-    let klm = KlmWorker::new(KlmConfig {
-        python_bin: tmp.path().join("missing-python"),
-        model_dir: tmp.path().join("missing-klm"),
-        script_override: None,
-        backend: "lfm3".to_string(),
-        idle_timeout: Duration::from_secs(10),
-    });
-    let svc = DaemonService::with_klm(
+    let svc = DaemonService::new(
         pool,
-        klm,
         tmp.path().to_path_buf(),
         tmp.path().join("missing.mjs"),
     );

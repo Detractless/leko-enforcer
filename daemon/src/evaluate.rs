@@ -9,10 +9,22 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::klm_worker::{KlmConfig, KlmWorker};
 use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
 const DOMAIN_CACHE_TTL_SECS: u64 = 3600;
+/// Longest text sent to GLiDE for one page, counted in characters, prefix included.
+pub const GLIDE_INPUT_MAX_CHARS: usize = 1800;
+
+/// Build the one-step GLiDE input: `[title | domain] facts`, or the title sentence for near-empty pages.
+pub fn glide_input_for(title: &str, domain: &str, facts: &str, word_count: usize) -> String {
+    let facts = facts.trim();
+    let body = if facts.len() >= 100 && word_count >= 10 {
+        facts.to_string()
+    } else {
+        format!("This webpage is {title}")
+    };
+    format!("[{title} | {domain}] {body}").chars().take(GLIDE_INPUT_MAX_CHARS).collect()
+}
 
 /// Map a real `WebsiteVerdict` response to the daemon verdict and triggered category.
 pub fn verdict_from_glide(score: &GlideScore) -> (String, Option<String>) {
@@ -71,7 +83,6 @@ pub struct EvaluationRecord {
 
 pub struct DaemonService {
     pub workers: Arc<WorkerPool>,
-    pub klm: Arc<KlmWorker>,
     pub runtime_dir: PathBuf,
     pub extract_mjs: PathBuf,
     domain_cache: Mutex<HashMap<String, (Instant, EvaluationRecord)>>,
@@ -80,18 +91,8 @@ pub struct DaemonService {
 
 impl DaemonService {
     pub fn new(workers: Arc<WorkerPool>, runtime_dir: PathBuf, extract_mjs: PathBuf) -> Self {
-        Self::with_klm(workers, KlmWorker::new(KlmConfig::default()), runtime_dir, extract_mjs)
-    }
-
-    pub fn with_klm(
-        workers: Arc<WorkerPool>,
-        klm: Arc<KlmWorker>,
-        runtime_dir: PathBuf,
-        extract_mjs: PathBuf,
-    ) -> Self {
         Self {
             workers,
-            klm,
             runtime_dir,
             extract_mjs,
             domain_cache: Mutex::new(HashMap::new()),
@@ -188,40 +189,7 @@ impl DaemonService {
         String::new()
     }
 
-    async fn summarize_with_llama(&self, facts: &str) -> Option<String> {
-        self.workers.prespawn_glide();
-        if !self.workers.cfg.llama_bin.is_file() || !self.workers.cfg.llama_model.is_file() {
-            return None;
-        }
-        if self.workers.ensure_llama_started().is_err() {
-            return None;
-        }
-        let prompt = format!(
-            "Summarize the primary purpose of this webpage in one sentence.\nWebpage text: {}\nSummary:",
-            facts.chars().take(1800).collect::<String>()
-        );
-        let url = format!("http://127.0.0.1:{}/completion", self.workers.cfg.llama_port);
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .build()
-            .ok()?;
-        let body = json!({
-            "prompt": prompt,
-            "temperature": 0.1,
-            "n_predict": 45,
-            "stop": ["\n", "\n\n", "Webpage text:", "Summary:"]
-        });
-        let resp = client.post(url).json(&body).send().await.ok()?;
-        self.workers.touch_llama();
-        let parsed: Value = resp.json().await.ok()?;
-        parsed
-            .get("content")
-            .and_then(Value::as_str)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    }
-
-    /// Evaluate a page through domain cache, in-flight deduplication, summarization, and GLiDE.
+    /// Evaluate a page through domain cache, in-flight deduplication, and one-step facts blob GLiDE.
     pub async fn evaluate_page(&self, req: EvaluateRequest) -> EvaluationRecord {
         let started = Instant::now();
         let domain = url::Url::parse(&req.url)
@@ -259,6 +227,7 @@ impl DaemonService {
             }
         }
 
+        self.workers.prespawn_glide();
         let facts = self.extract_page_facts(&req.url, &req.html, &req.text);
         let word_count = facts.split_whitespace().count();
         let ocr = self.maybe_ocr(req.image_b64.as_deref(), word_count);
@@ -267,25 +236,7 @@ impl DaemonService {
         } else {
             format!("{facts}\n{ocr}")
         };
-        let summary = if combined.trim().len() >= 100 && word_count >= 10 {
-            let klm = Arc::clone(&self.klm);
-            let facts_for_klm = combined.clone();
-            let klm_summary = tokio::task::spawn_blocking(move || klm.summarize(&facts_for_klm))
-                .await
-                .ok()
-                .flatten();
-            if let Some(s) = klm_summary {
-                s
-            } else {
-                self.summarize_with_llama(&combined)
-                    .await
-                    .unwrap_or_else(|| format!("This webpage is {}", req.title))
-            }
-        } else {
-            format!("This webpage is {}", req.title)
-        };
-
-        let glide_input = format!("[{} | {domain}] {summary}", req.title);
+        let glide_input = glide_input_for(&req.title, &domain, &combined, word_count);
         let verdict_res = self.workers.score_glide(&json!({
             "mode": "website",
             "text": glide_input,

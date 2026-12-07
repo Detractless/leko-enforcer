@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use leko_glide::{
-    process_phys_footprint_bytes, resolve_model_dir, warm_model_file, ChoiceRequest,
+    evaluate_custom_rule_choice, evaluate_website, process_phys_footprint_bytes, resolve_model_dir, warm_model_file, ChoiceRequest,
     ExecutionProvider, GlideConfig, GlideEngine, Scorer,
 };
 
@@ -17,6 +17,13 @@ const BATCH_REPS: usize = 3;
 /// Contract AC-006: the Metal warm short-prompt median after the plan step 4 GEMM.
 #[cfg(target_os = "macos")]
 const METAL_SHORT_MAX_MS: f64 = 60.0;
+/// Contract facts-blob-glide-verdict AC-005: warm Metal bounds on the fixed regression pages.
+const WEBSITE_MEDIAN_MAX_MS: f64 = 400.0;
+const WEBSITE_P95_MAX_MS: f64 = 900.0;
+const CUSTOM_RULE_MEDIAN_MAX_MS: f64 = 250.0;
+const PAGE_PASSES: usize = 3;
+/// The timing tests take this lock so one never slows the other.
+static BENCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const INSTR: &str = "Which broad outcome best matches the user's request?";
 const SHORT_STATE: &str = "block youtube for one hour";
 const LONG_STATE: &str = "I have a big exam on Thursday and I keep losing whole evenings to videos and feeds. \
@@ -131,6 +138,7 @@ fn bench_ep(model_dir: std::path::PathBuf, ep: ExecutionProvider) -> serde_json:
 
 #[test]
 fn benchmark_runner_emits_rss_load_and_ep_latencies() {
+    let _guard = BENCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let model_dir = resolve_model_dir(None).expect("resolve dir");
     if !model_dir.join("manifest.json").is_file() {
         let dry = serde_json::json!({"mode": "headless_skip", "reason": "no local model"});
@@ -161,4 +169,58 @@ fn benchmark_runner_emits_rss_load_and_ep_latencies() {
         let one_by_one = combined["metal"]["one_by_one8_ms"]["median"].as_f64().expect("metal 1x8 median");
         assert!(batch8 <= one_by_one, "Metal batch of 8 {batch8:.1} ms > one by one {one_by_one:.1} ms");
     }
+}
+
+#[test]
+fn facts_blob_website_and_custom_rule_latency_stays_under_bound() {
+    let _guard = BENCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let model_dir = resolve_model_dir(None).expect("resolve dir");
+    if !model_dir.join("manifest.json").is_file() || !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        eprintln!("facts_blob_latency: SKIP, no local model or not Apple Silicon");
+        return;
+    }
+    let engine = GlideEngine::open(GlideConfig {
+        model_dir: Some(model_dir),
+        model_filename: None,
+        execution_provider: ExecutionProvider::parse("metal").expect("parse flag"),
+        idle_timeout: None,
+        keep_model_warm: false,
+        verify_sha256: false,
+        intra_threads: 4,
+    })
+    .expect("open engine");
+    if let Err(e) = engine.ensure_loaded() {
+        assert!(e.to_string().contains("no Metal GPU device"), "Metal load failed: {e}");
+        eprintln!("facts_blob_latency: SKIP, Metal unavailable: {e}");
+        return;
+    }
+
+    let pages: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("data/facts_blob_regression_pages.json")).expect("regression pages");
+    assert_eq!(pages.len(), 12, "the fixed regression set has 12 pages");
+    let (mut website_ms, mut rule_ms) = (Vec::new(), Vec::new());
+    // Pass 0 is the discarded warm-up; the model is real, never a mock. The website check and the
+    // custom rule are timed in separate sweeps, the way the contract numbers were measured.
+    for pass in 0..=PAGE_PASSES {
+        for page in &pages {
+            let text = page["text"].as_str().expect("text");
+            let w = time_ms(|| evaluate_website(&*engine, text).expect("website check"));
+            if pass > 0 {
+                website_ms.push(w);
+            }
+        }
+        for page in &pages {
+            let (text, rule) = (page["text"].as_str().expect("text"), page["rule"].as_str().expect("rule"));
+            let r = time_ms(|| evaluate_custom_rule_choice(&*engine, text, rule, None).expect("custom rule"));
+            if pass > 0 {
+                rule_ms.push(r);
+            }
+        }
+    }
+    let (website, rule) = (stats(website_ms), stats(rule_ms));
+    println!("FACTS_BLOB_LATENCY_JSON={}", serde_json::json!({ "website_ms": website, "custom_rule_ms": rule }));
+    let ms = |v: &serde_json::Value, key: &str| v[key].as_f64().expect("latency number");
+    assert!(ms(&website, "median") <= WEBSITE_MEDIAN_MAX_MS, "website median {} ms", website["median"]);
+    assert!(ms(&website, "p95") <= WEBSITE_P95_MAX_MS, "website p95 {} ms", website["p95"]);
+    assert!(ms(&rule, "median") <= CUSTOM_RULE_MEDIAN_MAX_MS, "custom rule median {} ms", rule["median"]);
 }

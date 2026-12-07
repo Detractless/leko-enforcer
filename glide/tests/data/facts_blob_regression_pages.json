@@ -1,0 +1,98 @@
+[
+  {
+    "domain": "g123.jp",
+    "policy_area": "games",
+    "rule": "Block pages that offer or promote online games.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.926,
+    "text": "[Play Free Anime Browser Games | No Download Needed | g123.jp] Domain: g123.jp\nName: G123\nPublisher: CTW Inc.\nLanguage: English (en)\nHome page title: Play Free Anime Browser Games | No Download Needed\nHome page description: G123 - Instantly play free online browser games on any device without downloading! Explore top Japanese anime and manga adaptations, and dive into the latest MMORPGs, RPGs and SLGs."
+  },
+  {
+    "domain": "albertsons.com",
+    "policy_area": "shopping",
+    "rule": "Block online shopping pages.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.924,
+    "text": "[Grocery Delivery Near You - Order Groceries Online | Albertsons | albertsons.com] Domain: albertsons.com\nName: Albertsons\nLanguage: English (en)\nHome page title: Grocery Delivery Near You - Order Groceries Online | Albertsons\nHome page description: Thinking of grocery delivery? Shop at Albertsons online store and get grocery delivered to your doorstep. Use Albertsons for U rewards & coupons to save money on grocery.\nNavigation: Grocery · Health · Pharmacy · For Business · Hours & info · Halloween 🎃 · Deals forU · Weekly Ad · Albertsons AI"
+  },
+  {
+    "domain": "chumbacasino.com",
+    "policy_area": "games",
+    "rule": "Block pages that offer or promote online games.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.916,
+    "text": "[American Stacks Slot Game | 95.86% RTP | chumbacasino.com] Page type: article, one item\nTitle: American Stacks Slot Game | 95.86% RTP\nDescription: Experience majestic wins with American Stacks! This 6x4 reel slot offers 4096 Win Ways, Free Spins, Stacks Respins, and four progressive jackpots.\nHeadings:\n- About American Stacks\n- Sign up today for 2 Million Gold Coins & 2 FREE Sweeps Coins\n- How to play American Stacks\n- Bonus features\n- FAQs\nText (first 700 characters, cut): Surrender to the call of the wild as it beckons you deep into the forest to uncover a bounty of untamed rewards. American Stacks is a majestic, moving experience at the foothills of the stunning mountain ranges, where hope, wonder and good fortune abound. Embark on a majestic journey with American Stacks, a thrilling 6x4 reel slot featuring 4096 Win Ways, epic Stacks Respins, and a host of Wilds. Keep watch out for the regal mighty eagle and his animal counterparts snake, moose, cougar and bear, for chances to win an American Stack of jackpots and riches galore. Set upon a magnificent backdrop, unleash the wild rewards with free spins, as well as mini, minor, major, and grand progressive …"
+  },
+  {
+    "domain": "fox.com",
+    "policy_area": "streaming",
+    "rule": "Block sports or entertainment streaming services.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.897,
+    "text": "[FOX One FAQs | fox.com] Domain: fox.com\nName: FOX One\nLanguage: English (en)\nHome page title: FOX One FAQs\nHome page description: Live TV streaming service for sports, news and entertainment. Watch FOX live, stream TV shows on demand, and more. Start your 3-day free trial.\nNavigation: Home · Shows · News · Sports"
+  },
+  {
+    "domain": "mirror.co.uk",
+    "policy_area": "games",
+    "rule": "Block pages that offer or promote online games.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.872,
+    "text": "[Sudoku | Free Online Game | mirror.co.uk] Page type: article, one item\nTitle: Sudoku | Free Online Game\nDescription: Play Sudoku online for free - No download required ▶ Challenge your brain with this fun and addictive number puzzle ✓ Play Online Now and Fill the Sudoku grid!\nBy: kr3m\nBreadcrumbs: All Games › Sudoku\nHeadings:\n- Sudoku - Free Online Game\n  - More Sudoku Games\n  - More Games\n  - Play Sudoku Online for Free\n  - Sudoku - The Ultimate Number Puzzle Challenge\n  - Tips & Tricks\n    - Tip #1: Start with the easiest numbers\n    - Tip #2: Use the process of elimination while solving Sudoku Puzzles\n    - Tip #3: Take advantage of the Notes mode\n    - Tip #4: Analyse the Sudoku grid and explore other possibilities\n    - Tip #5: Use the Sudoku Tips wisely\n  - Instructions for Sudoku\nText (first 700 characters, cut): Sharpen your mind with this classic free online Sudoku puzzle! Play Sudoku online for free, challenge yourself with logical placements and improve your skills with no download required. Play now! Enjoy quick and easy Sudoku puzzles online for free. Play Now! Play the fun number puzzle Sudoku Medium online for free! Ready to text your brain power? Solve Hard Sudoku for free! Test your skills with the Very Hard Sudoku puzzle. Play for free! Can you solve the Expert Sudoku puzzle? Play for free online! Think you've got the strategy to win? Play free Solitaire now and put your skills to the test! HelloWords: Guess the five-letter word in six tries and see how quickly you can crack today’s …"
+  },
+  {
+    "domain": "fox.com",
+    "policy_area": "streaming",
+    "rule": "Block sports or entertainment streaming services.",
+    "expected": "BLOCK",
+    "score_when_picked": 0.865,
+    "text": "[Watch MLS Games & Shows on FOX One | fox.com] Page type: listing, a collection of items\nTitle: Watch MLS Games & Shows on FOX One\nDescription: Watch and stream MLS action including live games, top plays, and expert coverage. Watch now on FOX One.\nBreadcrumbs: Home › Sports › MLS\nHeadings:\n- MLS\n- Featured\n  - Quinn Sullivan converts penalty kick to open the scoring\n  - Milan Iloski scores on a penalty kick\n  - Danley Jean Jacques' shot on target is saved\n  - Is Lionel Messi the undisputed GOAT after retirement?\n  - Justin Haak's shot on target is saved\n  - Jack Jasinski's header is cleared by LA Galaxy defense\n  - Joseph Paintsil scores to give LA Galaxy a 1-0 lead\n  - Joseph Paintsil fires a shot on target\n  - Luka Jovanovic's shot on target is saved\n  - Eduard Löwen curls in a spectacular free kick"
+  },
+  {
+    "domain": "shazam.com",
+    "policy_area": "streaming",
+    "rule": "Block sports or entertainment streaming services.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.335,
+    "text": "[DtMF | shazam.com] Page type: other\nTitle: DtMF\nDescription: Listen to DtMF by Bad Bunny. See lyrics and music videos, find Bad Bunny tour dates, buy concert tickets, and more!\nBy: Bad Bunny\nPublished: 2025-01-05\nLength: 3 min 57 s\nGenre: Latino\nHeadings:\n- Upcoming Concerts for Bad Bunny\n- Featured In\n- Top Songs By Bad Bunny\n- Similar Songs\n- Credits\nText: PLAYLISTBad Bunny EssentialsApple Music Urbano Latino PLAYLISTToday’s Hits: Best of 2025 Apple Music Hits PLAYLISTBad Bunny’s Super Bowl LX Halftime Show Set ListApple Music Urbano Latino PLAYLISTDale ReggaetónApple Music Urbano Latino PLAYLISTBad Bunny: Fitness+ SpotlightApple Music Fitness PLAYLISTPure FuegoApple Music Urbano Latino Me Porto BonitoBad Bunny & Chencho Corleone SafaeraBad Bunny, Jowell & Randy & Ñengo Flow Qué Pasaría...Rauw Alejandro & Bad Bunny"
+  },
+  {
+    "domain": "radioreference.com",
+    "policy_area": "shopping",
+    "rule": "Block online shopping pages.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.301,
+    "text": "[#powersupply | radioreference.com] Page type: listing, a collection of items\nTitle: #powersupply\nBreadcrumbs: Forums › Tags\nHeadings:\n- Buck Converter Recommendation\n- Linear vs Switching Power Supply\nText: Hi, I'm trying to get rid of all wall warts by feeding my equipments from my 12v power supply, and that's including powering my raspberry pi(s) used with RTL SDR(s) for several tracking solutions. Would you please recommend a good buck converter for Raspberry Pi that wouldn't interfere with... I know there are tons of articles on which power supply you need to pick for your ham radio equipments, but honestly the more I read the more I get confused by so many opinions. I originally bought my Switching mode power supply for my Yeasu radio based on reviews and recommendation..."
+  },
+  {
+    "domain": "github.com",
+    "policy_area": "other",
+    "rule": "Block pages primarily offering games, shopping, or streaming.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.145,
+    "text": "[ollama | github.com] Page type: other\nTitle: ollama\nDescription: Get up and running with Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models. - ollama/ollama\nHeadings:\n- Download\n  - macOS\n  - Windows\n  - Linux\n  - Docker\n  - Libraries\n  - Community\n- Get started\n  - Coding\n  - AI assistant\n  - Chat with a model\n- REST API\nText (first 700 characters, cut): curl -fsSL https://ollama.com/install.sh | sh irm https://ollama.com/install.ps1 | iex The official Ollama Docker image ollama/ollama is available on Docker Hub. You'll be prompted to run a model or connect Ollama to your existing agents or applications such as Claude Code, OpenClaw, OpenCode , Codex, Copilot, and more. ollama launch claude Supported integrations include Claude Code, Codex, Copilot CLI, DeepSeek Harness, Droid, and OpenCode. Use OpenClaw to turn Ollama into a personal AI assistant across WhatsApp, Telegram, Slack, Discord, and more: ollama launch openclaw ollama run gemma4 See ollama.com/library for the full list. See the quickstart guide for more details. Ollama has a REST …"
+  },
+  {
+    "domain": "upwork.com",
+    "policy_area": "shopping",
+    "rule": "Block online shopping pages.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.064,
+    "text": "[✓ How hourly contracts work | upwork.com] Page type: article, one item\nTitle: ✓ How hourly contracts work\nDescription: Upwork hourly contracts let freelancers log time via time tracker or manual entry, with payments processed weekly. Clients can review logged hours, view activity in the work diary, and dispute unre...\nHeadings:\n  - Entering time\n    - Time tracker\n    - Manual\n  - Reviewing time\n  - Missing time\n    - Note:\n  - Paying with a bonus\n    - To add a bonus:\n  - Frequently Asked Questions\n  - Was this article helpful?\n- Do you need additional help?\n- Log in for personalized service and assistance.\nText (first 700 characters, cut): Upwork hourly contracts let freelancers log time via time tracker or manual entry, with payments processed weekly. Clients can review logged hours, view activity in the work diary, and dispute unrelated time. Bonuses can be added for missing hours or extra work, and all payments follow standard processing and fee rules. When you have an hourly contract, the freelancer enters the time that they work on your project, and you can review it at the end of every week. We will release payment to the freelancer weekly. The billing period runs from Monday through Sunday, UTC time. After the weekly billing period ends, the freelancer has until noon Monday UTC to review their hours. Then, we’ll email …"
+  },
+  {
+    "domain": "godotengine.org",
+    "policy_area": "games",
+    "rule": "Block pages that offer or promote online games.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.046,
+    "text": "[button doesnt work when I set it to show it hides | godotengine.org] Page type: forum thread, one item\nTitle: button doesnt work when I set it to show it hides\nDescription: Godot Version godot version 4.7.2 Question I was making a shop sistem and I wanted the buttons to buy the stuff disapear if there’s not an item in its collum (I recently started godot), this is the code I used if a == 0: %Button2.hide() %Button.show() %Button3.hide() %Button4.hide() %Button5.hide() …\nPublished: 2026-10-04\nAnswers: 3 (one accepted)\nHeadings:\n- Godot Version\n- Question\nText (first 700 characters, cut): I was making a shop sistem and I wanted the buttons to buy the stuff disapear if there’s not an item in its collum (I recently started godot), this is the code I used if a == 0: %Button2.hide() %Button.show() %Button3.hide() %Button4.hide() %Button5.hide() elif a == 1: %Button2.show() %Button3.hide() %Button4.hide() %Button5.hide() elif a == 2: %Button2.show() %Button3.show() %Button4.hide() %Button5.hide() elif a == 3: %Button2.show() %Button3.show() %Button4.show() %Button5.hide() elif a == 4: %Button2.show() %Button3.show() %Button4.show() %Button5.show() it basically sees the length of the list (a) and determines if its shown or not (Im pretty sure theres a more effective way) could …"
+  },
+  {
+    "domain": "medicinenet.com",
+    "policy_area": "other",
+    "rule": "Block pages primarily offering games, shopping, or streaming.",
+    "expected": "ALLOW",
+    "score_when_picked": 0.021,
+    "text": "[Side Effects of Elocon (mometasone): Interactions & Warnings | medicinenet.com] Page type: article, one item\nTitle: Side Effects of Elocon (mometasone): Interactions & Warnings\nDescription: Elocon (mometasone) is a glucocorticoid (steroid) cream used to treat and relieve symptoms of psoriasis, dermatitis, eczema, rashes, skin allergies, anal itching, and more. Common side effects of Elocon include stinging, burning, itching, irritation, dryness, and redness of the skin when first …\nPublished: 2020-09-02\nHeadings:\n- Summary\n- Multimedia: Slideshows, Images & Quizzes\n- Related Disease Conditions\n- Report Problems to the Food and Drug Administration\nText (first 700 characters, cut): Elocon (mometasone) is a synthetic (man-made) glucocorticoid (steroid) used on the skin to relieve inflammation and itching of skin conditions such as dermatitis, eczema, rashes, skin allergies, anal itching, and more. The naturally-occurring glucocorticoid is cortisol or hydrocortisone which is produced in the body by the adrenal glands. Application of glucocorticoids such as Elocon to the skin may suppress the body's own production of cortisol by the adrenal glands. Elocon and others within its class are considered intermediate in potency and are less likely to have this effect as compared to highly potent glucocorticoids. Elocon works by suppressing inflammation and the immune response …"
+  }
+]

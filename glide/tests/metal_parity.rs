@@ -243,30 +243,49 @@ fn concurrent_metal_calls_do_not_share_scratch() {
     println!("scratch_reuse concurrent: 2 threads x 6 calls, all bit-exact");
 }
 
+fn engine_for(flag: &str) -> std::sync::Arc<leko_glide::GlideEngine> {
+    leko_glide::GlideEngine::open(leko_glide::GlideConfig {
+        model_dir: Some(resolve_model_dir(None).expect("resolve dir")),
+        model_filename: None,
+        execution_provider: leko_glide::ExecutionProvider::parse(flag).expect("parse flag"),
+        idle_timeout: None,
+        keep_model_warm: false,
+        verify_sha256: false,
+        intra_threads: 4,
+    })
+    .expect("open engine")
+}
+
+/// AC-007: clear facts-blob pages keep their custom-rule verdict on CPU and on Metal.
+#[test]
+fn facts_blob_custom_rule_regression_set_matches_on_cpu_and_metal() {
+    let Some(_metal) = fixture().and_then(|fx| open_metal(&fx.weights)) else { return };
+    let pages: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("data/facts_blob_regression_pages.json")).expect("pages");
+    let count = |want: &str| pages.iter().filter(|p| p["expected"] == want).count();
+    assert_eq!((pages.len(), count("BLOCK"), count("ALLOW")), (12, 6, 6));
+    for (flag, engine) in [("cpu", engine_for("cpu")), ("metal", engine_for("metal"))] {
+        for p in &pages {
+            let (text, rule) = (p["text"].as_str().expect("text"), p["rule"].as_str().expect("rule"));
+            let out = leko_glide::evaluate_custom_rule_choice(&*engine, text, rule, None).expect("score");
+            assert_eq!(out["verdict"], p["expected"], "{flag} {}: score {}", p["domain"], out["score"]);
+        }
+    }
+}
+
 /// MSM-05: the old `coreml` flag must run exactly the `metal` path (same probabilities, to the bit).
 #[test]
 fn coreml_flag_matches_metal_flag_exactly() {
-    use leko_glide::{ExecutionProvider, GlideConfig, GlideEngine, Scorer};
+    use leko_glide::{ExecutionProvider, Scorer};
     let Some(fx) = fixture() else { return };
     if open_metal(&fx.weights).is_none() {
         return;
     }
-    let dir = resolve_model_dir(None).expect("resolve dir");
-    let open = |flag: &str| {
+    for flag in ["coreml", "metal"] {
         let ep = ExecutionProvider::parse(flag).expect("parse flag");
         assert_eq!(ep.as_str(), "MsiMetal", "--ep {flag} must report MsiMetal");
-        GlideEngine::open(GlideConfig {
-            model_dir: Some(dir.clone()),
-            model_filename: None,
-            execution_provider: ep,
-            idle_timeout: None,
-            keep_model_warm: false,
-            verify_sha256: false,
-            intra_threads: 4,
-        })
-        .expect("open engine")
-    };
-    let (coreml, metal) = (open("coreml"), open("metal"));
+    }
+    let (coreml, metal) = (engine_for("coreml"), engine_for("metal"));
     for state in [SHORT_STATE, LONG_STATE] {
         let a = coreml.score_choice(&probe_choice(state)).expect("coreml score");
         let b = metal.score_choice(&probe_choice(state)).expect("metal score");

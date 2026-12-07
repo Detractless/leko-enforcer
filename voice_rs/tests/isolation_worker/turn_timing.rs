@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use leko_voice::isolation::oneshot::isolate_and_verify_speaker;
-use leko_voice::isolation::stream_feed::isolate_streamed;
+use leko_voice::isolation::stream_feed::{gain_first_enabled, isolate_streamed};
 use leko_voice::isolation::worker_client::IsolationClient;
 use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
 use serde_json::{json, Value};
@@ -85,7 +85,7 @@ fn native_turn(client: &Arc<IsolationClient>, stt: &Arc<SherpaOnnxSttWorker>, na
     let feed = hold(client, &raw, first, pace, drain).expect("the feeder must start");
     let mut pcm = input.clone();
     let t = Instant::now();
-    let streamed = isolate_streamed(client, feed, &mut pcm, gain, None);
+    let streamed = isolate_streamed(client, feed, &mut pcm, &raw, gain, gain_first_enabled(), None);
     let ok = streamed.unwrap_or_else(|| client.isolate(&mut pcm, &support_dir(), None));
     let isolated_ms = ms_since(t);
     let verdict = verdict_of(ok, &input, &pcm).to_string();

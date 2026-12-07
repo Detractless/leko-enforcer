@@ -17,6 +17,9 @@
 //! same way, pushes the tail, calls `end()`, joins the parts, trims or pads them to the input
 //! length as `process()` does, and replies like a batch request (plus `stream=1 push_ms=..`).
 //! START and PUSH get no reply; an error during the stream is kept and sent as `ERROR` at END.
+//! [`OP_END_GAIN`], then the f32 LE bits of a quiet turn's gain, then the tail, ends a stream of
+//! the raw recording: the gain goes on the isolated audio (clamped to plus or minus 1) and the
+//! verdict and gating run against the gained input (plus `gain=..` on the line).
 //! A batch request drops any open stream.
 
 use std::io::{BufWriter, Read, Write};
@@ -27,6 +30,7 @@ use std::time::Instant;
 use alkove_core::value::obj;
 use alkove_core::{fp, process, Models, Part, ProcessOptions, Processor, Value};
 
+use crate::dictation::oneshot::quantize_sample;
 use crate::dictation::worker_main::MAX_SAMPLES;
 use crate::isolation::alkove_files::{load_models, models_dir, PrintCache};
 use crate::isolation::verdict::{judge, line, quantize};
@@ -35,6 +39,7 @@ pub const PROTOCOL: u32 = 1;
 pub const OP_START: u32 = 0xFFFF_FF01;
 pub const OP_PUSH: u32 = 0xFFFF_FF02;
 pub const OP_END: u32 = 0xFFFF_FF03;
+pub const OP_END_GAIN: u32 = 0xFFFF_FF04;
 
 struct Args {
     voiceprint: PathBuf,
@@ -141,13 +146,14 @@ impl Stream {
         self.push_ms += t.elapsed().as_secs_f64() * 1000.0;
     }
 
-    /// Push the tail, close the `Processor` and judge the whole turn.
-    fn end(mut self, tail: &[f32], reads: u32) -> Result<Reply, String> {
+    /// Push the tail, close the `Processor` and judge the whole turn; a quiet turn's `gain` (not
+    /// 1) goes on after isolation.
+    fn end(mut self, tail: &[f32], gain: f32, reads: u32) -> Result<Reply, String> {
         let t = Instant::now();
         let before = self.push_ms;
         self.push(tail);
         let mut engine = self.engine?;
-        let out = if self.input.is_empty() {
+        let mut out = if self.input.is_empty() {
             Vec::new()
         } else {
             let last = fp::exact(|| engine.end()).map_err(|e| format!("alkove: {e}"))?;
@@ -155,16 +161,31 @@ impl Stream {
             audio.resize(self.input.len(), 0.0);
             audio
         };
-        let extra = format!(" stream=1 push_ms={before:.1}");
-        Ok(verdict_reply(&self.input, out, t, reads, &extra))
+        let gained = (gain != 1.0).then(|| apply_gain(&self.input, &mut out, gain));
+        let extra = match gained {
+            Some(_) => format!(" stream=1 push_ms={before:.1} gain={gain:.4}"),
+            None => format!(" stream=1 push_ms={before:.1}"),
+        };
+        Ok(verdict_reply(gained.as_deref().unwrap_or(&self.input), out, t, reads, &extra))
     }
+}
+
+/// Step 5's quiet-turn order: the gain goes on the isolated raw audio, clamped to plus or minus
+/// 1. The gained input the verdict and gating judge it against is `normalize_quiet_speech`'s
+/// (gain, then clamp to plus or minus 0.98), quantized as today's batch request of it would be.
+fn apply_gain(input: &[f32], out: &mut [f32], gain: f32) -> Vec<f32> {
+    for s in out.iter_mut() {
+        *s = (*s * gain).clamp(-1.0, 1.0);
+    }
+    input.iter().map(|&s| f32::from(quantize_sample((s * gain).clamp(-0.98, 0.98))) / 32768.0).collect()
 }
 
 enum Request {
     Batch(Vec<f32>),
     Start,
     Push(Vec<f32>),
-    End(Vec<f32>),
+    /// The tail and the turn's gain (1 for [`OP_END`]).
+    End(Vec<f32>, f32),
 }
 
 /// A u32 LE, or None at EOF (a partial header counts as EOF, as for the STT worker).
@@ -202,7 +223,14 @@ fn read_op(input: &mut impl Read) -> Result<Option<Request>, String> {
         n if n <= MAX_SAMPLES => Ok(Some(Request::Batch(read_samples(input, n)?))),
         OP_START => Ok(Some(Request::Start)),
         OP_PUSH => Ok(Some(Request::Push(read_counted(input)?))),
-        OP_END => Ok(Some(Request::End(read_counted(input)?))),
+        OP_END => Ok(Some(Request::End(read_counted(input)?, 1.0))),
+        OP_END_GAIN => {
+            let gain = read_u32(input)?.map(f32::from_bits).ok_or("stream op cut short")?;
+            if !(gain.is_finite() && gain > 0.0) {
+                return Err(format!("bad turn gain {gain}"));
+            }
+            Ok(Some(Request::End(read_counted(input)?, gain)))
+        }
         n => Err(format!("request of {n} samples is over the {MAX_SAMPLES} limit")),
     }
 }
@@ -269,8 +297,8 @@ pub fn run(args: &[String]) -> ExitCode {
                 }
                 continue;
             }
-            Request::End(tail) => match stream.take() {
-                Some(s) => s.end(&tail, prints.reads),
+            Request::End(tail, gain) => match stream.take() {
+                Some(s) => s.end(&tail, gain, prints.reads),
                 None => Err("no open stream".to_string()),
             },
         };

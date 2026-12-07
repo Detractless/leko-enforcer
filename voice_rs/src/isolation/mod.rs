@@ -25,10 +25,11 @@ pub fn native_enabled() -> bool {
     std::env::var("LEKO_ISOLATION_NATIVE").map_or(true, |v| v.trim() != "0")
 }
 
-/// Isolate one turn, finishing the hold's stream (`gain` is what `normalize_quiet_speech`
-/// applied) when it can be used, else the batch path. Same results as the batch path.
+/// Isolate one turn, finishing the hold's stream of the raw recording `raw` when it can be used,
+/// else the batch path. `pcm_16k` is `raw` after `normalize_quiet_speech` applied `gain`.
 pub fn isolate_turn(
     pcm_16k: &mut Vec<f32>,
+    raw: &[f32],
     gain: f32,
     feed: Option<stream_feed::HoldFeed>,
     support_dir: &Path,
@@ -38,7 +39,8 @@ pub fn isolate_turn(
         let cancelled = cancel.is_some_and(|c| c.load(Ordering::Relaxed));
         let checked = native_enabled() && pcm_16k.len() >= MIN_SAMPLES && support_dir.join("voiceprint.json").is_file();
         if checked && !cancelled {
-            if let Some(verdict) = stream_feed::isolate_streamed(worker_client::client(), feed, pcm_16k, gain, cancel) {
+            let gain_first = stream_feed::gain_first_enabled();
+            if let Some(verdict) = stream_feed::isolate_streamed(worker_client::client(), feed, pcm_16k, raw, gain, gain_first, cancel) {
                 return verdict;
             }
         }

@@ -6,12 +6,15 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use leko_voice::isolation::stream_feed::{self, isolate_streamed};
+use leko_voice::audio::normalize_quiet_speech;
+use leko_voice::isolation::stream_feed::{self, gain_first_enabled, isolate_streamed};
+use leko_voice::isolation::worker_client::IsolationClient;
+use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
 use serde_json::{json, Value};
 
 use crate::stream_fixtures::{batch_result, hold, hold_bytes, raw_reply, raw_stream, turn_result, wait_fed, FakeMic, BACKLOG, BLOCK};
 use crate::turn_timing::{after_clip, python_clip, stt_worker, RUNS, WARMUP};
-use crate::{clip, git_head, native_client, opt_dir, support_dir, tenth, turn_input, worker_bin, CLIPS, EXPECTED_VERDICTS};
+use crate::{clip, git_head, native_client, opt_dir, repo_root, support_dir, tenth, turn_input, verdict_of, worker_bin, CLIPS, EXPECTED_VERDICTS};
 
 /// Appends during a test hold come every 1 ms, so the feeder sends mixed push sizes.
 const FAST: Duration = Duration::from_millis(1);
@@ -33,7 +36,7 @@ fn streamed_isolation_matches_batch() {
         let client = Arc::new(native_client());
         let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
         let mut turn = pcm.clone();
-        let got = isolate_streamed(&client, feed, &mut turn, 1.0, None);
+        let got = isolate_streamed(&client, feed, &mut turn, &pcm, 1.0, true, None);
         println!("{name} client stream: {}", client.last_reply());
         assert!(client.last_reply().contains(" stream=1 "), "{name}: the stream was dropped: {}", client.last_reply());
         let got = got.expect("a streamed verdict");
@@ -42,9 +45,10 @@ fn streamed_isolation_matches_batch() {
     }
 }
 
-/// A quiet turn, fed samples past the end of the recording, a cancelled hold and a refused END
-/// drop the stream, and the batch request after each still gives step 2's result; a new press
-/// replaces the hold and its stream is used.
+/// A quiet turn with gain-first off, fed samples past the end of the recording, a cancelled hold
+/// and a refused END drop the stream, and the batch request after each still gives step 2's
+/// result; with gain-first on the quiet turn keeps its stream; a new press replaces the hold and
+/// its stream is used.
 #[test]
 fn stream_falls_back_on_gain_or_prefix_mismatch() {
     let pcm = turn_input("01-short").0;
@@ -56,12 +60,17 @@ fn stream_falls_back_on_gain_or_prefix_mismatch() {
         assert_eq!(turn_result(ok, &pcm, &turn), want, "batch request after {what}");
     };
     let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
-    assert_eq!(isolate_streamed(&client, feed, &mut pcm.clone(), 1.5, None), None, "gain 1.5 must drop the stream");
+    assert_eq!(isolate_streamed(&client, feed, &mut pcm.clone(), &pcm, 1.5, false, None), None, "gain 1.5 with gain-first off must drop the stream");
     batch("a quiet turn");
+    let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
+    let quiet = isolate_streamed(&client, feed, &mut pcm.clone(), &pcm, 1.5, true, None);
+    assert_eq!(quiet, Some(true), "gain-first keeps a quiet turn's stream: {}", client.last_reply());
+    assert!(client.last_reply().contains(" stream=1 ") && client.last_reply().ends_with(" gain=1.5000"), "{}", client.last_reply());
     let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
     wait_fed(&feed, pcm.len(), "the whole recording");
     let mut short = pcm[..pcm.len() - 2 * BLOCK].to_vec();
-    assert_eq!(isolate_streamed(&client, feed, &mut short, 1.0, None), None, "samples fed past the end must drop the stream");
+    let raw = short.clone();
+    assert_eq!(isolate_streamed(&client, feed, &mut short, &raw, 1.0, true, None), None, "samples fed past the end must drop the stream");
     batch("samples fed past the end");
     drop(hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start"));
     batch("a cancelled hold");
@@ -71,7 +80,7 @@ fn stream_falls_back_on_gain_or_prefix_mismatch() {
     drop(first);
     wait_fed(&second, pcm.len(), "the new press");
     let mut turn = pcm.clone();
-    let got = isolate_streamed(&client, second, &mut turn, 1.0, None).expect("the new press's stream must be used");
+    let got = isolate_streamed(&client, second, &mut turn, &pcm, 1.0, true, None).expect("the new press's stream must be used");
     assert!(client.last_reply().contains(" stream=1 "), "new press: {}", client.last_reply());
     assert_eq!(turn_result(got, &pcm, &turn), want, "the new press");
     let no_stream = raw_reply(&hold_bytes(&pcm[..BLOCK], 0)[4..]);
@@ -123,11 +132,15 @@ fn isolation_turn_speed_probe() {
     }
     let short = &clips[1];
     assert!(short["stream"]["used"] == true, "01-short (gain 1) must use the stream");
+    for c in clips.iter().filter(|_| gain_first_enabled()) {
+        assert!(c["stream"]["used"] == true, "{}: with gain-first on every turn must use the stream", c["name"]);
+    }
     let median = short["stream"]["warm"]["median_ms"].as_f64().unwrap();
     assert!(median <= 50.0, "01-short release-to-isolated warm median is {median} ms, over 50");
     let doc = json!({
         "label": "after",
         "path": "native worker: batch request, and the stream during the hold (tail and end() after release)",
+        "gain_first": gain_first_enabled(),
         "commit": git_head(),
         "warmup": WARMUP,
         "runs": RUNS,
@@ -185,4 +198,94 @@ fn isolation_worker_footprint_probe() {
     let out = opt_dir().join("isolation-footprint.json");
     fs::write(&out, serde_json::to_string_pretty(&doc).unwrap() + "\n").unwrap();
     println!("wrote {}", out.display());
+}
+
+/// Lowercase words with everything but letters, digits and apostrophes turned into spaces, as
+/// the STT WER test counts them.
+fn words(text: &str) -> Vec<String> {
+    let keep = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '\'' || c == ' ';
+    let cleaned: String = text.to_lowercase().chars().map(|c| if keep(c) { c } else { ' ' }).collect();
+    cleaned.split_whitespace().map(str::to_string).collect()
+}
+
+/// Word error rate: word-level edit distance over the reference length.
+fn wer(reference: &[String], hypothesis: &[String]) -> f64 {
+    let mut prev: Vec<usize> = (0..=hypothesis.len()).collect();
+    for (i, r) in reference.iter().enumerate() {
+        let mut cur = vec![i + 1; hypothesis.len() + 1];
+        for (j, h) in hypothesis.iter().enumerate() {
+            cur[j + 1] = (prev[j] + usize::from(r != h)).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[hypothesis.len()] as f64 / reference.len().max(1) as f64
+}
+
+/// One quiet-turn case on a raw recording: the gain, then verdict and text today (gain, then the
+/// batch request) and gain-first (the raw stream, gain after isolation); text only on MATCH.
+fn gate_case(client: &Arc<IsolationClient>, stt: &Arc<SherpaOnnxSttWorker>, raw: &[f32]) -> (f32, [(String, String); 2]) {
+    let mut today = raw.to_vec();
+    let gain = normalize_quiet_speech(&mut today);
+    let input = today.clone();
+    let ok = client.isolate(&mut today, &support_dir(), None);
+    let feed = hold(client, raw, raw.len(), Duration::ZERO, Duration::ZERO).expect("the feeder must start");
+    let mut first = input.clone();
+    let got = isolate_streamed(client, feed, &mut first, raw, gain, true, None).expect("gain-first must keep the stream");
+    assert!(client.last_reply().contains(" stream=1 "), "the stream was dropped: {}", client.last_reply());
+    let result = |ok: bool, turn: &[f32]| {
+        let verdict = verdict_of(ok, &input, turn).to_string();
+        let text = if verdict == "MATCH" { stt.transcribe_primary(turn).expect("transcribe_primary") } else { String::new() };
+        (verdict, text)
+    };
+    (gain, [result(ok, &today), result(got, &first)])
+}
+
+/// Step 5 gate: the 4 clips at input scales 1, 0.5 and 0.25. Gain-first must give the same verdict
+/// in 12 of 12 and a normalized-word WER (fixture text as reference; the 3 s cut has none) not
+/// above today's on any row. Every text difference is printed.
+#[test]
+#[ignore = "gain gate: real isolation and STT on 12 cases with the user's voiceprint, about 2 minutes"]
+fn gain_first_gate() {
+    assert!(support_dir().join("voiceprint.json").is_file(), "needs the user's voiceprint.json");
+    let (client, stt) = (Arc::new(native_client()), stt_worker());
+    let (mut rows, mut failed) = (Vec::new(), Vec::new());
+    for name in CLIPS {
+        let text_file = repo_root().join(format!("tests/fixtures/dictation-corpus/{name}.txt"));
+        let reference = (name != "3s").then(|| words(&fs::read_to_string(&text_file).expect("fixture text")));
+        for scale in [1.0f32, 0.5, 0.25] {
+            let raw: Vec<f32> = clip(name).iter().map(|s| s * scale).collect();
+            let (gain, [(v_today, t_today), (v_first, t_first)]) = gate_case(&client, &stt, &raw);
+            let wer_of = |v: &str, t: &str| reference.as_ref().filter(|_| v == "MATCH").map(|r| wer(r, &words(t)));
+            let (w_today, w_first) = (wer_of(&v_today, &t_today), wer_of(&v_first, &t_first));
+            println!("{name:<9} scale {scale:<4} gain {gain:.3} verdict {v_today} / {v_first} wer {w_today:?} / {w_first:?}");
+            let same = t_today == t_first;
+            if !same {
+                println!("  today:      {t_today}\n  gain-first: {t_first}");
+            }
+            if v_today != v_first {
+                failed.push(format!("{name} x{scale}: verdict {v_today} today, {v_first} gain-first"));
+            }
+            if let (Some(a), Some(b)) = (w_today, w_first) {
+                if b > a {
+                    failed.push(format!("{name} x{scale}: WER {b:.4} gain-first over {a:.4} today"));
+                }
+            }
+            let mut row = json!({
+                "clip": name, "scale": scale, "gain": (f64::from(gain) * 1000.0).round() / 1000.0,
+                "verdict_today": v_today, "verdict_gain_first": v_first, "transcripts_identical": same,
+                "wer_today": w_today.map(|w| (w * 10_000.0).round() / 10_000.0),
+                "wer_gain_first": w_first.map(|w| (w * 10_000.0).round() / 10_000.0),
+            });
+            if !same {
+                row["today"] = json!(t_today);
+                row["gain_first"] = json!(t_first);
+            }
+            rows.push(row);
+        }
+    }
+    let doc = json!({"commit": git_head(), "passed": failed.is_empty(), "failures": failed, "rows": rows});
+    let out = opt_dir().join("isolation-gain-first-gate.json");
+    fs::write(&out, serde_json::to_string_pretty(&doc).unwrap() + "\n").unwrap();
+    println!("wrote {}", out.display());
+    assert!(failed.is_empty(), "gain-first gate failed: {failed:?}");
 }

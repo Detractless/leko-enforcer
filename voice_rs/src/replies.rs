@@ -304,7 +304,7 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     eprintln!("[leko-voice] turn gain {gain:.4}");
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     let feed = req.isolation_feed.lock().ok().and_then(|mut f| f.take());
-    if !isolate_turn(&mut pcm, gain, feed, &req.support_dir, Some(cancel)) {
+    if !isolate_turn(&mut pcm, &req.pcm, gain, feed, &req.support_dir, Some(cancel)) {
         return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };
     }
     let initial = match req.stt.transcribe_primary_cancellable(&pcm, cancel) {

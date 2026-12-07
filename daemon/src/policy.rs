@@ -301,21 +301,19 @@ impl HandoffDebouncer {
     }
 }
 
-/// Evaluate custom website rules via `glide-eval-cli` `custom_rule` (`choice @ 0.30` default).
+/// Evaluate custom website rules via `glide-eval-cli` `custom_rule`; with no caller threshold the glide default applies.
 pub fn evaluate_custom_rules(
     workers: &crate::workers::WorkerPool,
     text: &str,
     rules: &[String],
     threshold: Option<f64>,
 ) -> (String, Option<String>) {
-    let thresh = threshold.unwrap_or(0.30);
     for rule in rules.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
-        if let Ok(score) = workers.score_glide(&json!({
-            "mode": "custom_rule",
-            "text": text,
-            "rule": rule,
-            "threshold": thresh,
-        })) {
+        let mut req = json!({ "mode": "custom_rule", "text": text, "rule": rule });
+        if let Some(t) = threshold {
+            req["threshold"] = json!(t);
+        }
+        if let Ok(score) = workers.score_glide(&req) {
             let v = score.verdict.as_deref().unwrap_or("ALLOW");
             if v == "BLOCK" {
                 return ("BLOCK".to_string(), Some(format!("custom_rule:{rule}")));

@@ -158,10 +158,14 @@ async fn facts_blob_reaches_glide_with_prefix_cap_and_short_page_title_fallback(
 #[tokio::test]
 async fn custom_rule_block_and_allow_route_through_daemon_service() {
     let tmp = tempfile::tempdir().unwrap();
+    let seen = tmp.path().join("custom-rule-input.jsonl");
     let mock_glide = tmp.path().join("mock-glide-custom.sh");
     fs::write(
         &mock_glide,
-        "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"mode\":\"custom_rule\"'*)\n      case \"$line\" in\n        *'Lazada'*)\n          echo '{\"verdict\":\"BLOCK\",\"score\":0.35,\"threshold\":0.3}' ;;\n        *)\n          echo '{\"verdict\":\"ALLOW\",\"score\":0.15,\"threshold\":0.3}' ;;\n      esac\n      ;;\n    *)\n      echo '{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}' ;;\n  esac\ndone\n",
+        format!(
+            "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *\x27\"mode\":\"custom_rule\"\x27*)\n      printf \x27%s\\n\x27 \"$line\" >> \x27{}\x27\n      case \"$line\" in\n        *\x27Lazada\x27*)\n          echo \x27{{\"verdict\":\"BLOCK\",\"score\":0.85,\"threshold\":0.7}}\x27 ;;\n        *)\n          echo \x27{{\"verdict\":\"ALLOW\",\"score\":0.15,\"threshold\":0.7}}\x27 ;;\n      esac\n      ;;\n    *)\n      echo \x27{{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}}\x27 ;;\n  esac\ndone\n",
+            seen.display()
+        ),
     )
     .unwrap();
     fs::set_permissions(&mock_glide, fs::Permissions::from_mode(0o755)).unwrap();
@@ -221,4 +225,22 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
         .await;
     assert_eq!(allowed.verdict, "ALLOW");
     assert_eq!(allowed.policy_triggered, None);
+
+    let mut with_cut = page("https://lazada.com.ph/sale", "Lazada Online Shopping", "");
+    with_cut.custom_rules = vec!["   ".to_string(), String::new(), "Block online shopping pages.".to_string()];
+    with_cut.custom_rule_threshold = Some(0.25);
+    assert_eq!(svc.evaluate_page(with_cut).await.verdict, "BLOCK");
+
+    let sent: Vec<serde_json::Value> = fs::read_to_string(&seen)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(sent.len(), 3, "blank rules are skipped, one call per real rule");
+    for req in &sent[..2] {
+        assert!(req.get("threshold").is_none(), "no caller cut means the glide default applies: {req}");
+    }
+    assert_eq!(sent[2]["threshold"], serde_json::json!(0.25));
+    assert_eq!(sent[0]["rule"], "Block online shopping pages.");
+    assert_eq!(sent[0]["text"], "[Lazada Online Shopping | lazada.com.ph] This webpage is Lazada Online Shopping");
 }

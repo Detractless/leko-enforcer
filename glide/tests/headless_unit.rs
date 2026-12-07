@@ -214,15 +214,24 @@ fn work_pack_skips_boundary_when_veto_disabled_and_custom_rule_uses_calibrated_c
     assert_eq!(games_out["matched"], serde_json::json!(true));
     assert!(calls.lock().unwrap().iter().any(|c| c.contains("policy scope")));
 
+    let high_scorer = ThresholdChoiceScorer {
+        violate_prob: 0.80,
+        calls: Arc::new(Mutex::new(Vec::new())),
+    };
+    let rule_block =
+        evaluate_custom_rule_choice(&high_scorer, "Lazada online shopping", "Block online shopping pages.", None)
+            .unwrap();
+    assert_eq!(rule_block["verdict"], serde_json::json!("BLOCK"));
+    assert_eq!(rule_block["threshold"], serde_json::json!(DEFAULT_CUSTOM_RULE_THRESHOLD));
+
     let mid_scorer = ThresholdChoiceScorer {
         violate_prob: 0.35,
         calls: Arc::new(Mutex::new(Vec::new())),
     };
-    let rule_block =
+    let rule_mid =
         evaluate_custom_rule_choice(&mid_scorer, "Lazada online shopping", "Block online shopping pages.", None)
             .unwrap();
-    assert_eq!(rule_block["verdict"], serde_json::json!("BLOCK"));
-    assert_eq!(rule_block["threshold"], serde_json::json!(DEFAULT_CUSTOM_RULE_THRESHOLD));
+    assert_eq!(rule_mid["verdict"], serde_json::json!("ALLOW"));
 
     let low_scorer = ThresholdChoiceScorer {
         violate_prob: 0.20,
@@ -232,4 +241,64 @@ fn work_pack_skips_boundary_when_veto_disabled_and_custom_rule_uses_calibrated_c
         evaluate_custom_rule_choice(&low_scorer, "University lecture notes", "Block online shopping pages.", None)
             .unwrap();
     assert_eq!(rule_allow["verdict"], serde_json::json!("ALLOW"));
+}
+
+struct CaptureScorer {
+    violate_prob: f64,
+    seen: Mutex<Vec<(String, String, Vec<(String, String)>)>>,
+}
+
+impl Scorer for CaptureScorer {
+    fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
+        self.seen.lock().unwrap().push((req.state.clone(), req.instructions.clone(), req.options.clone()));
+        let probs = BTreeMap::from([
+            (req.options[0].0.clone(), self.violate_prob),
+            (req.options[1].0.clone(), 1.0 - self.violate_prob),
+        ]);
+        Ok(ChoiceResult { predicted: req.options[0].0.clone(), probabilities: probs, margin: 0.0, latency_ms: 0.5 })
+    }
+
+    fn score_noul(&self, _req: &NoulRequest) -> Result<NoulResult, DecisionError> {
+        Ok(NoulResult { noul: 0.90, confidence: 0.80, latency_ms: 0.5 })
+    }
+}
+
+#[test]
+fn custom_rule_uses_general_wording_from_rule_text_and_default_cut_070() {
+    assert_eq!(DEFAULT_CUSTOM_RULE_THRESHOLD, 0.70);
+    let verdict_at = |prob: f64, cut: Option<f64>, rule: &str| {
+        let scorer = CaptureScorer { violate_prob: prob, seen: Mutex::new(Vec::new()) };
+        let out = evaluate_custom_rule_choice(&scorer, "[Coin Desk | coins.example] page facts", rule, cut).unwrap();
+        let seen = scorer.seen.into_inner().unwrap();
+        assert_eq!(seen.len(), 1, "one GLiDE call per rule");
+        (out, seen.into_iter().next().unwrap())
+    };
+
+    let no_text = "No: the page is news, discussion, documentation, reference, or other content that does not itself do what this rule describes.";
+    let odd_rule = "Block \"crypto\" {trading} pages,\nand token sales.";
+    for rule in ["Block pages about cryptocurrency trading.", "Keep me off recipe blogs", odd_rule] {
+        let (out, (state, instructions, options)) = verdict_at(0.70, None, rule);
+        assert_eq!(state, "[Coin Desk | coins.example] page facts");
+        assert_eq!(
+            instructions,
+            format!("Does this webpage violate the custom rule: {rule} Apply the descriptive distinction in the options.")
+        );
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0].0, "violates_rule");
+        assert_eq!(
+            options[0].1,
+            format!("Yes: the page itself is, offers, or promotes what this rule describes: {rule}")
+        );
+        assert_eq!(options[1].0, "does_not_violate_rule");
+        assert_eq!(options[1].1, no_text, "the No option is the same for every rule");
+        assert_eq!(out["verdict"], serde_json::json!("BLOCK"), "a score at the cut blocks");
+        assert_eq!(out["threshold"], serde_json::json!(0.70));
+    }
+
+    let rule = "Block pages about cryptocurrency trading.";
+    assert_eq!(verdict_at(0.69, None, rule).0["verdict"], serde_json::json!("ALLOW"));
+    assert_eq!(verdict_at(0.35, None, rule).0["verdict"], serde_json::json!("ALLOW"));
+    let (caller_cut, _) = verdict_at(0.35, Some(0.30), rule);
+    assert_eq!(caller_cut["verdict"], serde_json::json!("BLOCK"), "a caller cut still wins over the default");
+    assert_eq!(caller_cut["threshold"], serde_json::json!(0.30));
 }

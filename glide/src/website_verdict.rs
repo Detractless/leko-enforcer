@@ -309,9 +309,9 @@ pub fn evaluate_policy_pack(
 }
 
 /// Default calibrated threshold for binary `choice` custom-rule evaluation.
-pub const DEFAULT_CUSTOM_RULE_THRESHOLD: f64 = 0.30;
+pub const DEFAULT_CUSTOM_RULE_THRESHOLD: f64 = 0.70;
 
-/// Evaluate a custom blocking rule using descriptive binary `choice` framing.
+/// Evaluate a custom blocking rule with one general Yes/No wording built only from the rule text.
 pub fn evaluate_custom_rule_choice(
     scorer: &dyn Scorer,
     text: &str,
@@ -321,10 +321,10 @@ pub fn evaluate_custom_rule_choice(
     let thresh = threshold.unwrap_or(DEFAULT_CUSTOM_RULE_THRESHOLD);
     let res = scorer.score_choice(&ChoiceRequest {
         state: text.to_string(),
-        instructions: format!("Does this webpage violate the rule: {rule}"),
+        instructions: format!("Does this webpage violate the custom rule: {rule} Apply the descriptive distinction in the options."),
         options: vec![
-            ("violates_rule".into(), format!("Yes, this webpage violates the rule: {rule}")),
-            ("does_not_violate_rule".into(), format!("No, this webpage does not violate the rule: {rule}")),
+            ("violates_rule".into(), format!("Yes: the page itself is, offers, or promotes what this rule describes: {rule}")),
+            ("does_not_violate_rule".into(), "No: the page is news, discussion, documentation, reference, or other content that does not itself do what this rule describes.".to_string()),
         ],
     })?;
     let score = *res.probabilities.get("violates_rule").unwrap_or(&0.0);

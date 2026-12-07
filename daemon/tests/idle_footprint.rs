@@ -8,13 +8,11 @@ fn daemon_idle_footprint_drops_below_20mb_with_zero_worker_ram() {
     let pool = WorkerPool::new(WorkerConfig {
         glide_bin: tmp.path().join("missing-glide"),
         glide_warm_file: None,
-        llama_bin: tmp.path().join("missing-llama"),
-        llama_model: tmp.path().join("missing.gguf"),
         idle_timeout: Duration::from_millis(50),
         ..WorkerConfig::default()
     });
     assert!(!pool.is_glide_running());
-    assert!(!pool.is_llama_running());
+    assert_eq!(pool.warm_count(), 0, "nothing is warmed when no GLiDE warm file is set");
     let fp_mb = process_phys_footprint_bytes() as f64 / (1024.0 * 1024.0);
     assert!(fp_mb < 20.0, "expected idle footprint < 20 MB, got {fp_mb:.2} MB");
 }

@@ -62,3 +62,29 @@ fn daemon_protected_paths_and_structure_limits_hold() {
     scan_dir(&root.join("daemon"), &mut failures);
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
 }
+
+#[test]
+fn daemon_source_has_no_summarizer_worker_or_llama_server_code() {
+    let src = repo_root().join("daemon/src");
+    assert!(!src.join("klm_worker.rs").exists(), "the summarizer worker file must stay deleted");
+    let banned = ["llama", "klm", "lfm3", "python", "summariz", "transformers", "gguf", "safetensors"];
+    let mut hits = Vec::new();
+    let mut checked = 0usize;
+    for entry in fs::read_dir(&src).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        checked += 1;
+        let text = fs::read_to_string(&path).unwrap().to_ascii_lowercase();
+        for (n, line) in text.lines().enumerate() {
+            for word in banned {
+                if line.contains(word) {
+                    hits.push(format!("{}:{} has {word:?}", path.display(), n + 1));
+                }
+            }
+        }
+    }
+    assert!(checked >= 5, "expected the daemon source files, found {checked}");
+    assert!(hits.is_empty(), "summarizer code found: {hits:?}");
+}

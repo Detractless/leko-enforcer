@@ -24,9 +24,6 @@ fn idle_workers_exit_prewarm_and_prespawn_in_parallel() {
         glide_ep: "cpu".to_string(),
         glide_model_dir: None,
         glide_warm_file: Some(warm_file),
-        llama_bin: tmp.path().join("missing-llama"),
-        llama_model: tmp.path().join("missing-model.gguf"),
-        llama_port: 18999,
         idle_timeout: Duration::from_millis(120),
     });
 
@@ -60,9 +57,6 @@ fn real_website_verdict_block_propagates_with_nsfw_category() {
         glide_ep: "cpu".to_string(),
         glide_model_dir: None,
         glide_warm_file: None,
-        llama_bin: tmp.path().join("missing-llama"),
-        llama_model: tmp.path().join("missing-model.gguf"),
-        llama_port: 18998,
         idle_timeout: Duration::from_millis(200),
     });
     let score = pool
@@ -121,9 +115,6 @@ async fn facts_blob_reaches_glide_with_prefix_cap_and_short_page_title_fallback(
         glide_ep: "cpu".to_string(),
         glide_model_dir: None,
         glide_warm_file: None,
-        llama_bin: tmp.path().join("missing-llama"),
-        llama_model: tmp.path().join("missing-model.gguf"),
-        llama_port: 18997,
         idle_timeout: Duration::from_secs(10),
     });
     let svc = DaemonService::new(pool, tmp.path().to_path_buf(), tmp.path().join("missing.mjs"));
@@ -180,9 +171,6 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
         glide_ep: "cpu".to_string(),
         glide_model_dir: None,
         glide_warm_file: None,
-        llama_bin: tmp.path().join("missing-llama"),
-        llama_model: tmp.path().join("missing-model.gguf"),
-        llama_port: 18996,
         idle_timeout: Duration::from_secs(10),
     });
     let svc = DaemonService::new(

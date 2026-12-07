@@ -80,9 +80,6 @@ pub struct WorkerConfig {
     pub glide_ep: String,
     pub glide_model_dir: Option<PathBuf>,
     pub glide_warm_file: Option<PathBuf>,
-    pub llama_bin: PathBuf,
-    pub llama_model: PathBuf,
-    pub llama_port: u16,
     pub idle_timeout: Duration,
 }
 
@@ -96,21 +93,12 @@ impl Default for WorkerConfig {
         let glide_warm_file = glide_model_dir.as_ref().map(|d| d.join("glide-0.4b-fp16.glidem")).or_else(|| {
             Some(PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-msi/glide-0.4b-fp16.glidem"))
         });
-        let llama_bin = std::env::var_os("LEKO_LLAMA_BIN").map(PathBuf::from).unwrap_or_else(|| {
-            PathBuf::from("/Users/calibro/.t3/scratch/2026-10-29-based-on-these-documents-what-d76b9ec3/voice-beta/.runtime/llama-b11980/llama-server")
-        });
-        let llama_model = std::env::var_os("LEKO_LFM3_MODEL").map(PathBuf::from).unwrap_or_else(|| {
-            PathBuf::from("/Users/calibro/.t3/scratch/2026-10-29-based-on-these-documents-what-d76b9ec3/voice-beta/models/LFM3-1.7B-Q4_K_M.gguf")
-        });
         let idle_secs: u64 = std::env::var("LEKO_WORKER_IDLE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
         Self {
             glide_bin,
             glide_ep,
             glide_model_dir,
             glide_warm_file,
-            llama_bin,
-            llama_model,
-            llama_port: 18766,
             idle_timeout: Duration::from_secs(idle_secs),
         }
     }
@@ -136,15 +124,12 @@ struct ChildHandle {
     stdout: Option<BufReader<std::process::ChildStdout>>,
 }
 
-/// Exits-when-idle child worker pool for `glide-eval-cli` and `llama-server`.
+/// Exits-when-idle child worker pool for `glide-eval-cli`.
 pub struct WorkerPool {
     pub cfg: WorkerConfig,
     glide: Mutex<Option<ChildHandle>>,
-    llama: Mutex<Option<ChildHandle>>,
     glide_last_ms: AtomicU64,
-    llama_last_ms: AtomicU64,
     glide_exits: AtomicU64,
-    llama_exits: AtomicU64,
     warm_count: AtomicU64,
     stop: AtomicBool,
 }
@@ -154,11 +139,8 @@ impl WorkerPool {
         let pool = Arc::new(Self {
             cfg,
             glide: Mutex::new(None),
-            llama: Mutex::new(None),
             glide_last_ms: AtomicU64::new(now_ms()),
-            llama_last_ms: AtomicU64::new(now_ms()),
             glide_exits: AtomicU64::new(0),
-            llama_exits: AtomicU64::new(0),
             warm_count: AtomicU64::new(0),
             stop: AtomicBool::new(false),
         });
@@ -171,7 +153,6 @@ impl WorkerPool {
         if let Some(ref p) = self.cfg.glide_warm_file {
             if p.is_file() { self.warm_count.fetch_add(1, Ordering::Relaxed); let _ = warm_model_file(p.clone()); }
         }
-        if self.cfg.llama_model.is_file() { self.warm_count.fetch_add(1, Ordering::Relaxed); let _ = warm_model_file(self.cfg.llama_model.clone()); }
     }
 
     fn spawn_reaper(pool: Arc<Self>) {
@@ -187,17 +168,12 @@ impl WorkerPool {
                 if now.saturating_sub(pool.glide_last_ms.load(Ordering::Acquire)) >= timeout_ms {
                     pool.stop_glide();
                 }
-                if now.saturating_sub(pool.llama_last_ms.load(Ordering::Acquire)) >= timeout_ms {
-                    pool.stop_llama();
-                }
             }
         });
     }
 
     pub fn is_glide_running(&self) -> bool { self.glide.lock().unwrap_or_else(|p| p.into_inner()).is_some() }
-    pub fn is_llama_running(&self) -> bool { self.llama.lock().unwrap_or_else(|p| p.into_inner()).is_some() }
     pub fn glide_exits(&self) -> u64 { self.glide_exits.load(Ordering::Relaxed) }
-    pub fn llama_exits(&self) -> u64 { self.llama_exits.load(Ordering::Relaxed) }
     pub fn warm_count(&self) -> u64 { self.warm_count.load(Ordering::Relaxed) }
 
     pub fn stop_glide(&self) {
@@ -216,20 +192,7 @@ impl WorkerPool {
         }
     }
 
-    pub fn stop_llama(&self) {
-        let mut guard = self.llama.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(mut h) = guard.take() {
-            let _ = h.child.kill();
-            let _ = h.child.wait();
-            self.llama_exits.fetch_add(1, Ordering::Relaxed);
-            if self.cfg.llama_model.is_file() {
-                self.warm_count.fetch_add(1, Ordering::Relaxed);
-                let _ = warm_model_file(self.cfg.llama_model.clone());
-            }
-        }
-    }
-
-    /// Pre-spawn `glide-eval-cli` in the background while `llama-server` summarizes.
+    /// Pre-spawn `glide-eval-cli` in the background while page facts are extracted.
     pub fn prespawn_glide(self: &Arc<Self>) {
         let pool = Arc::clone(self);
         std::thread::spawn(move || {
@@ -282,50 +245,12 @@ impl WorkerPool {
         self.glide_last_ms.store(now_ms(), Ordering::Release);
         serde_json::from_str(&resp).map_err(|e| format!("invalid glide worker json: {e}"))
     }
-
-    pub fn ensure_llama_started(&self) -> Result<(), String> {
-        let mut guard = self.llama.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.is_some() {
-            return Ok(());
-        }
-        let port_str = self.cfg.llama_port.to_string();
-        let child = Command::new(&self.cfg.llama_bin)
-            .args([
-                "--device",
-                "none",
-                "-m",
-                &self.cfg.llama_model.display().to_string(),
-                "--port",
-                &port_str,
-                "--ctx-size",
-                "2048",
-                "-s",
-                "20261119",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("spawn llama-server: {e}"))?;
-        *guard = Some(ChildHandle {
-            child,
-            stdin: None,
-            stdout: None,
-        });
-        self.llama_last_ms.store(now_ms(), Ordering::Release);
-        Ok(())
-    }
-
-    pub fn touch_llama(&self) {
-        self.llama_last_ms.store(now_ms(), Ordering::Release);
-    }
 }
 
 impl Drop for WorkerPool {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.stop_glide();
-        self.stop_llama();
     }
 }
 

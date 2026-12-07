@@ -11,7 +11,6 @@ async fn http_and_sse_endpoints_match_extension_contract() {
     let tmp = tempfile::tempdir().unwrap();
     let cfg = WorkerConfig {
         glide_bin: tmp.path().join("missing-glide"),
-        llama_bin: tmp.path().join("missing-llama"),
         glide_warm_file: None,
         idle_timeout: Duration::from_secs(60),
         ..WorkerConfig::default()

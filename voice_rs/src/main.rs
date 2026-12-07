@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use leko_voice::audio::MicCapture;
+use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::{
@@ -166,6 +167,7 @@ fn run_ui_loop() {
     glide.trigger_warm();
     let mut ctx = TurnContext::default();
     let mut mic: Option<MicCapture> = None;
+    let mut hold_feed: Option<HoldFeed> = None;
     let mut speech_cancel = Arc::new(AtomicBool::new(false));
     let mut last_handoff_id = String::new();
     let mut last_handoff_poll = Instant::now();
@@ -208,11 +210,13 @@ fn run_ui_loop() {
                     glide.prespawn_on_ptt_start();
                     stt.prespawn_on_ptt_start();
                     isolation.prespawn_on_ptt_start(&support);
+                    hold_feed = mic.as_ref().and_then(|m| stream_feed::start(isolation, m.buffer(), &support));
                     emit_event(&sink, &event_state("listening", None));
                 }
                 "ptt_cancel" | "stop" => {
                     runner.cancel();
                     speech_cancel.store(true, Ordering::SeqCst);
+                    hold_feed = None;
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
                     }
@@ -222,6 +226,7 @@ fn run_ui_loop() {
                 }
                 "ptt_end" => {
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
+                    let feed = hold_feed.take();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
                     eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
                     if pcm.len() < 2400 {
@@ -233,6 +238,7 @@ fn run_ui_loop() {
                         support_dir: support.clone(), rules_path: rules_path.clone(),
                         pill_config_path: pill_config_path.clone(), decision_log_path: decision_log_path.clone(),
                         stt: Arc::clone(&stt), glide: Arc::clone(&glide), ctx: ctx.clone(), pcm,
+                        isolation_feed: Mutex::new(feed),
                     });
                 }
                 _ => {}

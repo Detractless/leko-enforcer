@@ -26,10 +26,10 @@ use crate::isolation::worker_reply::{cancelled, read_events, wait_event, Event, 
 const SLOT_WAIT: Duration = Duration::from_millis(5);
 
 /// The running worker. Dropping it kills the process and reaps it, so no zombie is left.
-struct WorkerChild {
-    child: Child,
-    stdin: ChildStdin,
-    events: Receiver<Event>,
+pub(super) struct WorkerChild {
+    pub(super) child: Child,
+    pub(super) stdin: ChildStdin,
+    pub(super) events: Receiver<Event>,
     voiceprint: PathBuf,
 }
 
@@ -92,6 +92,15 @@ impl IsolationClient {
         self
     }
 
+    pub(super) fn gate(&self) -> &IdleGate {
+        &self.gate
+    }
+
+    /// Native isolation is on and `voiceprint` and all 3 model files exist.
+    pub(super) fn ready_for(&self, voiceprint: &Path) -> bool {
+        crate::isolation::native_enabled() && voiceprint.is_file() && models_present(&self.models_dir)
+    }
+
     /// How many times the idle gate killed the worker.
     pub fn idle_unloads(&self) -> u64 {
         self.gate.unload_count()
@@ -112,7 +121,7 @@ impl IsolationClient {
     /// the slot for the ready line and never spawns a second worker.
     pub fn prespawn_on_ptt_start(self: &Arc<Self>, support_dir: &Path) {
         let voiceprint = support_dir.join("voiceprint.json");
-        if !crate::isolation::native_enabled() || !voiceprint.is_file() || !models_present(&self.models_dir) || self.is_loaded() {
+        if !self.ready_for(&voiceprint) || self.is_loaded() {
             return;
         }
         let me = Arc::clone(self);
@@ -156,7 +165,7 @@ impl IsolationClient {
     }
 
     /// The slot lock, waiting while another turn holds it but checking `cancel` and the deadline.
-    fn acquire_slot(&self, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<MutexGuard<'_, Option<WorkerChild>>, Failure> {
+    pub(super) fn acquire_slot(&self, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<MutexGuard<'_, Option<WorkerChild>>, Failure> {
         loop {
             match self.slot.try_lock() {
                 Ok(slot) => return Ok(slot),
@@ -170,7 +179,7 @@ impl IsolationClient {
         }
     }
 
-    fn clear(&self, slot: &mut Option<WorkerChild>) {
+    pub(super) fn clear(&self, slot: &mut Option<WorkerChild>) {
         *slot = None;
         self.pid.store(0, Ordering::Relaxed);
     }
@@ -206,7 +215,7 @@ impl IsolationClient {
 
     /// The warm worker for `voiceprint` in `slot`: a worker for another voiceprint is dropped,
     /// a missing one is spawned and waits for its ready line.
-    fn ensure_worker(&self, slot: &mut Option<WorkerChild>, voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(), Failure> {
+    pub(super) fn ensure_worker(&self, slot: &mut Option<WorkerChild>, voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(), Failure> {
         if slot.as_ref().is_some_and(|w| w.voiceprint != voiceprint) {
             self.clear(slot);
         }
@@ -218,16 +227,11 @@ impl IsolationClient {
         Ok(())
     }
 
-    /// One request on the warm worker, spawning it first when needed. Kills the child on a
-    /// timeout, cancel, exit or protocol error; keeps it when it only refused this turn.
-    fn request(&self, pcm: &[f32], voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(String, Vec<i16>), Failure> {
-        let mut slot = self.acquire_slot(deadline, cancel)?;
-        self.ensure_worker(&mut slot, voiceprint, deadline, cancel)?;
+    /// Send one request that gets a verdict reply and wait for it. Kills the child on a timeout,
+    /// cancel, exit or protocol error; keeps it when it only refused this turn.
+    pub(super) fn exchange(&self, slot: &mut Option<WorkerChild>, bytes: &[u8], deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(String, Vec<i16>), Failure> {
         let Some(worker) = slot.as_mut() else { return Err(Failure::Failed("no worker".to_string(), false)) };
-        let mut buf = Vec::with_capacity(4 + pcm.len() * 2);
-        buf.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
-        buf.extend(pcm.iter().flat_map(|&s| quantize_sample(s).to_le_bytes()));
-        let result = match worker.stdin.write_all(&buf).and_then(|_| worker.stdin.flush()) {
+        let result = match worker.stdin.write_all(bytes).and_then(|_| worker.stdin.flush()) {
             Err(e) => Err(Failure::Failed(format!("write request: {e}"), true)),
             Ok(()) => match wait_event(&worker.events, deadline, cancel) {
                 Ok(Event::Turn { line, audio }) => Ok((line, audio)),
@@ -238,9 +242,16 @@ impl IsolationClient {
             },
         };
         if matches!(result, Err(Failure::Cancelled) | Err(Failure::Failed(_, true))) {
-            self.clear(&mut slot);
+            self.clear(slot);
         }
         result
+    }
+
+    /// One batch request on the warm worker, spawning it first when needed.
+    fn request(&self, pcm: &[f32], voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(String, Vec<i16>), Failure> {
+        let mut slot = self.acquire_slot(deadline, cancel)?;
+        self.ensure_worker(&mut slot, voiceprint, deadline, cancel)?;
+        self.exchange(&mut slot, &request_bytes(None, pcm), deadline, cancel)
     }
 
     /// Isolate one turn against `support_dir/voiceprint.json`. MATCH replaces `pcm` and returns
@@ -258,6 +269,12 @@ impl IsolationClient {
         let result = self.request(pcm, &support_dir.join("voiceprint.json"), deadline, cancel);
         self.gate.set_loaded(self.worker_pid().is_some());
         drop(borrow);
+        self.conclude(result, pcm)
+    }
+
+    /// A turn's result as `isolate` returns it: MATCH replaces `pcm` and gives true, REJECT and
+    /// cancel give false, a failure gives true with `pcm` unchanged and one log line.
+    pub(super) fn conclude(&self, result: Result<(String, Vec<i16>), Failure>, pcm: &mut Vec<f32>) -> bool {
         match result {
             Ok((line, audio)) => {
                 eprintln!("[leko-voice] alkove {line}");
@@ -277,6 +294,17 @@ impl IsolationClient {
             }
         }
     }
+}
+
+/// A request's bytes: the u32 sample count and the quantized samples, after `op` for a stream op.
+pub(super) fn request_bytes(op: Option<u32>, pcm: &[f32]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(8 + pcm.len() * 2);
+    if let Some(op) = op {
+        buf.extend_from_slice(&op.to_le_bytes());
+    }
+    buf.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    buf.extend(pcm.iter().flat_map(|&s| quantize_sample(s).to_le_bytes()));
+    buf
 }
 
 /// The one client the UI process uses.

@@ -3,9 +3,12 @@
 //! sends them to today's one-shot Python script instead. Both paths keep the same results:
 //! cancel gives false, no voiceprint or a turn under 0.2 s gives true unchanged, MATCH replaces
 //! the audio and gives true, REJECT gives false, and any failure lets the turn go on unisolated.
+//! With native isolation the turn is fed to the worker during the hold (`stream_feed`), so
+//! release only waits for the tail; a stream that cannot be used falls back to the batch request.
 
 pub mod alkove_files;
 pub mod oneshot;
+pub mod stream_feed;
 pub mod verdict;
 pub mod worker_client;
 pub mod worker_main;
@@ -20,6 +23,27 @@ const MIN_SAMPLES: usize = 3_200;
 /// Native isolation is on unless `LEKO_ISOLATION_NATIVE=0`.
 pub fn native_enabled() -> bool {
     std::env::var("LEKO_ISOLATION_NATIVE").map_or(true, |v| v.trim() != "0")
+}
+
+/// Isolate one turn, finishing the hold's stream (`gain` is what `normalize_quiet_speech`
+/// applied) when it can be used, else the batch path. Same results as the batch path.
+pub fn isolate_turn(
+    pcm_16k: &mut Vec<f32>,
+    gain: f32,
+    feed: Option<stream_feed::HoldFeed>,
+    support_dir: &Path,
+    cancel: Option<&AtomicBool>,
+) -> bool {
+    if let Some(feed) = feed {
+        let cancelled = cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+        let checked = native_enabled() && pcm_16k.len() >= MIN_SAMPLES && support_dir.join("voiceprint.json").is_file();
+        if checked && !cancelled {
+            if let Some(verdict) = stream_feed::isolate_streamed(worker_client::client(), feed, pcm_16k, gain, cancel) {
+                return verdict;
+            }
+        }
+    }
+    isolate_and_verify_speaker_cancellable(pcm_16k, support_dir, cancel)
 }
 
 /// Isolate one turn and verify it is the user speaking. See the module notes for the results.

@@ -1,10 +1,13 @@
 //! Speaker isolation tests. This file holds the worker life cycle, idle and failure tests;
 //! `clip_fixtures.rs` the shared clip helpers, `parity.rs` the Python reference checks and
-//! `streaming.rs` the stream, speed probe and gain gate checks.
+//! `streaming.rs` the stream, speed probe and gain gate checks, with `stream_fixtures.rs` and
+//! `turn_timing.rs` holding their stream and timing helpers.
 
 mod clip_fixtures;
 mod parity;
+mod stream_fixtures;
 mod streaming;
+mod turn_timing;
 
 pub use clip_fixtures::*;
 

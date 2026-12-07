@@ -70,6 +70,31 @@ impl MicCapture {
         let guard = self.samples.lock().ok();
         guard.map(|g| g.clone()).unwrap_or_default()
     }
+
+    /// A read-only handle to the 16 kHz sample buffer while it records; the audio callback is
+    /// unchanged and stays the only writer.
+    pub fn buffer(&self) -> MicSamples {
+        MicSamples::new(Arc::clone(&self.samples))
+    }
+}
+
+/// Read-only view of an append-only 16 kHz sample buffer (the capture's, or a test's).
+#[derive(Clone)]
+pub struct MicSamples {
+    shared: Arc<Mutex<Vec<f32>>>,
+}
+
+impl MicSamples {
+    pub fn new(shared: Arc<Mutex<Vec<f32>>>) -> MicSamples {
+        MicSamples { shared }
+    }
+
+    /// Up to `max` samples starting at `from` (fewer, or none, when the buffer is shorter).
+    pub fn read_from(&self, from: usize, max: usize) -> Vec<f32> {
+        let buf = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+        let from = from.min(buf.len());
+        buf[from..buf.len().min(from.saturating_add(max))].to_vec()
+    }
 }
 
 fn push_mono_16k<F>(

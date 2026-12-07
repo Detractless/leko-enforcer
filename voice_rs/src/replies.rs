@@ -13,7 +13,8 @@ use crate::turn_context::{
     append_decision_log, build_draft, execute_core_command, next_verification_style,
     should_verify, TurnContext,
 };
-use crate::ui_bridge::{isolate_and_verify_speaker_cancellable, TurnRequest};
+use crate::isolation::isolate_turn;
+use crate::ui_bridge::TurnRequest;
 use crate::workers::{SttBackend, TtsBackend};
 
 pub const REPLY_GREETING: &str = "I'm here. What do you need?";
@@ -302,7 +303,8 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     let gain = normalize_quiet_speech(&mut pcm);
     eprintln!("[leko-voice] turn gain {gain:.4}");
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
-    if !isolate_and_verify_speaker_cancellable(&mut pcm, &req.support_dir, Some(cancel)) {
+    let feed = req.isolation_feed.lock().ok().and_then(|mut f| f.take());
+    if !isolate_turn(&mut pcm, gain, feed, &req.support_dir, Some(cancel)) {
         return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };
     }
     let initial = match req.stt.transcribe_primary_cancellable(&pcm, cancel) {

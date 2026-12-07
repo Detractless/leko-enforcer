@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 
 use serde_json::{json, Value};
 
+use crate::isolation::stream_feed::HoldFeed;
 use crate::replies::{run_turn, TurnSignal};
 use crate::turn_context::TurnContext;
 use crate::workers::{GlideWorker, SherpaOnnxSttWorker};
@@ -175,6 +176,8 @@ pub struct TurnRequest {
     pub glide: Arc<GlideWorker>,
     pub ctx: TurnContext,
     pub pcm: Vec<f32>,
+    /// The hold's isolation stream, taken by the turn (dropping it stops the feeder).
+    pub isolation_feed: Mutex<Option<HoldFeed>>,
 }
 
 pub struct TurnRunner {

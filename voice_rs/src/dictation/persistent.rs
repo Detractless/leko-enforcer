@@ -53,7 +53,7 @@ fn default_worker_command() -> PathBuf {
 }
 
 /// `LEKO_STT_IDLE_UNLOAD_SECONDS`, else 300 s, the same as the Glide worker.
-fn default_idle_timeout() -> Duration {
+pub fn default_idle_timeout() -> Duration {
     let secs = std::env::var("LEKO_STT_IDLE_UNLOAD_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     Duration::from_secs(secs)
 }

@@ -9,6 +9,7 @@ pub mod oneshot;
 pub mod verdict;
 pub mod worker_client;
 pub mod worker_main;
+pub mod worker_reply;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

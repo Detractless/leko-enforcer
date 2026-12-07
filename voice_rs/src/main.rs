@@ -159,6 +159,7 @@ fn run_ui_loop() {
     let sink: PillSink = Arc::new(Mutex::new(pill_stdin));
 
     let stt = Arc::new(SherpaOnnxSttWorker::default());
+    let isolation = leko_voice::isolation::worker_client::client();
     let tts = Arc::new(NativeOsTts::default());
     let mut runner = TurnRunner::new();
     let glide = default_glide_worker();
@@ -206,6 +207,7 @@ fn run_ui_loop() {
                     }
                     glide.prespawn_on_ptt_start();
                     stt.prespawn_on_ptt_start();
+                    isolation.prespawn_on_ptt_start(&support);
                     emit_event(&sink, &event_state("listening", None));
                 }
                 "ptt_cancel" | "stop" => {
@@ -274,6 +276,7 @@ fn run_ui_loop() {
 
         glide.maybe_unload_if_idle();
         stt.maybe_unload_if_idle();
+        isolation.maybe_unload_if_idle();
         thread::sleep(Duration::from_millis(5));
     }
 }

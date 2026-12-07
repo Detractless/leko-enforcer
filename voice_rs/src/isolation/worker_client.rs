@@ -3,40 +3,27 @@
 //! covers the spawn and the request. Cancel kills the child. Any failure (spawn, load, bad
 //! voiceprint, timeout, worker exit, bad reply) lets the turn go on unisolated with one log line,
 //! as today's Python path does; this client never starts Python. Every dropped child is reaped.
+//! The shared voice idle gate kills the warm child after 300 s without a request, never while a
+//! request or prespawn holds a borrow, and push-to-talk start prespawns it so the load overlaps
+//! the speech.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
+use crate::dictation::idle_gate::IdleGate;
 use crate::dictation::oneshot::quantize_sample;
+use crate::dictation::persistent::default_idle_timeout;
 use crate::dictation::worker_main::MAX_SAMPLES;
-use crate::isolation::alkove_files::models_dir;
+use crate::isolation::alkove_files::{models_dir, models_present};
 use crate::isolation::verdict::to_f32;
+use crate::isolation::worker_reply::{cancelled, read_events, wait_event, Event, Failure, TURN_LIMIT};
 
-/// Today's limit for one isolation check, spawn included.
-pub const TURN_LIMIT: Duration = Duration::from_secs(10);
-const POLL: Duration = Duration::from_millis(20);
 const SLOT_WAIT: Duration = Duration::from_millis(5);
-
-/// What the worker said, as read by the reader thread.
-enum Event {
-    Ready,
-    Turn { line: String, audio: Vec<i16> },
-    /// The worker could not judge this turn but is still running.
-    Refused(String),
-    /// The worker died or broke the protocol.
-    Broken(String),
-}
-
-enum Failure {
-    Cancelled,
-    /// Reason, and whether the child must be killed.
-    Failed(String, bool),
-}
 
 /// The running worker. Dropping it kills the process and reaps it, so no zombie is left.
 struct WorkerChild {
@@ -50,71 +37,6 @@ impl Drop for WorkerChild {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-    }
-}
-
-fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    line.split_whitespace().find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
-}
-
-/// One reply line, plus its samples after a verdict line.
-fn read_event(r: &mut impl BufRead) -> Event {
-    let mut line = String::new();
-    match r.read_line(&mut line) {
-        Ok(0) => return Event::Broken("worker exited".to_string()),
-        Err(e) => return Event::Broken(format!("read reply: {e}")),
-        Ok(_) => {}
-    }
-    let line = line.trim_end().to_string();
-    if let Some(why) = line.strip_prefix("ERROR ") {
-        return Event::Refused(why.to_string());
-    }
-    if line.starts_with("READY ") {
-        return Event::Ready;
-    }
-    if !line.starts_with("MATCH ") && !line.starts_with("REJECT ") {
-        return Event::Broken(format!("bad reply line: {line}"));
-    }
-    let n = field(&line, "audio").and_then(|v| v.parse::<u32>().ok()).filter(|n| *n <= MAX_SAMPLES);
-    let Some(n) = n else { return Event::Broken(format!("bad reply line: {line}")) };
-    let mut raw = vec![0u8; n as usize * 2];
-    if let Err(e) = r.read_exact(&mut raw) {
-        return Event::Broken(format!("reply audio cut short: {e}"));
-    }
-    let audio = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    Event::Turn { line, audio }
-}
-
-fn read_events(stdout: ChildStdout, tx: Sender<Event>) {
-    let mut r = BufReader::new(stdout);
-    loop {
-        let ev = read_event(&mut r);
-        let last = matches!(ev, Event::Broken(_));
-        if tx.send(ev).is_err() || last {
-            return;
-        }
-    }
-}
-
-fn cancelled(cancel: Option<&AtomicBool>) -> bool {
-    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
-}
-
-/// Next event before `deadline`, checking `cancel` every 20 ms.
-fn wait_event(events: &Receiver<Event>, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<Event, Failure> {
-    loop {
-        if cancelled(cancel) {
-            return Err(Failure::Cancelled);
-        }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(Failure::Failed(format!("timed out ({} s)", TURN_LIMIT.as_secs()), true));
-        }
-        match events.recv_timeout(left.min(POLL)) {
-            Ok(ev) => return Ok(ev),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(Failure::Failed("worker exited".to_string(), true)),
-        }
     }
 }
 
@@ -134,6 +56,7 @@ pub struct IsolationClient {
     pid: AtomicU32,
     spawns: AtomicU32,
     last_reply: Mutex<String>,
+    gate: IdleGate,
 }
 
 impl Default for IsolationClient {
@@ -145,6 +68,7 @@ impl Default for IsolationClient {
             pid: AtomicU32::new(0),
             spawns: AtomicU32::new(0),
             last_reply: Mutex::new(String::new()),
+            gate: IdleGate::new(default_idle_timeout()),
         }
     }
 }
@@ -160,6 +84,60 @@ impl IsolationClient {
     pub fn with_models_dir(mut self, dir: PathBuf) -> Self {
         self.models_dir = dir;
         self
+    }
+
+    /// Kill the idle worker after this long instead of the 300 s voice timeout (tests).
+    pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
+        self.gate = IdleGate::new(timeout);
+        self
+    }
+
+    /// How many times the idle gate killed the worker.
+    pub fn idle_unloads(&self) -> u64 {
+        self.gate.unload_count()
+    }
+
+    /// True while a worker child runs or a request or prespawn holds the slot.
+    pub fn is_loaded(&self) -> bool {
+        match self.slot.try_lock() {
+            Ok(slot) => slot.is_some(),
+            Err(TryLockError::WouldBlock) => true,
+            Err(TryLockError::Poisoned(p)) => p.into_inner().is_some(),
+        }
+    }
+
+    /// Start the worker in the background when push-to-talk begins, so the model load and hash
+    /// check overlap the speech. Does nothing with the kill switch on, without `voiceprint.json`
+    /// or a model file, or when a worker is already loaded. A request that arrives first waits on
+    /// the slot for the ready line and never spawns a second worker.
+    pub fn prespawn_on_ptt_start(self: &Arc<Self>, support_dir: &Path) {
+        let voiceprint = support_dir.join("voiceprint.json");
+        if !crate::isolation::native_enabled() || !voiceprint.is_file() || !models_present(&self.models_dir) || self.is_loaded() {
+            return;
+        }
+        let me = Arc::clone(self);
+        std::thread::spawn(move || {
+            let _borrow = me.gate.begin();
+            let loaded = match me.acquire_slot(Instant::now() + TURN_LIMIT, None) {
+                Ok(mut slot) => {
+                    if let Err(Failure::Failed(why, _)) = me.ensure_worker(&mut slot, &voiceprint, Instant::now() + TURN_LIMIT, None) {
+                        eprintln!("[leko-voice] isolation prespawn failed: {why}");
+                    }
+                    slot.is_some()
+                }
+                Err(_) => me.worker_pid().is_some(),
+            };
+            me.gate.set_loaded(loaded);
+        });
+    }
+
+    /// Called from the UI loop. Kills the worker after the idle timeout, never while a request
+    /// or prespawn holds a borrow. True if it unloaded.
+    pub fn maybe_unload_if_idle(&self) -> bool {
+        self.gate.poll_unload(|| {
+            let mut slot = self.slot.lock().unwrap_or_else(|p| p.into_inner());
+            self.clear(&mut slot);
+        })
     }
 
     /// Process id of the worker child while one runs (also during a request).
@@ -226,18 +204,25 @@ impl IsolationClient {
         }
     }
 
-    /// One request on the warm worker, spawning it first when needed. Kills the child on a
-    /// timeout, cancel, exit or protocol error; keeps it when it only refused this turn.
-    fn request(&self, pcm: &[f32], voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(String, Vec<i16>), Failure> {
-        let mut slot = self.acquire_slot(deadline, cancel)?;
+    /// The warm worker for `voiceprint` in `slot`: a worker for another voiceprint is dropped,
+    /// a missing one is spawned and waits for its ready line.
+    fn ensure_worker(&self, slot: &mut Option<WorkerChild>, voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(), Failure> {
         if slot.as_ref().is_some_and(|w| w.voiceprint != voiceprint) {
-            self.clear(&mut slot);
+            self.clear(slot);
         }
         if slot.is_none() {
             let worker = self.spawn(voiceprint, deadline, cancel)?;
             self.pid.store(worker.child.id(), Ordering::Relaxed);
             *slot = Some(worker);
         }
+        Ok(())
+    }
+
+    /// One request on the warm worker, spawning it first when needed. Kills the child on a
+    /// timeout, cancel, exit or protocol error; keeps it when it only refused this turn.
+    fn request(&self, pcm: &[f32], voiceprint: &Path, deadline: Instant, cancel: Option<&AtomicBool>) -> Result<(String, Vec<i16>), Failure> {
+        let mut slot = self.acquire_slot(deadline, cancel)?;
+        self.ensure_worker(&mut slot, voiceprint, deadline, cancel)?;
         let Some(worker) = slot.as_mut() else { return Err(Failure::Failed("no worker".to_string(), false)) };
         let mut buf = Vec::with_capacity(4 + pcm.len() * 2);
         buf.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
@@ -269,7 +254,11 @@ impl IsolationClient {
             return true;
         }
         let deadline = Instant::now() + TURN_LIMIT;
-        match self.request(pcm, &support_dir.join("voiceprint.json"), deadline, cancel) {
+        let borrow = self.gate.begin();
+        let result = self.request(pcm, &support_dir.join("voiceprint.json"), deadline, cancel);
+        self.gate.set_loaded(self.worker_pid().is_some());
+        drop(borrow);
+        match result {
             Ok((line, audio)) => {
                 eprintln!("[leko-voice] alkove {line}");
                 if let Ok(mut last) = self.last_reply.lock() {

@@ -1,9 +1,12 @@
-//! Speaker isolation tests. This file holds the shared clip helpers and the worker life cycle and
-//! failure tests; `parity.rs` holds the Python reference checks and `streaming.rs` the stream,
-//! speed probe and gain gate checks.
+//! Speaker isolation tests. This file holds the worker life cycle, idle and failure tests;
+//! `clip_fixtures.rs` the shared clip helpers, `parity.rs` the Python reference checks and
+//! `streaming.rs` the stream, speed probe and gain gate checks.
 
+mod clip_fixtures;
 mod parity;
 mod streaming;
+
+pub use clip_fixtures::*;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,121 +16,10 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use leko_voice::audio::{normalize_quiet_speech, read_wav_pcm};
 use leko_voice::isolation::alkove_files::{models_dir, MODEL_FILES};
 use leko_voice::isolation::worker_client::IsolationClient;
-use sha2::{Digest, Sha256};
 
 const ALKOVE_REV: &str = "75ea3e1f25fe81ed82a3202529fc458cdea0813a";
-
-/// The 4 probe clips: the first 3 s of 01-short, then the 3 dictation fixtures.
-pub const CLIPS: [&str; 4] = ["3s", "01-short", "02-medium", "03-long"];
-
-/// Verdicts today's Python path gives on [`CLIPS`] with the user's voiceprint.
-pub const EXPECTED_VERDICTS: [&str; 4] = ["MATCH", "MATCH", "MATCH", "REJECT"];
-
-pub fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
-}
-
-/// The optimization plan folder, where probe results are written.
-pub fn opt_dir() -> PathBuf {
-    repo_root().join(".agent/opt/leko-enforcer/voice_isolation")
-}
-
-pub fn reference_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/isolation_worker/python_reference.json")
-}
-
-/// Where the live app keeps `voiceprint.json`.
-pub fn support_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join("Library/Application Support/Leko")
-}
-
-/// talk-venv Python, found the same way `isolation/oneshot.rs` finds it.
-pub fn python_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    std::env::var_os("LEKO_PTTS_PYTHON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(home).join(".t3/scratch/phone-pilot/talk-venv/bin/python"))
-}
-
-/// Raw 16 kHz samples of one clip, before `normalize_quiet_speech`.
-pub fn clip(name: &str) -> Vec<f32> {
-    let file = if name == "3s" { "01-short" } else { name };
-    let path = repo_root().join(format!("tests/fixtures/dictation-corpus/{file}.wav"));
-    let (pcm, rate) = read_wav_pcm(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    assert_eq!(rate, 16_000, "{name} must be 16 kHz");
-    if name == "3s" {
-        pcm[..48_000].to_vec()
-    } else {
-        pcm
-    }
-}
-
-/// A clip as `run_turn` hands it to isolation (normalized), plus the gain that was applied.
-pub fn turn_input(name: &str) -> (Vec<f32>, f32) {
-    let mut pcm = clip(name);
-    let gain = normalize_quiet_speech(&mut pcm);
-    (pcm, gain)
-}
-
-/// MATCH when isolation replaced the audio, REJECT when it refused the turn, FAIL_OPEN when it
-/// let the turn through unchanged (no voiceprint, no Python, timeout or worker failure).
-pub fn verdict_of(ok: bool, before: &[f32], after: &[f32]) -> &'static str {
-    match (ok, before == after) {
-        (false, _) => "REJECT",
-        (true, false) => "MATCH",
-        (true, true) => "FAIL_OPEN",
-    }
-}
-
-/// Short commit id of the checkout, for the result files.
-pub fn git_head() -> String {
-    let out = Command::new("git").args(["-C", env!("CARGO_MANIFEST_DIR"), "rev-parse", "--short", "HEAD"]).output();
-    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
-}
-
-/// Median and p95 (linear between ranks, as numpy does) of a list of times.
-pub fn median_p95(times: &[f64]) -> (f64, f64) {
-    let mut v = times.to_vec();
-    v.sort_by(f64::total_cmp);
-    let at = |q: f64| {
-        let pos = q * (v.len() - 1) as f64;
-        let (lo, hi) = (pos.floor() as usize, pos.ceil() as usize);
-        v[lo] + (v[hi] - v[lo]) * (pos - lo as f64)
-    };
-    (at(0.5), at(0.95))
-}
-
-/// Round to 0.1 for the result files.
-pub fn tenth(x: f64) -> f64 {
-    (x * 10.0).round() / 10.0
-}
-
-/// The real `leko-voice` binary, which runs the worker with `--isolation-worker`.
-pub fn worker_bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_leko-voice"))
-}
-
-/// A client that starts the real binary and reads the live model folder.
-pub fn native_client() -> IsolationClient {
-    IsolationClient::default().with_worker_cmd(worker_bin()).with_models_dir(models_dir())
-}
-
-/// The 16-bit samples behind isolated audio (`i / 32768.0` is exact, so this undoes it).
-pub fn as_i16(pcm: &[f32]) -> Vec<i16> {
-    pcm.iter().map(|&x| (x * 32768.0) as i16).collect()
-}
-
-pub fn sha_i16(x: &[i16]) -> String {
-    format!("{:x}", Sha256::digest(x.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()))
-}
-
-pub fn sha_f32(x: &[f32]) -> String {
-    format!("{:x}", Sha256::digest(x.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()))
-}
 
 /// One turn must go on unisolated (true, audio unchanged) within the 10 s limit.
 fn assert_fails_open(client: &IsolationClient, input: &[f32], dir: &Path, what: &str) {
@@ -175,6 +67,89 @@ fn isolation_worker_failures_fail_open() {
     assert_eq!(client.worker_pid(), None);
     let alive = Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
     assert!(!alive, "killed worker {pid} was not reaped");
+}
+
+/// A mock isolation worker (sh) that logs each spawn to `<script>.spawns`, prints its ready line
+/// after `ready` seconds and answers every request with an empty REJECT after `turn` seconds; a
+/// model folder with 3 files of the right sizes; a support folder with a `voiceprint.json`.
+fn mock_isolation(dir: &Path, ready: &str, turn: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let script = dir.join("mock-isolation.sh");
+    let body = format!(
+        "#!/bin/sh\necho spawn >> \"$0.spawns\"\nsleep {ready}\necho 'READY protocol=1 load_ms=0.0 hash_ms=0.0'\nwhile :; do\n  n=$(dd bs=65536 count=1 2>/dev/null | wc -c)\n  [ \"$n\" -gt 0 ] || exit 0\n  sleep {turn}\n  echo 'REJECT rms=0.00000 ratio=0.000 audio=0 compute_ms=0.0 reads=1'\ndone\n"
+    );
+    fs::write(&script, body).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let models = dir.join("models");
+    fs::create_dir_all(&models).unwrap();
+    for m in &MODEL_FILES {
+        fs::File::create(models.join(m.file)).unwrap().set_len(m.bytes).unwrap();
+    }
+    let support = dir.join("support");
+    fs::create_dir_all(&support).unwrap();
+    fs::write(support.join("voiceprint.json"), b"{}").unwrap();
+    (script, models, support)
+}
+
+fn mock_spawns(script: &Path) -> usize {
+    fs::read_to_string(format!("{}.spawns", script.display())).map(|s| s.lines().count()).unwrap_or(0)
+}
+
+fn pid_alive(pid: u32) -> bool {
+    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success()
+}
+
+#[test]
+fn ptt_start_prespawns_isolation_worker_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (script, models, support) = mock_isolation(tmp.path(), "0.3", "0");
+    let base = || IsolationClient::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::ZERO);
+    let no_models = Arc::new(base().with_models_dir(tmp.path().join("missing")));
+    no_models.prespawn_on_ptt_start(&support);
+    let client = Arc::new(base().with_models_dir(models));
+    client.prespawn_on_ptt_start(tmp.path());
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(mock_spawns(&script), 0, "no prespawn without a model file or voiceprint.json");
+    assert!(!client.is_loaded());
+
+    client.prespawn_on_ptt_start(&support);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(client.is_loaded(), "prespawn holds the slot while the worker starts");
+    client.prespawn_on_ptt_start(&support);
+    let mut pcm = vec![0.1f32; 4_000];
+    let t0 = Instant::now();
+    let ok = client.isolate(&mut pcm, &support, None);
+    let waited = t0.elapsed();
+    assert!(!ok, "the request must get the worker's REJECT, not fail open: {}", client.last_reply());
+    assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(2), "waited {waited:?} for the ready line");
+    assert_eq!((mock_spawns(&script), client.spawn_count()), (1, 1), "exactly one spawn");
+    assert!(client.worker_pid().is_some_and(pid_alive), "the prespawned worker stays warm");
+}
+
+#[test]
+fn isolation_idle_unload_never_kills_inflight_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (script, models, support) = mock_isolation(tmp.path(), "0", "0.3");
+    let client = Arc::new(IsolationClient::default().with_worker_cmd(script.clone()).with_models_dir(models).with_idle_timeout(Duration::from_millis(50)));
+    let turn = Arc::clone(&client);
+    let dir = support.clone();
+    let inflight = std::thread::spawn(move || turn.isolate(&mut vec![0.1f32; 4_000], &dir, None));
+    while !inflight.is_finished() {
+        assert!(!client.maybe_unload_if_idle(), "the reaper killed a request in flight");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!client.maybe_unload_if_idle(), "idle time starts when the request ends");
+    assert!(!inflight.join().unwrap(), "the request must get the worker's REJECT: {}", client.last_reply());
+    assert_eq!(client.idle_unloads(), 0);
+    let pid = client.worker_pid().expect("worker stays loaded after the request");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !client.maybe_unload_if_idle() {
+        assert!(Instant::now() < deadline, "the idle worker was never unloaded");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!((client.idle_unloads(), client.worker_pid(), client.is_loaded()), (1, None, false));
+    assert!(!pid_alive(pid), "idle worker {pid} was not killed and reaped");
+    assert!(!client.isolate(&mut vec![0.1f32; 4_000], &support, None), "the next turn respawns the worker");
+    assert_eq!(mock_spawns(&script), 2);
 }
 
 /// Start a worker, wait for its ready line, send `bytes`, close stdin; exit code, stdout, stderr.

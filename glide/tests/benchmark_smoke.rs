@@ -18,9 +18,10 @@ const BATCH_REPS: usize = 3;
 #[cfg(target_os = "macos")]
 const METAL_SHORT_MAX_MS: f64 = 60.0;
 /// Contract facts-blob-glide-verdict AC-005: warm Metal bounds on the fixed regression pages.
-const WEBSITE_MEDIAN_MAX_MS: f64 = 400.0;
+/// The user raised the median limits from 400 and 250 ms on 2026-12-07 to fit these longer pages.
+const WEBSITE_MEDIAN_MAX_MS: f64 = 520.0;
 const WEBSITE_P95_MAX_MS: f64 = 900.0;
-const CUSTOM_RULE_MEDIAN_MAX_MS: f64 = 250.0;
+const CUSTOM_RULE_MEDIAN_MAX_MS: f64 = 300.0;
 const PAGE_PASSES: usize = 3;
 /// The timing tests take this lock so one never slows the other.
 static BENCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

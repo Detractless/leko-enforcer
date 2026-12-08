@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use crate::msi::layers::{
     attention_bidirectional, geglu_exact_into, gemm_nt_f16, layer_norm_no_bias_inplace,
-    rope_qkv_inplace,
+    rope_qkv_with_table, RopeTable,
 };
 #[cfg(target_os = "macos")]
 use crate::msi::metal::{context::archive_path_for, MetalContext, MetalRunner};
@@ -215,6 +215,11 @@ impl MsiSession {
         let mut wi_out = vec![0.0_f32; total_tokens * 2 * inter];
         let mut act = vec![0.0_f32; total_tokens * inter];
 
+        // Built once per forward; its time is booked to attention, where RoPE runs.
+        clock.lap(OTHER);
+        let rope = RopeTable::new(&pos_ids, head_dim, theta);
+        clock.lap(ATTENTION);
+
         for layer in 0..num_layers {
             let l_i32 = layer as i32;
             let attn_in = if layer == 0 {
@@ -230,7 +235,7 @@ impl MsiSession {
             clock.lap(OTHER);
             gemm_nt_f16(total_tokens, 3 * h, h, attn_in, wqkv, &mut scratch_b, &mut qkv);
             clock.lap(GEMM);
-            rope_qkv_inplace(&mut qkv, batch, seq_len, num_heads, head_dim, &pos_ids, theta);
+            rope_qkv_with_table(&mut qkv, num_heads, head_dim, &pos_ids, &rope);
 
             let win = if layer % global_every == 0 { None } else { Some(window_half) };
             attention_bidirectional(&qkv, mask, batch, seq_len, num_heads, head_dim, win, &mut attn_ctx);

@@ -3,6 +3,8 @@
 mod attention_parity;
 mod blocked_gemm_parity;
 mod gemm_parity;
+mod ops_simd_parity;
+mod recorded_speed_reports;
 
 /// Deterministic pseudo-random values in `[-scale, scale)` (xorshift64*), so runs are repeatable.
 pub(super) fn seeded(n: usize, seed: u64, scale: f32) -> Vec<f32> {

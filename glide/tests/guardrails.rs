@@ -266,3 +266,83 @@ fn recorded_x86_run_meets_the_parity_and_speed_targets() {
         assert!(!text.contains(private), "saved report holds {private}");
     }
 }
+
+/// Contract glide-speed-wave1a AC-009: on both systems the x86 workflow fails unless the AVX2 + FMA
+/// ops ran, the pages match with those ops and with scalar ops, and pages12 beats scalar ops.
+#[test]
+fn x86_workflow_gates_simd_ops_parity_and_ratios() {
+    let text = fs::read_to_string(repo_root().join(".github/workflows/x86-parity-and-bench.yml")).expect("workflow file");
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("workflow is missing: {needle}"));
+    let has = |name: &str, parts: &[&str]| {
+        let step = workflow_step(&text, name);
+        for part in parts.iter().chain(&["if: ${{ !cancelled() }}"]) {
+            assert!(step.contains(part), "step {name} is missing {part}: {step}");
+        }
+    };
+    at("on:\n  workflow_dispatch:\n");
+    for trigger in ["\n  push:", "pull_request", "schedule:", "workflow_run", "repository_dispatch", "\n  release:"] {
+        assert!(!text.contains(trigger), "workflow must not start on {trigger}");
+    }
+    at("'[\"ubuntu-latest\", \"windows-latest\"]'");
+    assert!(!text.contains("continue-on-error"), "every gate must be able to fail the job");
+
+    let check = "Check that the SIMD ops test ran";
+    has(check, &["if ! grep -q \"X86_OPS_KERNEL_TESTED=avx2_fma\" \"$REPORT_DIR/glide-tests.log\"; then", "exit 1"]);
+    assert!(at("| tee \"$REPORT_DIR/glide-tests.log\"") < at(check) && at(check) < at("uses: actions/cache/restore@v4"));
+
+    // Parity at 0.001 with the SIMD ops and with LEKO_GLIDE_OPS=scalar, each checking the ops it used.
+    let scalar_env = "env:\n          LEKO_GLIDE_OPS: scalar\n";
+    has("Parity, all vCPUs", &["--limit 0.001 ", r#"grep -q "\"ops\":\"avx2_fma\"" "$REPORT_DIR/parity-all.json""#]);
+    has("Parity, scalar ops", &[scalar_env, "--limit 0.001 ", r#"grep -q "\"ops\":\"scalar\"" "$REPORT_DIR/parity-scalar-ops.json""#]);
+
+    // Both benches in the same job at the same runs and threads, then the same-runner ratio gate.
+    let bench = "bench --runs \"$RUNS\" --threads \"${{ steps.cpu.outputs.all }}\" ";
+    has("Bench, all vCPUs", &[bench, "--max-ms short=1500", "--max-ms short=1000", "| tee \"$REPORT_DIR/bench-all.json\""]);
+    has("Bench, scalar ops", &["RUNS: ${{ inputs.runs }}", "LEKO_GLIDE_OPS: scalar\n", bench, "| tee \"$REPORT_DIR/bench-scalar-ops.json\""]);
+    let compare = "Compare, SIMD ops against scalar ops";
+    has(compare, &[
+        "compare --base \"$REPORT_DIR/bench-scalar-ops.json\" --new \"$REPORT_DIR/bench-all.json\" --max-ratio pages12.attention=0.40 --max-ratio pages12.total=0.85 ",
+        r#"grep -q "\"base_ops\":\"scalar\"" "$REPORT_DIR/compare-ops.json""#,
+        r#"grep -q "\"new_ops\":\"avx2_fma\"" "$REPORT_DIR/compare-ops.json""#,
+    ]);
+    assert!(at("- name: Bench, all vCPUs") < at(compare) && at("- name: Bench, scalar ops") < at(compare));
+    assert_eq!(text.matches("LEKO_GLIDE_OPS: scalar").count(), 2, "only the two scalar-ops steps force the scalar ops");
+    assert_eq!(text.matches("--max-ms").count(), 2, "the wall-time gate stays in the all-vCPU bench only");
+    assert!(at("uses: actions/upload-artifact@v4") > at(compare) && text.contains("path: target/x86-report/"));
+}
+
+/// Contract glide-speed-wave1a AC-001: Cargo.toml's `[profile.release]` is the variant that the
+/// recorded same-Mac A/B picks by the contract rule; with no clear win the Cargo defaults stay.
+#[test]
+fn release_profile_follows_the_recorded_ab_choice() {
+    let root = repo_root();
+    let text = fs::read_to_string(root.join("glide/tests/data/speed_wave1a_mac_report.json")).expect("Mac report");
+    let ab = &serde_json::from_str::<serde_json::Value>(&text).expect("report is JSON")["release_profile"];
+    assert_eq!(ab["rounds"], 8, "8 alternating rounds");
+    let ms = |v: &str, ep: &str, shape: &str| {
+        let x = ab["variants"][v][ep][format!("{shape}_median_ms")].as_f64().unwrap_or(0.0);
+        assert!(x.is_finite() && x > 0.0, "{v} {ep} {shape} median is {x}");
+        x
+    };
+    let build = |v: &str| ab["variants"][v]["build_seconds"].as_f64().filter(|s| *s > 0.0).expect("build seconds");
+    // Adoptable: at least 2% faster on one shape and none more than 1% slower. Among the defaults and
+    // the adoptable variants, the shortest build within 1% of the best mean ratio wins.
+    let mut candidates = vec![("defaults", 1.0, build("defaults"))];
+    for v in ["thin", "fat"] {
+        let points = [("cpu", "1x113"), ("cpu", "1x264"), ("metal", "1x113"), ("metal", "1x264")];
+        let ratios: Vec<f64> = points.iter().map(|&(ep, s)| ms(v, ep, s) / ms("defaults", ep, s)).collect();
+        let seconds = build(v);
+        if ratios.iter().any(|r| *r <= 0.98) && ratios.iter().all(|r| *r <= 1.01) {
+            candidates.push((v, ratios.iter().sum::<f64>() / 4.0, seconds));
+        }
+    }
+    let best = candidates.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
+    let chosen = candidates.iter().filter(|c| c.1 <= best + 0.01).min_by(|a, b| a.2.total_cmp(&b.2)).expect("a choice").0;
+    assert_eq!(ab["chosen"], chosen, "the recorded choice does not follow the rule");
+    let cargo = fs::read_to_string(root.join("Cargo.toml")).expect("Cargo.toml");
+    let section = cargo.split("[profile.release]").nth(1).map(|s| s.split("\n[").next().unwrap_or(s).trim());
+    match chosen {
+        "defaults" => assert!(section.is_none_or(|s| !s.contains("lto") && !s.contains("codegen-units")), "{section:?}"),
+        v => assert_eq!(section, Some(format!("lto = \"{v}\"\ncodegen-units = 1").as_str()), "Cargo.toml differs"),
+    }
+}

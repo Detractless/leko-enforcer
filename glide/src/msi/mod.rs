@@ -4,6 +4,7 @@ pub mod layers;
 #[cfg(target_os = "macos")]
 pub mod metal;
 pub mod packed_weights;
+pub mod speed_ops;
 #[cfg(test)]
 mod tests;
 
@@ -12,3 +13,4 @@ pub use engine::{
 };
 pub use gemm_blocked::{active_gemm_kernel, choose_gemm_kernel, GemmKernel, GEMM_KERNEL_ENV};
 pub use packed_weights::{MsiHeader, PackedWeights, TensorKind, TensorMeta};
+pub use speed_ops::{active_ops_kernel, choose_ops_kernel, OpsKernel, OPS_KERNEL_ENV};

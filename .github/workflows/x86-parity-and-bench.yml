@@ -3,6 +3,9 @@ name: x86 parity and bench
 # Started by hand only. Fails unless the unit tests really ran the AVX2 + FMA + F16C GEMM kernel,
 # the 12 regression pages match the saved Mac M4 scores within 0.001 with that kernel and with the
 # scalar loop, and the all-vCPU 1x113 median is under 1,000 ms on Linux or 1,500 ms on Windows.
+# Wave 1a: it also fails unless the AVX2 + FMA attention and GeGLU ops ran, the pages match with
+# those ops and with LEKO_GLIDE_OPS=scalar, and the pages12 attention and total medians are at
+# most 0.40 and 0.85 of the same job's scalar-ops bench.
 on:
   workflow_dispatch:
     inputs:
@@ -173,6 +176,15 @@ jobs:
             exit 1
           fi
 
+      # The SIMD ops test prints this line only when the AVX2 + FMA attention and GeGLU ran.
+      - name: Check that the SIMD ops test ran
+        if: ${{ !cancelled() }}
+        run: |
+          if ! grep -q "X86_OPS_KERNEL_TESTED=avx2_fma" "$REPORT_DIR/glide-tests.log"; then
+            echo "::error::the AVX2 + FMA attention and GeGLU ops were not tested on this runner"
+            exit 1
+          fi
+
       - name: Unit tests, leko-daemon
         if: ${{ !cancelled() }}
         run: cargo test --release --locked -p leko-daemon -- --nocapture 2>&1 | tee "$REPORT_DIR/daemon-tests.log"
@@ -198,6 +210,7 @@ jobs:
         run: |
           cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-all.json"
           grep -q "\"gemm\":\"avx2_fma_f16c\"" "$REPORT_DIR/parity-all.json"
+          grep -q "\"ops\":\"avx2_fma\"" "$REPORT_DIR/parity-all.json"
 
       - name: Bench, all vCPUs
         if: ${{ !cancelled() }}
@@ -207,6 +220,23 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then SPEED_LIMIT="--max-ms short=1500"; else SPEED_LIMIT="--max-ms short=1000"; fi
           cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- bench --runs "$RUNS" --threads "${{ steps.cpu.outputs.all }}" $SPEED_LIMIT --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/bench-all.json"
+
+      # The same bench with the scalar attention and GeGLU, so the ratios below compare one runner.
+      - name: Bench, scalar ops
+        if: ${{ !cancelled() }}
+        timeout-minutes: 100
+        env:
+          RUNS: ${{ inputs.runs }}
+          LEKO_GLIDE_OPS: scalar
+        run: cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- bench --runs "$RUNS" --threads "${{ steps.cpu.outputs.all }}" --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/bench-scalar-ops.json"
+
+      - name: Compare, SIMD ops against scalar ops
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- compare --base "$REPORT_DIR/bench-scalar-ops.json" --new "$REPORT_DIR/bench-all.json" --max-ratio pages12.attention=0.40 --max-ratio pages12.total=0.85 | tee "$REPORT_DIR/compare-ops.json"
+          grep -q "\"base_ops\":\"scalar\"" "$REPORT_DIR/compare-ops.json"
+          grep -q "\"new_ops\":\"avx2_fma\"" "$REPORT_DIR/compare-ops.json"
 
       - name: Bench, physical cores
         if: ${{ !cancelled() }}
@@ -229,6 +259,16 @@ jobs:
         run: |
           cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-scalar.json"
           grep -q "\"gemm\":\"scalar\"" "$REPORT_DIR/parity-scalar.json"
+
+      # The scalar attention and GeGLU loops stay in the code, so they are still scored on x86.
+      - name: Parity, scalar ops
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        env:
+          LEKO_GLIDE_OPS: scalar
+        run: |
+          cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-scalar-ops.json"
+          grep -q "\"ops\":\"scalar\"" "$REPORT_DIR/parity-scalar-ops.json"
 
       - name: Upload the JSON reports
         if: always()

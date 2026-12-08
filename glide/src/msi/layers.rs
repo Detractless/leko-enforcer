@@ -2,6 +2,8 @@ use half::f16;
 use half::slice::HalfFloatSliceExt;
 use rayon::prelude::*;
 
+use super::speed_ops::{self, active_ops_kernel, HeadView, OpsKernel};
+
 #[cfg(target_os = "macos")]
 #[link(name = "Accelerate", kind = "framework")]
 extern "C" {
@@ -21,11 +23,6 @@ extern "C" {
         c: *mut f32,
         ldc: i32,
     );
-}
-
-#[cfg(unix)]
-extern "C" {
-    fn erff(x: f32) -> f32;
 }
 
 /// Apply LayerNorm without bias (`eps = 1e-5`) in-place across `[rows, hidden]`.
@@ -141,49 +138,59 @@ unsafe fn gemm_tile(m: usize, nt: usize, k: usize, a: &[f32], tile: &[f32], c: *
     }
 }
 
-/// Apply ModernBERT RoPE (`rotate_half`) in-place to Q and K inside fused QKV `[batch*seq, 3*H]`.
-pub fn rope_qkv_inplace(
+/// `(cos, sin)` of `pos * inv_freq[d]` for every position up to the largest in `pos_ids`. The
+/// angle is the same f32 product the per-token loop used, so RoPE gives the same bits, but each
+/// (position, d) pair is computed once per forward instead of per token, head, Q/K and layer.
+pub struct RopeTable {
+    half_d: usize,
+    cos_sin: Vec<(f32, f32)>,
+}
+
+impl RopeTable {
+    pub fn new(pos_ids: &[i64], head_dim: usize, theta: f32) -> Self {
+        let half_d = head_dim / 2;
+        let inv_freq: Vec<f32> =
+            (0..half_d).map(|d| 1.0_f32 / theta.powf((2 * d) as f32 / head_dim as f32)).collect();
+        let positions = pos_ids.iter().map(|&p| usize::try_from(p).expect("position ids are >= 0") + 1).max();
+        let mut cos_sin = vec![(0.0_f32, 0.0_f32); positions.unwrap_or(0) * half_d];
+        cos_sin.par_chunks_exact_mut(half_d.max(1)).enumerate().for_each(|(pos, row)| {
+            for (cs, &f) in row.iter_mut().zip(&inv_freq) {
+                let (sin, cos) = (pos as f32 * f).sin_cos();
+                *cs = (cos, sin);
+            }
+        });
+        RopeTable { half_d, cos_sin }
+    }
+}
+
+/// Apply ModernBERT RoPE (`rotate_half`) in place to Q and K inside fused QKV `[batch*seq, 3*H]`,
+/// with a table built from the same `pos_ids` and `head_dim`.
+pub fn rope_qkv_with_table(
     qkv: &mut [f32],
-    batch: usize,
-    seq_len: usize,
     num_heads: usize,
     head_dim: usize,
     pos_ids: &[i64],
-    theta: f32,
+    table: &RopeTable,
 ) {
     let hidden = num_heads * head_dim;
     let half_d = head_dim / 2;
-    let mut inv_freq = Vec::with_capacity(half_d);
-    for d in 0..half_d {
-        inv_freq.push(1.0_f32 / theta.powf((2 * d) as f32 / head_dim as f32));
-    }
-
-    qkv.par_chunks_exact_mut(3 * hidden)
-        .enumerate()
-        .for_each(|(tok_idx, row)| {
-            let pos = pos_ids[tok_idx] as f32;
-            debug_assert!(tok_idx < batch * seq_len);
-            for offset in [0usize, hidden] {
-                let q_or_k = &mut row[offset..offset + hidden];
-                for h in 0..num_heads {
-                    let head = &mut q_or_k[h * head_dim..(h + 1) * head_dim];
-                    for d in 0..half_d {
-                        let angle = pos * inv_freq[d];
-                        let (sin, cos) = angle.sin_cos();
-                        let x0 = head[d];
-                        let x1 = head[d + half_d];
-                        head[d] = x0 * cos - x1 * sin;
-                        head[d + half_d] = x1 * cos + x0 * sin;
-                    }
-                }
+    assert_eq!(table.half_d, half_d, "the RoPE table was built for another head size");
+    assert_eq!(qkv.len(), pos_ids.len() * 3 * hidden, "one position id per token");
+    qkv.par_chunks_exact_mut(3 * hidden).zip(pos_ids.par_iter()).for_each(|(row, &pos)| {
+        let cs = &table.cos_sin[pos as usize * half_d..(pos as usize + 1) * half_d];
+        for head in row[..2 * hidden].chunks_exact_mut(head_dim) {
+            let (x0s, x1s) = head.split_at_mut(half_d);
+            for ((x0, x1), &(cos, sin)) in x0s.iter_mut().zip(x1s.iter_mut()).zip(cs) {
+                let (a, b) = (*x0, *x1);
+                *x0 = a * cos - b * sin;
+                *x1 = b * cos + a * sin;
             }
-        });
+        }
+    });
 }
 
-/// Bidirectional multi-head attention with optional sliding window (`window_half = None` for global).
-/// Work is split over (batch, head) pairs. Each pair keeps the same loop order as the old
-/// batch-only split, so the output is bit-identical; heads are staged head-major, then copied
-/// back to token-major `[batch*seq, H]`.
+/// Bidirectional multi-head attention with optional sliding window (`window_half = None` for global),
+/// using the ops kernel this process picked (`LEKO_GLIDE_OPS`).
 pub fn attention_bidirectional(
     qkv: &[f32],
     mask: &[i64],
@@ -194,8 +201,26 @@ pub fn attention_bidirectional(
     window_half: Option<usize>,
     out: &mut [f32],
 ) {
+    let kernel = active_ops_kernel();
+    attention_bidirectional_with(kernel, qkv, mask, batch, seq_len, num_heads, head_dim, window_half, out);
+}
+
+/// Attention with a given ops kernel. Work is split over (batch, head) pairs, staged head-major,
+/// then copied back to token-major `[batch*seq, H]`. Each pair reuses one `scores` buffer, so
+/// nothing is allocated per query row.
+#[allow(clippy::too_many_arguments)]
+pub fn attention_bidirectional_with(
+    kernel: OpsKernel,
+    qkv: &[f32],
+    mask: &[i64],
+    batch: usize,
+    seq_len: usize,
+    num_heads: usize,
+    head_dim: usize,
+    window_half: Option<usize>,
+    out: &mut [f32],
+) {
     let hidden = num_heads * head_dim;
-    let scale = 1.0_f32 / (head_dim as f32).sqrt();
     debug_assert_eq!(out.len(), batch * seq_len * hidden);
 
     let mut staged = vec![0.0_f32; batch * num_heads * seq_len * head_dim];
@@ -206,61 +231,9 @@ pub fn attention_bidirectional(
             let (b, h) = (bh / num_heads, bh % num_heads);
             let b_qkv = &qkv[b * seq_len * 3 * hidden..(b + 1) * seq_len * 3 * hidden];
             let b_mask = &mask[b * seq_len..(b + 1) * seq_len];
+            let view = HeadView::new(b_qkv, b_mask, num_heads, h, head_dim, window_half);
             let mut scores = vec![0.0_f32; seq_len];
-
-            for i in 0..seq_len {
-                if b_mask[i] == 0 {
-                    continue; // padded query: its output stays 0.0
-                }
-                let (j_start, j_end) = match window_half {
-                    Some(hw) => (i.saturating_sub(hw), (i + hw + 1).min(seq_len)),
-                    None => (0, seq_len),
-                };
-                let q_vec = &b_qkv[i * 3 * hidden + h * head_dim..i * 3 * hidden + (h + 1) * head_dim];
-                let mut max_s = f32::NEG_INFINITY;
-                for j in j_start..j_end {
-                    if b_mask[j] == 0 {
-                        scores[j] = f32::NEG_INFINITY;
-                        continue;
-                    }
-                    let k_base = j * 3 * hidden + hidden + h * head_dim;
-                    let k_vec = &b_qkv[k_base..k_base + head_dim];
-                    let mut dot = 0.0_f32;
-                    for d in 0..head_dim {
-                        dot += q_vec[d] * k_vec[d];
-                    }
-                    let s = dot * scale;
-                    scores[j] = s;
-                    if s > max_s {
-                        max_s = s;
-                    }
-                }
-
-                let mut sum_exp = 0.0_f32;
-                for j in j_start..j_end {
-                    if b_mask[j] == 0 {
-                        scores[j] = 0.0;
-                    } else {
-                        let e = (scores[j] - max_s).exp();
-                        scores[j] = e;
-                        sum_exp += e;
-                    }
-                }
-                let inv_sum = if sum_exp > 0.0 { 1.0 / sum_exp } else { 0.0 };
-
-                let o_head = &mut o_bh[i * head_dim..(i + 1) * head_dim];
-                for j in j_start..j_end {
-                    let w = scores[j] * inv_sum;
-                    if w == 0.0 {
-                        continue;
-                    }
-                    let v_base = j * 3 * hidden + 2 * hidden + h * head_dim;
-                    let v_vec = &b_qkv[v_base..v_base + head_dim];
-                    for d in 0..head_dim {
-                        o_head[d] += w * v_vec[d];
-                    }
-                }
-            }
+            speed_ops::attend_head(kernel, &view, o_bh, &mut scores);
         });
 
     out.par_chunks_exact_mut(hidden).enumerate().for_each(|(t, out_tok)| {
@@ -272,30 +245,8 @@ pub fn attention_bidirectional(
     });
 }
 
-#[inline]
-fn gelu_exact(x: f32) -> f32 {
-    const INV_SQRT_2: f32 = std::f32::consts::FRAC_1_SQRT_2;
-    #[cfg(unix)]
-    let erf_val = unsafe { erff(x * INV_SQRT_2) };
-    #[cfg(not(unix))]
-    let erf_val = {
-        let t = 1.0 / (1.0 + 0.3275911 * (x * INV_SQRT_2).abs());
-        let poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-        let y = 1.0 - poly * (-(x * INV_SQRT_2) * (x * INV_SQRT_2)).exp();
-        if x >= 0.0 { y } else { -y }
-    };
-    0.5 * x * (1.0 + erf_val)
-}
-
-/// Apply ModernBERT GeGLU: `act[d] = gelu(wi[d]) * wi[d + inter]` across `[rows, 2*inter]`.
+/// Apply ModernBERT GeGLU: `act[d] = gelu(wi[d]) * wi[d + inter]` across `[rows, 2*inter]`, with the
+/// one shared `erf` on every OS.
 pub fn geglu_exact_into(wi_out: &[f32], inter: usize, act: &mut [f32]) {
-    wi_out
-        .par_chunks_exact(2 * inter)
-        .zip(act.par_chunks_exact_mut(inter))
-        .for_each(|(src, dst)| {
-            let (gate, up) = src.split_at(inter);
-            for d in 0..inter {
-                dst[d] = gelu_exact(gate[d]) * up[d];
-            }
-        });
+    speed_ops::geglu_rows(active_ops_kernel(), wi_out, inter, act);
 }

@@ -5,3 +5,8 @@ members = ["core", "cli", "ui", "audio", "glide", "daemon", "voice_rs", "enforce
 [profile.dev]
 # The corpus builds a 70 MB entry; unoptimised deflate would take minutes.
 opt-level = 2
+
+# Chosen by the wave 1a same-Mac A/B (glide/tests/data/speed_wave1a_mac_report.json).
+[profile.release]
+lto = "thin"
+codegen-units = 1

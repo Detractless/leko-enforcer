@@ -6,6 +6,7 @@ pub mod prompt;
 pub mod scoring;
 pub mod tokenizer;
 pub mod types;
+pub mod website_speed;
 pub mod website_verdict;
 
 pub use lifecycle::GlideEngine;
@@ -15,13 +16,15 @@ pub use model_store::{
 };
 pub use pass_k::{route_turn, route_turn_with_state, TurnRouteOutcome};
 pub use prompt::Prompter;
-pub use scoring::{build_choice_result, build_noul_result, softmax_slice, Scorer};
+pub use scoring::{build_choice_result, build_noul_result, softmax_slice, BatchAnswer, BatchQuestion, Scorer};
 pub use tokenizer::GlideTokenizer;
 pub use types::{
     ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, ExecutionProvider, GlideConfig,
     ModelManifest, ModelVariant, NoulRequest, NoulResult,
 };
+pub use website_speed::{choose_website_mode, website_mode, WebsiteMode, DEFAULT_WEBSITE_MODE, WEBSITE_MODE_ENV};
 pub use website_verdict::{
     custom_rule_request, enforce_policy_invariants, evaluate_custom_rule_choice, evaluate_policy_pack, evaluate_website,
+    evaluate_website_with,
     PolicyPackSpec, WebsiteVerdict, DEFAULT_CUSTOM_RULE_THRESHOLD,
 };

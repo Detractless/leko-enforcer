@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::scoring::Scorer;
 use crate::types::{ChoiceRequest, DecisionError, NoulRequest};
+use crate::website_speed::tree_rounds::{node_probability, node_question};
+use crate::website_speed::{run_trees, website_mode, WebsiteMode};
 
 /// One node inside a 3-tier website verdict tree.
 #[derive(Debug, Clone)]
@@ -143,41 +145,19 @@ pub fn tuned_trees() -> (VerdictTree, VerdictTree) {
     (streaming, nsfw)
 }
 
-fn round3(v: f64) -> f64 {
+pub(crate) fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 
-fn node_threshold(node: &VerdictNode) -> f64 {
+pub(crate) fn node_threshold(node: &VerdictNode) -> f64 {
     match node {
         VerdictNode::Noul { threshold, .. } | VerdictNode::Choice { threshold, .. } => *threshold,
     }
 }
 
+/// One question on its own, through `score_noul` or `score_choice`.
 fn eval_node(scorer: &dyn Scorer, text: &str, node: &VerdictNode) -> Result<f64, DecisionError> {
-    match node {
-        VerdictNode::Noul { instructions, .. } => {
-            let res = scorer.score_noul(&NoulRequest {
-                state: text.to_string(),
-                instructions: (*instructions).to_string(),
-                true_label: None,
-                false_label: None,
-            })?;
-            Ok(res.noul)
-        }
-        VerdictNode::Choice {
-            instructions,
-            criteria,
-            target,
-            ..
-        } => {
-            let res = scorer.score_choice(&ChoiceRequest {
-                state: text.to_string(),
-                instructions: (*instructions).to_string(),
-                options: criteria.clone(),
-            })?;
-            Ok(*res.probabilities.get(target).unwrap_or(&0.0))
-        }
-    }
+    node_probability(node, &node_question(text, node).score_alone(scorer)?)
 }
 
 /// Evaluate one 3-tier tree sequentially (`n1 -> n2 -> n3`), matching `_run_tree`.
@@ -200,14 +180,20 @@ pub fn run_verdict_tree(
     Ok((blocked, vec![round3(p1), round3(p2), round3(p3)]))
 }
 
-/// Evaluate `streaming` and `nsfw` trees with `shadow_mode=false` and non-overridable `nsfw`.
-pub fn evaluate_website(
+/// Evaluate `streaming` and `nsfw` trees with `shadow_mode=false` and non-overridable `nsfw`,
+/// in the order `LEKO_GLIDE_WEBSITE` picks (see `website_speed`).
+pub fn evaluate_website(scorer: &dyn Scorer, text: &str) -> Result<WebsiteVerdict, DecisionError> {
+    evaluate_website_with(scorer, text, website_mode())
+}
+
+/// `evaluate_website` with the question order given; both orders give the same verdict.
+pub fn evaluate_website_with(
     scorer: &dyn Scorer,
     text: &str,
+    mode: WebsiteMode,
 ) -> Result<WebsiteVerdict, DecisionError> {
     let (streaming, nsfw) = tuned_trees();
-    let (block_s, scores_streaming) = run_verdict_tree(scorer, text, &streaming)?;
-    let (block_n, scores_nsfw) = run_verdict_tree(scorer, text, &nsfw)?;
+    let [(block_s, scores_streaming), (block_n, scores_nsfw)] = run_trees(scorer, text, [&streaming, &nsfw], mode)?;
     let (verdict, policy_triggered) = if block_s {
         ("BLOCK".to_string(), Some("streaming".to_string()))
     } else if block_n {

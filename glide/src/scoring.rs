@@ -6,6 +6,36 @@ use crate::types::{ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, Noul
 pub trait Scorer: Send + Sync {
     fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError>;
     fn score_noul(&self, req: &NoulRequest) -> Result<NoulResult, DecisionError>;
+
+    /// Scores independent questions, one answer per question in the same order, each with its own
+    /// softmax. The default asks them one at a time; `GlideEngine` runs them as one batch.
+    fn score_batch(&self, questions: &[BatchQuestion]) -> Result<Vec<BatchAnswer>, DecisionError> {
+        questions.iter().map(|q| q.score_alone(self)).collect()
+    }
+}
+
+/// One question of a `Scorer::score_batch` call.
+#[derive(Debug, Clone)]
+pub enum BatchQuestion {
+    Noul(NoulRequest),
+    Choice(ChoiceRequest),
+}
+
+/// The answer to one `BatchQuestion`.
+#[derive(Debug, Clone)]
+pub enum BatchAnswer {
+    Noul(NoulResult),
+    Choice(ChoiceResult),
+}
+
+impl BatchQuestion {
+    /// Asks this question on its own through `score_noul` or `score_choice`.
+    pub fn score_alone<S: Scorer + ?Sized>(&self, scorer: &S) -> Result<BatchAnswer, DecisionError> {
+        Ok(match self {
+            Self::Noul(req) => BatchAnswer::Noul(scorer.score_noul(req)?),
+            Self::Choice(req) => BatchAnswer::Choice(scorer.score_choice(req)?),
+        })
+    }
 }
 
 /// Temperature-scaled softmax over `logits[..num_options]` in `f64`, matching Python GLiDE.

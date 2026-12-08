@@ -18,7 +18,7 @@ use ort::value::TensorRef;
 use crate::model_store::{resolve_model_dir, validate_model_dir, warm_model_file};
 use crate::msi::MsiSession;
 use crate::prompt::Prompter;
-use crate::scoring::{build_choice_result, build_noul_result, Scorer};
+use crate::scoring::{build_choice_result, build_noul_result, BatchAnswer, BatchQuestion, Scorer};
 use crate::tokenizer::GlideTokenizer;
 #[cfg(feature = "ort-fallback")]
 use crate::types::ExecutionProvider;
@@ -278,5 +278,36 @@ impl Scorer for GlideEngine {
         let (prompt, _) = self.prompter.format_noul(req)?;
         let (mut logits, latency_ms) = self.run_prompts(&[&prompt])?;
         build_noul_result(&logits.remove(0), self.decision_cfg.temperature, latency_ms)
+    }
+
+    /// All questions in one `run_prompts` call (one left-padded batch), then one softmax per row.
+    fn score_batch(&self, questions: &[BatchQuestion]) -> Result<Vec<BatchAnswer>, DecisionError> {
+        if questions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut prompts = Vec::with_capacity(questions.len());
+        for q in questions {
+            prompts.push(match q {
+                BatchQuestion::Noul(req) => self.prompter.format_noul(req)?.0,
+                BatchQuestion::Choice(req) => self.prompter.format_choice(req)?,
+            });
+        }
+        let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
+        let (rows, total_ms) = self.run_prompts(&refs)?;
+        if rows.len() != questions.len() {
+            let msg = format!("model returned {} rows for {} questions", rows.len(), questions.len());
+            return Err(DecisionError::Runtime(msg));
+        }
+        let (temperature, per_ms) = (self.decision_cfg.temperature, total_ms / questions.len() as f64);
+        let answer = |(q, logits): (&BatchQuestion, &Vec<f32>)| -> Result<BatchAnswer, DecisionError> {
+            Ok(match q {
+                BatchQuestion::Noul(_) => BatchAnswer::Noul(build_noul_result(logits, temperature, per_ms)?),
+                BatchQuestion::Choice(req) => {
+                    let keys: Vec<String> = req.options.iter().map(|(k, _)| k.clone()).collect();
+                    BatchAnswer::Choice(build_choice_result(&keys, logits, temperature, per_ms)?)
+                }
+            })
+        };
+        questions.iter().zip(&rows).map(answer).collect()
     }
 }

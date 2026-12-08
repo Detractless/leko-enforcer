@@ -1,0 +1,204 @@
+{
+  "contract": "glide-speed-wave1a",
+  "machine": "Apple M4, 4 performance and 6 efficiency cores",
+  "cpu_attention_ops": {
+    "rounds": 8,
+    "runs_per_round": 3,
+    "shape": "long",
+    "portable": {
+      "ops": "portable",
+      "threads": {
+        "requested": "all",
+        "used": 10,
+        "logical_cpus": 10,
+        "physical_cores": 10
+      },
+      "shapes": {
+        "short": {
+          "median_ms": 153.452,
+          "gemm_median_ms": 119.391,
+          "attention_median_ms": 19.67,
+          "other_median_ms": 14.026
+        },
+        "long": {
+          "median_ms": 299.976,
+          "gemm_median_ms": 212.173,
+          "attention_median_ms": 58.03,
+          "other_median_ms": 26.331
+        },
+        "batch8": {
+          "median_ms": 1346.476,
+          "gemm_median_ms": 983.826,
+          "attention_median_ms": 237.904,
+          "other_median_ms": 126.439
+        },
+        "pages12": {
+          "median_ms": 5482.601,
+          "gemm_median_ms": 3559.691,
+          "attention_median_ms": 1477.927,
+          "other_median_ms": 457.124
+        }
+      },
+      "attention_median_ms": 58.03
+    },
+    "scalar": {
+      "ops": "scalar",
+      "threads": {
+        "requested": "all",
+        "used": 10,
+        "logical_cpus": 10,
+        "physical_cores": 10
+      },
+      "shapes": {
+        "short": {
+          "median_ms": 176.209,
+          "gemm_median_ms": 124.394,
+          "attention_median_ms": 40.463,
+          "other_median_ms": 12.348
+        },
+        "long": {
+          "median_ms": 380.938,
+          "gemm_median_ms": 217.171,
+          "attention_median_ms": 139.674,
+          "other_median_ms": 22.803
+        },
+        "batch8": {
+          "median_ms": 1707.282,
+          "gemm_median_ms": 1037.876,
+          "attention_median_ms": 552.571,
+          "other_median_ms": 112.611
+        },
+        "pages12": {
+          "median_ms": 7565.28,
+          "gemm_median_ms": 3654.215,
+          "attention_median_ms": 3548.597,
+          "other_median_ms": 405.808
+        }
+      },
+      "attention_median_ms": 139.674
+    },
+    "ratio": 0.4155
+  },
+  "cpu_parity": {
+    "ops": "portable",
+    "gemm": "accelerate",
+    "pages": 12,
+    "verdicts_matched": 12,
+    "limit": 0.001,
+    "max_abs_diff": 8.950425552656238e-7,
+    "pass": true
+  },
+  "website_mode": {
+    "rounds": 8,
+    "pages": 12,
+    "metal": {
+      "sequential_median_ms": 5863.223,
+      "batched_median_ms": 5777.648,
+      "ratio": 0.9854,
+      "verdicts_matched": 12,
+      "sequential_sweeps_ms": [
+        6205.99,
+        5505.91,
+        5572.99,
+        5775.13,
+        5624.06,
+        6220.72,
+        6034.47,
+        5951.32
+      ],
+      "batched_sweeps_ms": [
+        5206.94,
+        5189.42,
+        5372.13,
+        5791.68,
+        6425.9,
+        6303.81,
+        5832.24,
+        5763.61
+      ]
+    },
+    "cpu": {
+      "sequential_median_ms": 13100.526,
+      "batched_median_ms": 12263.041,
+      "ratio": 0.9361,
+      "verdicts_matched": 12,
+      "sequential_sweeps_ms": [
+        13351.67,
+        13286.75,
+        12037.5,
+        13867.32,
+        13969.19,
+        12063.55,
+        11776.12,
+        12914.3
+      ],
+      "batched_sweeps_ms": [
+        13049.42,
+        12368.41,
+        11580.58,
+        12882.05,
+        12625.39,
+        12157.67,
+        12085.14,
+        11658.03
+      ]
+    },
+    "default": "sequential"
+  },
+  "release_profile": {
+    "rounds": 8,
+    "rule": "adoptable: at least 2% faster on one point and none more than 1% slower than defaults; among the defaults and adoptable variants, the shortest build within 1% of the best mean ratio wins",
+    "variants": {
+      "defaults": {
+        "lto": "cargo default",
+        "codegen_units": 16,
+        "build_seconds": 24,
+        "cpu": {
+          "1x113_median_ms": 164.526,
+          "1x264_median_ms": 333.037
+        },
+        "metal": {
+          "1x113_median_ms": 65.471,
+          "1x264_median_ms": 170.759
+        }
+      },
+      "thin": {
+        "lto": "thin",
+        "codegen_units": 1,
+        "build_seconds": 30,
+        "cpu": {
+          "1x113_median_ms": 161.294,
+          "1x264_median_ms": 325.989
+        },
+        "metal": {
+          "1x113_median_ms": 66.082,
+          "1x264_median_ms": 167.317
+        }
+      },
+      "fat": {
+        "lto": "fat",
+        "codegen_units": 1,
+        "build_seconds": 39,
+        "cpu": {
+          "1x113_median_ms": 165.891,
+          "1x264_median_ms": 324.574
+        },
+        "metal": {
+          "1x113_median_ms": 65.031,
+          "1x264_median_ms": 171.944
+        }
+      }
+    },
+    "main_reference": {
+      "cpu": {
+        "1x113_median_ms": 181.693,
+        "1x264_median_ms": 393.726
+      },
+      "metal": {
+        "1x113_median_ms": 66.074,
+        "1x264_median_ms": 171.319
+      }
+    },
+    "chosen": "thin"
+  }
+}

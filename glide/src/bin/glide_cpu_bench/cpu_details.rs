@@ -129,6 +129,7 @@ pub fn cpu_json() -> serde_json::Value {
         "fma": fma,
         "f16c": f16c,
         "gemm": leko_glide::msi::active_gemm_kernel().name(),
+        "ops": leko_glide::msi::active_ops_kernel().name(),
     })
 }
 

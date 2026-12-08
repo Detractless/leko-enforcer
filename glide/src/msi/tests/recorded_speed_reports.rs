@@ -74,3 +74,49 @@ fn recorded_mac_wave1a_run_meets_speed_and_parity_targets() {
     assert_eq!(web["default"], measured.name(), "the recorded default does not follow the 0.97 rule");
     assert_eq!(DEFAULT_WEBSITE_MODE, measured, "the code default differs from the measured choice");
 }
+
+/// AC-010: one green GitHub run, saved next to Pass 1 run 47988037698, shows on Linux and Windows
+/// the avx2_fma ops, 12 of 12 pages within 0.001 with the SIMD and the scalar ops, pages12
+/// attention and total ratios within 0.40 and 0.85 of the same job's scalar-ops bench, and the
+/// gemm, attention and other split for every shape in both modes.
+#[test]
+fn recorded_x86_wave1a_run_meets_parity_and_ratio_targets() {
+    let r = saved_report("x86_speed_wave1a_ci_report.json");
+    assert_eq!(r["contract"], "glide-speed-wave1a");
+    assert_eq!(r["conclusion"], "success", "the saved run must be green");
+    let sha = r["head_sha"].as_str().expect("head_sha");
+    assert!(sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()), "head_sha {sha}");
+    assert_eq!(r["pass1_run_id"], 47988037698_u64, "saved next to the Pass 1 run");
+    assert!(r["run_id"].as_u64().is_some_and(|id| id > 47988037698), "a run after Pass 1");
+
+    for os in ["linux", "windows"] {
+        let sys = &r[os];
+        assert_eq!(sys["job_conclusion"], "success", "{os} job");
+        assert_eq!(sys["ops_test_line_found"], true, "{os} ran the AVX2 + FMA ops unit test");
+        for (part, ops) in [("parity_simd_ops", "avx2_fma"), ("parity_scalar_ops", "scalar")] {
+            let p = &sys[part];
+            assert_eq!(p["cpu"]["ops"], ops, "{os} {part} ops");
+            assert_eq!(p["cpu"]["os"], os, "{os} {part} system");
+            assert_pages_match(p, &format!("{os} {part}"));
+        }
+        let (simd, scalar) = (&sys["bench_simd_ops"], &sys["bench_scalar_ops"]);
+        assert_eq!(simd["cpu"]["ops"], "avx2_fma", "{os} SIMD bench ops");
+        assert_eq!(scalar["cpu"]["ops"], "scalar", "{os} scalar bench ops");
+        assert_eq!(simd["threads"], scalar["threads"], "{os} both benches at the same threads");
+        assert_eq!(simd["runs"], scalar["runs"], "{os} both benches at the same runs");
+        for b in [simd, scalar] {
+            for shape in ["short", "long", "batch8", "pages12"] {
+                for stage in ["median_ms", "gemm_median_ms", "attention_median_ms", "other_median_ms"] {
+                    assert!(num(&b["shapes"][shape][stage], stage) > 0.0, "{os} {shape} {stage}");
+                }
+            }
+        }
+        for (stage, key, max) in [("attention", "attention_median_ms", 0.40), ("total", "median_ms", 0.85)] {
+            let (new, base) = (num(&simd["shapes"]["pages12"][key], key), num(&scalar["shapes"]["pages12"][key], key));
+            assert!(new / base <= max, "{os} pages12 {stage} ratio {} is over {max}", new / base);
+            let line = sys["compare"].as_array().and_then(|c| c.iter().find(|l| l["stage"] == stage)).expect("compare line");
+            assert_eq!((line["shape"].as_str(), line["pass"].as_bool()), (Some("pages12"), Some(true)), "{os} {stage}");
+            assert_eq!(line["max_ratio"].as_f64(), Some(max), "{os} {stage} limit");
+        }
+    }
+}

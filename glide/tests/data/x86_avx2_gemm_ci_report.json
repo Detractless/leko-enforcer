@@ -1,0 +1,497 @@
+{
+  "contract": "glide-x86-avx2-gemm",
+  "run_id": 47988037698,
+  "head_sha": "f48c5c62d8669b5959ee07404e1e9255930f16e8",
+  "branch": "feat/glide-x86-avx2-gemm",
+  "conclusion": "success",
+  "baseline": {
+    "run_id": 47959201994,
+    "kernel": "scalar",
+    "linux": {
+      "short_median_ms": 5576.357,
+      "short_gemm_median_ms": 5426.002
+    },
+    "windows": {
+      "short_median_ms": 10343.47,
+      "short_gemm_median_ms": 10161.938
+    }
+  },
+  "linux": {
+    "runner": "ubuntu-latest",
+    "job_conclusion": "success",
+    "kernel_test_line_found": true,
+    "parity_all": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 7.503179228485202e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "pass": true
+    },
+    "parity_physical": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 7.503179228485202e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "pass": true
+    },
+    "parity_scalar": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 9.172337512020068e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "scalar"
+      },
+      "pass": true
+    },
+    "bench_all": {
+      "runs": 3,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "max_ms": {
+        "short": 1000
+      },
+      "pass": true,
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 574.116,
+          "p95_ms": 576.891,
+          "min_ms": 548.31,
+          "gemm_median_ms": 418.631,
+          "attention_median_ms": 120.223,
+          "other_median_ms": 34.673,
+          "forward_median_ms": 573.751
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1498.149,
+          "p95_ms": 1508.714,
+          "min_ms": 1449.079,
+          "gemm_median_ms": 939.63,
+          "attention_median_ms": 480.739,
+          "other_median_ms": 77.202,
+          "forward_median_ms": 1497.587
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 8149.884,
+          "p95_ms": 8237.695,
+          "min_ms": 7886.075,
+          "gemm_median_ms": 5333.739,
+          "attention_median_ms": 2388.742,
+          "other_median_ms": 421.393,
+          "forward_median_ms": 8148.055
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 31893.656,
+          "p95_ms": 32972.936,
+          "min_ms": 31359.961,
+          "gemm_median_ms": 17572.654,
+          "attention_median_ms": 12900.708,
+          "other_median_ms": 1411.435,
+          "forward_median_ms": 31884.866
+        }
+      }
+    },
+    "bench_physical": {
+      "runs": 3,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "max_ms": {},
+      "pass": true,
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 660.23,
+          "p95_ms": 662.663,
+          "min_ms": 644.733,
+          "gemm_median_ms": 456.166,
+          "attention_median_ms": 155.277,
+          "other_median_ms": 48.365,
+          "forward_median_ms": 659.814
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1649.577,
+          "p95_ms": 1666.024,
+          "min_ms": 1644.97,
+          "gemm_median_ms": 964.233,
+          "attention_median_ms": 575.132,
+          "other_median_ms": 109.623,
+          "forward_median_ms": 1648.994
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 8939.873,
+          "p95_ms": 9027.746,
+          "min_ms": 8921.946,
+          "gemm_median_ms": 5375.051,
+          "attention_median_ms": 2945.114,
+          "other_median_ms": 613.799,
+          "forward_median_ms": 8938.166
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 36053.833,
+          "p95_ms": 37057.84,
+          "min_ms": 35822.657,
+          "gemm_median_ms": 17961.143,
+          "attention_median_ms": 16015.045,
+          "other_median_ms": 2068.858,
+          "forward_median_ms": 36045.111
+        }
+      }
+    }
+  },
+  "windows": {
+    "runner": "windows-latest",
+    "job_conclusion": "success",
+    "kernel_test_line_found": true,
+    "parity_all": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 7.069610354903944e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "pass": true
+    },
+    "parity_physical": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 7.069610354903944e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "pass": true
+    },
+    "parity_scalar": {
+      "pages": 12,
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 9.523494504670715e-7,
+      "limit": 0.001,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "scalar"
+      },
+      "pass": true
+    },
+    "bench_all": {
+      "runs": 3,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "max_ms": {
+        "short": 1500
+      },
+      "pass": true,
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 542.671,
+          "p95_ms": 543.737,
+          "min_ms": 540.801,
+          "gemm_median_ms": 398.524,
+          "attention_median_ms": 116.985,
+          "other_median_ms": 25.675,
+          "forward_median_ms": 542.291
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1398.405,
+          "p95_ms": 1409.299,
+          "min_ms": 1395.92,
+          "gemm_median_ms": 886.177,
+          "attention_median_ms": 456.526,
+          "other_median_ms": 53.038,
+          "forward_median_ms": 1397.764
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 7609.389,
+          "p95_ms": 7613.969,
+          "min_ms": 7588.191,
+          "gemm_median_ms": 5042.842,
+          "attention_median_ms": 2262.229,
+          "other_median_ms": 284.101,
+          "forward_median_ms": 7606.736
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 30226.453,
+          "p95_ms": 30317.921,
+          "min_ms": 30212.082,
+          "gemm_median_ms": 16689.33,
+          "attention_median_ms": 12596.213,
+          "other_median_ms": 954.315,
+          "forward_median_ms": 30215.729
+        }
+      }
+    },
+    "bench_physical": {
+      "runs": 3,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c"
+      },
+      "max_ms": {},
+      "pass": true,
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 785.208,
+          "p95_ms": 828.174,
+          "min_ms": 741.297,
+          "gemm_median_ms": 584.109,
+          "attention_median_ms": 166.968,
+          "other_median_ms": 33.766,
+          "forward_median_ms": 784.892
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1893.072,
+          "p95_ms": 2172.221,
+          "min_ms": 1790.847,
+          "gemm_median_ms": 1184.369,
+          "attention_median_ms": 632.665,
+          "other_median_ms": 74.337,
+          "forward_median_ms": 1892.359
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 9383.847,
+          "p95_ms": 11994.459,
+          "min_ms": 9122.18,
+          "gemm_median_ms": 5864.192,
+          "attention_median_ms": 3161.604,
+          "other_median_ms": 360.584,
+          "forward_median_ms": 9381.528
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 39793.1,
+          "p95_ms": 41193.562,
+          "min_ms": 37389.448,
+          "gemm_median_ms": 20839.373,
+          "attention_median_ms": 17645.754,
+          "other_median_ms": 1279.69,
+          "forward_median_ms": 39782.53
+        }
+      }
+    }
+  }
+}

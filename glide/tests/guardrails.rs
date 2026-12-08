@@ -195,3 +195,74 @@ fn x86_workflow_gates_avx2_parity_and_speed() {
     assert_eq!(text.matches("--max-ms").count(), 2, "the speed limit is set in the all-vCPU bench only");
     assert!(!workflow_step(&text, "Bench, physical cores").contains("SPEED_LIMIT"));
 }
+
+/// Contract glide-x86-avx2-gemm AC-008: the saved summaries of one green GitHub run show, on
+/// Linux and Windows, the AVX2 kernel, 12 of 12 verdicts within 0.001 of the Mac, a 1x113 median
+/// under the wall-time limit, a GEMM stage at least 8x faster than the scalar baseline, and the
+/// GEMM, attention and other split for every shape.
+#[test]
+fn recorded_x86_run_meets_the_parity_and_speed_targets() {
+    let text = fs::read_to_string(repo_root().join("glide/tests/data/x86_avx2_gemm_ci_report.json")).expect("saved run report");
+    let report: serde_json::Value = serde_json::from_str(&text).expect("report is JSON");
+    let num = |v: &serde_json::Value, what: &str| {
+        let x = v.as_f64().unwrap_or_else(|| panic!("{what} is not a number: {v}"));
+        assert!(x.is_finite(), "{what} is not finite");
+        x
+    };
+
+    assert_eq!(report["contract"], "glide-x86-avx2-gemm");
+    assert_eq!(report["conclusion"], "success", "the saved run must be green");
+    let sha = report["head_sha"].as_str().expect("head_sha");
+    assert!(sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()), "head_sha {sha}");
+    assert!(report["run_id"].as_u64().is_some_and(|id| id != 47959201994), "a new run, not the baseline");
+    assert_eq!(report["baseline"]["run_id"], 47959201994_u64);
+    assert_eq!(report["baseline"]["kernel"], "scalar");
+
+    for (os, wall_limit, baseline_gemm) in [("linux", 1000.0, 5426.002), ("windows", 1500.0, 10161.938)] {
+        let sys = &report[os];
+        assert_eq!(report["baseline"][os]["short_gemm_median_ms"].as_f64(), Some(baseline_gemm), "{os} baseline");
+        assert_eq!(sys["job_conclusion"], "success", "{os} job");
+        assert_eq!(sys["kernel_test_line_found"], true, "{os} ran the AVX2 kernel unit test");
+
+        for (part, kernel) in [("parity_all", "avx2_fma_f16c"), ("parity_physical", "avx2_fma_f16c"), ("parity_scalar", "scalar")] {
+            let p = &sys[part];
+            assert_eq!(p["cpu"]["gemm"], kernel, "{os} {part} kernel");
+            assert_eq!(p["cpu"]["arch"], "x86_64", "{os} {part} arch");
+            assert_eq!(p["cpu"]["os"], os, "{os} {part} system");
+            assert_eq!(p["pages"], 12, "{os} {part} pages");
+            assert_eq!(p["verdicts_matched"], 12, "{os} {part} verdicts");
+            assert_eq!(p["limit"].as_f64(), Some(0.001), "{os} {part} limit");
+            let diff = num(&p["max_abs_diff"], "max_abs_diff");
+            assert!((0.0..=0.001).contains(&diff), "{os} {part} differs from the Mac by {diff}");
+            assert_eq!(p["pass"], true, "{os} {part} pass");
+        }
+
+        let bench = &sys["bench_all"];
+        assert_eq!(bench["cpu"]["gemm"], "avx2_fma_f16c", "{os} bench kernel");
+        assert_eq!(bench["threads"]["used"], 4, "{os} speed gate runs at 4 vCPUs");
+        assert_eq!(bench["max_ms"]["short"].as_f64(), Some(wall_limit), "{os} wall-time limit");
+        assert_eq!(bench["pass"], true, "{os} bench pass");
+        let short = &bench["shapes"]["short"];
+        let wall = num(&short["median_ms"], "short median_ms");
+        assert!(wall > 0.0 && wall < wall_limit, "{os} 1x113 median {wall} ms is not under {wall_limit} ms");
+        let gemm = num(&short["gemm_median_ms"], "short gemm_median_ms");
+        assert!(gemm > 0.0 && baseline_gemm / gemm >= 8.0, "{os} GEMM stage {gemm} ms is not 8x under {baseline_gemm} ms");
+
+        // The physical-core bench is reported (no limit), and every shape has the new stage split.
+        let physical = &sys["bench_physical"];
+        assert_eq!(physical["threads"]["used"], physical["threads"]["physical_cores"], "{os} physical bench threads");
+        assert_eq!(physical["pass"], true, "{os} physical bench pass");
+        for b in [bench, physical] {
+            for shape in ["short", "long", "batch8", "pages12"] {
+                for stage in ["median_ms", "gemm_median_ms", "attention_median_ms", "other_median_ms"] {
+                    assert!(num(&b["shapes"][shape][stage], stage) > 0.0, "{os} {shape} {stage}");
+                }
+            }
+        }
+    }
+
+    // Numbers only: no private path, address, weight or token in the saved report.
+    for private in ["/Users/", "/home/", "C:\\", "@", "hf_", "ghp_", ".glidem", ".safetensors"] {
+        assert!(!text.contains(private), "saved report holds {private}");
+    }
+}

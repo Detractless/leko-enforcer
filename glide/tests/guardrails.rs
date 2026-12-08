@@ -139,3 +139,59 @@ fn x86_workflow_is_manual_only_with_runs_and_windows_inputs() {
         assert!(!weights && name != "tokenizer.json", "model file tracked in git: {file}");
     }
 }
+
+/// The text of one workflow step, from its `- name:` line to the next step.
+fn workflow_step<'a>(text: &'a str, name: &str) -> &'a str {
+    let start = text.find(&format!("      - name: {name}\n")).unwrap_or_else(|| panic!("workflow has no step {name}"));
+    let rest = &text[start + 1..];
+    &text[start..start + 1 + rest.find("\n      - ").unwrap_or(rest.len())]
+}
+
+/// Contract glide-x86-avx2-gemm AC-007: on both systems the x86 workflow fails unless the AVX2
+/// kernel really ran, both kernels match the Mac scores within 0.001, and 1x113 is fast enough.
+#[test]
+fn x86_workflow_gates_avx2_parity_and_speed() {
+    let text = fs::read_to_string(repo_root().join(".github/workflows/x86-parity-and-bench.yml")).expect("workflow file");
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("workflow is missing: {needle}"));
+
+    // Still started by hand only, on Linux and Windows, with bash so a failed command fails its step.
+    at("on:\n  workflow_dispatch:\n");
+    for trigger in ["\n  push:", "pull_request", "schedule:", "workflow_run", "repository_dispatch", "\n  release:"] {
+        assert!(!text.contains(trigger), "workflow must not start on {trigger}");
+    }
+    at("'[\"ubuntu-latest\", \"windows-latest\"]'");
+    at("    defaults:\n      run:\n        shell: bash\n");
+    assert!(!text.contains("continue-on-error"), "every gate must be able to fail the job");
+
+    // The kernel check reads the unit-test log, right after the tests and before the model.
+    let check = workflow_step(&text, "Check that the AVX2 kernel test ran");
+    assert!(at("| tee \"$REPORT_DIR/glide-tests.log\"") < at("Check that the AVX2 kernel test ran"));
+    assert!(at("Check that the AVX2 kernel test ran") < at("uses: actions/cache/restore@v4"));
+    assert!(check.contains("if ! grep -q \"X86_GEMM_KERNEL_TESTED=avx2_fma_f16c\" \"$REPORT_DIR/glide-tests.log\"; then"));
+    assert!(check.contains("exit 1"));
+
+    // Parity at 0.001 with the fast kernel (at both thread counts) and once with the scalar loop.
+    let gates = [
+        ("Parity, all vCPUs", "parity --threads \"${{ steps.cpu.outputs.all }}\" --limit 0.001 ", r#"grep -q "\"gemm\":\"avx2_fma_f16c\"" "$REPORT_DIR/parity-all.json""#),
+        ("Parity, physical cores", "parity --threads \"${{ steps.cpu.outputs.physical }}\" --limit 0.001 ", ""),
+        ("Parity, scalar loop", "parity --threads \"${{ steps.cpu.outputs.all }}\" --limit 0.001 ", r#"grep -q "\"gemm\":\"scalar\"" "$REPORT_DIR/parity-scalar.json""#),
+    ];
+    for (name, command, kernel) in gates {
+        let step = workflow_step(&text, name);
+        assert!(step.contains("if: ${{ !cancelled() }}") && step.contains(command), "{name}: {step}");
+        assert!(step.contains(kernel), "{name} checks which kernel scored the pages: {step}");
+    }
+    assert!(workflow_step(&text, "Parity, scalar loop").contains("env:\n          LEKO_GLIDE_GEMM: scalar\n"));
+    assert_eq!(text.matches("LEKO_GLIDE_GEMM").count(), 1, "only the scalar step may force the old loop");
+    assert!(workflow_step(&text, "Parity, scalar loop").contains("| tee \"$REPORT_DIR/parity-scalar.json\""));
+
+    // The all-vCPU bench fails on a slow 1x113 median: 1,000 ms on Linux, 1,500 ms on Windows.
+    let bench = workflow_step(&text, "Bench, all vCPUs");
+    assert!(bench.contains("if: ${{ !cancelled() }}"));
+    assert!(bench.contains(
+        "if [ \"$RUNNER_OS\" = \"Windows\" ]; then SPEED_LIMIT=\"--max-ms short=1500\"; else SPEED_LIMIT=\"--max-ms short=1000\"; fi\n"
+    ));
+    assert!(bench.contains("bench --runs \"$RUNS\" --threads \"${{ steps.cpu.outputs.all }}\" $SPEED_LIMIT --model-dir"));
+    assert_eq!(text.matches("--max-ms").count(), 2, "the speed limit is set in the all-vCPU bench only");
+    assert!(!workflow_step(&text, "Bench, physical cores").contains("SPEED_LIMIT"));
+}

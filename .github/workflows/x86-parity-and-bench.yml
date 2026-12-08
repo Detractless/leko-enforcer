@@ -1,7 +1,8 @@
 name: x86 parity and bench
 
-# Started by hand only. Scores the 12 regression pages on the plain CPU path against the saved
-# Mac M4 scores, then times the scalar baseline. It measures; no speed limit fails the run.
+# Started by hand only. Fails unless the unit tests really ran the AVX2 + FMA + F16C GEMM kernel,
+# the 12 regression pages match the saved Mac M4 scores within 0.001 with that kernel and with the
+# scalar loop, and the all-vCPU 1x113 median is under 1,000 ms on Linux or 1,500 ms on Windows.
 on:
   workflow_dispatch:
     inputs:
@@ -163,6 +164,15 @@ jobs:
       - name: Unit tests, leko-glide
         run: cargo test --release --locked -p leko-glide -- --nocapture 2>&1 | tee "$REPORT_DIR/glide-tests.log"
 
+      # The AVX2 test prints this line only when the fast kernel really ran on this CPU.
+      - name: Check that the AVX2 kernel test ran
+        if: ${{ !cancelled() }}
+        run: |
+          if ! grep -q "X86_GEMM_KERNEL_TESTED=avx2_fma_f16c" "$REPORT_DIR/glide-tests.log"; then
+            echo "::error::the AVX2 + FMA + F16C GEMM kernel was not tested on this runner"
+            exit 1
+          fi
+
       - name: Unit tests, leko-daemon
         if: ${{ !cancelled() }}
         run: cargo test --release --locked -p leko-daemon -- --nocapture 2>&1 | tee "$REPORT_DIR/daemon-tests.log"
@@ -185,14 +195,18 @@ jobs:
       - name: Parity, all vCPUs
         if: ${{ !cancelled() }}
         timeout-minutes: 40
-        run: cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-all.json"
+        run: |
+          cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-all.json"
+          grep -q "\"gemm\":\"avx2_fma_f16c\"" "$REPORT_DIR/parity-all.json"
 
       - name: Bench, all vCPUs
         if: ${{ !cancelled() }}
         timeout-minutes: 100
         env:
           RUNS: ${{ inputs.runs }}
-        run: cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- bench --runs "$RUNS" --threads "${{ steps.cpu.outputs.all }}" --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/bench-all.json"
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then SPEED_LIMIT="--max-ms short=1500"; else SPEED_LIMIT="--max-ms short=1000"; fi
+          cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- bench --runs "$RUNS" --threads "${{ steps.cpu.outputs.all }}" $SPEED_LIMIT --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/bench-all.json"
 
       - name: Bench, physical cores
         if: ${{ !cancelled() }}
@@ -204,7 +218,17 @@ jobs:
       - name: Parity, physical cores
         if: ${{ !cancelled() }}
         timeout-minutes: 40
-        run: cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.physical }}" --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-physical.json"
+        run: cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.physical }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-physical.json"
+
+      # The old loop stays in the code, so it is still scored on x86.
+      - name: Parity, scalar loop
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        env:
+          LEKO_GLIDE_GEMM: scalar
+        run: |
+          cargo run --release --locked -p leko-glide --bin glide-cpu-bench -- parity --threads "${{ steps.cpu.outputs.all }}" --limit 0.001 --model-dir "$MODEL_DIR" | tee "$REPORT_DIR/parity-scalar.json"
+          grep -q "\"gemm\":\"scalar\"" "$REPORT_DIR/parity-scalar.json"
 
       - name: Upload the JSON reports
         if: always()

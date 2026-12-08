@@ -127,8 +127,14 @@ pub fn write_reference(model_dir: Option<&Path>, pages_path: &Path, reference_pa
 }
 
 /// Print one JSON line per page and one summary line. `Ok(true)` only when every verdict matches
-/// the reference and every absolute difference is at most `PARITY_LIMIT`.
-pub fn run(model_dir: Option<&Path>, pages_path: &Path, reference_path: &Path, threads: &Threads) -> Result<bool, String> {
+/// the reference and every absolute difference is at most `limit` (`PARITY_LIMIT` by default).
+pub fn run(
+    model_dir: Option<&Path>,
+    pages_path: &Path,
+    reference_path: &Path,
+    threads: &Threads,
+    limit: f64,
+) -> Result<bool, String> {
     let pages = load_pages(pages_path)?;
     let raw = std::fs::read_to_string(reference_path)
         .map_err(|e| format!("could not read reference file {}: {e}", reference_path.display()))?;
@@ -167,7 +173,7 @@ pub fn run(model_dir: Option<&Path>, pages_path: &Path, reference_path: &Path, t
         let score = page_score(&engine, page)?;
         let diff = (score - entry.score).abs();
         let verdict_ok = score.is_finite() && verdict_for(score) == entry.verdict;
-        let diff_ok = diff.is_finite() && diff <= PARITY_LIMIT;
+        let diff_ok = diff.is_finite() && diff <= limit;
         matched += verdict_ok as usize;
         within += diff_ok as usize;
         max_diff = if diff.is_finite() { max_diff.max(diff) } else { f64::INFINITY };
@@ -197,7 +203,7 @@ pub fn run(model_dir: Option<&Path>, pages_path: &Path, reference_path: &Path, t
             "verdicts_matched": matched,
             "within_limit": within,
             "max_abs_diff": if max_diff.is_finite() { serde_json::json!(max_diff) } else { serde_json::json!("not a number") },
-            "limit": PARITY_LIMIT,
+            "limit": limit,
             "reference": reference.source,
             "threads": threads.to_json(),
             "cpu": cpu_json(),

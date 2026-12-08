@@ -1,5 +1,5 @@
 //! `glide-cpu-bench bench`: warm `--ep cpu` speed on four fixed shapes, with the stage split.
-//! It only measures. No speed limit fails the run.
+//! With `--max-ms SHAPE=MS` it exits 1, after the normal lines, when that shape's median is over MS.
 
 use std::io::Write;
 use std::path::Path;
@@ -26,6 +26,8 @@ If I try to open one of the blocked sites, show me a short reminder about the ex
 the page, and do not let me turn the block off from the menu bar unless I wait ten minutes. \
 On Saturday and Sunday the block can stop at nine in the evening so I can relax a bit, and \
 please also mute notifications from the chat apps during the same hours if that is possible.";
+/// The four shapes, in run order; `--max-ms` accepts only these.
+pub const SHAPE_NAMES: [&str; 4] = ["short", "long", "batch8", "pages12"];
 /// Times kept per shape and pass: wall, GEMM, attention, norms and other, forward total.
 const PARTS: [&str; 5] = ["ms", "gemm_ms", "attention_ms", "other_ms", "forward_ms"];
 
@@ -109,7 +111,14 @@ fn emit(line: &Value) -> Result<(), String> {
 
 /// 1 warm-up pass, then `runs` timed passes. One JSON line per pass is printed and flushed as
 /// soon as the pass ends, so a run that is cut short still shows what it measured.
-pub fn run(model_dir: Option<&Path>, pages_path: &Path, runs: usize, threads: &Threads) -> Result<(), String> {
+/// `Ok(false)` when a shape median is over its `max_ms` limit.
+pub fn run(
+    model_dir: Option<&Path>,
+    pages_path: &Path,
+    runs: usize,
+    threads: &Threads,
+    max_ms: &[(String, f64)],
+) -> Result<bool, String> {
     let shapes = shapes(model_dir, pages_path)?;
     let engine = open_cpu_engine(model_dir)?;
     let load_ms = engine.ensure_loaded().map_err(|e| e.to_string())?;
@@ -148,6 +157,14 @@ pub fn run(model_dir: Option<&Path>, pages_path: &Path, runs: usize, threads: &T
         }
         summary.insert(shape.name.to_string(), Value::Object(entry));
     }
+    let over: Vec<(&str, f64, f64)> = max_ms
+        .iter()
+        .filter_map(|(name, limit)| {
+            let median = summary.get(name)?.get("median_ms")?.as_f64()?;
+            (median > *limit).then_some((name.as_str(), median, *limit))
+        })
+        .collect();
+    let limits: Map<String, Value> = max_ms.iter().map(|(name, ms)| (name.clone(), json!(ms))).collect();
     emit(&json!({
         "command": "bench",
         "ep": "cpu",
@@ -157,5 +174,11 @@ pub fn run(model_dir: Option<&Path>, pages_path: &Path, runs: usize, threads: &T
         "threads": threads.to_json(),
         "cpu": cpu_json(),
         "shapes": summary,
-    }))
+        "max_ms": limits,
+        "pass": over.is_empty(),
+    }))?;
+    for (name, median, limit) in &over {
+        eprintln!("glide-cpu-bench: {name} median {median:.3} ms is over the --max-ms limit of {limit} ms");
+    }
+    Ok(over.is_empty())
 }

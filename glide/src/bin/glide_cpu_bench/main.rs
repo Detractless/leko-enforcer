@@ -1,6 +1,6 @@
 //! `glide-cpu-bench`: three small commands for the x86 baseline, all on the CPU path only.
-//! Results go to stdout as JSON lines, errors go to stderr. Exit 0 on success, 1 when a run
-//! or a parity check fails, 2 on bad arguments.
+//! Results go to stdout as JSON lines, errors go to stderr. Exit 0 on success, 1 when a run,
+//! a parity check or a `--limit` / `--max-ms` limit fails, 2 on bad arguments.
 
 mod bench;
 mod cpu_details;
@@ -13,8 +13,8 @@ use std::process::ExitCode;
 use cpu_details::{apply_threads, ThreadChoice};
 
 const USAGE: &str = "usage: glide-cpu-bench manifest --model-dir DIR
-       glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference]
-       glide-cpu-bench bench [--model-dir DIR] [--runs N] [--threads physical|all|N] [--pages FILE]";
+       glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference] [--limit X]
+       glide-cpu-bench bench [--model-dir DIR] [--runs N] [--threads physical|all|N] [--pages FILE] [--max-ms SHAPE=MS]...";
 const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
 struct Options {
@@ -24,10 +24,15 @@ struct Options {
     pages: PathBuf,
     reference: PathBuf,
     write_reference: bool,
+    /// Largest allowed score difference for `parity`.
+    limit: f64,
+    /// Median limits for `bench`, one per shape.
+    max_ms: Vec<(String, f64)>,
 }
 
 /// Read the flags that `command` accepts. Any other flag, a missing value, `--runs 0`, a
-/// negative number or a bad `--threads` word is an error.
+/// negative number, a bad `--threads` word, a bad `--limit` or a bad or repeated `--max-ms`
+/// shape is an error.
 fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
     let mut opts = Options {
         model_dir: None,
@@ -36,11 +41,13 @@ fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
         pages: PathBuf::from(DATA_DIR).join("facts_blob_regression_pages.json"),
         reference: PathBuf::from(DATA_DIR).join("facts_blob_m4_cpu_reference.json"),
         write_reference: false,
+        limit: parity::PARITY_LIMIT,
+        max_ms: Vec::new(),
     };
     let allowed: &[&str] = match command {
         "manifest" => &["--model-dir"],
-        "parity" => &["--model-dir", "--threads", "--pages", "--reference", "--write-reference"],
-        "bench" => &["--model-dir", "--runs", "--threads", "--pages"],
+        "parity" => &["--model-dir", "--threads", "--pages", "--reference", "--write-reference", "--limit"],
+        "bench" => &["--model-dir", "--runs", "--threads", "--pages", "--max-ms"],
         other => return Err(format!("unknown command: {other}")),
     };
     let mut it = args.iter();
@@ -57,6 +64,20 @@ fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
             "--model-dir" => opts.model_dir = Some(PathBuf::from(value)),
             "--pages" => opts.pages = PathBuf::from(value),
             "--reference" => opts.reference = PathBuf::from(value),
+            "--limit" => {
+                opts.limit = value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+                    .ok_or_else(|| format!("--limit needs a number of 0 or more, got {value}"))?;
+            }
+            "--max-ms" => {
+                let (shape, ms) = parse_max_ms(value)?;
+                if opts.max_ms.iter().any(|(s, _)| *s == shape) {
+                    return Err(format!("--max-ms given twice for {shape}"));
+                }
+                opts.max_ms.push((shape, ms));
+            }
             "--runs" => {
                 opts.runs = value
                     .parse::<usize>()
@@ -76,6 +97,17 @@ fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
     Ok(opts)
 }
 
+/// `SHAPE=MS` with a known shape and a time above 0.
+fn parse_max_ms(value: &str) -> Result<(String, f64), String> {
+    let bad = || format!("--max-ms needs SHAPE=MS with SHAPE one of {} and MS above 0, got {value}", bench::SHAPE_NAMES.join(", "));
+    let (shape, ms) = value.split_once('=').ok_or_else(bad)?;
+    let ms = ms.parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0).ok_or_else(bad)?;
+    if !bench::SHAPE_NAMES.contains(&shape) {
+        return Err(bad());
+    }
+    Ok((shape.to_string(), ms))
+}
+
 fn run_command(command: &str, opts: &Options) -> Result<bool, String> {
     if command == "manifest" {
         let dir = opts.model_dir.as_deref().expect("checked while reading the flags");
@@ -88,11 +120,11 @@ fn run_command(command: &str, opts: &Options) -> Result<bool, String> {
     let threads = apply_threads(opts.threads)?;
     let model_dir = opts.model_dir.as_deref();
     match command {
-        "bench" => bench::run(model_dir, &opts.pages, opts.runs, &threads).map(|_| true),
+        "bench" => bench::run(model_dir, &opts.pages, opts.runs, &threads, &opts.max_ms),
         _ if opts.write_reference => {
             parity::write_reference(model_dir, &opts.pages, &opts.reference, &threads).map(|_| true)
         }
-        _ => parity::run(model_dir, &opts.pages, &opts.reference, &threads),
+        _ => parity::run(model_dir, &opts.pages, &opts.reference, &threads, opts.limit),
     }
 }
 
@@ -112,7 +144,7 @@ fn main() -> ExitCode {
     match run_command(command, &opts) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => {
-            eprintln!("glide-cpu-bench: parity failed, see the lines above");
+            eprintln!("glide-cpu-bench: {command} failed, see the lines above");
             ExitCode::from(1)
         }
         Err(message) => {

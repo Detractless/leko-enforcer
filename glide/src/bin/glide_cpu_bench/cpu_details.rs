@@ -128,7 +128,7 @@ pub fn cpu_json() -> serde_json::Value {
         "avx512_vnni": avx512_vnni,
         "fma": fma,
         "f16c": f16c,
-        "gemm": if cfg!(target_os = "macos") { "accelerate" } else { "scalar" },
+        "gemm": leko_glide::msi::active_gemm_kernel().name(),
     })
 }
 

@@ -1,6 +1,7 @@
 //! M1 parity tests: each faster CPU kernel against a frozen copy of the code it replaced.
 
 mod attention_parity;
+mod blocked_gemm_parity;
 mod gemm_parity;
 
 /// Deterministic pseudo-random values in `[-scale, scale)` (xorshift64*), so runs are repeatable.

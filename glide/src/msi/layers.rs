@@ -82,6 +82,11 @@ pub fn gemm_nt_f16(
         c[..m * n].fill(0.0);
         return;
     }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(kernel) = super::gemm_blocked::active_microkernel() {
+        super::gemm_blocked::gemm_blocked(kernel, m, n, k, a, b_f16, scratch_b, c);
+        return;
+    }
     let rows = (GEMM_TILE_ELEMS / k).clamp(1, n);
     let tiles = n.div_ceil(rows);
     let workers = rayon::current_num_threads().clamp(1, tiles);

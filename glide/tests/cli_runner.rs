@@ -232,3 +232,84 @@ fn cpu_bench_parity_passes_on_the_m4_reference_and_fails_on_a_changed_score() {
     let lines = json_lines(&out);
     assert_eq!((&lines[12]["verdicts_matched"], &lines[12]["within_limit"], &lines[12]["pass"]), (&11.into(), &12.into(), &false.into()));
 }
+
+/// Contract glide-x86-avx2-gemm AC-006.
+#[test]
+fn cpu_bench_limit_flags_fail_the_run_when_a_score_or_a_time_is_over() {
+    // A bad, unknown or misplaced limit is a usage error (exit 2), never silently ignored.
+    let bad: [&[&str]; 15] = [
+        &["parity", "--limit"],
+        &["parity", "--limit", "abc"],
+        &["parity", "--limit", "-1"],
+        &["parity", "--limit", "NaN"],
+        &["parity", "--limit", "inf"],
+        &["bench", "--max-ms"],
+        &["bench", "--max-ms", "short"],
+        &["bench", "--max-ms", "short="],
+        &["bench", "--max-ms", "tiny=100"],
+        &["bench", "--max-ms", "short=abc"],
+        &["bench", "--max-ms", "short=0"],
+        &["bench", "--max-ms", "short=-5"],
+        &["bench", "--limit", "0.1"],
+        &["parity", "--max-ms", "short=100"],
+        &["bench", "--max-ms", "short=100", "--max-ms", "short=200"],
+    ];
+    for args in bad {
+        let out = cpu_bench(args);
+        assert_eq!(out.status.code(), Some(2), "args {args:?}");
+        assert!(out.stdout.is_empty(), "args {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: glide-cpu-bench"), "args {args:?}");
+    }
+    // Good limits are accepted; a missing model folder is then a run failure (exit 1).
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let missing = tmp.path().join("does-not-exist");
+    let missing = missing.to_str().unwrap();
+    let good: [&[&str]; 2] = [
+        &["parity", "--limit", "0.001", "--model-dir", missing],
+        &["bench", "--runs", "1", "--max-ms", "short=1000", "--max-ms", "pages12=5000", "--model-dir", missing],
+    ];
+    for args in good {
+        let out = cpu_bench(args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "args {args:?}");
+        assert!(stderr.contains("missing model") && !stderr.contains("usage:"), "args {args:?}: {stderr}");
+    }
+
+    let Some(model_dir) = real_model_dir() else { return };
+    // A tight limit on the reference made on this machine passes and is reported.
+    let out = cpu_bench(&["parity", "--limit", "0.001", "--model-dir", &model_dir]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let summary = json_lines(&out).pop().expect("summary line");
+    assert_eq!((&summary["limit"], &summary["pass"]), (&0.001.into(), &true.into()));
+    let gemm = summary["cpu"]["gemm"].as_str().unwrap_or_default().to_string();
+    if cfg!(target_os = "macos") {
+        assert_eq!(gemm, "accelerate");
+    } else {
+        assert!(gemm == "avx2_fma_f16c" || gemm == "scalar", "cpu.gemm {gemm}");
+    }
+
+    // A score moved by 0.05 fails at the default 0.02 (see AC-006 of the baseline) but passes at 0.1.
+    let reference_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/facts_blob_m4_cpu_reference.json");
+    let mut moved: serde_json::Value = serde_json::from_str(&fs::read_to_string(reference_path).unwrap()).unwrap();
+    let score = moved["pages"][11]["score"].as_f64().unwrap();
+    moved["pages"][11]["score"] = (score + 0.05).into();
+    let moved_path = tmp.path().join("moved.json");
+    fs::write(&moved_path, serde_json::to_string(&moved).unwrap()).unwrap();
+    let out = cpu_bench(&["parity", "--limit", "0.1", "--reference", moved_path.to_str().unwrap(), "--model-dir", &model_dir]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let summary = json_lines(&out).pop().expect("summary line");
+    assert_eq!((&summary["within_limit"], &summary["limit"], &summary["pass"]), (&12.into(), &0.1.into(), &true.into()));
+
+    // One shape over its time limit: all normal lines are printed first, then exit 1.
+    let out = cpu_bench(&["bench", "--runs", "1", "--max-ms", "short=100000", "--max-ms", "long=0.001", "--model-dir", &model_dir]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+    let lines = json_lines(&out);
+    assert_eq!(lines.len(), 3, "warm-up line, one pass line, summary");
+    let summary = &lines[2];
+    assert_eq!(summary["command"], "bench");
+    assert_eq!(summary["max_ms"], serde_json::json!({ "short": 100000.0, "long": 0.001 }));
+    assert_eq!(summary["pass"], false);
+    assert!(stderr.contains("long median") && stderr.contains("over the --max-ms limit of 0.001 ms"), "{stderr}");
+    assert!(!stderr.contains("short median"), "short is under its limit: {stderr}");
+}

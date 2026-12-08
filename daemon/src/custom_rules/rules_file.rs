@@ -1,0 +1,134 @@
+//! The live rules file, read only. Each evaluate stats it and reparses it through core's store
+//! loader when its mtime or size changed, so an edit counts on the very next page with no
+//! restart. A missing file means no rules. A file that fails to load keeps the last good rules
+//! and logs one line per bad version. The pass state file next to it is read the same way.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
+use leko_core::clock::Moment;
+use leko_core::domain::decision::decide_tracked;
+use leko_core::domain::UsageState;
+use leko_core::models::Target;
+use leko_core::services::{domain_state, load_pass_state, pass_state_path, PassStateFile};
+use leko_core::store::{load as load_store, NativeStore};
+
+use super::RuleToScore;
+
+/// A file's mtime and size. `None` in its place means the file is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    std::fs::metadata(path).ok().map(|meta| Stamp { modified: meta.modified().ok(), len: meta.len() })
+}
+
+/// The last good copy of one file and the stamp it was last tried at.
+struct Tracked<T> {
+    tried: Option<Option<Stamp>>,
+    good: T,
+    empty: fn() -> T,
+}
+
+impl<T> Tracked<T> {
+    fn new(empty: fn() -> T) -> Self {
+        Self { tried: None, good: empty(), empty }
+    }
+
+    /// Reload when the stamp moved. Returns the load error text when the new version is bad.
+    fn refresh<E: std::fmt::Display>(&mut self, path: &Path, load: impl Fn(&Path) -> Result<T, E>) -> Option<String> {
+        let now = stamp_of(path);
+        if self.tried == Some(now) {
+            return None;
+        }
+        self.tried = Some(now);
+        if now.is_none() {
+            self.good = (self.empty)();
+            return None;
+        }
+        match load(path) {
+            Ok(value) => {
+                self.good = value;
+                None
+            }
+            Err(error) => Some(error.to_string()),
+        }
+    }
+}
+
+struct FileState {
+    store: Tracked<NativeStore>,
+    passes: Tracked<PassStateFile>,
+    warnings: u64,
+}
+
+/// Reads the live rules file for the daemon. Never writes it.
+pub struct RulesFile {
+    path: Option<PathBuf>,
+    zone: chrono_tz::Tz,
+    state: Mutex<FileState>,
+}
+
+/// `LEKO_ZONE` when it names a time zone, else UTC (the app enforcer judges schedules in UTC).
+pub fn zone_from_env() -> chrono_tz::Tz {
+    std::env::var("LEKO_ZONE").ok().and_then(|name| name.trim().parse().ok()).unwrap_or(chrono_tz::UTC)
+}
+
+impl RulesFile {
+    /// `path: None` means no rules file at all.
+    pub fn new(path: Option<PathBuf>, zone: chrono_tz::Tz) -> Self {
+        let state = FileState { store: Tracked::new(NativeStore::empty), passes: Tracked::new(PassStateFile::default), warnings: 0 };
+        Self { path, zone, state: Mutex::new(state) }
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// How many bad file versions were logged so far.
+    pub fn warnings(&self) -> u64 {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).warnings
+    }
+
+    /// How many rules of any kind the last good rules file held.
+    pub fn loaded_rule_count(&self) -> usize {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).store.good.rules.len()
+    }
+
+    /// The custom website rules that are on right now: enabled, inside their schedule and with
+    /// no pass active, judged by core's `decide_tracked`. File order is kept.
+    pub fn active_rules(&self, now: DateTime<Utc>) -> Vec<RuleToScore> {
+        let Some(path) = self.path.as_deref() else { return Vec::new() };
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(error) = state.store.refresh(path, load_store) {
+            state.warnings += 1;
+            eprintln!("leko-daemon: rules file {} did not load, keeping the last good rules: {error}", path.display());
+        }
+        let pass_path = pass_state_path(path);
+        if let Some(error) = state.passes.refresh(&pass_path, load_pass_state) {
+            state.warnings += 1;
+            eprintln!("leko-daemon: pass state {} did not load, keeping the last good passes: {error}", pass_path.display());
+        }
+        let moment = Moment { utc: now, zone: self.zone };
+        let usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
+        let mut active = Vec::new();
+        for rule in &state.store.good.rules {
+            let Target::CustomWebsiteRule { text, yes_description, no_description } = &rule.target else { continue };
+            let pass = domain_state(&state.passes.good, &rule.id);
+            if decide_tracked(rule, &moment, &usage, false, &pass).enforced {
+                active.push(RuleToScore {
+                    text: text.clone(),
+                    yes_description: yes_description.clone(),
+                    no_description: no_description.clone(),
+                    threshold: None,
+                });
+            }
+        }
+        active
+    }
+}

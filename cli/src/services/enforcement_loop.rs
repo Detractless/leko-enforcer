@@ -281,6 +281,8 @@ pub fn enforce_with<E: OsExecutor>(
                 Target::SpecificWebsites { .. }
                 | Target::TopicDetectedWebsites { .. }
                 | Target::AllowOnlyWebsites { .. } => website_locked = true,
+                // Scored page by page in the daemon; the app enforcer takes no action for it.
+                Target::CustomWebsiteRule { .. } => {}
                 Target::WholeDevice { action } => {
                     if options.dry_run {
                         let _ = writeln!(err, "Dry run: would perform {:?}.", action);

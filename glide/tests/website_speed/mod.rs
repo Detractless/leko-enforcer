@@ -2,6 +2,8 @@
 //! that records every forward round and the node probability of every question it answered,
 //! either from a script (no weights) or by passing the questions on to a real engine.
 
+mod custom_rules;
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 

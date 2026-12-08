@@ -22,6 +22,9 @@ pub use types::{
     ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, ExecutionProvider, GlideConfig,
     ModelManifest, ModelVariant, NoulRequest, NoulResult,
 };
+pub use website_speed::custom_rules::{
+    custom_rules_request, evaluate_custom_rules, score_custom_rules, CustomRuleSpec, CustomRulesVerdict,
+};
 pub use website_speed::{choose_website_mode, website_mode, WebsiteMode, DEFAULT_WEBSITE_MODE, WEBSITE_MODE_ENV};
 pub use website_verdict::{
     custom_rule_request, enforce_policy_invariants, evaluate_custom_rule_choice, evaluate_policy_pack, evaluate_website,

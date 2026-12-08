@@ -43,9 +43,9 @@ async fn main() -> ExitCode {
     let runtime_dir = std::env::var_os("WAE_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("data/runtime"));
-    let extract_mjs = std::env::var_os("WAE_EXTRACT_MJS")
+    let rules_path = std::env::var_os("LEKO_RULES_PATH")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("src/page-regions/extract-single-page.mjs"));
+        .unwrap_or_else(|| leko_core::store::rules_path_in(&leko_core::store::default_pill_config_dir()));
 
     let workers = WorkerPool::new(WorkerConfig::default());
     let state = Arc::new(AppState {
@@ -53,7 +53,7 @@ async fn main() -> ExitCode {
         settings_path: default_settings_path(),
         handoff_path: default_handoff_path(),
         handoff: HandoffDebouncer::default(),
-        service: DaemonService::new(workers, runtime_dir, extract_mjs),
+        service: DaemonService::new(workers, runtime_dir, Some(rules_path)),
     });
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

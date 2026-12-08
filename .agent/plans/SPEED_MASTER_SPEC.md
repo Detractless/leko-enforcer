@@ -115,7 +115,7 @@ Every speed contract MUST read this file before drafting and update `[ ]` -> `[x
 
 ### WAVE 2 — Live App Wiring, Zero-Node, & Low-End Overhead Removal (`live-app-rules-zeronode-wave2`)
 
-- [ ] **W2.1 Kill Per-Page `node` Subprocess (`extract_page_facts`):**
+- [x] **W2.1 Kill Per-Page `node` Subprocess (`extract_page_facts`):**
   - **Where:** `src/blocker-extension/` (content script + `background.js`), `daemon/src/evaluate.rs`, `daemon/tests/worker_lifecycle.rs`.
   - **Why:** Spawning `node` on every uncached page burns `~150-180 ms` on M4 and `400-900 ms` + `~60 MB` RAM on budget dual-core Windows laptops (with Windows Defender scanning each new `node.exe` process).
   - **What:**
@@ -123,16 +123,19 @@ Every speed contract MUST read this file before drafting and update `[ ]` -> `[x
     2. Build a pure-Rust zero-Node HTML/text facts extractor fallback inside `leko-daemon` for direct HTTP callers/tests that send raw `html`/`text` without pre-extracted facts.
     3. Delete the `node` subprocess call in `evaluate.rs` and tighten the child-process guardrail test so **zero `node`, zero `python`, and zero `llama-server` processes** ever spawn during `/api/evaluate`!
   - **Gate (Section 3 rule 4):** The replacement for `node` (`extract_page_facts`) must produce a byte-identical `Facts Blob` (same fields, order, wording, whitespace, and cap) to the current `node` extractor on every regression page, with **zero heuristic boilerplate trimming or dedupe**.
+  - **Done (`live-app-rules-zeronode-wave2`, Apple M4, release):** Decision 3 kept `src/blocker-extension/` untouched. The pure-Rust extractor `daemon/src/page_facts.rs` matches node's JSON stdout line byte for byte on all `43` golden cases (`daemon/tests/data/page_facts_golden.json`, pinned to the `extract-single-page.mjs` sha256). 150k page: Rust `0.602 ms` median (min `0.558 ms`) vs `node` spawn + extract `22.13 ms`. AC-004 runs the real daemon with marker `node`/`python`/`llama` binaries first on `PATH`: `0` spawns.
+  - **Measured live `/api/evaluate` (wave1a vs wave2 binaries, 42 html golden pages x 3 rounds, `force_evaluate`):** first request `635.99` -> `427.87 ms`; median `150.5` -> `131.28 ms`; p90 `161.72` -> `137.96 ms`; the 150k page stays glide-bound (`741.18` vs `741.65 ms`).
 
-- [ ] **W2.3 Wire Live User `rules.json` Custom Rules Into `/api/evaluate` via `BatchChoice`:**
+- [x] **W2.3 Wire Live User `rules.json` Custom Rules Into `/api/evaluate` via `BatchChoice`:**
   - **Where:** `daemon/src/policy.rs`, `daemon/src/evaluate.rs`, `daemon/src/server.rs`, `glide/src/website_verdict.rs`, `src/blocker-extension/background.js`.
   - **Why:** Blind Spot #1 from `leko_facts_blob_glide_upgrade_plan.md`: `background.js` currently sends no `custom_rules`, so custom rules never run during live browsing!
   - **What:**
     1. Have `leko-daemon` auto-load active free-text user rules from `rules.json` (hot-reloading via `mtime` + file-size stat check in `< 0.01 ms`, merging/honoring explicit caller-supplied `custom_rules` cleanly).
     2. When `website_mode` returns `ALLOW` and $R \ge 1$ custom rules are active, score all $R$ separate `g1` custom-rule questions in **one single `BatchChoice` forward pass** (`DEFAULT_CUSTOM_RULE_THRESHOLD = 0.70`) rather than $R$ sequential process/model calls!
     3. Support optional per-rule stored `yes_description` / `no_description` fields in `rules.json` (defaulting to `g1` when absent) so rich streaming rules can recover `link4`'s `43/45` (`0` missed `BLOCK`s) with zero runtime LLM.
+  - **Done (`live-app-rules-zeronode-wave2`):** New `CustomWebsiteRule` target in `rules.json`. `daemon/src/custom_rules/` hot-loads active file rules (mtime + size stat), merges them after caller `custom_rules`, and scores all R rules in one `BatchChoice` call (none after a `BLOCK`, via `glide/src/website_speed/custom_rules/`). Optional `yes_description` / `no_description` replace only the option text. Batched vs sequential worst prob diff: CPU `1.405e-6`, Metal `0`. Missing, corrupt and old rules files are safe and never written.
 
-- [ ] **W2.4 Pure-Rust Rule-Hash + Content-Deviation Cache (`< 0.05 ms`):**
+- [x] **W2.4 Pure-Rust Rule-Hash + Content-Deviation Cache (`< 0.05 ms`):**
   - **Where:** New module `daemon/src/verdict_cache.rs` wired into `daemon/src/evaluate.rs`.
   - **Requirement:** Repeat visits to a domain MUST skip GLiDE **unless** (a) active rules changed, OR (b) page content deviated significantly from what was cached before.
   - **Exact Design:**
@@ -146,6 +149,8 @@ Every speed contract MUST read this file before drafting and update `[ ]` -> `[x
        - **CACHE MISS (re-run GLiDE & insert/LRU-evict slot)** if the user navigates to a new video/article/product/SPA view ($J(\text{title}) < 0.75$) or the body topic shifts ($J(\text{body}) < 0.78$).
     5. **In-flight dedupe key:** Key in-flight coalescing by `(domain, exact_hash, rules_hash)` so concurrent tabs to *different* subpages on `reddit.com` or `nintendo.com` never receive each other's verdict.
     6. **Unit tests:** Test minor timestamp/counter churn (HIT), new subpage/video/store product on same domain (MISS), rule added/toggled (MISS), SPA body swap with generic title (MISS), and LRU eviction bounds.
+  - **Done (`live-app-rules-zeronode-wave2`, Apple M4, release):** Lives in `daemon/src/live_cache/` (not `verdict_cache.rs`) and replaces the 1-hour domain-only cache. Full `512 x 8` cache: lookup `3.21 µs` median, key build `4.83 µs`, heap `5.51 MB`. Empty or numeric-only token sets give Jaccard `0.0`, so stub pages hit only by `exact_hash`. `rules_hash` covers built-in policy state, caller rules + threshold, and each file rule's text, yes/no text and threshold.
+  - **Measured live:** a repeat 150k page cache hit costs `0.97 ms` (was `0.45 ms`; it now extracts and hashes before the lookup), and a new page on the same domain is no longer served the old page's verdict.
 
 ---
 

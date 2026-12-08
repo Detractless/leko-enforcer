@@ -70,7 +70,7 @@ pub fn target_matches(target: &Target, activity: Option<&ForegroundActivity>) ->
             .map(|s| !site_matches(s, allowed_sites))
             .unwrap_or(false),
         Target::TopicDetectedWebsites { .. } => act.site.is_some(),
-        Target::WholeDevice { .. } => false,
+        Target::WholeDevice { .. } | Target::CustomWebsiteRule { .. } => false,
     }
 }
 

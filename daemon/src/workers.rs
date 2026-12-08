@@ -116,6 +116,9 @@ pub struct GlideScore {
     pub verdict: Option<String>,
     #[serde(default)]
     pub policy_triggered: Option<String>,
+    /// `custom_rules` mode: index of the first rule that blocked.
+    #[serde(default)]
+    pub blocked_index: Option<usize>,
 }
 
 struct ChildHandle {

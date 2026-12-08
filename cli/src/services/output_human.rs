@@ -14,6 +14,7 @@ pub fn target_name(target: &Target) -> &'static str {
         Target::TopicDetectedWebsites { .. } => "Topic Detected Websites",
         Target::AllowOnlyWebsites { .. } => "Allow Only Websites",
         Target::WholeDevice { .. } => "Whole Device",
+        Target::CustomWebsiteRule { .. } => "Custom Website Rule",
     }
 }
 

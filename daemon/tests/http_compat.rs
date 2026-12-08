@@ -23,7 +23,7 @@ async fn http_and_sse_endpoints_match_extension_contract() {
         service: DaemonService::new(
             WorkerPool::new(cfg),
             tmp.path().join("runtime"),
-            tmp.path().join("missing.mjs"),
+            None,
         ),
     });
 

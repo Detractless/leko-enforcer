@@ -4,6 +4,7 @@
 //! batched when both trees continue (1 to 3 rounds). Prompts, options, cuts and precedence are the
 //! same in both. `LEKO_GLIDE_WEBSITE=sequential|batched` picks one; otherwise the measured default.
 
+pub mod custom_rules;
 pub(crate) mod tree_rounds;
 
 use crate::scoring::Scorer;

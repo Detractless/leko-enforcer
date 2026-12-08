@@ -121,7 +121,7 @@ async fn facts_blob_reaches_glide_with_prefix_cap_and_short_page_title_fallback(
         glide_warm_file: None,
         idle_timeout: Duration::from_secs(10),
     });
-    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), tmp.path().join("missing.mjs"));
+    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), None);
 
     let normal = "Documentation ".repeat(20);
     let long = "h\u{e9}llo w\u{f6}rld ".repeat(400);
@@ -167,7 +167,7 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
     fs::write(
         &mock_glide,
         format!(
-            "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *\x27\"mode\":\"custom_rule\"\x27*)\n      printf \x27%s\\n\x27 \"$line\" >> \x27{}\x27\n      case \"$line\" in\n        *\x27Lazada\x27*)\n          echo \x27{{\"verdict\":\"BLOCK\",\"score\":0.85,\"threshold\":0.7}}\x27 ;;\n        *)\n          echo \x27{{\"verdict\":\"ALLOW\",\"score\":0.15,\"threshold\":0.7}}\x27 ;;\n      esac\n      ;;\n    *)\n      echo \x27{{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}}\x27 ;;\n  esac\ndone\n",
+            "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *\x27\"mode\":\"custom_rules\"\x27*)\n      printf \x27%s\\n\x27 \"$line\" >> \x27{}\x27\n      case \"$line\" in\n        *\x27Lazada\x27*)\n          echo \x27{{\"verdict\":\"BLOCK\",\"blocked_index\":0,\"scores\":[0.85],\"thresholds\":[0.7]}}\x27 ;;\n        *)\n          echo \x27{{\"verdict\":\"ALLOW\",\"blocked_index\":null,\"scores\":[0.15],\"thresholds\":[0.7]}}\x27 ;;\n      esac\n      ;;\n    *)\n      echo \x27{{\"verdict\":\"ALLOW\",\"policy_triggered\":null,\"shadow_mode\":false,\"nsfw_overridable\":false}}\x27 ;;\n  esac\ndone\n",
             seen.display()
         ),
     )
@@ -181,11 +181,7 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
         glide_warm_file: None,
         idle_timeout: Duration::from_secs(10),
     });
-    let svc = DaemonService::new(
-        pool,
-        tmp.path().to_path_buf(),
-        tmp.path().join("missing.mjs"),
-    );
+    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), None);
 
     let blocked = svc
         .evaluate_page(EvaluateRequest {
@@ -240,11 +236,15 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(sent.len(), 3, "blank rules are skipped, one call per real rule");
-    for req in &sent[..2] {
-        assert!(req.get("threshold").is_none(), "no caller cut means the glide default applies: {req}");
+    assert_eq!(sent.len(), 3, "one batch call per page; the third page has other rules, so no cache hit");
+    for req in &sent {
+        let rules = req["rules"].as_array().expect("custom_rules batch");
+        assert_eq!(rules.len(), 1, "blank rules are skipped: {req}");
+        assert_eq!(rules[0]["rule"], "Block online shopping pages.");
     }
-    assert_eq!(sent[2]["threshold"], serde_json::json!(0.25));
-    assert_eq!(sent[0]["rule"], "Block online shopping pages.");
+    for req in &sent[..2] {
+        assert!(req["rules"][0].get("threshold").is_none(), "no caller cut means the glide default applies: {req}");
+    }
+    assert_eq!(sent[2]["rules"][0]["threshold"], serde_json::json!(0.25));
     assert_eq!(sent[0]["text"], "[Lazada Online Shopping | lazada.com.ph] This webpage is Lazada Online Shopping");
 }

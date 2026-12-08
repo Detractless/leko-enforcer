@@ -1,17 +1,21 @@
-use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::custom_rules::rules_file::{zone_from_env, RulesFile};
+use crate::custom_rules::{merge_rules, rules_hash, score_rules, RuleToScore, RulesOutcome};
+use crate::live_cache::in_flight::{wait_for, Flight, InFlight, Waited, WAIT_LIMIT};
+use crate::live_cache::{CachedVerdict, PageKey, VerdictCache};
+use crate::page_facts::page_facts_line;
 use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
-const DOMAIN_CACHE_TTL_SECS: u64 = 3600;
 /// Longest text sent to GLiDE for one page, counted in characters, prefix included.
 pub const GLIDE_INPUT_MAX_CHARS: usize = 1800;
 
@@ -24,6 +28,16 @@ pub fn glide_input_for(title: &str, domain: &str, facts: &str, word_count: usize
         format!("This webpage is {title}")
     };
     format!("[{title} | {domain}] {body}").chars().take(GLIDE_INPUT_MAX_CHARS).collect()
+}
+
+/// The page text glide's input is built from: the page facts line made in Rust when html came,
+/// else the caller's text.
+pub fn page_facts_for(url: &str, html: &str, text: &str) -> String {
+    if html.is_empty() {
+        text.to_string()
+    } else {
+        page_facts_line(url, html)
+    }
 }
 
 /// Map a real `WebsiteVerdict` response to the daemon verdict and triggered category.
@@ -84,20 +98,35 @@ pub struct EvaluationRecord {
 pub struct DaemonService {
     pub workers: Arc<WorkerPool>,
     pub runtime_dir: PathBuf,
-    pub extract_mjs: PathBuf,
-    domain_cache: Mutex<HashMap<String, (Instant, EvaluationRecord)>>,
-    in_flight: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    pub rules_file: RulesFile,
+    cache: Mutex<VerdictCache>,
+    in_flight: InFlight<EvaluationRecord>,
+}
+
+fn elapsed_ms(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1000.0
 }
 
 impl DaemonService {
-    pub fn new(workers: Arc<WorkerPool>, runtime_dir: PathBuf, extract_mjs: PathBuf) -> Self {
+    /// `rules_path: None` means no live rules file; only caller rules apply.
+    pub fn new(workers: Arc<WorkerPool>, runtime_dir: PathBuf, rules_path: Option<PathBuf>) -> Self {
         Self {
             workers,
             runtime_dir,
-            extract_mjs,
-            domain_cache: Mutex::new(HashMap::new()),
-            in_flight: Mutex::new(HashMap::new()),
+            rules_file: RulesFile::new(rules_path, zone_from_env()),
+            cache: Mutex::new(VerdictCache::new()),
+            in_flight: InFlight::new(),
         }
+    }
+
+    /// Pages being judged right now (in-flight dedupe keys).
+    pub fn in_flight_len(&self) -> usize {
+        self.in_flight.len()
+    }
+
+    /// Verdicts held in the cache.
+    pub fn cached_pages(&self) -> usize {
+        self.cache.lock().unwrap_or_else(|p| p.into_inner()).slot_count()
     }
 
     pub fn eval_log_path(&self, is_test: bool) -> PathBuf {
@@ -137,32 +166,6 @@ impl DaemonService {
         }
     }
 
-    fn extract_page_facts(&self, url: &str, html: &str, fallback_text: &str) -> String {
-        if !html.is_empty() && self.extract_mjs.is_file() {
-            if let Ok(mut child) = Command::new("node")
-                .arg(&self.extract_mjs)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let payload = json!({ "url": url, "html": html }).to_string();
-                    let _ = stdin.write_all(payload.as_bytes());
-                }
-                if let Ok(out) = child.wait_with_output() {
-                    if out.status.success() {
-                        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                        if !s.is_empty() {
-                            return s;
-                        }
-                    }
-                }
-            }
-        }
-        fallback_text.to_string()
-    }
-
     fn maybe_ocr(&self, image_b64: Option<&str>, word_count: usize) -> String {
         let Some(b64) = image_b64 else {
             return String::new();
@@ -170,6 +173,7 @@ impl DaemonService {
         if word_count >= 30 || b64.trim().is_empty() {
             return String::new();
         }
+        self.workers.prespawn_glide();
         let bin = resolve_tesseract_bin();
         let Ok(mut child) = Command::new(bin)
             .args(["stdin", "stdout", "--oem", "1", "-l", "eng"])
@@ -189,94 +193,101 @@ impl DaemonService {
         String::new()
     }
 
-    /// Evaluate a page through domain cache, in-flight deduplication, and one-step facts blob GLiDE.
+    /// The website verdict, then the merged custom rules in one batch when it allows. The bool is
+    /// true when the verdict may be cached: the website call worked and the rules did not fail.
+    fn judge(&self, glide_input: &str, rules: &[RuleToScore]) -> (String, Option<String>, bool) {
+        let website = self.workers.score_glide(&json!({ "mode": "website", "text": glide_input }));
+        let website_ok = website.is_ok();
+        let (verdict, policy_triggered) =
+            website.map(|score| verdict_from_glide(&score)).unwrap_or_else(|_| ("ALLOW".to_string(), None));
+        if verdict != "ALLOW" {
+            return (verdict, policy_triggered, website_ok);
+        }
+        match score_rules(&self.workers, glide_input, rules) {
+            RulesOutcome::Allow => ("ALLOW".to_string(), None, website_ok),
+            RulesOutcome::Block(category) => ("BLOCK".to_string(), Some(category), website_ok),
+            RulesOutcome::Failed => ("ALLOW".to_string(), None, false),
+        }
+    }
+
+    /// Judge the page, store a cacheable verdict and log it. Returns the record and whether it was cacheable.
+    fn run_page(&self, req: &EvaluateRequest, key: &PageKey, glide_input: &str, rules: &[RuleToScore], started: Instant) -> (EvaluationRecord, bool) {
+        let (verdict, policy_triggered, cacheable) = self.judge(glide_input, rules);
+        if cacheable {
+            let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
+            cache.insert(key, &verdict, policy_triggered.clone());
+        }
+        let record = EvaluationRecord {
+            url: req.url.clone(),
+            domain: key.domain.clone(),
+            verdict,
+            policy_triggered,
+            shadow_mode: false,
+            nsfw_overridable: false,
+            latency_ms: elapsed_ms(started),
+            cached: false,
+        };
+        self.append_record(&record, req.is_test);
+        (record, cacheable)
+    }
+
+    /// A verdict reused from the cache or from an identical page judged at the same time.
+    fn reused(url: &str, domain: &str, verdict: &str, policy_triggered: Option<String>, started: Instant) -> EvaluationRecord {
+        EvaluationRecord {
+            url: url.to_string(),
+            domain: domain.to_string(),
+            verdict: verdict.to_string(),
+            policy_triggered,
+            shadow_mode: false,
+            nsfw_overridable: false,
+            latency_ms: elapsed_ms(started),
+            cached: true,
+        }
+    }
+
+    /// Evaluate a page: page facts in Rust, then the content-aware cache, then in-flight dedupe,
+    /// then the glide website verdict and every active custom rule in one batch.
+    /// `force_evaluate` skips the cache lookup and the dedupe but still stores its verdict.
     pub async fn evaluate_page(&self, req: EvaluateRequest) -> EvaluationRecord {
         let started = Instant::now();
         let domain = url::Url::parse(&req.url)
             .ok()
             .and_then(|u| u.host_str().map(str::to_string))
             .unwrap_or_else(|| "example.com".to_string());
-
-        if !req.force_evaluate && req.custom_rules.is_empty() {
-            let guard = self.domain_cache.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some((ts, cached)) = guard.get(&domain) {
-                if ts.elapsed() < Duration::from_secs(DOMAIN_CACHE_TTL_SECS) {
-                    let mut out = cached.clone();
-                    out.cached = true;
-                    return out;
-                }
-            }
-        }
-
-        let notify = {
-            let mut inflight = self.in_flight.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(existing) = inflight.get(&req.url) {
-                Some(Arc::clone(existing))
-            } else {
-                inflight.insert(req.url.clone(), Arc::new(tokio::sync::Notify::new()));
-                None
-            }
-        };
-        if let Some(n) = notify {
-            let _ = tokio::time::timeout(Duration::from_secs(30), n.notified()).await;
-            let guard = self.domain_cache.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some((_, cached)) = guard.get(&domain) {
-                let mut out = cached.clone();
-                out.cached = true;
-                return out;
-            }
-        }
-
-        self.workers.prespawn_glide();
-        let facts = self.extract_page_facts(&req.url, &req.html, &req.text);
+        let facts = page_facts_for(&req.url, &req.html, &req.text);
         let word_count = facts.split_whitespace().count();
         let ocr = self.maybe_ocr(req.image_b64.as_deref(), word_count);
-        let combined = if ocr.is_empty() {
-            facts
-        } else {
-            format!("{facts}\n{ocr}")
-        };
+        let combined = if ocr.is_empty() { facts } else { format!("{facts}\n{ocr}") };
         let glide_input = glide_input_for(&req.title, &domain, &combined, word_count);
-        let verdict_res = self.workers.score_glide(&json!({
-            "mode": "website",
-            "text": glide_input,
-        }));
-        let (mut verdict, mut policy_triggered) = verdict_res
-            .map(|score| verdict_from_glide(&score))
-            .unwrap_or_else(|_| ("ALLOW".to_string(), None));
-        if verdict == "ALLOW" && !req.custom_rules.is_empty() {
-            (verdict, policy_triggered) = crate::policy::evaluate_custom_rules(
-                &self.workers,
-                &glide_input,
-                &req.custom_rules,
-                req.custom_rule_threshold,
-            );
-        }
+        let file_rules = self.rules_file.active_rules(Utc::now());
+        let rules = merge_rules(&req.custom_rules, req.custom_rule_threshold, &file_rules);
+        let rules_key = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules);
+        let key = PageKey::new(&domain, &req.title, &glide_input, rules_key);
 
-        let record = EvaluationRecord {
-            url: req.url.clone(),
-            domain: domain.clone(),
-            verdict,
-            policy_triggered,
-            shadow_mode: false,
-            nsfw_overridable: false,
-            latency_ms: started.elapsed().as_secs_f64() * 1000.0,
-            cached: false,
-        };
-        if req.custom_rules.is_empty() {
-            self.domain_cache.lock().unwrap_or_else(|p| p.into_inner()).insert(domain, (Instant::now(), record.clone()));
+        while !req.force_evaluate {
+            let hit = self.cache.lock().unwrap_or_else(|p| p.into_inner()).lookup(&key);
+            if let Some((CachedVerdict { block, policy_triggered }, _)) = hit {
+                let verdict = if block { "BLOCK" } else { "ALLOW" };
+                return Self::reused(&req.url, &domain, verdict, policy_triggered, started);
+            }
+            match self.in_flight.join(key.flight_key()) {
+                Flight::Lead(lead) => {
+                    let (record, cacheable) = self.run_page(&req, &key, &glide_input, &rules, started);
+                    if cacheable {
+                        lead.finish(record.clone());
+                    }
+                    return record;
+                }
+                Flight::Wait(rx) => match wait_for(rx, WAIT_LIMIT).await {
+                    Waited::Done(shared) => {
+                        return Self::reused(&req.url, &domain, &shared.verdict, shared.policy_triggered, started);
+                    }
+                    Waited::Released => continue,
+                    Waited::TimedOut => break,
+                },
+            }
         }
-        if let Some(n) = self
-            .in_flight
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&req.url)
-        {
-            n.notify_waiters();
-        }
-        self.append_record(&record, req.is_test);
-        let _ = SystemTime::now().duration_since(UNIX_EPOCH);
-        record
+        self.run_page(&req, &key, &glide_input, &rules, started).0
     }
 
     pub fn evaluate_chunks(&self, chunks: &[Value], total_extracted: usize) -> Value {

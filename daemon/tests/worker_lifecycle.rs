@@ -1,3 +1,7 @@
+#![cfg(unix)]
+//! The mock workers are `#!/bin/sh` scripts made runnable with unix file modes, so this file
+//! is compiled only on unix (Mac and Linux). Windows skips it.
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;

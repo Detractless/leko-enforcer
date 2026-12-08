@@ -1,4 +1,6 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use crate::msi::layers::{
     attention_bidirectional, geglu_exact_into, gemm_nt_f16, layer_norm_no_bias_inplace,
@@ -41,6 +43,35 @@ pub fn length_groups(spans: &[usize]) -> Vec<Vec<usize>> {
         }
     }
     groups
+}
+
+/// Set to 1 to time the CPU forward pass by stage. Read once per forward; off costs one check.
+pub const CPU_STAGES_ENV: &str = "LEKO_GLIDE_CPU_STAGES";
+const GEMM: usize = 0;
+const ATTENTION: usize = 1;
+const OTHER: usize = 2;
+const WHOLE: usize = 3;
+static STAGE_NS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+/// Milliseconds spent in the CPU forward passes since the last call, as
+/// `[gemm, attention, norms and other, whole pass]`, then reset to zero. The whole pass is
+/// timed on its own clock around the forward call. All zero when the timers are off.
+pub fn take_cpu_stage_ms() -> [f64; 4] {
+    std::array::from_fn(|i| STAGE_NS[i].swap(0, Ordering::Relaxed) as f64 / 1e6)
+}
+
+/// Lap clock: each `lap` books the time since the last lap to one stage. It only reads the
+/// clock, so the math and the thread layout are the same with it on or off.
+struct StageClock(Option<Instant>);
+
+impl StageClock {
+    fn lap(&mut self, stage: usize) {
+        if let Some(last) = self.0.as_mut() {
+            let now = Instant::now();
+            STAGE_NS[stage].fetch_add((now - *last).as_nanos() as u64, Ordering::Relaxed);
+            *last = now;
+        }
+    }
 }
 
 /// Loaded MSI session (16 KiB-aligned `mmap` weights + optional Apple Silicon Metal runner).
@@ -86,18 +117,38 @@ impl MsiSession {
         if batch == 0 || seq_len < 2 || ids.len() != batch * seq_len || mask.len() != batch * seq_len {
             return Err(DecisionError::InvalidInput("invalid batch tensor dimensions".to_string()));
         }
+        #[cfg(target_os = "macos")]
+        let on_cpu = self.metal.is_none();
+        #[cfg(not(target_os = "macos"))]
+        let on_cpu = true;
+        let timed = on_cpu && std::env::var_os(CPU_STAGES_ENV).is_some_and(|v| v == "1");
+        let mut whole = StageClock(timed.then(Instant::now));
+        let out = self.forward_groups(ids, mask, batch, seq_len, timed);
+        whole.lap(WHOLE);
+        out
+    }
+
+    /// The length groups of one validated batch, run one after another.
+    fn forward_groups(
+        &self,
+        ids: &[i64],
+        mask: &[i64],
+        batch: usize,
+        seq_len: usize,
+        timed: bool,
+    ) -> Result<Vec<Vec<f32>>, DecisionError> {
         let spans = row_spans(mask, batch, seq_len);
         let mut out = vec![Vec::new(); batch];
         for g in length_groups(&spans) {
             let len = spans[*g.last().expect("a group is never empty")];
             if g.len() == batch && len == seq_len {
-                return self.forward_group(ids, mask, batch, seq_len);
+                return self.forward_group(ids, mask, batch, seq_len, timed);
             }
             // Keep the last `len` positions of each row: only left padding is dropped.
             let crop = |src: &[i64]| -> Vec<i64> {
                 g.iter().flat_map(|&i| &src[(i + 1) * seq_len - len..(i + 1) * seq_len]).copied().collect()
             };
-            let rows = self.forward_group(&crop(ids), &crop(mask), g.len(), len)?;
+            let rows = self.forward_group(&crop(ids), &crop(mask), g.len(), len, timed)?;
             for (&i, row) in g.iter().zip(rows) {
                 out[i] = row;
             }
@@ -112,7 +163,9 @@ impl MsiSession {
         mask: &[i64],
         batch: usize,
         seq_len: usize,
+        timed: bool,
     ) -> Result<Vec<Vec<f32>>, DecisionError> {
+        let mut clock = StageClock(timed.then(Instant::now));
         let total_tokens = batch * seq_len;
         let mut pos_ids = vec![0i64; total_tokens];
         for b in 0..batch {
@@ -174,14 +227,18 @@ impl MsiSession {
             };
 
             let (_, wqkv) = w.tensor(l_i32, TensorKind::Wqkv)?;
+            clock.lap(OTHER);
             gemm_nt_f16(total_tokens, 3 * h, h, attn_in, wqkv, &mut scratch_b, &mut qkv);
+            clock.lap(GEMM);
             rope_qkv_inplace(&mut qkv, batch, seq_len, num_heads, head_dim, &pos_ids, theta);
 
             let win = if layer % global_every == 0 { None } else { Some(window_half) };
             attention_bidirectional(&qkv, mask, batch, seq_len, num_heads, head_dim, win, &mut attn_ctx);
+            clock.lap(ATTENTION);
 
             let (_, wo) = w.tensor(l_i32, TensorKind::Wo)?;
             gemm_nt_f16(total_tokens, h, h, &attn_ctx, wo, &mut scratch_b, &mut proj_out);
+            clock.lap(GEMM);
             for i in 0..total_tokens * h {
                 hidden[i] += proj_out[i];
             }
@@ -190,10 +247,14 @@ impl MsiSession {
             let (_, mn) = w.tensor(l_i32, TensorKind::MlpNorm)?;
             layer_norm_no_bias_inplace(&mut norm_buf, mn, h, eps);
             let (_, wi) = w.tensor(l_i32, TensorKind::Wi)?;
+            clock.lap(OTHER);
             gemm_nt_f16(total_tokens, 2 * inter, h, &norm_buf, wi, &mut scratch_b, &mut wi_out);
+            clock.lap(GEMM);
             geglu_exact_into(&wi_out, inter, &mut act);
             let (_, mlp_wo) = w.tensor(l_i32, TensorKind::MlpWo)?;
+            clock.lap(OTHER);
             gemm_nt_f16(total_tokens, h, inter, &act, mlp_wo, &mut scratch_b, &mut proj_out);
+            clock.lap(GEMM);
             for i in 0..total_tokens * h {
                 hidden[i] += proj_out[i];
             }
@@ -210,7 +271,9 @@ impl MsiSession {
         let (ro_meta, ro_w) = w.tensor(-1, TensorKind::Readout)?;
         let num_opts = ro_meta.rows;
         let mut logits_flat = vec![0.0_f32; batch * num_opts];
+        clock.lap(OTHER);
         gemm_nt_f16(batch, num_opts, h, &pooled, ro_w, &mut scratch_b, &mut logits_flat);
+        clock.lap(GEMM);
 
         Ok(logits_flat.chunks_exact(num_opts).map(|c| c.to_vec()).collect())
     }

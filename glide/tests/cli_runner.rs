@@ -73,3 +73,162 @@ fn cli_runner_handles_valid_empty_and_invalid_inputs() {
         assert_eq!(parsed["predicted"], "change_state");
     }
 }
+
+fn cpu_bench(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_glide-cpu-bench")).args(args).output().expect("run glide-cpu-bench")
+}
+
+fn json_lines(out: &std::process::Output) -> Vec<serde_json::Value> {
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("every stdout line is JSON"))
+        .collect()
+}
+
+/// A real model folder, or `None` on a machine that has none (the test then checks only the
+/// argument and error paths).
+fn real_model_dir() -> Option<String> {
+    let dir = leko_glide::resolve_model_dir(None).expect("resolve dir");
+    dir.join("manifest.json").is_file().then(|| dir.to_str().unwrap().to_string())
+}
+
+/// Contract x86-parity-bench-baseline AC-004.
+#[test]
+fn cpu_bench_prints_one_line_per_pass_then_a_summary_for_all_four_shapes() {
+    // Bad arguments: usage on stderr, nothing on stdout, exit code 2.
+    let bad: [&[&str]; 9] = [
+        &[],
+        &["nope"],
+        &["bench", "--runs", "0"],
+        &["bench", "--runs", "-1"],
+        &["bench", "--runs", "two"],
+        &["bench", "--runs"],
+        &["bench", "--threads", "0"],
+        &["bench", "--threads", "most"],
+        &["bench", "--write-reference"],
+    ];
+    for args in bad {
+        let out = cpu_bench(args);
+        assert_eq!(out.status.code(), Some(2), "args {args:?}");
+        assert!(out.stdout.is_empty(), "args {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: glide-cpu-bench"), "args {args:?}");
+    }
+    // A missing model folder is a run failure (exit 1), not a crash, and nothing is created.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let missing = tmp.path().join("does-not-exist");
+    let out = cpu_bench(&["bench", "--runs", "1", "--threads", "physical", "--model-dir", missing.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("missing model"));
+    assert!(!missing.exists());
+
+    let Some(model_dir) = real_model_dir() else { return };
+    // One warm-up and one timed pass, with more threads asked for than the machine has.
+    let out = cpu_bench(&["bench", "--runs", "1", "--threads", "100000", "--model-dir", &model_dir]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    assert!(stderr.contains("more than the"), "an oversized --threads is reported: {stderr}");
+    let lines = json_lines(&out);
+    assert_eq!(lines.len(), 3, "warm-up line, one pass line, summary");
+    for (n, line) in lines[..2].iter().enumerate() {
+        assert_eq!(line["pass"], n);
+        assert_eq!(line["warmup"], n == 0);
+        for shape in ["short", "long", "batch8", "pages12"] {
+            let s = &line["shapes"][shape];
+            let ms = |key: &str| s[key].as_f64().unwrap_or_else(|| panic!("{shape}.{key} is a number"));
+            assert!(ms("ms") > 0.0 && ms("gemm_ms") > 0.0 && ms("attention_ms") > 0.0 && ms("other_ms") > 0.0);
+            let parts = ms("gemm_ms") + ms("attention_ms") + ms("other_ms");
+            assert!(parts <= ms("forward_ms") * 1.001 + 0.01 && ms("forward_ms") <= ms("ms") + 0.01, "{shape}: {s}");
+        }
+    }
+    let summary = &lines[2];
+    assert_eq!(summary["command"], "bench");
+    assert_eq!(summary["runs"], 1);
+    assert_eq!(summary["threads"]["requested"], "100000");
+    assert_eq!(summary["threads"]["used"], summary["threads"]["logical_cpus"]);
+    for key in ["name", "arch", "os", "avx2", "avx_vnni", "avx512", "fma", "f16c", "gemm"] {
+        assert!(!summary["cpu"][key].is_null(), "cpu.{key} is reported");
+    }
+    let shapes = &summary["shapes"];
+    assert_eq!((&shapes["short"]["items"], &shapes["short"]["max_tokens"]), (&serde_json::json!(1), &serde_json::json!(113)));
+    assert_eq!((&shapes["long"]["items"], &shapes["long"]["max_tokens"]), (&serde_json::json!(1), &serde_json::json!(264)));
+    assert_eq!((&shapes["batch8"]["items"], &shapes["batch8"]["batched"]), (&serde_json::json!(8), &serde_json::json!(true)));
+    assert_eq!(shapes["pages12"]["items"], 12);
+    for shape in ["short", "long", "batch8", "pages12"] {
+        for key in ["median_ms", "p95_ms", "gemm_median_ms", "attention_median_ms", "other_median_ms", "forward_median_ms"] {
+            assert!(shapes[shape][key].as_f64().is_some_and(|v| v > 0.0), "{shape}.{key}");
+        }
+        assert_eq!(shapes[shape]["median_ms"], lines[1]["shapes"][shape]["ms"], "one timed pass is its own median");
+    }
+}
+
+/// Contract x86-parity-bench-baseline AC-006.
+#[test]
+fn cpu_bench_parity_passes_on_the_m4_reference_and_fails_on_a_changed_score() {
+    let reference_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/facts_blob_m4_cpu_reference.json");
+    let reference: serde_json::Value = serde_json::from_str(&fs::read_to_string(reference_path).unwrap()).unwrap();
+    assert_eq!(reference["pages"].as_array().map(Vec::len), Some(12));
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let changed = |name: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut copy = reference.clone();
+        edit(&mut copy);
+        let path = tmp.path().join(name);
+        fs::write(&path, serde_json::to_string_pretty(&copy).unwrap()).unwrap();
+        path.to_str().unwrap().to_string()
+    };
+
+    // A reference that does not fit the 12 pages is refused before any model is opened.
+    let missing_model = tmp.path().join("does-not-exist");
+    let refused = [
+        (changed("eleven.json", &|r| { r["pages"].as_array_mut().unwrap().pop(); }), "11 pages"),
+        (changed("unknown.json", &|r| r["pages"][3]["domain"] = "example.org".into()), "not in the reference"),
+        (changed("no-score.json", &|r| r["pages"][0]["score"] = serde_json::Value::Null), "invalid reference file"),
+        (tmp.path().join("no-file.json").to_str().unwrap().to_string(), "could not read reference file"),
+    ];
+    for (path, message) in &refused {
+        let out = cpu_bench(&["parity", "--reference", path, "--model-dir", missing_model.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(1), "{message}");
+        assert!(out.stdout.is_empty(), "{message}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(message), "{message}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let out = cpu_bench(&["parity", "--model-dir", missing_model.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("missing model"));
+
+    let Some(model_dir) = real_model_dir() else { return };
+    let out = cpu_bench(&["parity", "--threads", "physical", "--model-dir", &model_dir]);
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let lines = json_lines(&out);
+    assert_eq!(lines.len(), 13, "12 page lines and a summary");
+    assert!(lines[..12].iter().all(|l| l["ok"] == true && l["verdict"] == l["reference_verdict"]));
+    let summary = &lines[12];
+    assert_eq!((&summary["pages"], &summary["verdicts_matched"], &summary["within_limit"]), (&12.into(), &12.into(), &12.into()));
+    assert_eq!(summary["pass"], true);
+    assert_eq!(summary["limit"], 0.02);
+    let max_diff = summary["max_abs_diff"].as_f64().expect("max_abs_diff");
+    assert!(max_diff <= 0.02, "max_abs_diff {max_diff}");
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        assert!(max_diff < 1e-6, "the reference was made on this kind of machine: {max_diff}");
+    }
+
+    // One reference score moved by 0.05 (same verdict): 12 verdicts match, 11 within the limit, exit 1.
+    let moved = changed("moved.json", &|r| {
+        let score = r["pages"][11]["score"].as_f64().unwrap();
+        r["pages"][11]["score"] = (score + 0.05).into();
+    });
+    let out = cpu_bench(&["parity", "--threads", "all", "--reference", &moved, "--model-dir", &model_dir]);
+    assert_eq!(out.status.code(), Some(1));
+    let lines = json_lines(&out);
+    assert_eq!(lines.len(), 13);
+    assert_eq!(lines[11]["ok"], false);
+    assert_eq!(lines.iter().filter(|l| l["ok"] == true).count(), 11);
+    assert_eq!((&lines[12]["verdicts_matched"], &lines[12]["within_limit"], &lines[12]["pass"]), (&12.into(), &11.into(), &false.into()));
+    assert!(lines[12]["max_abs_diff"].as_f64().is_some_and(|d| (d - 0.05).abs() < 1e-6));
+
+    // A flipped reference verdict fails even when the score is inside the limit.
+    let flipped = changed("flipped.json", &|r| r["pages"][0]["verdict"] = "ALLOW".into());
+    let out = cpu_bench(&["parity", "--threads", "4", "--reference", &flipped, "--model-dir", &model_dir]);
+    assert_eq!(out.status.code(), Some(1));
+    let lines = json_lines(&out);
+    assert_eq!((&lines[12]["verdicts_matched"], &lines[12]["within_limit"], &lines[12]["pass"]), (&11.into(), &12.into(), &false.into()));
+}

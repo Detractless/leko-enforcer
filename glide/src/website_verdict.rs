@@ -319,14 +319,7 @@ pub fn evaluate_custom_rule_choice(
     threshold: Option<f64>,
 ) -> Result<BTreeMap<String, serde_json::Value>, DecisionError> {
     let thresh = threshold.unwrap_or(DEFAULT_CUSTOM_RULE_THRESHOLD);
-    let res = scorer.score_choice(&ChoiceRequest {
-        state: text.to_string(),
-        instructions: format!("Does this webpage violate the custom rule: {rule} Apply the descriptive distinction in the options."),
-        options: vec![
-            ("violates_rule".into(), format!("Yes: the page itself is, offers, or promotes what this rule describes: {rule}")),
-            ("does_not_violate_rule".into(), "No: the page is news, discussion, documentation, reference, or other content that does not itself do what this rule describes.".to_string()),
-        ],
-    })?;
+    let res = scorer.score_choice(&custom_rule_request(text, rule))?;
     let score = *res.probabilities.get("violates_rule").unwrap_or(&0.0);
     let verdict = if score >= thresh { "BLOCK" } else { "ALLOW" };
     Ok(BTreeMap::from([
@@ -334,4 +327,16 @@ pub fn evaluate_custom_rule_choice(
         ("score".to_string(), serde_json::json!(round3(score))),
         ("threshold".to_string(), serde_json::json!(thresh)),
     ]))
+}
+
+/// The one Yes/No question asked for a custom rule; its score is option `violates_rule`.
+pub fn custom_rule_request(text: &str, rule: &str) -> ChoiceRequest {
+    ChoiceRequest {
+        state: text.to_string(),
+        instructions: format!("Does this webpage violate the custom rule: {rule} Apply the descriptive distinction in the options."),
+        options: vec![
+            ("violates_rule".into(), format!("Yes: the page itself is, offers, or promotes what this rule describes: {rule}")),
+            ("does_not_violate_rule".into(), "No: the page is news, discussion, documentation, reference, or other content that does not itself do what this rule describes.".to_string()),
+        ],
+    }
 }

@@ -6,5 +6,7 @@ pub mod packed_weights;
 #[cfg(test)]
 mod tests;
 
-pub use engine::{length_groups, row_spans, MsiSession, MAX_GROUP_PADDING};
+pub use engine::{
+    length_groups, row_spans, take_cpu_stage_ms, MsiSession, CPU_STAGES_ENV, MAX_GROUP_PADDING,
+};
 pub use packed_weights::{MsiHeader, PackedWeights, TensorKind, TensorMeta};

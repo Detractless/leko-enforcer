@@ -74,3 +74,68 @@ fn protected_paths_structure_and_policy_invariants_hold() {
     leko_glide::enforce_policy_invariants(false, false, &["nsfw".to_string()])
         .expect("policy invariants hold");
 }
+
+/// Contract x86-parity-bench-baseline AC-007: the x86 workflow starts by hand only, needs no
+/// secret, keeps Windows behind a switch, and keeps the model away from the unit-test step.
+#[test]
+fn x86_workflow_is_manual_only_with_runs_and_windows_inputs() {
+    let root = repo_root();
+    let text = fs::read_to_string(root.join(".github/workflows/x86-parity-and-bench.yml")).expect("workflow file");
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("workflow is missing: {needle}"));
+
+    // Started by hand only: no other trigger anywhere in the file.
+    at("on:\n  workflow_dispatch:\n    inputs:\n");
+    for trigger in ["\n  push:", "pull_request", "schedule:", "workflow_run", "repository_dispatch", "\n  release:"] {
+        assert!(!text.contains(trigger), "workflow must not start on {trigger}");
+    }
+    at("      runs:\n        description: Timed bench passes after 1 warm-up pass\n        type: string\n        required: false\n        default: '3'\n");
+    at("      include_windows:\n        description: Also run on windows-latest\n        type: boolean\n        required: false\n        default: true\n");
+    at("fromJSON(inputs.include_windows && '[\"ubuntu-latest\", \"windows-latest\"]' || '[\"ubuntu-latest\"]')");
+    at("fail-fast: false");
+
+    // Full history with a local main (the guardrail tests diff against main), and the Rust cache.
+    assert!(at("fetch-depth: 0") < at("git branch main origin/main"));
+    at("Swatinem/rust-cache@v2");
+    at("lscpu");
+    at("Win32_Processor");
+
+    // The model is packed once, kept with actions/cache for both systems, and never needs a secret.
+    assert_eq!(text.matches("enableCrossOsArchive: true").count(), 2);
+    at("uses: actions/cache@v4");
+    at("uses: actions/cache/restore@v4");
+    let copy = at("cp snap/tokenizer.json snap/decision_config.json \"$MODEL_DIR/\"");
+    assert!(at("pack_weights.py --snapshot snap") < copy);
+    assert!(copy < at("--bin glide-cpu-bench -- manifest --model-dir \"$MODEL_DIR\""), "manifest is written after the copy");
+    at("HF_TOKEN: ${{ secrets.HF_TOKEN }}");
+    at("token = os.environ.pop(\"HF_TOKEN\", \"\").strip() or None");
+    assert_eq!(text.matches("secrets.").count(), 1, "no secret other than the optional HF_TOKEN");
+
+    // Unit tests run before the model is restored and with no model folder variable at all.
+    for var in ["LEKO_GLIDE_MSI_DIR", "LEKO_GLIDE_ONNX_DIR"] {
+        assert!(!text.contains(var), "{var} would let the slow real-model tests run");
+    }
+    let restore = at("uses: actions/cache/restore@v4");
+    assert!(at("cargo test --release --locked -p leko-glide") < restore);
+    assert!(at("cargo test --release --locked -p leko-daemon") < restore);
+
+    // Parity and bench at both thread counts, the runs input, and the upload.
+    for step in ["parity --threads \"${{ steps.cpu.outputs.all }}\"", "parity --threads \"${{ steps.cpu.outputs.physical }}\""] {
+        assert!(at(step) > restore);
+    }
+    at("bench --runs \"$RUNS\" --threads \"${{ steps.cpu.outputs.all }}\"");
+    at("bench --runs \"$RUNS\" --threads \"${{ steps.cpu.outputs.physical }}\"");
+    at("RUNS: ${{ inputs.runs }}");
+    assert!(at("uses: actions/upload-artifact@v4") > restore);
+
+    // Nothing personal in the workflow, and no weight or tokenizer file in git.
+    for private in ["/Users/", "/home/", "@gmail", "C:\\Users"] {
+        assert!(!text.contains(private), "workflow holds a private path or address: {private}");
+    }
+    let tracked = Command::new("git").args(["-C", root.to_str().unwrap(), "ls-files"]).output().expect("git ls-files");
+    assert!(tracked.status.success());
+    for file in String::from_utf8_lossy(&tracked.stdout).lines() {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let weights = [".glidem", ".safetensors", ".onnx", ".metallib_archive"].iter().any(|ext| name.ends_with(ext));
+        assert!(!weights && name != "tokenizer.json", "model file tracked in git: {file}");
+    }
+}

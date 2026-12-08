@@ -88,3 +88,33 @@ fn daemon_source_has_no_summarizer_worker_or_llama_server_code() {
     assert!(checked >= 5, "expected the daemon source files, found {checked}");
     assert!(hits.is_empty(), "summarizer code found: {hits:?}");
 }
+
+/// Contract x86-parity-bench-baseline AC-001: a daemon test file that uses the unix-only std
+/// module must be gated for unix as a whole file, or the Windows test build breaks.
+#[test]
+fn unix_only_test_code_is_gated_for_windows() {
+    let needle = ["std::os", "::unix"].concat();
+    let gate = ["#![cfg(", "unix)]"].concat();
+    let tests = repo_root().join("daemon/tests");
+    let (mut checked, mut gated, mut bad) = (0usize, 0usize, Vec::new());
+    for entry in fs::read_dir(&tests).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        checked += 1;
+        let text = fs::read_to_string(&path).unwrap();
+        if !text.contains(&needle) {
+            continue;
+        }
+        let first_code = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        if first_code.trim() == gate {
+            gated += 1;
+        } else {
+            bad.push(path.display().to_string());
+        }
+    }
+    assert!(checked >= 5, "expected the daemon test files, found {checked}");
+    assert!(gated >= 1, "the mock-worker tests should be found and gated");
+    assert!(bad.is_empty(), "unix-only code without a file-level unix gate: {bad:?}");
+}

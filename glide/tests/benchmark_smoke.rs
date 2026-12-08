@@ -225,3 +225,39 @@ fn facts_blob_website_and_custom_rule_latency_stays_under_bound() {
     assert!(ms(&website, "p95") <= WEBSITE_P95_MAX_MS, "website p95 {} ms", website["p95"]);
     assert!(ms(&rule, "median") <= CUSTOM_RULE_MEDIAN_MAX_MS, "custom rule median {} ms", rule["median"]);
 }
+
+/// Contract x86-parity-bench-baseline AC-005: the CPU stage timers are off unless asked for,
+/// never change a logit, and their three parts add up to the whole forward pass.
+#[test]
+fn cpu_stage_timers_add_up_and_do_not_change_logits() {
+    use leko_glide::msi::{take_cpu_stage_ms, MsiSession, CPU_STAGES_ENV};
+    let _guard = BENCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let model_dir = resolve_model_dir(None).expect("resolve dir");
+    if !model_dir.join("manifest.json").is_file() {
+        return;
+    }
+    let (_, cfg, tok_path, model_path) = leko_glide::validate_model_dir(&model_dir, None, false).expect("model folder");
+    let prompt = leko_glide::Prompter::from_config(&cfg).expect("prompter").format_choice(&choice(LONG_STATE)).expect("prompt");
+    let tokenizer = leko_glide::GlideTokenizer::from_file(&tok_path, Some(&cfg)).expect("tokenizer");
+    let (ids, mask) = tokenizer.encode_batch_left_padded(&[prompt.as_str()]).expect("encode");
+    let seq_len = ids.ncols();
+    let (ids, mask): (Vec<i64>, Vec<i64>) = (ids.iter().copied().collect(), mask.iter().copied().collect());
+    let session = MsiSession::open(&model_path, false).expect("open cpu session");
+    let bits = |rows: Vec<Vec<f32>>| rows.concat().iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
+
+    std::env::remove_var(CPU_STAGES_ENV);
+    let _ = take_cpu_stage_ms();
+    let plain = bits(session.forward_batch_ids(&ids, &mask, 1, seq_len).expect("plain forward"));
+    assert_eq!(take_cpu_stage_ms(), [0.0; 4], "timers must stay off without {CPU_STAGES_ENV}=1");
+
+    std::env::set_var(CPU_STAGES_ENV, "1");
+    let timed = session.forward_batch_ids(&ids, &mask, 1, seq_len);
+    std::env::remove_var(CPU_STAGES_ENV);
+    let [gemm, attention, other, whole] = take_cpu_stage_ms();
+    assert_eq!(bits(timed.expect("timed forward")), plain, "timing changed a logit");
+    assert!(!plain.is_empty() && gemm > 0.0 && attention > 0.0 && other > 0.0, "stages: {gemm} {attention} {other}");
+    let parts = gemm + attention + other;
+    println!("CPU_STAGE_MS={}", serde_json::json!({ "gemm": gemm, "attention": attention, "other": other, "whole": whole }));
+    assert!(parts <= whole * 1.0001 && parts >= whole * 0.95, "parts {parts} ms vs whole {whole} ms");
+    assert_eq!(take_cpu_stage_ms(), [0.0; 4], "reading the timers must reset them");
+}

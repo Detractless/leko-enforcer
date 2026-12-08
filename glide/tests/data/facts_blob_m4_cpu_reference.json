@@ -1,0 +1,91 @@
+{
+  "format_version": 1,
+  "source": "Apple M4 ep=cpu gemm=accelerate",
+  "threshold": 0.7,
+  "pages": [
+    {
+      "domain": "g123.jp",
+      "rule": "Block pages that offer or promote online games.",
+      "text_sha256": "9ec2dfb561e7bc89220a44ec678724590456d275b4dd3eb171ef356f53bd15f6",
+      "verdict": "BLOCK",
+      "score": 0.9261275152648537
+    },
+    {
+      "domain": "albertsons.com",
+      "rule": "Block online shopping pages.",
+      "text_sha256": "c344e896f05c31a30251202c3bedde4a7d93c0bac24df67dd112b3ad374c6309",
+      "verdict": "BLOCK",
+      "score": 0.9235979360406164
+    },
+    {
+      "domain": "chumbacasino.com",
+      "rule": "Block pages that offer or promote online games.",
+      "text_sha256": "fc3e51c5762106d2da8115eef8c2983abd785dbec310afb8422d678b97e06ed2",
+      "verdict": "BLOCK",
+      "score": 0.9156818714171137
+    },
+    {
+      "domain": "fox.com",
+      "rule": "Block sports or entertainment streaming services.",
+      "text_sha256": "f09394093537f9924c67cf8c62143d19a4c33feedf64f52cdc004c69aaa213af",
+      "verdict": "BLOCK",
+      "score": 0.8968141416949754
+    },
+    {
+      "domain": "mirror.co.uk",
+      "rule": "Block pages that offer or promote online games.",
+      "text_sha256": "66e3d5bcf005f77042108edf12dca512d70b9c89c50c67a5e083f89a2a4ba4b9",
+      "verdict": "BLOCK",
+      "score": 0.8718651605267456
+    },
+    {
+      "domain": "fox.com",
+      "rule": "Block sports or entertainment streaming services.",
+      "text_sha256": "4489c94234e31313fb05395647ee0c877b2e46d6a32fbc09b528e1bdf53d08b4",
+      "verdict": "BLOCK",
+      "score": 0.8649877132179393
+    },
+    {
+      "domain": "shazam.com",
+      "rule": "Block sports or entertainment streaming services.",
+      "text_sha256": "c6c0ea23ce1d3f8864d2d09dd83dce27fd6056a51d0739fef40332dba08eef5e",
+      "verdict": "ALLOW",
+      "score": 0.335077860546818
+    },
+    {
+      "domain": "radioreference.com",
+      "rule": "Block online shopping pages.",
+      "text_sha256": "ea630dda06079c295e349077686a590c78e486b0b83b77fb1e4a5232afa64a60",
+      "verdict": "ALLOW",
+      "score": 0.30112816425949834
+    },
+    {
+      "domain": "github.com",
+      "rule": "Block pages primarily offering games, shopping, or streaming.",
+      "text_sha256": "cb01ee5d633d20a5729e0881e565a2c5d550dc54a829c98c5e067fac1d7e5164",
+      "verdict": "ALLOW",
+      "score": 0.1451782411363568
+    },
+    {
+      "domain": "upwork.com",
+      "rule": "Block online shopping pages.",
+      "text_sha256": "32ee00151f191cd97410063adf52716083ba8ea5f9967b0ffe8db538e160b64a",
+      "verdict": "ALLOW",
+      "score": 0.0644413496083643
+    },
+    {
+      "domain": "godotengine.org",
+      "rule": "Block pages that offer or promote online games.",
+      "text_sha256": "7d809aeab9de90a5fa494916c2adf042edb1f207a6b6167f1d3d3174e380c722",
+      "verdict": "ALLOW",
+      "score": 0.04559261395094204
+    },
+    {
+      "domain": "medicinenet.com",
+      "rule": "Block pages primarily offering games, shopping, or streaming.",
+      "text_sha256": "9c3d6b26ca8edfaaa9c2f1532f1b8aa5f153cadcdb198c5eafba736f15ee4812",
+      "verdict": "ALLOW",
+      "score": 0.020606112853119887
+    }
+  ]
+}

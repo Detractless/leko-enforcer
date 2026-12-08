@@ -22,6 +22,6 @@ pub use types::{
     ModelManifest, ModelVariant, NoulRequest, NoulResult,
 };
 pub use website_verdict::{
-    enforce_policy_invariants, evaluate_custom_rule_choice, evaluate_policy_pack, evaluate_website,
+    custom_rule_request, enforce_policy_invariants, evaluate_custom_rule_choice, evaluate_policy_pack, evaluate_website,
     PolicyPackSpec, WebsiteVerdict, DEFAULT_CUSTOM_RULE_THRESHOLD,
 };

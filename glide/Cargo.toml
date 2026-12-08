@@ -13,6 +13,10 @@ path = "src/lib.rs"
 name = "glide-eval-cli"
 path = "src/bin/glide_eval_cli.rs"
 
+[[bin]]
+name = "glide-cpu-bench"
+path = "src/bin/glide_cpu_bench/main.rs"
+
 [features]
 default = []
 ort-fallback = ["dep:ort"]

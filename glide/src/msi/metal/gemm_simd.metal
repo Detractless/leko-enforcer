@@ -87,16 +87,34 @@ inline void gs_body(device const float* A, device const half* B, device float* C
     const ushort srl = (sg / 2) * (TM / 2);
     const ushort scl = (sg % 2) * (TN / 2);
 
-    // A block fully inside C starts from C for the residual add; an edge block starts at zero
-    // and adds C when it is written back.
+    // With the residual add every block starts from C, so a row sums in the same order whether
+    // it lands in a full block or an edge block. In an edge block each lane reads its own two
+    // elements of C straight into the accumulator (zeros outside C): no scratch, no barrier.
+    // Lane (fm, fn) layout of a simdgroup 8x8 matrix as in MLX steel.
+    const ushort fq = lane / 4;
+    const ushort fm = (fq & 4) + ((lane / 2) % 4);
+    const ushort fn = (fq & 2) * 2 + (lane % 2) * 2;
     simdgroup_float8x8 acc[MR][NR];
+    #pragma clang loop unroll(full)
     for (ushort i = 0; i < MR; ++i) {
+        #pragma clang loop unroll(full)
         for (ushort j = 0; j < NR; ++j) {
             uint r = row0 + srl + i * 8, c = col0 + scl + j * 8;
             if (add && r + 8 <= M && c + 8 <= N) {
                 simdgroup_load(acc[i][j], C + r * N + c, N);
             } else {
                 acc[i][j] = make_filled_simdgroup_matrix<float, 8>(0.0f);
+                if (add && r < M && c < N) {
+                    uint gr = r + fm, gc = c + fn;
+                    float2 v = float2(0.0f);
+                    if (gr < M && gc < N) {
+                        v.x = C[gr * N + gc];
+                    }
+                    if (gr < M && gc + 1 < N) {
+                        v.y = C[gr * N + gc + 1];
+                    }
+                    reinterpret_cast<thread float2&>(acc[i][j].thread_elements()) = v;
+                }
             }
         }
     }
@@ -136,6 +154,7 @@ inline void gs_body(device const float* A, device const half* B, device float* C
     }
 
     // Full blocks store straight to C; edge blocks go through this simdgroup's 8x8 scratch.
+    // The accumulator already holds C when adding, so edge blocks write it back as is.
     for (ushort i = 0; i < MR; ++i) {
         for (ushort j = 0; j < NR; ++j) {
             uint r = row0 + srl + i * 8, c = col0 + scl + j * 8;
@@ -151,8 +170,7 @@ inline void gs_body(device const float* A, device const half* B, device float* C
             for (ushort e = lane; e < 64; e += 32) {
                 uint gr = r + e / 8, gc = c + e % 8;
                 if (gr < M && gc < N) {
-                    uint o = gr * N + gc;
-                    C[o] = add ? C[o] + Cw[e] : Cw[e];
+                    C[gr * N + gc] = Cw[e];
                 }
             }
             simdgroup_barrier(mem_flags::mem_threadgroup);

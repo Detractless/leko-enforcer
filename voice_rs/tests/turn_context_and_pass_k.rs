@@ -1,6 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use leko_core::io::SystemClock;
+use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target};
+use leko_core::services::{
+    load_pass_state, load_usage_state, pass_state_path, save_usage_state, usage_state_path,
+    RuleUsage, UsageStateFile, USAGE_STATE_VERSION,
+};
+use leko_core::store::native_json::NativeStore;
+use leko_core::{Clock, Moment, TechnologyManagementRule};
+use leko_voice::seal_gate::UNREADABLE;
 use leko_voice::spoken_to_written::normalize_written_text;
 use leko_voice::turn_context::{
     append_decision_log, build_draft, next_verification_style, should_verify, TurnContext,
@@ -111,4 +121,134 @@ fn live_core_command_execution_pill_config_and_normalization_hold_headless() {
     )
     .unwrap();
     assert!(std::fs::read_to_string(&log_path).unwrap().contains("change_state"));
+}
+
+const LONG_SEAL: Seal = Seal::CountdownSeal { wait_seconds: 3600, unseal_requested_at: None };
+
+fn site_rule(id: &str, site: &str, seal: Seal, pass: Pass) -> TechnologyManagementRule {
+    TechnologyManagementRule {
+        id: id.into(),
+        name: format!("Block {site}"),
+        enabled: true,
+        target: Target::SpecificWebsites { sites: vec![site.into()] },
+        schedule: Schedule::default(),
+        penalty: Some(Penalty::ForceClosePenalty),
+        pass,
+        seal,
+        created_at: "2026-01-01T00:00:00Z".into(),
+        updated_at: "2026-01-01T00:00:00Z".into(),
+    }
+}
+
+fn rules_file(rules: Vec<TechnologyManagementRule>) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rules.json");
+    leko_core::store::atomic::save(&path, &NativeStore { version: 1, rules }).unwrap();
+    (dir, path)
+}
+
+fn say(text: &str, rules_path: &Path) -> String {
+    leko_voice::turn_context::execute_core_command("change_state", text, rules_path, Path::new(""))
+        .unwrap_or_else(|| panic!("no reply to {text:?}"))
+}
+
+fn saved(rules_path: &Path) -> Vec<TechnologyManagementRule> {
+    leko_core::store::atomic::load(rules_path).unwrap().rules
+}
+
+fn utc_now() -> Moment {
+    SystemClock::new("UTC".parse().unwrap()).moment()
+}
+
+#[test]
+fn voice_turning_a_rule_off_obeys_its_seal() {
+    let queued = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
+    let (_dir, path) = rules_file(vec![
+        site_rule("rule-1", "reddit.com", LONG_SEAL, Pass::NoPass),
+        site_rule("rule-2", "youtube.com", queued, Pass::NoPass),
+        site_rule("rule-3", "x.com", Seal::NoSeal, Pass::NoPass),
+    ]);
+    let before = std::fs::read(&path).unwrap();
+    for text in ["turn off reddit.com", "disable reddit.com", "pause reddit.com"] {
+        let reply = say(text, &path);
+        assert!(reply.contains("seal blocks"), "{text}: {reply}");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{text} changed the file");
+    }
+
+    let reply = say("disable youtube.com", &path);
+    assert!(reply.contains("Queued"), "{reply}");
+    let rules = saved(&path);
+    assert!(rules[1].enabled, "a queued turn-off must not land yet");
+    let Seal::QueuedDelaySeal { pending_edits, .. } = &rules[1].seal else { panic!("seal changed") };
+    assert_eq!(pending_edits.len(), 1);
+    assert_eq!((pending_edits[0].key.as_str(), pending_edits[0].value.as_str()), ("enabled", "false"));
+
+    assert!(say("turn off x.com", &path).contains("is now off"));
+    assert!(!saved(&path)[2].enabled);
+    assert!(say("turn on x.com", &path).contains("is now on"));
+    assert!(saved(&path)[2].enabled);
+
+    let settled = std::fs::read(&path).unwrap();
+    assert!(say("turn off", &path).contains("Which rule"));
+    assert!(say("turn off example.org", &path).contains("No rule matches example.org"));
+    assert_eq!(std::fs::read(&path).unwrap(), settled, "a command naming no rule changed the file");
+    assert!(saved(&path)[0].enabled && saved(&path)[0].seal == LONG_SEAL);
+}
+
+#[test]
+fn voice_seal_delete_and_pass_never_get_around_a_seal() {
+    let earn = |requirement| Pass::EarnPass {
+        requirement,
+        length: PassLength::TimedPass { minutes: 5 },
+        cap: PassCap::LimitedPasses { max_per_window: 2 },
+    };
+    let engagement = PassRequirement::EngagementPass { targets: vec!["notes".into()], required_seconds: 30 };
+    let (_dir, path) = rules_file(vec![
+        site_rule("rule-1", "reddit.com", LONG_SEAL, Pass::NoPass),
+        site_rule("rule-2", "x.com", Seal::NoSeal, Pass::NoPass),
+        site_rule("rule-3", "youtube.com", Seal::NoSeal, earn(PassRequirement::CountdownPass { wait_seconds: 60 })),
+        site_rule("rule-5", "tiktok.com", Seal::NoSeal, earn(engagement)),
+    ]);
+    let before = std::fs::read(&path).unwrap();
+    assert!(say("seal reddit.com", &path).contains("already sealed"));
+    assert!(say("delete", &path).contains("Which rule"));
+    assert!(say("remove that rule", &path).contains("Which rule"));
+    assert!(say("delete reddit.com", &path).contains("No matching unsealed"));
+    assert!(say("edit reddit.com", &path).contains("leko app"));
+    assert_eq!(std::fs::read(&path).unwrap(), before, "seal, delete or edit got around the seal");
+    assert_eq!(saved(&path)[0].seal, LONG_SEAL);
+
+    let pass_path = pass_state_path(&path);
+    assert!(say("pass for x.com", &path).contains("has no pass"));
+    assert!(say("give me a pass for youtube.com", &path).contains("countdown"));
+    assert!(say("pass for tiktok.com", &path).contains("30 focus seconds and 0"));
+    assert!(!pass_path.exists(), "a pass was recorded without its requirement");
+
+    let usage_path = usage_state_path(&path);
+    let usage = RuleUsage { rule_id: "rule-5".into(), engagement_seconds: 40, ..RuleUsage::default() };
+    let usage_file = UsageStateFile { version: USAGE_STATE_VERSION, rules: HashMap::from([("rule-5".to_string(), usage)]) };
+    save_usage_state(&usage_path, &usage_file).unwrap();
+    let start = utc_now();
+    assert!(say("unblock tiktok.com", &path).contains("Recorded a pass for Block tiktok.com"));
+    let passes = load_pass_state(&pass_path).unwrap().passes;
+    assert_eq!(passes.keys().collect::<Vec<_>>(), vec!["rule-5"], "only the named rule gets the pass");
+    let earned = Moment::parse(&passes["rule-5"].earned_at, start.zone).unwrap();
+    assert!((earned.utc - start.utc).num_seconds().abs() < 120, "earned_at is not the real time");
+    assert_eq!(load_usage_state(&usage_path).unwrap().rules["rule-5"].engagement_seconds, 0);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "a pass must not change the rules file");
+
+    assert!(say("credit x.com", &path).contains("Created a rule blocking x.com"));
+    let rules = saved(&path);
+    assert!(rules.iter().take(4).all(|rule| rule.enabled), "\"credit\" turned a rule off");
+    assert_eq!(rules[4].id, "rule-6", "a new rule must not reuse a taken id");
+    let created = Moment::parse(&rules[4].created_at, start.zone).unwrap();
+    assert!((created.utc - start.utc).num_seconds().abs() < 120, "created_at is not the real time");
+
+    std::fs::write(&path, "{not json").unwrap();
+    for text in ["turn off reddit.com", "block reddit.com", "pass for tiktok.com"] {
+        assert_eq!(say(text, &path), UNREADABLE, "{text}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json", "{text} overwrote a corrupt file");
+    }
+    let inspect = leko_voice::turn_context::execute_core_command("inspect_state", "what rules", &path, Path::new(""));
+    assert_eq!(inspect.as_deref(), Some(UNREADABLE));
 }

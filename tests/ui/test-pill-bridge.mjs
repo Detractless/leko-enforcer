@@ -49,12 +49,13 @@ test('swift_pill_builds_without_new_rust_dependencies', () => {
 test('legacy_ui_and_voice_events_are_absent', () => {
   assert.equal(existsSync(resolve(ROOT, 'ui/web')), false);
   assert.equal(existsSync(resolve(ROOT, 'ui/pill')), false);
-  const bridge = readFileSync(resolve(ROOT, 'voice/core/ui_bridge.py'), 'utf8');
+  const bridge = readFileSync(resolve(ROOT, 'voice_rs/src/ui_bridge.rs'), 'utf8');
+  const runtime = readFileSync(resolve(ROOT, 'voice_rs/src/main.rs'), 'utf8');
   assert.doesNotMatch(bridge, /leko-ui/);
-  assert.match(bridge, /leko-pill/);
-  const runtime = readFileSync(resolve(ROOT, 'voice/session/runtime.py'), 'utf8');
-  assert.match(runtime, /ptt_start/);
-  assert.match(runtime, /ptt_end/);
+  assert.doesNotMatch(runtime, /leko-ui/);
+  assert.match(runtime, /join\("leko-pill"\)/);
+  assert.match(runtime, /"ptt_start" =>/);
+  assert.match(runtime, /"ptt_end" =>/);
 });
 
 test('release_binary_and_full_commands_are_verified_externally', () => {

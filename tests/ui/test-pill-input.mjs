@@ -85,7 +85,11 @@ test('hold_and_click_still_emit_the_same_actions', () => {
   assert.match(js, /pointerup/);
   assert.match(js, /heldFor <= 200/);
   assert.match(js, /post\('ptt_start'\)/);
-  assert.match(js, /post\('ptt_end'\)/);
+  // A hold of 200 ms or less is a click: it posts ptt_cancel; a longer hold posts ptt_end.
+  assert.match(js, /post\(heldFor <= 200 \? 'ptt_cancel' : 'ptt_end'\)/);
+  const voice = readFileSync(resolve(ROOT, 'voice_rs/src/main.rs'), 'utf8');
+  assert.match(voice, /"ptt_cancel"( \| "stop")? =>/);
+  assert.match(voice, /"ptt_end" =>/);
 });
 
 test('platform_hooks_keep_non_macos_builds_safe', () => {

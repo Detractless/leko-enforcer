@@ -1,11 +1,11 @@
 use chrono_tz::UTC;
 use leko_core::domain::{
-    allow_edit, queued_edits_due, seal_satisfied, ChangeDirection, EditDecision, ProposedEdit,
-    SealProof,
+    allow_edit, direction_of, queued_edits_due, seal_satisfied, ChangeDirection, EditDecision,
+    ProposedEdit, SealProof,
 };
 use leko_core::models::{
-    CustomVerifierSpec, Pass, Penalty, QueuedEdit, Schedule, Seal, Target, TechnologyManagementRule,
-    TypingMode, Window,
+    CustomVerifierSpec, Pass, PassCap, PassLength, PassRequirement, Penalty, QueuedEdit, Schedule,
+    Seal, Target, TechnologyManagementRule, TimeBasedSchedule, TypingMode, Window,
 };
 use leko_core::Moment;
 
@@ -72,6 +72,73 @@ fn tightening_lands_now_and_weakening_waits_for_the_seal() {
         allow_edit(&queued, &edit(ChangeDirection::Weaken), &moment, &proof),
         EditDecision::Queued
     );
+}
+
+fn earn(requirement: PassRequirement, length: PassLength, cap: PassCap) -> Pass {
+    Pass::EarnPass { requirement, length, cap }
+}
+
+#[test]
+fn change_direction_is_tighten_only_for_strictly_stricter_changes() {
+    use ChangeDirection::{Pause, Tighten, Weaken};
+    let countdown = Seal::CountdownSeal { wait_seconds: 3600, unseal_requested_at: None };
+    let old = sealed(countdown.clone());
+    let with = |change: &dyn Fn(&mut TechnologyManagementRule)| {
+        let mut new = old.clone();
+        change(&mut new);
+        new
+    };
+    let off = with(&|rule| rule.enabled = false);
+    let bare = sealed(Seal::NoSeal);
+    let no_penalty = with(&|rule| rule.penalty = None);
+    let wait = PassRequirement::CountdownPass { wait_seconds: 60 };
+    let minutes = PassLength::TimedPass { minutes: 5 };
+    let limited = |max| PassCap::LimitedPasses { max_per_window: max };
+    let pass_of = |pass: Pass| TechnologyManagementRule { pass, ..old.clone() };
+
+    let tightening = [
+        (off.clone(), old.clone(), "turning the rule on"),
+        (old.clone(), with(&|rule| rule.name = "Deep Study".into()), "renaming"),
+        (old.clone(), with(&|rule| rule.updated_at = "2027-01-01T00:00:00Z".into()), "updated_at"),
+        (old.clone(), old.clone(), "no change"),
+        (no_penalty.clone(), old.clone(), "adding a penalty"),
+        (bare.clone(), old.clone(), "sealing an unsealed rule"),
+        (pass_of(earn(wait.clone(), minutes.clone(), limited(3))),
+         pass_of(earn(wait.clone(), minutes.clone(), limited(2))), "a lower pass cap"),
+        (pass_of(earn(wait.clone(), minutes.clone(), PassCap::UnlimitedPasses)),
+         pass_of(earn(wait.clone(), minutes.clone(), limited(4))), "unlimited to limited"),
+    ];
+    for (before, after, label) in tightening {
+        assert_eq!(direction_of(&before, &after), Tighten, "{}", label);
+    }
+
+    assert_eq!(direction_of(&old, &off), Pause, "turning the rule off");
+    let weakening = [
+        (old.clone(), no_penalty.clone(), "penalty removed"),
+        (old.clone(), with(&|rule| rule.seal = Seal::NoSeal), "seal removed"),
+        (old.clone(), with(&|rule| rule.seal = Seal::CountdownSeal { wait_seconds: 60, unseal_requested_at: None }), "seal shortened"),
+        (old.clone(), with(&|rule| rule.seal = Seal::TaskSeal { task_spec: "walk".into() }), "seal replaced"),
+        (old.clone(), with(&|rule| rule.seal = Seal::CountdownSeal { wait_seconds: 3600, unseal_requested_at: Some("2026-01-01T00:00:00Z".into()) }), "unseal requested"),
+        (old.clone(), with(&|rule| rule.target = Target::SpecificApps { apps: vec!["a".into(), "b".into()] }), "target"),
+        (old.clone(), with(&|rule| rule.schedule.time_based = TimeBasedSchedule::RoutineSchedule { days: vec![1], windows: vec![Window { start_minute: 0, end_minute: 60 }] }), "schedule"),
+        (old.clone(), with(&|rule| rule.id = "rule-2".into()), "id"),
+        (old.clone(), with(&|rule| rule.created_at = "2025-01-01T00:00:00Z".into()), "created_at"),
+        (pass_of(Pass::NoPass), pass_of(earn(wait.clone(), minutes.clone(), limited(1))), "a pass added"),
+        (pass_of(earn(wait.clone(), minutes.clone(), limited(2))),
+         pass_of(earn(wait.clone(), minutes.clone(), limited(3))), "a higher pass cap"),
+        (pass_of(earn(wait.clone(), minutes.clone(), limited(2))),
+         pass_of(earn(wait.clone(), minutes.clone(), PassCap::UnlimitedPasses)), "limited to unlimited"),
+        (pass_of(earn(wait.clone(), minutes.clone(), limited(3))),
+         pass_of(earn(PassRequirement::MentalPass, minutes.clone(), limited(2))), "requirement changed"),
+        (pass_of(earn(wait.clone(), minutes.clone(), limited(3))),
+         pass_of(earn(wait.clone(), PassLength::RestOfDayPass, limited(2))), "length changed"),
+        (old.clone(), with(&|rule| { rule.enabled = false; rule.seal = Seal::NoSeal; }), "off and unsealed"),
+    ];
+    for (before, after, label) in weakening {
+        assert_eq!(direction_of(&before, &after), Weaken, "{}", label);
+    }
+    let sealed_and_off = TechnologyManagementRule { enabled: false, ..old.clone() };
+    assert_eq!(direction_of(&bare, &sealed_and_off), Pause, "sealing while turning off");
 }
 
 #[test]

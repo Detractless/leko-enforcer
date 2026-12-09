@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use leko_voice::ui_bridge::{
     consume_block_handoff, event_card_dismiss, event_draft, event_reply_card, event_reset,
-    event_speaking, event_state, event_thinking, process_phys_footprint_bytes, rms_to_audio_level,
+    event_speaking, event_state, event_thinking, handoff_speech, process_phys_footprint_bytes, rms_to_audio_level,
     sample_pcm_rms_levels,
 };
 use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
@@ -168,4 +168,31 @@ fn stt_idle_unload_never_kills_inflight_decode() {
     assert_eq!(stt.idle_unloads(), 1);
     let ps = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
     assert!(String::from_utf8_lossy(&ps.stdout).trim().is_empty(), "idle-killed worker {pid} was not reaped");
+}
+
+#[test]
+fn a_block_handoff_speaks_the_daemon_speech_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("block_handoff.json");
+    let daemon_payload = serde_json::json!({
+        "version": 1,
+        "event": "block_handoff",
+        "domain": "reddit.com",
+        "reason": "rule",
+        "speech": "reddit.com is blocked by your Study rule.",
+        "at": 1.5,
+        "id": "1.500-reddit.com",
+    });
+    fs::write(&path, daemon_payload.to_string()).unwrap();
+    let mut last_id = String::new();
+    let handoff = consume_block_handoff(&path, &mut last_id).expect("the daemon handoff is read");
+    assert_eq!(handoff_speech(&handoff), "reddit.com is blocked by your Study rule.");
+
+    let first = serde_json::json!({"speech": "From speech.", "text": "From text."});
+    assert_eq!(handoff_speech(&first), "From speech.", "speech must be read before text");
+    for (key, words) in [("text", "From text."), ("message", "From message."), ("reply", "From reply.")] {
+        let older = serde_json::json!({"speech": "  ", key: words});
+        assert_eq!(handoff_speech(&older), words, "fallback to {key}");
+    }
+    assert_eq!(handoff_speech(&serde_json::json!({"speech": 3})), "");
 }

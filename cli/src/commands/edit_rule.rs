@@ -1,24 +1,15 @@
 use std::io::Write;
 
-use leko_core::domain::{allow_edit, ChangeDirection, EditDecision, ProposedEdit, SealProof};
+use leko_core::domain::{allow_edit, direction_of, ChangeDirection, EditDecision, ProposedEdit, SealProof};
 use leko_core::models::{QueuedEdit, Seal};
 use leko_core::TechnologyManagementRule;
 
-use crate::arguments::CliArgs;
+use crate::arguments::{CliArgs, EXIT_USAGE};
 use crate::clock::CliClock;
 use crate::commands::{emit_json, emit_text, load, refused, save, CommandResult};
 use crate::services::output_json;
 
-fn direction_of(args: &CliArgs) -> Result<ChangeDirection, (String, i32)> {
-    let default = if args.command == "delete-rule" { "delete" } else { "weaken" };
-    match args.flags.get("direction").map(String::as_str).unwrap_or(default) {
-        "tighten" => Ok(ChangeDirection::Tighten),
-        "weaken" => Ok(ChangeDirection::Weaken),
-        "pause" => Ok(ChangeDirection::Pause),
-        "delete" => Ok(ChangeDirection::Delete),
-        other => Err(refused(format!("Unknown edit direction {}.", other), 2)),
-    }
-}
+const USAGE: &str = "Usage: leko edit-rule|queue-edit --id ID --field FIELD --value JSON | delete-rule --id ID | cancel-edit --id ID [--store PATH] [--json]";
 
 pub fn proof_of(args: &CliArgs) -> SealProof {
     SealProof {
@@ -38,7 +29,24 @@ fn report(args: &CliArgs, message: &str, out: &mut dyn Write) -> CommandResult {
     }
 }
 
+fn usage_error(problem: &str) -> (String, i32) {
+    refused(format!("{} {}", problem, USAGE), EXIT_USAGE)
+}
+
+/// The rule as it would be after setting one field. It is validated only after the seal has
+/// had its say, so a sealed rule answers with the seal even for an edit that would not validate.
+fn edited(rule: &TechnologyManagementRule, field: &str, value: &str) -> Result<TechnologyManagementRule, (String, i32)> {
+    let mut object = serde_json::to_value(rule).map_err(|error| refused(error.to_string(), 1))?;
+    let parsed = serde_json::from_str::<serde_json::Value>(value)
+        .unwrap_or_else(|_| serde_json::Value::String(value.to_string()));
+    object[field] = parsed;
+    serde_json::from_value(object).map_err(|error| refused(format!("Invalid edit: {}", error), 1))
+}
+
 pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
+    if args.flags.contains_key("direction") {
+        return Err(usage_error("The direction comes from the change itself, so --direction is not taken."));
+    }
     if !crate::services::addon::check_pinned(args).map_err(|message| refused(message, 1))? {
         return Err(refused("the custom verifier was not satisfied", 1));
     }
@@ -46,11 +54,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         .flags
         .get("id")
         .ok_or_else(|| refused("The flag --id needs a value.", 2))?;
-    let direction = direction_of(args)?;
     let clock = CliClock::from_args(args).map_err(|error| refused(error, 1))?;
-    let field = args.flags.get("field").cloned().unwrap_or_else(|| "rule".to_string());
-    let value = args.flags.get("value").cloned().unwrap_or_else(|| "true".to_string());
-    let proposal = ProposedEdit { field: field.clone(), direction };
     let mut store = load(args)?;
     let index = store
         .rules
@@ -70,7 +74,25 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         return report(args, "Queued edit cancelled.", out);
     }
 
+    let (field, value, updated, direction) = if args.command == "delete-rule" {
+        let field = args.flags.get("field").cloned().unwrap_or_else(|| "rule".to_string());
+        let value = args.flags.get("value").cloned().unwrap_or_else(|| "true".to_string());
+        (field, value, None, ChangeDirection::Delete)
+    } else {
+        let field = args.flags.get("field").cloned().ok_or_else(|| usage_error("The flag --field needs a value."))?;
+        let value = args.flags.get("value").cloned().ok_or_else(|| usage_error("The flag --value needs a value."))?;
+        let updated = edited(&store.rules[index], &field, &value)?;
+        let direction = direction_of(&store.rules[index], &updated);
+        (field, value, Some(updated), direction)
+    };
+    let proposal = ProposedEdit { field: field.clone(), direction };
     let decision = allow_edit(&store.rules[index], &proposal, &clock.moment, &proof_of(args));
+    if decision == EditDecision::Blocked {
+        return Err(refused("The seal blocks this change.", 1));
+    }
+    if let Some(updated) = &updated {
+        updated.validate().map_err(|error| refused(error.to_string(), 1))?;
+    }
     match decision {
         EditDecision::Blocked => Err(refused("The seal blocks this change.", 1)),
         EditDecision::Queued => {
@@ -87,33 +109,23 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
             save(args, &store)?;
             report(args, "Edit queued.", out)
         }
-        EditDecision::Allowed => {
-            match direction {
-                ChangeDirection::Delete => {
-                    store.rules.remove(index);
-                    save(args, &store)?;
-                    return report(args, "Rule deleted.", out);
-                }
-                ChangeDirection::Pause => {
-                    store.rules[index].enabled = false;
-                    store.rules[index].updated_at = clock.timestamp();
-                    save(args, &store)?;
-                    return report(args, "Rule paused.", out);
-                }
-                ChangeDirection::Tighten | ChangeDirection::Weaken => {
-                    let mut object = serde_json::to_value(&store.rules[index])
-                        .map_err(|error| refused(error.to_string(), 1))?;
-                    let parsed = serde_json::from_str::<serde_json::Value>(&value)
-                        .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
-                    object[&field] = parsed;
-                    let updated: TechnologyManagementRule = serde_json::from_value(object)
-                        .map_err(|error| refused(format!("Invalid edit: {}", error), 1))?;
-                    updated.validate().map_err(|error| refused(error.to_string(), 1))?;
-                    store.rules[index] = updated;
-                    save(args, &store)?;
-                    return report(args, "Rule edited.", out);
-                }
+        EditDecision::Allowed => match updated {
+            None => {
+                store.rules.remove(index);
+                save(args, &store)?;
+                report(args, "Rule deleted.", out)
             }
-        }
+            Some(mut updated) => {
+                let message = if direction == ChangeDirection::Pause {
+                    updated.updated_at = clock.timestamp();
+                    "Rule paused."
+                } else {
+                    "Rule edited."
+                };
+                store.rules[index] = updated;
+                save(args, &store)?;
+                report(args, message, out)
+            }
+        },
     }
 }

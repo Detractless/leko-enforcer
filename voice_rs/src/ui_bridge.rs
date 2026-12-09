@@ -160,6 +160,17 @@ pub fn consume_block_handoff(path: &Path, last_id: &mut String) -> Option<Value>
     Some(val)
 }
 
+/// The words to say for a block handoff. The daemon writes them as `speech`; older writers used
+/// `text`, `message` or `reply`. The first field holding non-empty text wins.
+pub fn handoff_speech(handoff: &Value) -> String {
+    ["speech", "text", "message", "reply"]
+        .iter()
+        .filter_map(|key| handoff.get(key).and_then(Value::as_str))
+        .find(|text| !text.trim().is_empty())
+        .unwrap_or("")
+        .to_string()
+}
+
 pub use crate::isolation::{isolate_and_verify_speaker, isolate_and_verify_speaker_cancellable};
 
 pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {

@@ -2,6 +2,7 @@ pub mod audio;
 pub mod dictation;
 pub mod isolation;
 pub mod replies;
+pub mod seal_gate;
 pub mod spoken_to_written;
 pub mod turn_context;
 pub mod ui_bridge;

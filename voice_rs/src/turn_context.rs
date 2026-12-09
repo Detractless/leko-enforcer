@@ -239,89 +239,14 @@ pub fn execute_core_command(
         if rules_path.as_os_str().is_empty() {
             return None;
         }
-        let mut store = leko_core::store::atomic::load(rules_path)
-            .unwrap_or_else(|_| leko_core::store::native_json::NativeStore { version: 1, rules: Vec::new() });
-        let dom = extract_domain(&lower);
-        if lower.contains("delete") || lower.contains("remove") {
-            let before = store.rules.len();
-            store.rules.retain(|r| {
-                let sealed = !matches!(r.seal, leko_core::models::Seal::NoSeal);
-                if sealed { return true; }
-                if let Some(ref d) = dom {
-                    !r.name.to_lowercase().contains(d)
-                        && !format!("{:?}", r.target).to_lowercase().contains(d)
-                } else {
-                    false
-                }
-            });
-            if store.rules.len() < before {
-                let _ = leko_core::store::atomic::save(rules_path, &store);
-                return Some("Removed that rule.".to_string());
-            }
-            return Some("No matching unsealed rule was found to delete.".to_string());
-        }
-        if lower.contains("seal") || lower.contains("lock") {
-            if let Some(rule) = store.rules.iter_mut().find(|r| {
-                dom.as_ref().is_none_or(|d| r.name.to_lowercase().contains(d) || format!("{:?}", r.target).to_lowercase().contains(d))
-            }) {
-                rule.seal = leko_core::models::Seal::CountdownSeal { wait_seconds: 300, unseal_requested_at: None };
-                let name = rule.name.clone();
-                let _ = leko_core::store::atomic::save(rules_path, &store);
-                return Some(format!("Sealed {name} with a 5-minute countdown."));
-            }
-        }
-        if lower.contains("pass") || lower.contains("unblock") {
-            let pass_path = leko_core::services::pass_state::state_path(rules_path);
-            let mut ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
-            let rule_id = store.rules.first().map(|r| r.id.as_str()).unwrap_or("default");
-            ps.passes.insert(
-                rule_id.to_string(),
-                leko_core::services::pass_state::StoredPass {
-                    rule_id: rule_id.to_string(),
-                    requirement: "voice".to_string(),
-                    earned_at: "2026-12-02T00:00:00Z".to_string(),
-                    window_key: "daily".to_string(),
-                    used_in_window: 1,
-                },
-            );
-            let _ = leko_core::services::pass_state::save(&pass_path, &ps);
-            return Some("Granted a pass.".to_string());
-        }
-        if lower.contains("disable") || lower.contains("enable") || lower.contains("edit") {
-            let enable = lower.contains("enable");
-            if let Some(rule) = store.rules.iter_mut().find(|r| {
-                dom.as_ref().is_none_or(|d| r.name.to_lowercase().contains(d) || format!("{:?}", r.target).to_lowercase().contains(d))
-            }) {
-                rule.enabled = enable;
-                let name = rule.name.clone();
-                let _ = leko_core::store::atomic::save(rules_path, &store);
-                return Some(format!("{name} is now {}.", if enable { "enabled" } else { "disabled" }));
-            }
-        }
-        let site = dom.unwrap_or_else(|| "distracting.example".to_string());
-        let id = format!("rule-{}", store.rules.len() + 1);
-        let rule = leko_core::models::TechnologyManagementRule {
-            id,
-            name: format!("Block {site}"),
-            enabled: true,
-            target: leko_core::models::Target::SpecificWebsites { sites: vec![site.clone()] },
-            schedule: leko_core::models::Schedule::default(),
-            penalty: Some(leko_core::models::Penalty::ForceClosePenalty),
-            pass: leko_core::models::Pass::NoPass,
-            seal: leko_core::models::Seal::NoSeal,
-            created_at: "2026-12-02T00:00:00Z".to_string(),
-            updated_at: "2026-12-02T00:00:00Z".to_string(),
-        };
-        if rule.validate().is_ok() {
-            store.rules.push(rule);
-            let _ = leko_core::store::atomic::save(rules_path, &store);
-            return Some(format!("Created a rule blocking {site}."));
-        }
-        return None;
+        // Every rule change goes through core's seal gate and pass functions at the real time.
+        return crate::seal_gate::run(&lower, extract_domain(&lower), rules_path);
     }
     if predicted == "inspect_state" && !rules_path.as_os_str().is_empty() {
-        let store = leko_core::store::atomic::load(rules_path)
-            .unwrap_or_else(|_| leko_core::store::native_json::NativeStore { version: 1, rules: Vec::new() });
+        let store = match crate::seal_gate::load_rules(rules_path) {
+            Ok(store) => store,
+            Err(reply) => return Some(reply.to_string()),
+        };
         let pass_path = leko_core::services::pass_state::state_path(rules_path);
         let ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
         let active: Vec<&str> = store.rules.iter().filter(|r| r.enabled).map(|r| r.name.as_str()).collect();

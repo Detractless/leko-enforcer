@@ -17,8 +17,11 @@ test('one block event produces one spoken reply card', () => {
 });
 
 test('v2 status produces one spoken reply card', () => {
-  const runtime = readFileSync(new URL('../../voice/session/runtime.py', import.meta.url), 'utf8');
-  assert.ok(runtime.includes('data.get("speech")'));
+  // Voice must speak the daemon's `speech` field first, then the older text fields.
+  const bridge = readFileSync(new URL('../../voice_rs/src/ui_bridge.rs', import.meta.url), 'utf8');
+  assert.ok(bridge.includes('["speech", "text", "message", "reply"]'));
+  const runtime = readFileSync(new URL('../../voice_rs/src/main.rs', import.meta.url), 'utf8');
+  assert.ok(runtime.includes('handoff_speech(&handoff)'));
   const vm = mountPillVm();
   vm.ctx.window.__lekoQueryPreview = { set() {}, get() { return ''; } };
   const text = 'youtube.com is paused for Work Focus until 5:00 PM.';

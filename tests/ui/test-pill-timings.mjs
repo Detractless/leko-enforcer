@@ -198,6 +198,16 @@ test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
   assert.equal(vm.els.card.hidden, true);
   vm.ctx.window.__leko_on_event({ type: 'state', state: 'thinking', query: 'Pause youtube' });
   assert.equal(vm.els.pill.className.includes('state-thinking'), true);
+  // The card waits for the pill window to grow to card size, then shows on the next frame.
+  const runQueuedFrames = () => { for (let left = vm.frames.length; left > 0; left -= 1) vm.frame(1350); };
+  assert.equal(vm.els.card.hidden, true, 'no frame has run yet');
+  vm.ctx.window.innerWidth = 120;
+  vm.ctx.window.innerHeight = 40;
+  runQueuedFrames();
+  assert.equal(vm.els.card.hidden, true, 'the window is still pill sized');
+  vm.ctx.window.innerWidth = 300;
+  vm.ctx.window.innerHeight = 200;
+  runQueuedFrames();
   assert.equal(vm.els.card.hidden, false);
   assert.equal(vm.els.card.classList.contains('is-thinking'), true);
   assert.equal(vm.els['card-query'].textContent, 'Pause youtube');

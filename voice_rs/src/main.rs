@@ -13,8 +13,8 @@ use leko_voice::replies::{TurnResult, TurnSignal};
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
-    event_reset, event_speaking, event_state, event_thinking, process_phys_footprint_bytes,
-    TurnRequest, TurnRunner,
+    event_reset, event_speaking, event_state, event_thinking, handoff_speech,
+    process_phys_footprint_bytes, TurnRequest, TurnRunner,
 };
 use leko_voice::workers::{GlideWorker, NativeOsTts, SherpaOnnxSttWorker};
 use serde_json::Value;
@@ -267,13 +267,7 @@ fn run_ui_loop() {
         if last_handoff_poll.elapsed() >= Duration::from_millis(200) {
             last_handoff_poll = Instant::now();
             if let Some(handoff) = consume_block_handoff(&handoff_path, &mut last_handoff_id) {
-                let text = handoff
-                    .get("text")
-                    .or_else(|| handoff.get("message"))
-                    .or_else(|| handoff.get("reply"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let text = handoff_speech(&handoff);
                 if !text.is_empty() {
                     spawn_speech(&tts, &sink, &mut speech_cancel, text);
                 }

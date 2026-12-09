@@ -144,7 +144,7 @@ fn toggle_custom_rule_turns_on_at_once_and_obeys_the_seal_turning_off() {
         write_store(&theirs, vec![custom("c", "Text", true, seal)]);
         let before = fs::read(&mine).unwrap();
         let mut toggle = vec!["toggle-custom-rule", "--id", "c"];
-        let mut pause = vec!["edit-rule", "--id", "c", "--direction", "pause", "--field", "enabled", "--value", "false"];
+        let mut pause = vec!["edit-rule", "--id", "c", "--field", "enabled", "--value", "false"];
         toggle.extend(proof);
         pause.extend(proof);
         let (code, _, err) = on(&mine, &toggle);

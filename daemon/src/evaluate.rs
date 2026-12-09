@@ -14,6 +14,8 @@ use crate::custom_rules::{merge_rules, rules_hash, score_rules, with_passes, Rul
 use crate::live_cache::in_flight::{wait_for, Flight, InFlight, Waited, WAIT_LIMIT};
 use crate::live_cache::{CachedVerdict, PageKey, VerdictCache};
 use crate::page_facts::page_facts_line;
+use crate::site_routes::section_match::{blocking_section, section_record};
+use crate::site_routes::with_route;
 use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
 /// Longest text sent to GLiDE for one page, counted in characters, prefix included.
@@ -255,7 +257,8 @@ impl DaemonService {
         }
     }
 
-    /// Evaluate a page: page facts in Rust, then the content-aware cache, then in-flight dedupe,
+    /// Evaluate a page: page facts in Rust, then the section entries (a BLOCK there skips GLiDE),
+    /// then the content-aware cache (its key holds the site route), then in-flight dedupe,
     /// then the glide website verdict and every active custom rule in one batch.
     /// `force_evaluate` skips the cache lookup and the dedupe but still stores its verdict.
     pub async fn evaluate_page(&self, req: EvaluateRequest) -> EvaluationRecord {
@@ -270,10 +273,15 @@ impl DaemonService {
         let combined = if ocr.is_empty() { facts } else { format!("{facts}\n{ocr}") };
         let glide_input = glide_input_for(&req.title, &domain, &combined, word_count);
         let active = self.rules_file.active(Utc::now());
+        if let Some(section) = blocking_section(&active.sections, &req.url) {
+            let record = section_record(&req.url, &domain, section, elapsed_ms(started));
+            self.append_record(&record, req.is_test);
+            return record;
+        }
         let merged = merge_rules(&req.custom_rules, req.custom_rule_threshold, &active.rules);
-        let rules = ActiveRules { rules: merged, packs: active.packs, lifted: active.lifted };
+        let rules = ActiveRules { rules: merged, packs: active.packs, lifted: active.lifted, sections: active.sections };
         let hash = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules.rules, &rules.packs);
-        let rules_key = with_passes(hash, &rules.lifted);
+        let rules_key = with_route(with_passes(hash, &rules.lifted), &req.url);
         let key = PageKey::new(&domain, &req.title, &glide_input, rules_key);
 
         while !req.force_evaluate {

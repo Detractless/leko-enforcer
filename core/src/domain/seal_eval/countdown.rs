@@ -116,7 +116,11 @@ pub enum StartOutcome {
 
 /// Stores the request for a rule's countdown. Asking again keeps the first start, unless the
 /// first one has expired. A clock behind the mark starts nothing.
+/// A restart seal stores its request the same way and opens after the next reboot.
 pub fn start_unseal(state: &mut ProofState, rule_id: &str, seal: &Seal, now: &ProofNow) -> StartOutcome {
+    if super::restart::is_restart(seal) {
+        return super::restart::start_restart_unseal(state, rule_id, now);
+    }
     let Some(wait) = countdown_wait(seal) else {
         return StartOutcome::NoCountdown;
     };

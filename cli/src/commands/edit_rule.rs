@@ -138,3 +138,37 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
 pub fn run(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandResult {
     crate::commands::proofs::with_real_env(err, |env| run_with(args, out, env))
 }
+
+const POMODORO_USAGE: &str = "Usage: leko start-pomodoro --id RULE [--store PATH] [--json]";
+
+/// `leko start-pomodoro --id RULE`: starts the rule's Pomodoro session now. Starting is a
+/// tighten, so no seal is asked. A running session is left alone and exits 1.
+pub fn start_pomodoro(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> CommandResult {
+    use leko_core::domain::{pomodoro_phase_text, pomodoro_started_text, PomodoroStart};
+    let unknown = args.flags.keys().any(|flag| !matches!(flag.as_str(), "id" | "store" | "json"));
+    let id = match args.flags.get("id") {
+        Some(id) if !unknown && args.positional.is_empty() => id.clone(),
+        _ => return Err(refused(format!("Name one rule with --id. {}", POMODORO_USAGE), EXIT_USAGE)),
+    };
+    let mut store = load(args)?;
+    let index = store
+        .rules
+        .iter()
+        .position(|rule| rule.id == id)
+        .ok_or_else(|| refused(format!("No rule has the id {}.", id), 1))?;
+    let now = env.now().moment;
+    match leko_core::domain::start_pomodoro(&store.rules[index].schedule.time_based, &now) {
+        PomodoroStart::NotPomodoro => Err(refused(format!("{id} doesn't have a Pomodoro schedule. Nothing changed."), 1)),
+        PomodoroStart::AlreadyRunning(phase) => Err(refused(
+            format!("A Pomodoro session is already running for {id}: {}. Nothing changed.", pomodoro_phase_text(&phase)),
+            1,
+        )),
+        PomodoroStart::Started(schedule) => {
+            let message = pomodoro_started_text(&id, &schedule);
+            store.rules[index].schedule.time_based = schedule;
+            store.rules[index].updated_at = now.utc.to_rfc3339();
+            save(args, &store)?;
+            report(args, &message, out)
+        }
+    }
+}

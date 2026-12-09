@@ -46,6 +46,7 @@ Policy packs: 15 packs, 9 block packs and 6 allow packs, each saved as a `pack-I
 - `AlwaysOnSchedule` (the default)
 - `OneTimeSchedule { start_at, end_at }`
 - `RoutineSchedule { days, windows }`, which wraps past midnight and follows a timezone
+- `PomodoroSchedule { work_minutes, break_minutes, cycles, started_at }`: `cycles` work blocks with a break between each, active only during work. Work is 5 to 180 minutes, a break 1 to 60, cycles 1 to 12. CLI: `leko start-pomodoro --id ID`.
 
 `usage_based` is `None`, meaning immediate zero-minute enforcement during the active `time_based`, or one of:
 
@@ -79,6 +80,7 @@ A pass never edits the rule. It only suspends enforcement until it expires or it
 - `EditWindowSeal { days, windows }`
 - `ActiveScheduleSeal { buffer_minutes }`
 - `PartnerPasswordSeal { password_hash }`
+- `RestartSeal`, which opens only after a real Mac restart that follows `leko request-unseal --id ID` or Maeve's "start unlock for RULE", and only for 24 hours after that restart
 - `CustomVerifier { spec, fallback_seal }`
 
 Invariant: tightening a rule is always allowed immediately. Weakening, pausing or deleting a rule is blocked unless the seal is satisfied or the change is queued under `QueuedDelaySeal`.
@@ -91,4 +93,4 @@ A sealed add-on cannot be disabled, edited or deleted to bypass a rule. The hash
 
 ## Planned, not built
 
-`PomodoroSchedule`, `CommunityLinkedApps`, `CommunityLinkedWebsites` and `RestartSeal` are `[PLANNED]`. They are not represented in code until implemented.
+`CommunityLinkedApps` and `CommunityLinkedWebsites` are `[PLANNED]`. They are not represented in code until implemented. `PomodoroSchedule` and `RestartSeal` are implemented.

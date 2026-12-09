@@ -3,10 +3,12 @@ use std::io::Write;
 use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target};
 use leko_core::TechnologyManagementRule;
 
-use crate::arguments::CliArgs;
+use crate::arguments::{CliArgs, EXIT_USAGE};
 use crate::clock::CliClock;
 use crate::commands::{emit_json, emit_text, load, refused, save, CommandResult};
 use crate::services::{output_human, output_json};
+
+const POMODORO_USAGE: &str = "Usage: leko create-rule --name NAME --target JSON --schedule '{\"time_based\":{\"kind\":\"pomodoro_schedule\",\"work_minutes\":25,\"break_minutes\":5,\"cycles\":4}}' with work 5 to 180 minutes, break 1 to 60, cycles 1 to 12 and started_at empty or RFC 3339";
 
 fn slug(name: &str) -> String {
     name.to_lowercase()
@@ -86,10 +88,16 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     let target: Target = serde_json::from_str(target_text)
         .map_err(|error| refused(format!("Invalid target: {}", error), 1))?;
     let schedule: Schedule = match args.flags.get("schedule") {
+        Some(value) if value.contains("pomodoro_schedule") => serde_json::from_str(value)
+            .map_err(|error| refused(format!("Invalid Pomodoro schedule: {}. {}", error, POMODORO_USAGE), EXIT_USAGE))?,
         Some(value) => serde_json::from_str(value)
             .map_err(|error| refused(format!("Invalid schedule: {}", error), 1))?,
         None => Schedule::default(),
     };
+    schedule
+        .time_based
+        .check()
+        .map_err(|problem| refused(format!("Invalid Pomodoro schedule: {}. {}", problem, POMODORO_USAGE), EXIT_USAGE))?;
     let penalty: Option<Penalty> = match args.flags.get("penalty") {
         Some(value) => serde_json::from_str(value)
             .map(Some)

@@ -203,3 +203,56 @@ fn pill_plist_targets_native_leko_voice_binary() {
     assert!(!pill_plist.contains("voice.session.runtime"));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// `main` just before F5, so the check still covers F5's files after it merges.
+const F5_BASE: &str = "2ebc835be1d272c99bb925ff7ee388efece4051f";
+
+fn git_lines(args: &[&str]) -> Vec<String> {
+    let output = std::process::Command::new("git").args(args).current_dir(workspace()).output().unwrap();
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8(output.stdout).unwrap().lines().map(str::to_string).collect()
+}
+
+fn is_code(name: &str) -> bool {
+    [".rs", ".js", ".mjs"].iter().any(|ext| name.ends_with(ext))
+}
+
+#[test]
+fn new_messages_have_no_long_dashes_and_protected_paths_hold() {
+    let root = workspace();
+    for protected in ["src/blocker-extension", "glide/src/msi"] {
+        let changed = git_lines(&["diff", "--name-only", F5_BASE, "--", protected]);
+        let added = git_lines(&["ls-files", "--others", "--exclude-standard", "--", protected]);
+        assert!(changed.is_empty() && added.is_empty(), "{protected} changed: {changed:?} {added:?}");
+    }
+    let untracked = git_lines(&["ls-files", "--others", "--exclude-standard"]);
+    let mut new_files = git_lines(&["diff", "--name-only", "--diff-filter=A", F5_BASE]);
+    new_files.extend(untracked.iter().cloned());
+    let mut touched = git_lines(&["diff", "--name-only", F5_BASE]);
+    touched.extend(untracked.iter().cloned());
+    let touched: Vec<String> = touched.into_iter().filter(|name| is_code(name) && root.join(name).is_file()).collect();
+    assert!(touched.iter().any(|name| name.ends_with("site_routes/mod.rs")), "F5 files not found: {touched:?}");
+
+    let long_dash = |line: &str| line.contains('\u{2014}') || line.contains('\u{2013}');
+    for name in &touched {
+        let text = fs::read_to_string(root.join(name)).unwrap();
+        assert!(text.lines().count() <= 350, "{name} is over 350 lines");
+        if new_files.contains(name) {
+            assert!(!text.lines().any(long_dash), "{name} has a long dash");
+        }
+    }
+    for line in git_lines(&["diff", "-U0", F5_BASE, "--", "core", "cli", "daemon", "voice_rs"]) {
+        if line.starts_with('+') && !line.starts_with("+++") {
+            assert!(!long_dash(&line), "a new line has a long dash: {line}");
+        }
+    }
+    for name in new_files.iter().filter(|name| is_code(name)) {
+        let folder = root.join(name).parent().unwrap().to_path_buf();
+        let code = fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter(|file| is_code(file) && !matches!(file.as_str(), "mod.rs" | "main.rs" | "lib.rs"))
+            .count();
+        assert!(code <= 8, "{} has {code} code files", folder.display());
+    }
+}

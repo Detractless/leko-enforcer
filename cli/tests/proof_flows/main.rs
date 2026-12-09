@@ -2,6 +2,8 @@
 //! reads the real stdin, the real clock or the live rules file.
 
 mod pass_request;
+mod pomodoro;
+mod restart_seal;
 mod unseal_and_prove;
 
 use std::cell::RefCell;

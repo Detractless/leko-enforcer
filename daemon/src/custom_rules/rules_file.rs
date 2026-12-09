@@ -16,6 +16,7 @@ use leko_core::services::{domain_state, load_pass_state, pass_state_path, PassSt
 use leko_core::store::{load as load_store, NativeStore};
 
 use super::RuleToScore;
+use crate::site_routes::section_match::{is_section_entry, SectionRule};
 
 /// A file's mtime and size. `None` in its place means the file is missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +70,8 @@ pub struct ActiveRules {
     /// `rule_id@earned_at` for each rule an earned pass lifts right now. It goes into the
     /// verdict cache key, so a pass starting or ending never reuses a verdict from before.
     pub lifted: Vec<String>,
+    /// Section entries of enforced specific-websites rules, checked per page before GLiDE.
+    pub sections: Vec<SectionRule>,
 }
 
 struct FileState {
@@ -141,6 +144,17 @@ impl RulesFile {
                 if !on() && decide_tracked(rule, &moment, &usage, false, &no_pass).enforced {
                     active.lifted.push(format!("{}@{}", rule.id, earned));
                 }
+            }
+            if let Target::SpecificWebsites { sites } = &rule.target {
+                if on() {
+                    let entries = sites.iter().filter(|site| is_section_entry(site));
+                    active.sections.extend(entries.map(|entry| SectionRule {
+                        rule_id: rule.id.clone(),
+                        rule_name: rule.name.clone(),
+                        entry: entry.clone(),
+                    }));
+                }
+                continue;
             }
             if let Target::TopicDetectedWebsites { topics, policy_packs } = &rule.target {
                 // Pack ids outside the catalog are skipped, so a hand-edited or future id never

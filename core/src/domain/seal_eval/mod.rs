@@ -5,6 +5,7 @@
 pub mod countdown;
 pub mod password_hash;
 pub mod queued_apply;
+pub mod restart;
 pub mod typing_challenge;
 pub mod windows;
 
@@ -20,6 +21,7 @@ pub use countdown::{
 };
 pub use password_hash::{check_password, hash_password, verify_password, with_hashed_password, PasswordCheck};
 pub use queued_apply::{apply_due_queued_edits, AppliedEdit};
+pub use restart::{is_restart, restart_ready, RESTART_UPTIME_LIMIT_MS, UNKNOWN_BOOT};
 pub use typing_challenge::{TypingChallenge, TypingFailure};
 pub use windows::{in_edit_window, schedule_clear};
 
@@ -32,6 +34,7 @@ pub struct SealProof {
     pub password_ok: bool,
     pub verifier_satisfied: bool,
     pub countdown_ok: bool,
+    pub restart_ok: bool,
     pub schedule_clear: bool,
 }
 
@@ -56,10 +59,14 @@ pub fn queued_edits_due(seal: &Seal, moment: &Moment) -> Vec<QueuedEdit> {
     }
 }
 
-/// The proofs that need no answer from the person: a ready countdown for this rule.
-/// Voice and the daemon use only these.
+/// The proofs that need no answer from the person: a ready countdown or a reboot after a
+/// restart request for this rule. Voice and the daemon use only these.
 pub fn gather_passive(rule_id: &str, seal: &Seal, state: &ProofState, now: &ProofNow) -> SealProof {
-    SealProof { countdown_ok: countdown_ready(rule_id, seal, state, now), ..SealProof::default() }
+    SealProof {
+        countdown_ok: countdown_ready(rule_id, seal, state, now),
+        restart_ok: restart_ready(rule_id, seal, state, now),
+        ..SealProof::default()
+    }
 }
 
 /// The verifier spec inside a task seal, when `task_spec` is one in JSON. Free text gives
@@ -89,6 +96,8 @@ pub fn seal_satisfied(seal: &Seal, moment: &Moment, proof: &SealProof) -> bool {
         Seal::EditWindowSeal { days, windows } => in_edit_window(days, windows, moment),
         Seal::ActiveScheduleSeal { .. } => proof.schedule_clear,
         Seal::PartnerPasswordSeal { .. } => proof.password_ok,
+        // The stored request and the boot are checked by `restart_ready`.
+        Seal::RestartSeal => proof.restart_ok,
         Seal::CustomVerifier { fallback_seal, .. } => {
             let result = if proof.verifier_satisfied {
                 crate::services::verifier::Verification::Satisfied

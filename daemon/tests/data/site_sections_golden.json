@@ -1,0 +1,37 @@
+{
+  "recorded_from": "main 2ebc835, before pomodoro-restart-seal-and-adapters",
+  "cases": [
+    {
+      "name": "youtube_watch",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+      "title": "Building a Rust Web Server from Scratch - YouTube",
+      "html": "<html><head><title>Building a Rust Web Server from Scratch - YouTube</title><meta name=\"description\" content=\"In this long tutorial we build a small HTTP server in Rust, covering sockets, threads, and request parsing step by step.\"><meta property=\"og:title\" content=\"Building a Rust Web Server from Scratch\"><meta property=\"og:type\" content=\"video.other\"></head><body><div id=\"info\"><h1>Building a Rust Web Server from Scratch</h1><span>1,234,567 views</span></div><div id=\"description\">We start with TcpListener, then add a thread pool, then parse requests and send responses. Chapters: 0:00 Intro, 4:10 Sockets, 18:30 Threads, 41:00 Parsing.</div><ytd-comments><p>Great explanation of the thread pool part, thanks!</p></ytd-comments></body></html>",
+      "facts_line": "{\"title\":\"Building a Rust Web Server from Scratch - YouTube\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":3,\"facts\":\"Building a Rust Web Server from Scratch - YouTube Building a Rust Web Server from Scratch 1,234,567 views We start with TcpListener, then add a thread pool, then parse requests and send responses. Chapters: 0:00 Intro, 4:10 Sockets, 18:30 Threads, 41:00 Parsing. Great explanation of the thread pool part, thanks!\"}",
+      "glide_input": "[Building a Rust Web Server from Scratch - YouTube | www.youtube.com] {\"title\":\"Building a Rust Web Server from Scratch - YouTube\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":3,\"facts\":\"Building a Rust Web Server from Scratch - YouTube Building a Rust Web Server from Scratch 1,234,567 views We start with TcpListener, then add a thread pool, then parse requests and send responses. Chapters: 0:00 Intro, 4:10 Sockets, 18:30 Threads, 41:00 Parsing. Great explanation of the thread pool part, thanks!\"}"
+    },
+    {
+      "name": "youtube_shorts",
+      "url": "https://m.youtube.com/shorts/AbCdEfGhIjK",
+      "title": "crazy trick shot #shorts - YouTube",
+      "html": "<html><head><title>crazy trick shot #shorts - YouTube</title><meta name=\"description\" content=\"Watch this crazy basketball trick shot from half court, filmed in one take with friends at the park.\"><meta property=\"og:type\" content=\"video.other\"></head><body><ytd-reel-video-renderer><h2>crazy trick shot #shorts</h2><span>2.1M likes</span><p>Subscribe for more trick shots every single day of the week.</p></ytd-reel-video-renderer></body></html>",
+      "facts_line": "{\"title\":\"crazy trick shot #shorts - YouTube\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":1,\"facts\":\"crazy trick shot #shorts - YouTube crazy trick shot #shorts 2.1M likes Subscribe for more trick shots every single day of the week.\"}",
+      "glide_input": "[crazy trick shot #shorts - YouTube | m.youtube.com] {\"title\":\"crazy trick shot #shorts - YouTube\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":1,\"facts\":\"crazy trick shot #shorts - YouTube crazy trick shot #shorts 2.1M likes Subscribe for more trick shots every single day of the week.\"}"
+    },
+    {
+      "name": "reddit_thread",
+      "url": "https://old.reddit.com/r/NBA/comments/123abc/game_thread_lakers_vs_celtics/",
+      "title": "GAME THREAD: Lakers vs Celtics : r/nba",
+      "html": "<html><head><title>GAME THREAD: Lakers vs Celtics : r/nba</title><meta property=\"og:description\" content=\"Live discussion for tonight's game between the Lakers and the Celtics at TD Garden.\"></head><body><div class=\"thing\"><a class=\"title\">GAME THREAD: Lakers vs Celtics</a><span class=\"subreddit\">r/nba</span></div><div class=\"commentarea\"><div class=\"md\"><p>That third quarter run was unreal, the bench came alive.</p></div><div class=\"md\"><p>Refs are letting them play tonight, very physical game.</p></div></div></body></html>",
+      "facts_line": "{\"title\":\"GAME THREAD: Lakers vs Celtics : r/nba\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":2,\"facts\":\"GAME THREAD: Lakers vs Celtics : r/nba GAME THREAD: Lakers vs Celtics r/nba That third quarter run was unreal, the bench came alive. Refs are letting them play tonight, very physical game.\"}",
+      "glide_input": "[GAME THREAD: Lakers vs Celtics : r/nba | old.reddit.com] {\"title\":\"GAME THREAD: Lakers vs Celtics : r/nba\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":2,\"facts\":\"GAME THREAD: Lakers vs Celtics : r/nba GAME THREAD: Lakers vs Celtics r/nba That third quarter run was unreal, the bench came alive. Refs are letting them play tonight, very physical game.\"}"
+    },
+    {
+      "name": "plain_article",
+      "url": "https://example.org/news/2026/city-council-approves-bike-lanes",
+      "title": "City Council Approves New Bike Lanes | Example News",
+      "html": "<html><head><title>City Council Approves New Bike Lanes | Example News</title><meta name=\"description\" content=\"The city council voted 7 to 2 on Tuesday to add protected bike lanes on three downtown streets.\"></head><body><article><h1>City Council Approves New Bike Lanes</h1><p>The city council voted 7 to 2 on Tuesday night to add protected bike lanes on Main Street, Oak Avenue and 5th Street.</p><p>Construction is expected to begin in the spring and finish by the end of the summer, officials said.</p><p>Local business owners had mixed reactions to the plan, citing parking concerns.</p></article></body></html>",
+      "facts_line": "{\"title\":\"City Council Approves New Bike Lanes | Example News\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":3,\"facts\":\"City Council Approves New Bike Lanes | Example News City Council Approves New Bike Lanes The city council voted 7 to 2 on Tuesday night to add protected bike lanes on Main Street, Oak Avenue and 5th Street. Construction is expected to begin in the spring and finish by the end of the summer, officials said. Local business owners had mixed reactions to the plan, citing parking concerns.\"}",
+      "glide_input": "[City Council Approves New Bike Lanes | Example News | example.org] {\"title\":\"City Council Approves New Bike Lanes | Example News\",\"status\":\"fallback_text\",\"method\":\"fallback_text\",\"item_count\":3,\"facts\":\"City Council Approves New Bike Lanes | Example News City Council Approves New Bike Lanes The city council voted 7 to 2 on Tuesday night to add protected bike lanes on Main Street, Oak Avenue and 5th Street. Construction is expected to begin in the spring and finish by the end of the summer, officials said. Local business owners had mixed reactions to the plan, citing parking concerns.\"}"
+    }
+  ]
+}

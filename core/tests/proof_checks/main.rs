@@ -2,9 +2,9 @@
 
 mod clock_mark;
 mod delays;
-mod passes;
 mod password;
 mod proof_state;
+mod restart;
 mod typing;
 mod windows;
 

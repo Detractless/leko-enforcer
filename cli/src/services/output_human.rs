@@ -23,6 +23,7 @@ pub fn schedule_name(schedule: &Schedule) -> &'static str {
         TimeBasedSchedule::AlwaysOnSchedule => "Always On Schedule",
         TimeBasedSchedule::OneTimeSchedule { .. } => "One Time Schedule",
         TimeBasedSchedule::RoutineSchedule { .. } => "Routine Schedule",
+        TimeBasedSchedule::PomodoroSchedule { .. } => "Pomodoro Schedule",
     }
 }
 
@@ -69,6 +70,7 @@ pub fn seal_name(seal: &Seal) -> &'static str {
         Seal::EditWindowSeal { .. } => "Edit Window Seal",
         Seal::ActiveScheduleSeal { .. } => "Active Schedule Seal",
         Seal::PartnerPasswordSeal { .. } => "Partner Password Seal",
+        Seal::RestartSeal => "Restart Seal",
         Seal::CustomVerifier { .. } => "Custom Verifier",
     }
 }

@@ -48,6 +48,8 @@ pub enum Seal {
     PartnerPasswordSeal {
         password_hash: String,
     },
+    /// Opens only after a real macOS reboot that follows an unlock request.
+    RestartSeal,
     CustomVerifier {
         spec: CustomVerifierSpec,
         fallback_seal: Option<Box<Seal>>,

@@ -15,10 +15,11 @@ use leko_core::services::{AddonRunner, RealSleeper, Sleeper};
 
 use proof_input::{AnswerSource, StdinAnswers};
 
-/// Commands that can lift a seal or grant a pass. They refuse `--at` and `--zone`.
+/// Commands that can lift a seal or grant a pass, or start a Pomodoro session (a moved clock
+/// could start one in the future and idle the rule now). They refuse `--at` and `--zone`.
 pub const UNLOCK_COMMANDS: &[&str] = &[
     "edit-rule", "delete-rule", "queue-edit", "toggle-custom-rule", "remove-custom-rule",
-    "disable-pack", "enable-pack", "request-pass", "request-unseal",
+    "disable-pack", "enable-pack", "request-pass", "request-unseal", "start-pomodoro",
 ];
 
 /// Flags that once let the caller claim a proof or make up a pass. Refused on every command.
@@ -86,6 +87,30 @@ pub fn run_scripted(raw: &[&str], answers: &[&str], start: &str, out: &mut dyn W
     let raw: Vec<std::ffi::OsString> = raw.iter().map(std::ffi::OsString::from).collect();
     let mut now = stepping_clock(start, 1);
     let mut answers = proof_input::ScriptedAnswers::new(answers);
+    let mut sleeper = leko_core::services::RecordingSleeper::default();
+    let mut env = ProofEnv { now: &mut now, answers: &mut answers, prompt: err, sleeper: &mut sleeper, runner: None };
+    crate::run_with_env(&raw, out, &mut env)
+}
+
+/// A clock for tests on a chosen boot: starts at `start` (UTC) with `uptime_seconds` since that
+/// boot, and moves one second per reading, so a test can script a Mac restart.
+pub fn booted_clock(start: &str, boot: &str, uptime_seconds: u64) -> impl FnMut() -> ProofNow {
+    let mut utc = leko_core::clock::Moment::parse(start, chrono_tz::UTC).expect("a valid RFC 3339 start").utc;
+    let mut uptime_ms = uptime_seconds * 1000;
+    let boot = boot.to_string();
+    move || {
+        let now = ProofNow { moment: leko_core::clock::Moment { utc, zone: chrono_tz::UTC }, uptime_ms, boot: boot.clone() };
+        utc += chrono::Duration::seconds(1);
+        uptime_ms += 1000;
+        now
+    }
+}
+
+/// Runs a command on `booted_clock`, with no typed answers and a recording sleeper.
+pub fn run_on_boot(raw: &[&str], start: &str, boot: &str, uptime_seconds: u64, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let raw: Vec<std::ffi::OsString> = raw.iter().map(std::ffi::OsString::from).collect();
+    let mut now = booted_clock(start, boot, uptime_seconds);
+    let mut answers = proof_input::ScriptedAnswers::new(&[]);
     let mut sleeper = leko_core::services::RecordingSleeper::default();
     let mut env = ProofEnv { now: &mut now, answers: &mut answers, prompt: err, sleeper: &mut sleeper, runner: None };
     crate::run_with_env(&raw, out, &mut env)

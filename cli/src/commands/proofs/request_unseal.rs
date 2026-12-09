@@ -1,10 +1,13 @@
 //! `leko request-unseal RULE` (or `--id RULE`): stores the start of a countdown unlock from the
 //! real clock. Asking again keeps the first start. A rule with no countdown seal, a corrupt proof
 //! state or a clock behind the saved mark is refused with exit 1 and nothing changes.
+//! On a restart seal it stores the request, and the seal opens after the next Mac restart.
 
 use std::io::Write;
 
-use leko_core::domain::seal_eval::{countdown_state, countdown_wait, start_unseal, CountdownState, StartOutcome};
+use leko_core::domain::seal_eval::{
+    countdown_state, countdown_wait, is_restart, restart_ready, start_unseal, CountdownState, StartOutcome,
+};
 use leko_core::store::proof_state::{proof_state_path, update_proof_state};
 
 use super::{with_real_env, ProofEnv};
@@ -34,6 +37,9 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     let id = rule_id(args)?;
     let store = load(args)?;
     let rule = find_rule(&store, &id)?;
+    if is_restart(&rule.seal) {
+        return start_restart(args, out, env, rule);
+    }
     let Some(wait) = countdown_wait(&rule.seal) else {
         return Err(refused(format!("The rule {} has no countdown seal, so there is nothing to start.", id), 1));
     };
@@ -73,6 +79,33 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
             }),
             out,
         );
+    }
+    emit_text(&message, out)
+}
+
+/// Stores a restart request. Asking again keeps the first one.
+fn start_restart(
+    args: &CliArgs,
+    out: &mut dyn Write,
+    env: &mut ProofEnv,
+    rule: &leko_core::TechnologyManagementRule,
+) -> CommandResult {
+    let now = env.now();
+    let path = proof_state_path(&store_path(args));
+    let (outcome, ready) = update_proof_state(&path, |state| {
+        let outcome = start_unseal(state, &rule.id, &rule.seal, &now);
+        Ok((outcome, restart_ready(&rule.id, &rule.seal, state, &now)))
+    })
+    .map_err(|error| refused(format!("The proof state could not be read ({}), so nothing was started.", error), 1))?;
+    let id = &rule.id;
+    let message = match (outcome, ready) {
+        (StartOutcome::Started, _) => format!("Unlock started for {id}. Restart your Mac to finish it."),
+        (_, true) => format!("Unlock for {id} is ready now."),
+        _ => format!("Unlock already started for {id}. Restart your Mac to finish it."),
+    };
+    if args.flags.contains_key("json") {
+        let started = outcome == StartOutcome::Started;
+        return emit_json(serde_json::json!({ "rule": id, "started": started, "ready": ready, "message": message }), out);
     }
     emit_text(&message, out)
 }

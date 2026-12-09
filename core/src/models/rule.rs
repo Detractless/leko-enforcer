@@ -33,6 +33,7 @@ impl TechnologyManagementRule {
                 "apps and websites rules require a penalty".to_string(),
             ));
         }
+        self.schedule.time_based.check().map_err(CoreError::InvalidInput)?;
         Ok(())
     }
 }

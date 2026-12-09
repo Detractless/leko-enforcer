@@ -36,10 +36,19 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     let usage_file = load_usage_safe(args, &store_file)?;
     let pass_file = load_pass_safe(args, &store_file)?;
     let countdowns = rule_countdowns(rule, &usage_file, &pass_file, &clock.moment);
+    let pomodoro = leko_core::domain::pomodoro_phase(&rule.schedule.time_based, &clock.moment);
     if args.flags.contains_key("json") {
-        emit_pair(output_json::decision(&answer), rule.name.as_str(), pass_active, budget, countdowns, out)
+        let mut value = output_json::decision(&answer);
+        if let (Some(phase), Some(map)) = (pomodoro, value.as_object_mut()) {
+            map.insert("pomodoro".to_string(), pomodoro_json(&phase));
+        }
+        emit_pair(value, rule.name.as_str(), pass_active, budget, countdowns, out)
     } else {
         writeln!(out, "Rule: {}", rule.name).map_err(|error| refused(error.to_string(), 1))?;
+        if let Some(phase) = pomodoro {
+            writeln!(out, "Pomodoro: {}", leko_core::domain::pomodoro_phase_text(&phase))
+                .map_err(|error| refused(error.to_string(), 1))?;
+        }
         writeln!(out, "Pass Active: {}", pass_active)
             .map_err(|error| refused(error.to_string(), 1))?;
         if let Some(info) = &budget {
@@ -134,4 +143,16 @@ fn emit_pair(
         }
     }
     writeln!(out, "{}", object).map_err(|error| refused(error.to_string(), 1))
+}
+
+/// `phase`, `minutes_left`, `cycle` and `cycles` for `check-status --json`.
+fn pomodoro_json(phase: &leko_core::domain::PomodoroPhase) -> serde_json::Value {
+    use leko_core::domain::PomodoroPhase;
+    let (name, minutes_left, cycle, cycles) = match *phase {
+        PomodoroPhase::NotStarted => ("not_started", 0, 0, 0),
+        PomodoroPhase::Work { minutes_left, cycle, cycles, .. } => ("work", minutes_left, cycle, cycles),
+        PomodoroPhase::Break { minutes_left, cycle, cycles, .. } => ("break", minutes_left, cycle, cycles),
+        PomodoroPhase::Finished => ("finished", 0, 0, 0),
+    };
+    serde_json::json!({ "phase": name, "minutes_left": minutes_left, "cycle": cycle, "cycles": cycles })
 }

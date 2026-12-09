@@ -11,6 +11,8 @@ use leko_core::services::{domain_state, load_pass_state, pass_state_path};
 use leko_core::models::{policy_pack, PackKind, Target};
 use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
+
+use crate::site_routes::section_match::is_section_entry;
 use serde_json::{json, Value};
 
 const SAFETY_REASONS: &[&str] = &[
@@ -238,7 +240,8 @@ pub fn build_v2_policy_at(settings_path: &Path, now: chrono::DateTime<chrono::Ut
         }
         match &rule.target {
             Target::SpecificWebsites { sites } => {
-                for domain in sites.iter().map(|site| display_site(site)) {
+                // Section entries (a path) are judged per page in /api/evaluate, never as a whole domain.
+                for domain in sites.iter().filter(|site| !is_section_entry(site)).map(|site| display_site(site)) {
                     if !blocked.iter().any(|b| b.domain == domain) {
                         blocked.push(BlockedSite {
                             domain,

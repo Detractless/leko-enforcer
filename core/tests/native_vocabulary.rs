@@ -126,10 +126,8 @@ fn no_planned_stubs_and_no_overridable_flags() {
             } else if path.extension().map(|value| value == "rs").unwrap_or(false) {
                 let text = std::fs::read_to_string(&path).unwrap();
                 for term in [
-                    "PomodoroSchedule",
                     "CommunityLinkedApps",
                     "CommunityLinkedWebsites",
-                    "RestartSeal",
                     "shadow_mode",
                     // nsfw is now an ordinary pack (off by default); only an override switch stays banned.
                     "nsfw_override",

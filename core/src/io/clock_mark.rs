@@ -32,10 +32,9 @@ pub fn uptime_ms() -> u64 {
     (spec.tv_sec as u64) * 1000 + (spec.tv_nsec as u64) / 1_000_000
 }
 
-/// The boot session id, so a wait started before a reboot falls back to the wall clock.
-pub fn boot_id() -> String {
-    let name = CString::new("kern.bootsessionuuid").expect("static name");
-    let mut buffer = [0u8; 128];
+/// Reads a sysctl value into `buffer`, giving the bytes written, or None when it fails.
+fn sysctl_bytes(name: &str, buffer: &mut [u8]) -> Option<usize> {
+    let name = CString::new(name).ok()?;
     let mut length: libc::size_t = buffer.len();
     // SAFETY: sysctlbyname writes at most `length` bytes into our buffer.
     let code = unsafe {
@@ -47,11 +46,42 @@ pub fn boot_id() -> String {
             0,
         )
     };
-    if code != 0 || length == 0 {
-        return "unknown-boot".to_string();
+    (code == 0 && length > 0).then_some(length.min(buffer.len()))
+}
+
+/// `kern.bootsessionuuid`, when it can be read.
+fn boot_session() -> Option<String> {
+    let mut buffer = [0u8; 128];
+    let length = sysctl_bytes("kern.bootsessionuuid", &mut buffer)?;
+    let text = String::from_utf8_lossy(&buffer[..length]).trim_end_matches('\0').trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// `kern.boottime` as seconds and microseconds, when it can be read.
+fn boot_time() -> Option<(i64, i64)> {
+    let mut buffer = [0u8; std::mem::size_of::<libc::timeval>()];
+    let length = sysctl_bytes("kern.boottime", &mut buffer)?;
+    if length < buffer.len() {
+        return None;
     }
-    let text = &buffer[..length.min(buffer.len())];
-    String::from_utf8_lossy(text).trim_end_matches('\0').to_string()
+    // SAFETY: the buffer holds exactly one timeval written by the kernel.
+    let value: libc::timeval = unsafe { std::ptr::read_unaligned(buffer.as_ptr() as *const libc::timeval) };
+    (value.tv_sec > 0).then_some((value.tv_sec as i64, value.tv_usec as i64))
+}
+
+/// The boot id from the boot session uuid, else from the boot time, else `unknown-boot`.
+pub fn boot_id_from(session: Option<String>, boottime: Option<(i64, i64)>) -> String {
+    match (session, boottime) {
+        (Some(session), _) => session,
+        (None, Some((seconds, micros))) => format!("boottime-{seconds}-{micros}"),
+        (None, None) => crate::domain::seal_eval::UNKNOWN_BOOT.to_string(),
+    }
+}
+
+/// The boot id: a countdown started before a reboot falls back to the wall clock, and a
+/// restart seal opens only when it changed.
+pub fn boot_id() -> String {
+    boot_id_from(boot_session(), boot_time())
 }
 
 /// The real time for a proof: now in the system zone, uptime and boot id.

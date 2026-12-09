@@ -1,11 +1,14 @@
 //! Maeve's "start unlock for RULE": stores the start of a countdown unlock in the proof state,
 //! the same way `leko request-unseal` does. Seals that need a typed answer, a password or a
-//! verifier are refused, since voice cannot run those checks. Voice changes then see a countdown
-//! that is ready through `passive`.
+//! verifier are refused, since voice cannot run those checks. A restart seal stores the request
+//! and opens after the next Mac restart. Voice changes then see a ready countdown or a restart
+//! through `passive`.
 
 use std::path::Path;
 
-use leko_core::domain::seal_eval::{countdown_state, countdown_wait, start_unseal, CountdownState, StartOutcome};
+use leko_core::domain::seal_eval::{
+    countdown_state, countdown_wait, is_restart, restart_ready, start_unseal, CountdownState, StartOutcome,
+};
 use leko_core::domain::{gather_passive, ProofNow, SealProof};
 use leko_core::io::clock_mark::{boot_id, uptime_ms};
 use leko_core::models::Seal;
@@ -38,6 +41,9 @@ fn minutes(seconds: u64) -> u64 {
 /// Starts the countdown unlock for `rule`. Asking again keeps the first start.
 pub fn start(rule: &TechnologyManagementRule, rules_path: &Path, now: &ProofNow) -> String {
     let name = &rule.name;
+    if is_restart(&rule.seal) {
+        return start_restart(rule, rules_path, now);
+    }
     let Some(wait) = countdown_wait(&rule.seal) else {
         if needs_challenge(&rule.seal) {
             return format!("{name} has a seal that needs a typed check, a password or a verifier, so unlock it in the leko app. Nothing changed.");
@@ -61,5 +67,20 @@ pub fn start(rule: &TechnologyManagementRule, rules_path: &Path, now: &ProofNow)
             format!("Unlock already started for {name}. It opens in {} minutes.", minutes(remaining_seconds))
         }
         (StartOutcome::AlreadyStarted(_), _) => format!("Unlock for {name} is ready now."),
+    }
+}
+
+/// Stores the restart request for `rule`. Asking again keeps the first one.
+fn start_restart(rule: &TechnologyManagementRule, rules_path: &Path, now: &ProofNow) -> String {
+    let name = &rule.name;
+    let result = update_proof_state(&proof_state_path(rules_path), |state| {
+        let outcome = start_unseal(state, &rule.id, &rule.seal, now);
+        Ok((outcome, restart_ready(&rule.id, &rule.seal, state, now)))
+    });
+    match result {
+        Err(_) => "I couldn't read your proof file, so no unlock was started.".to_string(),
+        Ok((_, true)) => format!("Unlock for {name} is ready now."),
+        Ok((StartOutcome::Started, false)) => format!("Unlock started for {name}. Restart your Mac to finish it."),
+        Ok((_, false)) => format!("Unlock already started for {name}. Restart your Mac to finish it."),
     }
 }

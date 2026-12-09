@@ -11,7 +11,7 @@ pub use edit_gate::{
 };
 pub use pass_eval::{pass_active, PassState};
 pub use schedule_eval::{is_time_active, routine_windows};
-pub use seal_eval::{queued_edits_due, seal_satisfied, SealProof};
+pub use seal_eval::{apply_due_queued_edits, gather_passive, task_verifier, queued_edits_due, seal_satisfied, ProofNow, SealProof};
 pub use usage_eval::{
     budget_status, compute_countdowns, period_key, rule_countdowns, sort_countdowns, usage_allows,
     usage_allows_tracked, CountdownItem, CountdownsReport, UsageBudgetStatus, UsageState,

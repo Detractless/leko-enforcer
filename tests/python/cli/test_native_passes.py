@@ -32,7 +32,7 @@ def protected_digest():
 class NativePassTests(unittest.TestCase):
     def test_guardrails_and_protected_paths_hold(self):
         for relative in ("core/src/services/pass_state.rs", "core/src/models/pass.rs",
-                         "cli/src/commands/request_pass.rs", "cli/src/commands/check_status.rs",
+                         "cli/src/commands/proofs/request_pass.rs", "cli/src/commands/check_status.rs",
                          "cli/src/commands/edit_rule.rs"):
             text = (ROOT / relative).read_text(encoding="utf-8")
             self.assertLess(len(text.splitlines()), 350, relative)
@@ -55,7 +55,7 @@ class NativePassTests(unittest.TestCase):
                 "target": {"kind": "specific_apps", "apps": ["a"]},
                 "schedule": {"time_based": {"kind": "always_on_schedule"}, "usage_based": None},
                 "penalty": "force_close_penalty",
-                "pass": {"kind": "earn_pass", "requirement": "physical_pass",
+                "pass": {"kind": "earn_pass", "requirement": {"countdown_pass": {"wait_seconds": 1}},
                          "length": {"kind": "timed_pass", "minutes": 1},
                          "cap": {"kind": "unlimited_passes"}},
                 "seal": {"kind": "no_seal"},
@@ -66,7 +66,7 @@ class NativePassTests(unittest.TestCase):
             before = store.read_bytes()
             result = subprocess.run(
                 [str(BINARY), "request-pass", "--store", str(store), "--id", "r1",
-                 "--pass-state", str(state), "--json", "--at", "2026-01-01T12:00:00Z"],
+                 "--pass-state", str(state), "--json"],
                 capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)

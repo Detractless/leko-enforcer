@@ -72,6 +72,58 @@ pub fn apply_fallback(
     }
 }
 
+/// Where a rules file keeps its pinned verifier add-ons: `addons` next to it.
+pub fn addon_dir_for(store_path: &std::path::Path) -> std::path::PathBuf {
+    store_path.parent().unwrap_or_else(|| std::path::Path::new(".")).join("addons")
+}
+
+/// Runs a rule's own verifier spec: pins `ADDON.bin` from `addon_dir` against the spec's sha256,
+/// then runs the spec's recipe (prompt recipes refused) or executable with a fresh nonce.
+/// A missing add-on, a changed sha, no runner or any failure is NotSatisfied.
+pub fn verify_rule_spec(
+    spec: &CustomVerifierSpec,
+    addon_dir: &std::path::Path,
+    runner_override: Option<&dyn AddonRunner>,
+) -> Verification {
+    let mut snapshots = SnapshotStore::new(addon_dir);
+    if snapshots.pin(spec).is_err() {
+        return Verification::NotSatisfied;
+    }
+    // A process add-on always runs the pinned file itself, never a path the config names.
+    let mut spec = spec.clone();
+    if spec.config.get("recipe").is_none() {
+        let pinned = addon_dir.join(format!("{}.bin", spec.addon_id)).to_string_lossy().to_string();
+        match spec.config.as_object_mut() {
+            Some(config) => {
+                config.insert("executable".to_string(), serde_json::Value::String(pinned));
+            }
+            None => spec.config = serde_json::json!({ "executable": pinned }),
+        }
+    }
+    let spec = &spec;
+    let recipe_runner;
+    let process_runner = crate::services::runner::ProcessRunner::default();
+    let runner: &dyn AddonRunner = match runner_override {
+        Some(runner) => runner,
+        None => match spec.config.get("recipe") {
+            Some(value) => {
+                let text = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                match crate::services::recipe::parse(&text) {
+                    Ok(recipe) if recipe.kind != "prompt" => {
+                        recipe_runner = crate::services::runner::RecipeRunner { recipe };
+                        &recipe_runner
+                    }
+                    _ => return Verification::NotSatisfied,
+                }
+            }
+            None => &process_runner,
+        },
+    };
+    let mut guard = NonceGuard::default();
+    let nonce = crate::services::nonce::NonceIssuer::new().issue();
+    VerifierHook::new(&snapshots, &mut guard).evaluate(spec, Some(runner), &nonce)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

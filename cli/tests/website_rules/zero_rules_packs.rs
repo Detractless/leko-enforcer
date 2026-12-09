@@ -13,7 +13,11 @@ use serde_json::Value;
 const AT: &str = "2026-01-01T00:00:00Z";
 
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let mut all = vec![args[0], "--store", store.to_str().unwrap(), "--at", AT];
+    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&args[0]);
+    let mut all = vec![args[0], "--store", store.to_str().unwrap()];
+    if !unlock {
+        all.extend(["--at", AT]);
+    }
     all.extend_from_slice(&args[1..]);
     let raw: Vec<OsString> = all.iter().map(OsString::from).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());

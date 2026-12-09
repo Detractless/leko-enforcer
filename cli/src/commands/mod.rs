@@ -3,8 +3,10 @@ pub mod create_rule;
 pub mod custom_rules;
 pub mod edit_rule;
 pub mod list_rules;
-pub mod request_pass;
+pub mod proofs;
 pub mod show_rule;
+
+pub use proofs::{request_pass, request_unseal};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -56,21 +58,35 @@ pub fn emit_text(text: &str, out: &mut dyn Write) -> CommandResult {
     writeln!(out, "{}", text).map_err(|error| refused(error.to_string(), 1))
 }
 
+/// Runs a command that can lift a seal or grant a pass, with proofs gathered through `env`.
+/// Returns None for any other command.
+pub fn dispatch_unlock(args: &CliArgs, out: &mut dyn Write, env: &mut proofs::ProofEnv) -> Option<CommandResult> {
+    Some(match args.command.as_str() {
+        "edit-rule" | "delete-rule" | "queue-edit" | "cancel-edit" => edit_rule::run_with(args, out, env),
+        "request-pass" => request_pass::run_with(args, out, env),
+        "request-unseal" => request_unseal::run_with(args, out, env),
+        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run_with(args, out, env),
+        "enable-pack" | "disable-pack" => custom_rules::packs::change_with(args, out, env),
+        _ => return None,
+    })
+}
+
 pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandResult {
     match args.command.as_str() {
         "create-rule" => create_rule::run(args, out),
         "list-rules" => list_rules::run(args, out),
         "show-rule" => show_rule::run(args, out),
-        "edit-rule" | "delete-rule" | "queue-edit" | "cancel-edit" => edit_rule::run(args, out),
-        "request-pass" => request_pass::run(args, out),
+        "edit-rule" | "delete-rule" | "queue-edit" | "cancel-edit" => edit_rule::run(args, out, err),
+        "request-pass" => request_pass::run(args, out, err),
+        "request-unseal" => request_unseal::run(args, out, err),
         "check-status" => check_status::run(args, out),
         "countdowns" => check_status::countdowns(args, out),
         "evaluate-rule" => check_status::run(args, out),
         "add-custom-rule" => custom_rules::add::run(args, out),
         "list-custom-rules" => custom_rules::list::run(args, out, err),
-        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run(args, out),
+        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run(args, out, err),
         "list-packs" => custom_rules::packs::list(args, out),
-        "enable-pack" | "disable-pack" => custom_rules::packs::change(args, out),
+        "enable-pack" | "disable-pack" => custom_rules::packs::change(args, out, err),
         "settings" if matches!(args.subcommand.as_deref(), None | Some("path" | "validate" | "init" | "import")) => infrastructure::run(args, out, err),
         "settings" => {
             let paths = crate::daily_driver::Paths::from_env()

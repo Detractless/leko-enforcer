@@ -3,7 +3,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use leko_core::io::SystemClock;
-use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target};
+use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target, TypingMode};
+use leko_core::store::proof_state::{load_proof_state, proof_state_path, update_proof_state};
 use leko_core::services::{
     load_pass_state, load_usage_state, pass_state_path, save_usage_state, usage_state_path,
     RuleUsage, UsageStateFile, USAGE_STATE_VERSION,
@@ -251,4 +252,52 @@ fn voice_seal_delete_and_pass_never_get_around_a_seal() {
     }
     let inspect = leko_voice::turn_context::execute_core_command("inspect_state", "what rules", &path, Path::new(""));
     assert_eq!(inspect.as_deref(), Some(UNREADABLE));
+}
+
+#[test]
+fn maeve_starts_a_countdown_unlock_and_refuses_challenge_seals() {
+    let typing = Seal::TypingSeal { mode: TypingMode::ExactText, length: 20 };
+    let password = Seal::PartnerPasswordSeal { password_hash: "pbkdf2$1$c2FsdA$aGFzaA".into() };
+    let typing_pass = Pass::EarnPass {
+        requirement: PassRequirement::TypingPass,
+        length: PassLength::TimedPass { minutes: 5 },
+        cap: PassCap::LimitedPasses { max_per_window: 2 },
+    };
+    let (_dir, path) = rules_file(vec![
+        site_rule("rule-1", "x.com", Seal::NoSeal, Pass::NoPass),
+        site_rule("rule-2", "reddit.com", typing, typing_pass),
+        site_rule("rule-3", "news.com", password, Pass::NoPass),
+    ]);
+    let proofs = proof_state_path(&path);
+
+    // A voice-made seal is a countdown that voice can start, not a permanent lock.
+    assert!(say("seal x.com", &path).contains("5-minute countdown"));
+    assert_eq!(say("start unlock for x.com", &path), "Unlock started for Block x.com. It opens in 5 minutes.");
+    let first = load_proof_state(&proofs).unwrap().unseal_requests["rule-1"].clone();
+    assert!(say("start unlock for x.com", &path).contains("Unlock already started for Block x.com"));
+    assert_eq!(load_proof_state(&proofs).unwrap().unseal_requests["rule-1"], first, "asking again keeps the first start");
+    assert!(say("turn off x.com", &path).contains("seal blocks"), "the wait has not run yet");
+    assert!(saved(&path)[0].enabled);
+    update_proof_state(&proofs, |state| {
+        let request = state.unseal_requests.get_mut("rule-1").unwrap();
+        request.uptime_ms = request.uptime_ms.saturating_sub(10 * 60 * 1000);
+        Ok(())
+    })
+    .unwrap();
+    assert!(say("turn off x.com", &path).contains("is now off"), "a finished countdown opens the rule");
+    assert!(!saved(&path)[0].enabled);
+
+    let before = std::fs::read(&path).unwrap();
+    for (site, id) in [("reddit.com", "rule-2"), ("news.com", "rule-3")] {
+        let reply = say(&format!("start unlock for {site}"), &path);
+        assert!(reply.contains("unlock it in the leko app") && reply.contains("Nothing changed"), "{site}: {reply}");
+        assert!(say(&format!("turn off {site}"), &path).contains("seal blocks"), "{site}");
+        assert!(say(&format!("delete {site}"), &path).contains("No matching unsealed"), "{site}");
+        assert!(!load_proof_state(&proofs).unwrap().unseal_requests.contains_key(id), "{site} got a start");
+    }
+    assert!(say("pass for reddit.com", &path).contains("leko app"), "a typing pass needs the app");
+    assert!(say("unlock reddit.com", &path).contains("leko app"));
+    assert!(say("start unlock", &path).contains("Which rule"));
+    assert_eq!(std::fs::read(&path).unwrap(), before, "a challenge seal changed by voice");
+    assert!(load_proof_state(&proofs).unwrap().unseal_requests.len() == 1);
 }

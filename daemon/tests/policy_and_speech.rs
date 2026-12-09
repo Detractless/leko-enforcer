@@ -211,3 +211,59 @@ fn policy_lists_blocked_and_allow_only_sites_from_real_rule_shapes() {
     std::fs::write(&path, "not json").unwrap();
     assert!(build_v2_policy(&path).blocked.is_empty(), "a broken file means no rules, not a crash");
 }
+
+#[test]
+fn policy_lifts_a_rule_only_while_its_earned_pass_is_active() {
+    use chrono::{Duration, TimeZone, Utc};
+    use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Target};
+    use leko_core::services::{pass_state_path, record_pass, save_pass_state, PassStateFile};
+    use leko_daemon::custom_rules::rules_file::RulesFile;
+    use leko_daemon::custom_rules::{rules_hash, with_passes};
+    use leko_daemon::policy::build_v2_policy_at;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("rules.json");
+    let pass = Pass::EarnPass {
+        requirement: PassRequirement::CountdownPass { wait_seconds: 60 },
+        length: PassLength::TimedPass { minutes: 30 },
+        cap: PassCap::UnlimitedPasses,
+    };
+    let base = leko_core::domain::pack_rule("games", "gaming", "2026-01-01T00:00:00Z");
+    let make = |id: &str, target: Target| leko_core::TechnologyManagementRule { id: id.into(), name: id.into(), target, pass: pass.clone(), ..base.clone() };
+    let custom = Target::CustomWebsiteRule { text: "No gossip".into(), yes_description: None, no_description: None };
+    let rules = vec![
+        make("web", Target::SpecificWebsites { sites: vec!["news.example".into()] }),
+        make("words", custom),
+        make("pack", Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["games".into()] }),
+    ];
+    leko_core::store::save(&path, &leko_core::store::NativeStore { version: 1, rules: rules.clone() }).unwrap();
+
+    let earned = Utc.with_ymd_and_hms(2026, 3, 2, 12, 0, 0).unwrap();
+    let (before, during, after) = (earned - Duration::minutes(1), earned + Duration::minutes(29), earned + Duration::minutes(31));
+    let mut state = PassStateFile::default();
+    for rule in &rules {
+        let moment = leko_core::clock::Moment { utc: earned, zone: chrono_tz::UTC };
+        record_pass(&mut state, rule, &moment, "2026-03-02".into()).unwrap();
+    }
+
+    let domains = |now| build_v2_policy_at(&path, now).blocked.into_iter().map(|site| site.domain).collect::<Vec<_>>();
+    assert_eq!(domains(before), ["news.example"], "no pass yet, the site is blocked");
+    save_pass_state(&pass_state_path(&path), &state).unwrap();
+    assert!(domains(during).is_empty(), "/api/policy lifts the site while the pass is active");
+    assert_eq!(domains(after), ["news.example"], "the block is back the moment the pass ends");
+    assert_ne!(build_v2_policy_at(&path, during).version, build_v2_policy_at(&path, after).version, "policy events see the change");
+
+    // /api/evaluate: the custom rule and the pack drop out while the pass is active, and the cache key moves.
+    let file = RulesFile::new(Some(path.clone()), chrono_tz::UTC);
+    let key = |now| {
+        let active = file.active(now);
+        let hash = rules_hash(&leko_daemon::workers::WorkerConfig::default(), &[], None, &active.rules, &active.packs);
+        (active.rules.len(), active.packs.clone(), active.lifted.len(), with_passes(hash, &active.lifted))
+    };
+    let (open_rules, open_packs, open_lifted, open_key) = key(during);
+    assert_eq!((open_rules, open_packs.len(), open_lifted), (0, 0, 3), "every rule with an active pass is lifted");
+    let (rules_back, packs_back, lifted_back, closed_key) = key(after);
+    assert_eq!((rules_back, packs_back, lifted_back), (1, vec!["games".to_string()], 0));
+    assert_ne!(open_key, closed_key, "a cached ALLOW from the pass never outlives it");
+    assert_ne!(with_passes(1, &["words@a".into()]), with_passes(1, &[]), "the lifted set alone changes the key");
+}

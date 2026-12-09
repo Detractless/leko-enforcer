@@ -57,8 +57,8 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
     };
     let (reply, changed) = match intent {
         Intent::Create(topic) => rule_create::create(&mut store, &topic, now),
-        Intent::Pack { id, verb } => pack_change::pack(&mut store, id, verb, now),
-        Intent::Rule { verb, object, explicit } => pack_change::rule(&mut store, verb, &object, explicit, now)?,
+        Intent::Pack { id, verb } => pack_change::pack(&mut store, id, verb, now, rules_path),
+        Intent::Rule { verb, object, explicit } => pack_change::rule(&mut store, verb, &object, explicit, now, rules_path)?,
         _ => return None,
     };
     if changed && leko_core::store::atomic::save(rules_path, &store).is_err() {

@@ -17,10 +17,11 @@ pub enum Change {
 /// The seal voice adds to an unsealed rule. Voice never replaces a seal that is already there.
 const VOICE_SEAL_SECONDS: u64 = 300;
 
-/// Applies `change` to the rule at `index` when its seal allows it, queues it under a queued
+/// Applies `change` to the rule at `index` when its seal allows it with `proof` (a ready
+/// countdown at most, since voice asks no challenge), queues it under a queued
 /// delay seal, and otherwise leaves the store as it was. Returns the reply and whether the
 /// store changed.
-pub fn apply(store: &mut NativeStore, index: usize, change: Change, now: &Moment) -> (String, bool) {
+pub fn apply(store: &mut NativeStore, index: usize, change: Change, now: &Moment, proof: &SealProof) -> (String, bool) {
     let old = store.rules[index].clone();
     let name = old.name.clone();
     let mut new = old.clone();
@@ -49,7 +50,7 @@ pub fn apply(store: &mut NativeStore, index: usize, change: Change, now: &Moment
         _ => direction_of(&old, &new),
     };
     let proposal = ProposedEdit { field: field.to_string(), direction };
-    match allow_edit(&old, &proposal, now, &SealProof::default()) {
+    match allow_edit(&old, &proposal, now, proof) {
         EditDecision::Blocked => (blocked(change, verb, &name), false),
         EditDecision::Queued => match &mut store.rules[index].seal {
             Seal::QueuedDelaySeal { pending_edits, .. } => {

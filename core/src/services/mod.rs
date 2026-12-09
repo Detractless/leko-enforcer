@@ -21,4 +21,4 @@ pub use usage_state::{
     reset_engagement, save as save_usage_state, state_path as usage_state_path, RuleTickOutcome,
     RuleUsage, UsageStateFile, USAGE_STATE_VERSION,
 };
-pub use verifier::{apply_fallback, AddonRunner, Verification, VerifierHook};
+pub use verifier::{addon_dir_for, apply_fallback, verify_rule_spec, AddonRunner, Verification, VerifierHook};

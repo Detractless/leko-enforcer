@@ -4,14 +4,18 @@
 
 use std::io::Write;
 
-use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome};
-use leko_core::models::{pack_id_of, PackKind, POLICY_PACKS};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use leko_core::domain::seal_eval::with_hashed_password;
+use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome, SealProof};
+use leko_core::models::{pack_id_of, pack_rule_id, PackKind, POLICY_PACKS};
+use leko_core::store::NativeStore;
 use serde_json::{json, Value};
 
 use crate::arguments::{CliArgs, EXIT_REFUSED};
-use crate::clock::CliClock;
 use crate::commands::custom_rules::{check_flags, id_flag, load, reply, rules_path, save};
-use crate::commands::edit_rule::proof_of;
+use crate::commands::proofs::{gather, with_real_env, ProofEnv};
 use crate::commands::{emit_json, emit_text, refused, CommandResult};
 
 fn kind_word(kind: PackKind) -> &'static str {
@@ -47,14 +51,18 @@ pub fn list(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     Ok(())
 }
 
-pub fn change(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
+pub fn change(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandResult {
+    with_real_env(err, |env| change_with(args, out, env))
+}
+
+/// Runs the command with proofs gathered through `env`: the real clock, stdin and stderr.
+pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> CommandResult {
     check_flags(args, &["id"], true)?;
     let id = id_flag(args)?;
     let id = id.trim();
     let Some(pack) = POLICY_PACKS.iter().find(|pack| pack.id == id) else {
         return Err(refused(format!("No pack has the id {}. Nothing was changed.", id), EXIT_REFUSED));
     };
-    let clock = CliClock::from_args(args).map_err(|error| refused(error, EXIT_REFUSED))?;
     let path = rules_path(args);
     let mut store = load(&path)?;
     let turning_on = args.command == "enable-pack";
@@ -62,12 +70,9 @@ pub fn change(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     if weakens && !crate::services::addon::check_pinned(args).map_err(|message| refused(message, EXIT_REFUSED))? {
         return Err(refused("the custom verifier was not satisfied", EXIT_REFUSED));
     }
-    let proof = proof_of(args);
-    let timestamp = clock.timestamp();
-    let at = PackMoment { moment: &clock.moment, proof: &proof, timestamp: &timestamp };
     let request = if turning_on { PackChange::TurnOn } else { PackChange::TurnOff };
     let name = pack.spoken;
-    let message = match change_pack(&mut store.rules, id, request, &at) {
+    let message = match proved_change(&mut store, &path, id, request, env)? {
         PackOutcome::TurnedOn => format!("Turned on the {} pack.", name),
         PackOutcome::TurnedOff => format!("Turned off the {} pack.", name),
         PackOutcome::Removed => format!("Removed the {} pack.", name),
@@ -81,6 +86,40 @@ pub fn change(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     };
     save(&path, &store)?;
     reply(args, &message, out)
+}
+
+/// Tries the change with each rule's passive proof. When one rule's seal blocks it, that seal
+/// is asked once and the change is tried again; a seal asked twice refuses. Each proof counts
+/// only for its own rule, and the store changes only when the change goes through.
+fn proved_change(store: &mut NativeStore, path: &Path, id: &str, request: PackChange, env: &mut ProofEnv) -> Result<PackOutcome, (String, i32)> {
+    let now = env.now();
+    let timestamp = now.moment.utc.to_rfc3339();
+    let mut proofs: BTreeMap<String, SealProof> =
+        store.rules.iter().map(|rule| (rule.id.clone(), gather::passive_proof(rule, path, &now))).collect();
+    let mut asked: Vec<String> = Vec::new();
+    loop {
+        let none = SealProof::default();
+        let at = PackMoment { moment: &now.moment, proof: &none, timestamp: &timestamp, rule_proofs: Some(&proofs) };
+        let mut rules = store.rules.clone();
+        let outcome = change_pack(&mut rules, id, request, &at);
+        let PackOutcome::Blocked { by } = &outcome else {
+            store.rules = rules;
+            return Ok(outcome);
+        };
+        let rule_id = pack_rule_id(by);
+        let Some(index) = store.rules.iter().position(|rule| rule.id == rule_id) else { return Ok(outcome) };
+        if asked.contains(&rule_id) || !gather::needs_answer(&store.rules[index].seal) {
+            return Ok(outcome);
+        }
+        let (proof, rehash) = gather::answered_proof(&store.rules[index], path, env)?;
+        if rehash {
+            let rehashed = with_hashed_password(&store.rules[index].seal);
+            store.rules[index].seal = rehashed;
+            save(path, store)?;
+        }
+        proofs.insert(rule_id.clone(), proof);
+        asked.push(rule_id);
+    }
 }
 
 fn spoken(id: &str) -> &str {

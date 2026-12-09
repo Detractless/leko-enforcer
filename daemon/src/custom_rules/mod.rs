@@ -141,3 +141,14 @@ pub fn rules_hash(cfg: &WorkerConfig, caller: &[String], caller_threshold: Optio
     sorted.hash(&mut h);
     h.finish()
 }
+
+/// Folds the rules an earned pass lifts right now into a verdict cache key. A pass that starts
+/// or ends changes the key, so a cached BLOCK or ALLOW from before is never reused.
+pub fn with_passes(rules_key: u64, lifted: &[String]) -> u64 {
+    let mut h = DefaultHasher::new();
+    rules_key.hash(&mut h);
+    let mut sorted: Vec<&String> = lifted.iter().collect();
+    sorted.sort();
+    sorted.hash(&mut h);
+    h.finish()
+}

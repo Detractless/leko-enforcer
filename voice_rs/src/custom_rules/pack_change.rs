@@ -5,11 +5,15 @@ use leko_core::domain::{
     allow_edit, change_pack, ChangeDirection, EditDecision, PackChange, PackMoment, PackOutcome, ProposedEdit, SealProof,
 };
 use leko_core::models::{policy_pack, PackKind, QueuedEdit, Seal, Target};
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use leko_core::store::native_json::NativeStore;
 use leko_core::{Moment, TechnologyManagementRule};
 
 use super::resolve::Verb;
 use crate::seal_gate::rule_match::{has_any, words};
+use crate::seal_gate::unlock_start::{passive, proof_now};
 
 /// The reply when a sentence names a pack outside the catalog.
 pub const UNKNOWN_PACK: &str = "I don't know a pack by that name, so nothing changed.";
@@ -35,7 +39,7 @@ fn doing(change: PackChange) -> &'static str {
 }
 
 /// Applies a spoken verb to one pack. Returns the reply and whether the rules list changed.
-pub fn pack(store: &mut NativeStore, id: &'static str, verb: Verb, now: &Moment) -> (String, bool) {
+pub fn pack(store: &mut NativeStore, id: &'static str, verb: Verb, now: &Moment, rules_path: &Path) -> (String, bool) {
     let Some(kind) = policy_pack(id).map(|pack| pack.kind) else { return (UNKNOWN_PACK.to_string(), false) };
     let name = pack_name(id);
     let change = match (kind, verb) {
@@ -47,7 +51,11 @@ pub fn pack(store: &mut NativeStore, id: &'static str, verb: Verb, now: &Moment)
         _ => PackChange::TurnOn,
     };
     let timestamp = now.utc.to_rfc3339();
-    let at = PackMoment { moment: now, proof: &SealProof::default(), timestamp: &timestamp };
+    // Each rule gets its own passive proof, so a countdown that is ready opens only its own rule.
+    let at_proof = proof_now(now);
+    let proofs: BTreeMap<String, SealProof> =
+        store.rules.iter().map(|rule| (rule.id.clone(), passive(rule, rules_path, &at_proof))).collect();
+    let at = PackMoment { moment: now, proof: &SealProof::default(), timestamp: &timestamp, rule_proofs: Some(&proofs) };
     let outcome = change_pack(&mut store.rules, id, change, &at);
     let changed = matches!(
         outcome,
@@ -104,12 +112,12 @@ fn matching_custom(rules: &[TechnologyManagementRule], object: &[String]) -> Vec
 
 /// Turns a named custom rule on or off or removes it through `allow_edit`. None when nothing
 /// matches and the sentence never said "custom", so the plain rule commands can answer.
-pub fn rule(store: &mut NativeStore, verb: Verb, object: &[String], explicit: bool, now: &Moment) -> Option<(String, bool)> {
+pub fn rule(store: &mut NativeStore, verb: Verb, object: &[String], explicit: bool, now: &Moment, rules_path: &Path) -> Option<(String, bool)> {
     let found = matching_custom(&store.rules, object);
     match found.as_slice() {
         [] if explicit => Some((UNKNOWN_RULE.to_string(), false)),
         [] => None,
-        [index] => Some(apply(store, *index, verb, now)),
+        [index] => Some(apply(store, *index, verb, now, rules_path)),
         [first, second, ..] => {
             let topic = |index: usize| short_topic(custom_text(&store.rules[index]).unwrap_or(""), 3);
             Some((
@@ -125,7 +133,7 @@ pub fn rule(store: &mut NativeStore, verb: Verb, object: &[String], explicit: bo
     }
 }
 
-fn apply(store: &mut NativeStore, index: usize, verb: Verb, now: &Moment) -> (String, bool) {
+fn apply(store: &mut NativeStore, index: usize, verb: Verb, now: &Moment, rules_path: &Path) -> (String, bool) {
     let rule = &store.rules[index];
     let name = format!("the {} rule", short_topic(custom_text(rule).unwrap_or(""), NAME_WORDS));
     let (field, value, direction, verb_text) = match verb {
@@ -141,7 +149,8 @@ fn apply(store: &mut NativeStore, index: usize, verb: Verb, now: &Moment) -> (St
         Verb::Off | Verb::Allow => ("enabled", "false", ChangeDirection::Pause, "turning off"),
     };
     let proposal = ProposedEdit { field: field.to_string(), direction };
-    match allow_edit(rule, &proposal, now, &SealProof::default()) {
+    let proof = passive(rule, rules_path, &proof_now(now));
+    match allow_edit(rule, &proposal, now, &proof) {
         EditDecision::Blocked => (format!("The seal blocks {verb_text} {name}."), false),
         EditDecision::Queued => match &mut store.rules[index].seal {
             Seal::QueuedDelaySeal { pending_edits, .. } => {

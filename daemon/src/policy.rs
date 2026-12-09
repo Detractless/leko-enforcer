@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
 use leko_core::domain::{PassState, UsageState};
+use leko_core::services::{domain_state, load_pass_state, pass_state_path};
 use leko_core::models::{policy_pack, PackKind, Target};
 use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
@@ -214,15 +215,25 @@ fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
 /// Build the extension policy from the rules file: sites of every enforced specific-websites
 /// rule are blocked; the first enforced allow-only rule turns allow-only on with its sites.
 pub fn build_v2_policy(settings_path: &Path) -> V2Policy {
+    build_v2_policy_at(settings_path, chrono::Utc::now())
+}
+
+/// The policy at `now`. A rule whose earned pass (from the pass state file next to the rules
+/// file) is active right now is lifted; an unreadable pass state lifts nothing.
+pub fn build_v2_policy_at(settings_path: &Path, now: chrono::DateTime<chrono::Utc>) -> V2Policy {
     let rules = readable_rules(settings_path);
-    let moment = Moment { utc: chrono::Utc::now(), zone: chrono_tz::UTC };
+    let passes = load_pass_state(&pass_state_path(settings_path)).unwrap_or_default();
+    let moment = Moment { utc: now, zone: chrono_tz::UTC };
     let empty_usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
-    let empty_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };
     let mut blocked: Vec<BlockedSite> = Vec::new();
     let mut allowed = Vec::new();
     let mut allow_only = None;
+    let mut lifted = 0;
     for rule in &rules {
-        if !decide_tracked(rule, &moment, &empty_usage, false, &empty_pass).enforced {
+        let pass = domain_state(&passes, &rule.id);
+        if !decide_tracked(rule, &moment, &empty_usage, false, &pass).enforced {
+            let no_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };
+            lifted += usize::from(pass.earned_at.is_some() && decide_tracked(rule, &moment, &empty_usage, false, &no_pass).enforced);
             continue;
         }
         match &rule.target {
@@ -245,7 +256,7 @@ pub fn build_v2_policy(settings_path: &Path) -> V2Policy {
             _ => {}
         }
     }
-    let version = format!("v2-{}-{}-{}-{}", rules.len(), blocked.len(), allowed.len(), allow_only.is_some());
+    let version = format!("v2-{}-{}-{}-{}-{}", rules.len(), blocked.len(), allowed.len(), allow_only.is_some(), lifted);
     V2Policy { version, allow_only, blocked, allowed }
 }
 

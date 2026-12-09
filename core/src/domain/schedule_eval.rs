@@ -23,7 +23,9 @@ fn window_instants(
 ) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
     let midnight = date.and_hms_opt(0, 0, 0)?;
     let start = resolve_local(midnight + Duration::minutes(window.start_minute as i64), zone)?;
-    let end = resolve_local(midnight + Duration::minutes(window.end_minute as i64), zone)?;
+    // A window that ends before it starts runs past midnight into the next day.
+    let wrap = if window.end_minute < window.start_minute { 1_440 } else { 0 };
+    let end = resolve_local(midnight + Duration::minutes(window.end_minute as i64 + wrap), zone)?;
     Some((start, end))
 }
 

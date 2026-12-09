@@ -104,6 +104,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     };
     let seal: Seal = match args.flags.get("seal") {
         Some(value) => serde_json::from_str(value)
+            .map(|seal| leko_core::domain::seal_eval::with_hashed_password(&seal))
             .map_err(|error| refused(format!("Invalid seal: {}", error), 1))?,
         None => Seal::default(),
     };

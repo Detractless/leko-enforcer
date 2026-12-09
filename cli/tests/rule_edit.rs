@@ -41,7 +41,6 @@ fn store_with(path: &Path, seal: Seal) {
 }
 
 const COUNTDOWN: &str = r#"{"kind":"countdown_seal","wait_seconds":3600,"unseal_requested_at":null}"#;
-const AT: &str = "2026-01-01T00:00:30Z";
 
 fn earn_pass(cap: &str) -> String {
     format!(r#"{{"kind":"earn_pass","requirement":{{"countdown_pass":{{"wait_seconds":60}}}},"length":{{"kind":"timed_pass","minutes":5}},"cap":{}}}"#, cap)
@@ -69,7 +68,7 @@ fn a_tightening_edit_lands_immediately() {
     for (label, rule, field, value) in cases {
         let path = dir.join(format!("{}.json", label));
         store_of(&path, rule);
-        let args = ["edit-rule", "--store", path.to_str().unwrap(), "--id", "r1", "--field", field, "--value", value.as_str(), "--at", AT];
+        let args = ["edit-rule", "--store", path.to_str().unwrap(), "--id", "r1", "--field", field, "--value", value.as_str()];
         let (code, out, err) = call(&args);
         assert_eq!(code, 0, "{}: {} {}", label, out, err);
         assert!(out.contains("Rule edited."), "{}: {}", label, out);
@@ -98,7 +97,7 @@ fn weakening_pausing_and_deleting_wait_for_the_seal() {
         &["delete-rule"],
     ];
     for attempt in attempts {
-        let mut args = vec![attempt[0], "--store", flag, "--id", "r1", "--at", AT];
+        let mut args = vec![attempt[0], "--store", flag, "--id", "r1"];
         args.extend(&attempt[1..]);
         let (code, out, err) = call(&args);
         assert_eq!(code, 1, "{:?} was allowed: {} {}", attempt, out, err);
@@ -106,18 +105,16 @@ fn weakening_pausing_and_deleting_wait_for_the_seal() {
     }
     assert_eq!(load(&closed).unwrap().rules[0], sample(countdown()));
 
-    let open = dir.join("open.json");
-    store_with(&open, Seal::CountdownSeal {
-        wait_seconds: 60,
-        unseal_requested_at: Some("2026-01-01T00:00:00Z".to_string()),
-    });
+    // A start time written into the rule itself is not a request; only request-unseal starts one.
+    let claimed = dir.join("claimed.json");
+    let old = Seal::CountdownSeal { wait_seconds: 60, unseal_requested_at: Some("2026-01-01T00:00:00Z".to_string()) };
+    store_with(&claimed, old.clone());
     let (code, out, err) = call(&[
-        "edit-rule", "--store", open.to_str().unwrap(), "--id", "r1",
+        "edit-rule", "--store", claimed.to_str().unwrap(), "--id", "r1",
         "--field", "target", "--value", r#"{"kind":"specific_apps","apps":["chat"]}"#,
-        "--at", "2026-01-01T00:01:00Z",
     ]);
-    assert_eq!(code, 0, "{} {}", out, err);
-    assert_eq!(load(&open).unwrap().rules[0].target, Target::SpecificApps { apps: vec!["chat".to_string()] });
+    assert_eq!(code, 1, "{} {}", out, err);
+    assert_eq!(load(&claimed).unwrap().rules[0], sample(old));
 
     fs::remove_dir_all(dir).unwrap();
 }
@@ -133,7 +130,7 @@ fn edit_commands_refuse_a_direction_flag_and_change_nothing() {
         for direction in ["tighten", "weaken", "pause", "delete", "sideways"] {
             let (code, out, err) = call(&[
                 command, "--store", flag, "--id", "r1", "--direction", direction,
-                "--field", "enabled", "--value", "false", "--at", AT,
+                "--field", "enabled", "--value", "false",
             ]);
             assert_eq!(code, 2, "{} --direction {}: {} {}", command, direction, out, err);
             assert!(err.contains("Usage: leko edit-rule"), "{} {}: {}", command, direction, err);
@@ -168,15 +165,15 @@ fn a_disguised_weakening_of_a_sealed_rule_never_lands() {
     for command in ["edit-rule", "queue-edit"] {
         for (field, value) in &weakenings {
             for round in ["first", "second"] {
-                let (code, out, err) = call(&[command, "--store", flag, "--id", "r1", "--field", *field, "--value", value.as_str(), "--at", AT]);
+                let (code, out, err) = call(&[command, "--store", flag, "--id", "r1", "--field", *field, "--value", value.as_str()]);
                 assert_eq!(code, 1, "{} {} {} landed: {}", command, field, round, out);
-                assert_eq!(err, "The seal blocks this change.\n", "{} {} {}", command, field, round);
+                assert_eq!(err, "The seal blocks this change. Nothing was changed.\n", "{} {} {}", command, field, round);
                 assert_eq!(fs::read(&closed).unwrap(), before, "{} {} {} changed the file", command, field, round);
             }
         }
     }
     for broken in [("enabled", "notjson"), ("colour", "\"red\"")] {
-        let (code, _, err) = call(&["edit-rule", "--store", flag, "--id", "r1", "--field", broken.0, "--value", broken.1, "--at", AT]);
+        let (code, _, err) = call(&["edit-rule", "--store", flag, "--id", "r1", "--field", broken.0, "--value", broken.1]);
         assert_eq!(code, 1, "{:?}: {}", broken, err);
         assert_eq!(fs::read(&closed).unwrap(), before, "{:?} changed the file", broken);
     }
@@ -185,7 +182,7 @@ fn a_disguised_weakening_of_a_sealed_rule_never_lands() {
     let delay = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
     store_with(&queued, delay.clone());
     let (field, value) = &weakenings[0];
-    let (code, out, err) = call(&["edit-rule", "--store", queued.to_str().unwrap(), "--id", "r1", "--field", *field, "--value", value.as_str(), "--at", AT]);
+    let (code, out, err) = call(&["edit-rule", "--store", queued.to_str().unwrap(), "--id", "r1", "--field", *field, "--value", value.as_str()]);
     assert_eq!(code, 0, "{} {}", out, err);
     assert!(out.contains("Edit queued."), "{}", out);
     let rule = &load(&queued).unwrap().rules[0];
@@ -207,7 +204,7 @@ fn a_queued_edit_can_be_cancelled_before_it_applies() {
 
     let (code, out, err) = call(&[
         "queue-edit", "--store", flag, "--id", "r1", "--field", "enabled",
-        "--value", "false", "--at", "2026-01-01T00:00:00Z",
+        "--value", "false",
     ]);
     assert_eq!(code, 0, "{} {}", out, err);
     let saved = load(&path).unwrap();

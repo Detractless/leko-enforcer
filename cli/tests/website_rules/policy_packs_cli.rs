@@ -18,7 +18,11 @@ fn call(args: &[&str]) -> (i32, String, String) {
 
 /// Every in-process call names its store, so the live rules file is never touched.
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let mut all = vec![args[0], "--store", store.to_str().unwrap(), "--at", AT];
+    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&args[0]);
+    let mut all = vec![args[0], "--store", store.to_str().unwrap()];
+    if !unlock {
+        all.extend(["--at", AT]);
+    }
     all.extend_from_slice(&args[1..]);
     call(&all)
 }
@@ -116,7 +120,7 @@ fn pack_commands_obey_seals_refuse_hard_safety_and_report_errors() {
     // The binary with no --store writes the file the daemon reads (LEKO_RULES_PATH).
     let live = dir.join("daemon-rules.json");
     let status = Command::new(env!("CARGO_BIN_EXE_leko"))
-        .args(["enable-pack", "--id", "coding", "--at", AT])
+        .args(["enable-pack", "--id", "coding"])
         .env("LEKO_RULES_PATH", &live)
         .status()
         .unwrap();

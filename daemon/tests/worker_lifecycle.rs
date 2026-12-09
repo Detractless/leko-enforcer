@@ -121,7 +121,11 @@ async fn facts_blob_reaches_glide_with_prefix_cap_and_short_page_title_fallback(
         glide_warm_file: None,
         idle_timeout: Duration::from_secs(10),
     });
-    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), None);
+    // With no rule on, glide is never called, so the nsfw pack is on to reach the website check.
+    let rules = tmp.path().join("rules.json");
+    let nsfw = leko_core::domain::pack_rule("nsfw", leko_core::models::policy_pack("nsfw").unwrap().spoken, "2026-01-01T00:00:00Z");
+    leko_core::store::save(&rules, &leko_core::store::NativeStore { version: 1, rules: vec![nsfw] }).unwrap();
+    let svc = DaemonService::new(pool, tmp.path().to_path_buf(), Some(rules));
 
     let normal = "Documentation ".repeat(20);
     let long = "h\u{e9}llo w\u{f6}rld ".repeat(400);

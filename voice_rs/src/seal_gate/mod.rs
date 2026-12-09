@@ -4,6 +4,7 @@
 mod gated_change;
 mod pass_grant;
 pub mod rule_match;
+pub(crate) mod unlock_start;
 
 use std::path::Path;
 
@@ -25,6 +26,7 @@ const PASS: &[&str] = &["pass", "unblock"];
 const OFF: &[&str] = &["disable", "turn off", "switch off", "pause"];
 const ON: &[&str] = &["enable", "turn on", "switch on", "resume"];
 const NOT_BY_VOICE: &[&str] = &["edit", "unseal", "unlock"];
+const START_UNLOCK: &[&str] = &["start unlock", "start unseal", "start the unlock", "start an unlock"];
 
 /// Loads the rules file: a missing file is an empty store, an unreadable one is an error.
 pub fn load_rules(rules_path: &Path) -> Result<NativeStore, &'static str> {
@@ -46,6 +48,9 @@ pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String
     let Some(now) = now() else {
         return Some("I couldn't read the clock, so nothing changed.".to_string());
     };
+    if has_any(&said, START_UNLOCK) {
+        return Some(start_unlocks(&store, &said, site, rules_path, &now));
+    }
     // Custom website rules and policy packs go first, before the plain site rule fallthrough.
     if let Some(reply) = crate::custom_rules::handle(text, rules_path, &now) {
         return Some(reply);
@@ -61,7 +66,7 @@ pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String
     } else if has_any(&said, ON) {
         Some(Change::TurnOn)
     } else if has_any(&said, NOT_BY_VOICE) {
-        return Some("By voice I can turn a rule on or off, seal it, delete it or ask for its pass. Other changes go through the leko app.".to_string());
+        return Some("By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app.".to_string());
     } else {
         return create(&mut store, site, rules_path, &now);
     };
@@ -80,8 +85,10 @@ pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String
     };
     let mut replies = Vec::new();
     let mut changed = false;
+    let at_proof = unlock_start::proof_now(&now);
     for &index in named.iter().rev() {
-        let (reply, did) = gated_change::apply(&mut store, index, change, &now);
+        let proof = unlock_start::passive(&store.rules[index], rules_path, &at_proof);
+        let (reply, did) = gated_change::apply(&mut store, index, change, &now, &proof);
         replies.push(reply);
         changed |= did;
     }
@@ -90,6 +97,17 @@ pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String
         return Some(UNSAVED.to_string());
     }
     Some(replies.join(" "))
+}
+
+/// "start unlock for RULE": stores the countdown start for each named rule.
+fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rules_path: &Path, now: &Moment) -> String {
+    let named = named_rules(&store.rules, said, site.as_deref());
+    if named.is_empty() {
+        return "Which rule? Say its site or its name. Nothing changed.".to_string();
+    }
+    let at = unlock_start::proof_now(now);
+    let replies: Vec<String> = named.iter().map(|&index| unlock_start::start(&store.rules[index], rules_path, &at)).collect();
+    replies.join(" ")
 }
 
 /// A new rule only adds limits, so it needs no seal check. It gets the real time and an id no

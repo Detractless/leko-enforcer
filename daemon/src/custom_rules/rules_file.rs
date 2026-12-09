@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use chrono::{DateTime, Utc};
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
-use leko_core::domain::UsageState;
+use leko_core::domain::{PassState, UsageState};
 use leko_core::models::{policy_pack, Target};
 use leko_core::services::{domain_state, load_pass_state, pass_state_path, PassStateFile};
 use leko_core::store::{load as load_store, NativeStore};
@@ -66,6 +66,9 @@ impl<T> Tracked<T> {
 pub struct ActiveRules {
     pub rules: Vec<RuleToScore>,
     pub packs: Vec<String>,
+    /// `rule_id@earned_at` for each rule an earned pass lifts right now. It goes into the
+    /// verdict cache key, so a pass starting or ending never reuses a verdict from before.
+    pub lifted: Vec<String>,
 }
 
 struct FileState {
@@ -130,9 +133,15 @@ impl RulesFile {
         let moment = Moment { utc: now, zone: self.zone };
         let usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
         let mut active = ActiveRules::default();
+        let no_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };
         for rule in &state.store.good.rules {
             let pass = domain_state(&state.passes.good, &rule.id);
             let on = || decide_tracked(rule, &moment, &usage, false, &pass).enforced;
+            if let Some(earned) = pass.earned_at.as_deref() {
+                if !on() && decide_tracked(rule, &moment, &usage, false, &no_pass).enforced {
+                    active.lifted.push(format!("{}@{}", rule.id, earned));
+                }
+            }
             if let Target::TopicDetectedWebsites { topics, policy_packs } = &rule.target {
                 // Pack ids outside the catalog are skipped, so a hand-edited or future id never
                 // reaches glide, which refuses unknown packs.

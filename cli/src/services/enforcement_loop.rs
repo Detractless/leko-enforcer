@@ -135,6 +135,18 @@ fn tick_moment<E: OsExecutor>(args: &CliArgs, executor: &mut E) -> Result<(Momen
     Ok((clock.moment, args.flags.contains_key("at")))
 }
 
+/// Lands each queued edit whose delay seal is due and saves the rules at once, so a due edit
+/// never waits for a command and never unlocks any other change.
+fn apply_queued(path: &Path, store: &mut leko_core::store::NativeStore, moment: &Moment, dry_run: bool, err: &mut dyn Write) {
+    let applied = leko_core::domain::apply_due_queued_edits(&mut store.rules, moment, &moment.utc.to_rfc3339());
+    if applied.is_empty() || dry_run {
+        return;
+    }
+    if let Err(problem) = leko_core::store::save(path, store) {
+        let _ = writeln!(err, "Could not save the due queued edits: {}", problem);
+    }
+}
+
 pub fn enforce_with<E: OsExecutor>(
     args: &CliArgs,
     out: &mut dyn Write,
@@ -187,6 +199,7 @@ pub fn enforce_with<E: OsExecutor>(
         };
 
         let (moment, injected) = tick_moment(args, executor)?;
+        apply_queued(&path, &mut store, &moment, options.dry_run, err);
         let activity = match executor.observe_foreground() {
             Ok(found) => found,
             Err(problem) => {

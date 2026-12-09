@@ -18,10 +18,20 @@ fn call(args: &[&str]) -> (i32, String, String) {
 }
 
 /// Every in-process call names its store, so the live rules file is never touched.
+/// Unlock commands take no `--at`; they run on a scripted clock that starts at AT with no typed answers.
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let mut all = vec![args[0], "--store", store.to_str().unwrap(), "--at", AT];
+    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&args[0]);
+    let mut all = vec![args[0], "--store", store.to_str().unwrap()];
+    if !unlock {
+        all.extend(["--at", AT]);
+    }
     all.extend_from_slice(&args[1..]);
-    call(&all)
+    if !unlock {
+        return call(&all);
+    }
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = leko_cli::commands::proofs::run_scripted(&all, &[], AT, &mut out, &mut err);
+    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
 }
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -136,23 +146,21 @@ fn toggle_custom_rule_turns_on_at_once_and_obeys_the_seal_turning_off() {
     let (code, out, _) = on(&off, &["toggle-custom-rule", "--id", "c"]);
     assert_eq!((code, out.as_str()), (0, "Turned on custom rule c.\n"));
     assert!(load(&off).unwrap().rules[0].enabled, "turning on is a tighten and never waits on the seal");
-    let cases = [("none", Seal::NoSeal, None, 0), ("countdown", countdown(), None, 1),
-        ("typing", typing(), None, 1), ("typed", typing(), Some("--proof-typing"), 0), ("queued", queued(), None, 0)];
-    for (label, seal, proof, expect) in cases {
+    // A typing seal with no typed answer (a closed stdin) is refused; no flag can claim the proof.
+    let cases = [("none", Seal::NoSeal, 0), ("countdown", countdown(), 1), ("typing", typing(), 1), ("queued", queued(), 0)];
+    for (label, seal, expect) in cases {
         let (mine, theirs) = (dir.join(format!("{}-toggle.json", label)), dir.join(format!("{}-edit.json", label)));
         write_store(&mine, vec![custom("c", "Text", true, seal.clone())]);
         write_store(&theirs, vec![custom("c", "Text", true, seal)]);
         let before = fs::read(&mine).unwrap();
-        let mut toggle = vec!["toggle-custom-rule", "--id", "c"];
-        let mut pause = vec!["edit-rule", "--id", "c", "--field", "enabled", "--value", "false"];
-        toggle.extend(proof);
-        pause.extend(proof);
+        let toggle = ["toggle-custom-rule", "--id", "c"];
+        let pause = ["edit-rule", "--id", "c", "--field", "enabled", "--value", "false"];
         let (code, _, err) = on(&mine, &toggle);
         assert_eq!(code, expect, "{}: {}", label, err);
         assert_eq!(on(&theirs, &pause).0, expect, "{}", label);
         assert_eq!(load(&mine).unwrap(), load(&theirs).unwrap(), "{} matches edit-rule pause", label);
         if expect == 1 {
-            assert_eq!(err, "The seal blocks this change.\n");
+            assert!(err.to_lowercase().contains("nothing was changed"), "{}: {}", label, err);
             assert_eq!(fs::read(&mine).unwrap(), before, "{}", label);
         }
     }
@@ -178,7 +186,7 @@ fn remove_custom_rule_obeys_the_seal_and_never_deletes_other_rule_kinds() {
     assert_eq!((code, out.as_str()), (0, "Removed custom rule free.\n"));
     let before = fs::read(&store).unwrap();
     let other_kind = "The rule apps is not a custom website rule. Nothing was changed.\n";
-    for (command, id, message) in [("remove-custom-rule", "held", "The seal blocks this change.\n"),
+    for (command, id, message) in [("remove-custom-rule", "held", "The seal blocks this change. Nothing was changed.\n"),
         ("remove-custom-rule", "apps", other_kind), ("toggle-custom-rule", "apps", other_kind)] {
         let (code, out, err) = on(&store, &[command, "--id", id]);
         assert_eq!((code, out.as_str(), err.as_str()), (1, "", message));
@@ -190,10 +198,13 @@ fn remove_custom_rule_obeys_the_seal_and_never_deletes_other_rule_kinds() {
     let (code, out, _) = on(&store, &["remove-custom-rule", "--id", "slow"]);
     assert!(code == 0 && out.starts_with("Edit queued"), "{}", out);
     assert!(ids(&store).contains(&"slow".to_string()), "queued, not removed yet");
-    let later = ["remove-custom-rule", "--store", store.to_str().unwrap(), "--id", "slow", "--at", "2026-01-01T02:00:00Z"];
-    let (code, out, err) = call(&later);
-    assert_eq!((code, out.as_str()), (0, "Removed custom rule slow.\n"), "{}", err);
-    assert_eq!(ids(&store), vec!["apps", "held"]);
+    // A due queued edit lands only through the enforcement loop's apply step, never by a later command.
+    let mut saved = load(&store).unwrap();
+    let later = leko_core::clock::Moment::parse("2026-01-01T02:00:00Z", chrono_tz::UTC).unwrap();
+    let applied = leko_core::domain::apply_due_queued_edits(&mut saved.rules, &later, "2026-01-01T02:00:00Z");
+    assert_eq!(applied.len(), 1);
+    let left: Vec<String> = saved.rules.iter().map(|rule| rule.id.clone()).collect();
+    assert_eq!(left, vec!["apps", "held"]);
     fs::remove_dir_all(dir).unwrap();
 }
 

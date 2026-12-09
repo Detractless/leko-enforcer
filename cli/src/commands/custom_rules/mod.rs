@@ -20,9 +20,8 @@ use crate::services::output_json;
 /// Flags every custom rule command takes: the store override, JSON output and the test clock.
 const BASE_FLAGS: &[&str] = &["store", "json", "at", "zone"];
 
-/// Flags that prove a seal or pin a custom verifier, the same ones edit-rule reads.
+/// Flags that pin a custom verifier, the same ones edit-rule reads. Seal proofs are never flags.
 pub const SEAL_FLAGS: &[&str] = &[
-    "proof-typing", "proof-task", "proof-password", "proof-verifier",
     "addon-id", "sha256", "config", "executable", "addon-source", "snapshot-root", "recipe",
 ];
 

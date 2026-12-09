@@ -61,6 +61,12 @@ fn tightening_lands_now_and_weakening_waits_for_the_seal() {
     let later = Moment::parse("2026-01-01T00:01:00Z", UTC).unwrap();
     assert_eq!(
         allow_edit(&satisfied, &edit(ChangeDirection::Weaken), &later, &proof),
+        EditDecision::Blocked,
+        "the rule's own request time is never trusted"
+    );
+    let counted = SealProof { countdown_ok: true, ..SealProof::default() };
+    assert_eq!(
+        allow_edit(&satisfied, &edit(ChangeDirection::Weaken), &later, &counted),
         EditDecision::Allowed
     );
 
@@ -194,7 +200,7 @@ fn pack_edits_obey_seals_and_allow_packs_cannot_weaken_a_sealed_block_pack() {
     use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome};
     let moment = Moment::parse("2026-01-01T00:00:30Z", UTC).unwrap();
     let proof = SealProof::default();
-    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z" };
+    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z", rule_proofs: None };
     let countdown = || Seal::CountdownSeal { wait_seconds: 60, unseal_requested_at: None };
     let mut rules = vec![sealed(Seal::NoSeal)];
 
@@ -223,8 +229,9 @@ fn pack_edits_obey_seals_and_allow_packs_cannot_weaken_a_sealed_block_pack() {
     let Seal::QueuedDelaySeal { pending_edits, .. } = &rules[1].seal else { panic!() };
     assert_eq!((pending_edits[0].key.as_str(), pending_edits[0].value.as_str()), ("allow_pack", "news"));
     let later = Moment::parse("2026-01-01T00:02:00Z", UTC).unwrap();
-    let due = PackMoment { moment: &later, proof: &proof, timestamp: "2026-01-01T00:02:00Z" };
-    assert_eq!(change_pack(&mut rules, "news", PackChange::TurnOn, &due), PackOutcome::TurnedOn, "the retry lands once due");
+    let landed = leko_core::domain::apply_due_queued_edits(&mut rules, &later, "2026-01-01T00:02:00Z");
+    assert_eq!(landed.len(), 1, "the enforcer tick lands the queued allow pack once due");
+    assert!(rules.iter().any(|rule| rule.id == "pack-news" && rule.enabled));
 
     rules[1].seal = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
     assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOff, &at), PackOutcome::Queued { by: "games".into() });
@@ -246,7 +253,7 @@ fn a_sealed_nsfw_or_streaming_pack_cannot_be_turned_off() {
     use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome};
     let moment = Moment::parse("2026-01-01T00:00:30Z", UTC).unwrap();
     let proof = SealProof::default();
-    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z" };
+    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z", rule_proofs: None };
     for id in ["nsfw", "streaming"] {
         let mut rules = Vec::new();
         assert_eq!(change_pack(&mut rules, id, PackChange::TurnOn, &at), PackOutcome::TurnedOn);

@@ -1,25 +1,16 @@
 use std::io::Write;
 
-use leko_core::domain::{allow_edit, direction_of, ChangeDirection, EditDecision, ProposedEdit, SealProof};
+use leko_core::domain::seal_eval::with_hashed_password;
+use leko_core::domain::{direction_of, ChangeDirection, EditDecision, ProposedEdit};
 use leko_core::models::{QueuedEdit, Seal};
 use leko_core::TechnologyManagementRule;
 
 use crate::arguments::{CliArgs, EXIT_USAGE};
-use crate::clock::CliClock;
-use crate::commands::{emit_json, emit_text, load, refused, save, CommandResult};
+use crate::commands::proofs::{gather, ProofEnv};
+use crate::commands::{emit_json, emit_text, load, refused, save, store_path, CommandResult};
 use crate::services::output_json;
 
 const USAGE: &str = "Usage: leko edit-rule|queue-edit --id ID --field FIELD --value JSON | delete-rule --id ID | cancel-edit --id ID [--store PATH] [--json]";
-
-pub fn proof_of(args: &CliArgs) -> SealProof {
-    SealProof {
-        typing_ok: args.flags.contains_key("proof-typing"),
-        task_ok: args.flags.contains_key("proof-task"),
-        password_ok: args.flags.contains_key("proof-password"),
-        verifier_satisfied: args.flags.contains_key("proof-verifier"),
-        edit_window_ok: false,
-    }
-}
 
 fn report(args: &CliArgs, message: &str, out: &mut dyn Write) -> CommandResult {
     if args.flags.contains_key("json") {
@@ -40,10 +31,14 @@ fn edited(rule: &TechnologyManagementRule, field: &str, value: &str) -> Result<T
     let parsed = serde_json::from_str::<serde_json::Value>(value)
         .unwrap_or_else(|_| serde_json::Value::String(value.to_string()));
     object[field] = parsed;
-    serde_json::from_value(object).map_err(|error| refused(format!("Invalid edit: {}", error), 1))
+    let mut updated: TechnologyManagementRule =
+        serde_json::from_value(object).map_err(|error| refused(format!("Invalid edit: {}", error), 1))?;
+    updated.seal = with_hashed_password(&updated.seal);
+    Ok(updated)
 }
 
-pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
+/// Runs the command with proofs gathered through `env`: the real clock, stdin and stderr.
+pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> CommandResult {
     if args.flags.contains_key("direction") {
         return Err(usage_error("The direction comes from the change itself, so --direction is not taken."));
     }
@@ -54,7 +49,6 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         .flags
         .get("id")
         .ok_or_else(|| refused("The flag --id needs a value.", 2))?;
-    let clock = CliClock::from_args(args).map_err(|error| refused(error, 1))?;
     let mut store = load(args)?;
     let index = store
         .rules
@@ -74,7 +68,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         return report(args, "Queued edit cancelled.", out);
     }
 
-    let (field, value, updated, direction) = if args.command == "delete-rule" {
+    let (field, value, mut updated, direction) = if args.command == "delete-rule" {
         let field = args.flags.get("field").cloned().unwrap_or_else(|| "rule".to_string());
         let value = args.flags.get("value").cloned().unwrap_or_else(|| "true".to_string());
         (field, value, None, ChangeDirection::Delete)
@@ -86,9 +80,20 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         (field, value, Some(updated), direction)
     };
     let proposal = ProposedEdit { field: field.clone(), direction };
-    let decision = allow_edit(&store.rules[index], &proposal, &clock.moment, &proof_of(args));
+    let decided = gather::decide(&store.rules[index], &proposal, &store_path(args), env)?;
+    let (decision, timestamp) = (decided.decision, decided.now.moment.utc.to_rfc3339());
+    if decided.rehash {
+        let rehashed = with_hashed_password(&store.rules[index].seal);
+        store.rules[index].seal = rehashed;
+        if args.command != "delete-rule" {
+            updated = Some(edited(&store.rules[index], &field, &value)?);
+        }
+    }
     if decision == EditDecision::Blocked {
-        return Err(refused("The seal blocks this change.", 1));
+        if decided.rehash {
+            save(args, &store)?;
+        }
+        return Err(refused("The seal blocks this change. Nothing was changed.", 1));
     }
     if let Some(updated) = &updated {
         updated.validate().map_err(|error| refused(error.to_string(), 1))?;
@@ -100,7 +105,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
                 pending_edits.push(QueuedEdit {
                     key: field,
                     value,
-                    requested_at: clock.timestamp(),
+                    requested_at: timestamp.clone(),
                     cancelled: false,
                 });
             } else {
@@ -117,7 +122,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
             }
             Some(mut updated) => {
                 let message = if direction == ChangeDirection::Pause {
-                    updated.updated_at = clock.timestamp();
+                    updated.updated_at = timestamp;
                     "Rule paused."
                 } else {
                     "Rule edited."
@@ -128,4 +133,8 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
             }
         },
     }
+}
+
+pub fn run(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandResult {
+    crate::commands::proofs::with_real_env(err, |env| run_with(args, out, env))
 }

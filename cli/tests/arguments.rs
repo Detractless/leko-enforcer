@@ -1,7 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
-
 use leko_cli::arguments::parse;
 use leko_cli::daily_driver::{commands as daily, Paths};
 use leko_cli::services::enforcement_loop::enforce_with;
@@ -206,16 +205,13 @@ fn usage_tracker_and_engagement_flags_validate_streams() {
     let dir = temp_dir("m9-streams");
     let store = dir.join("store.json");
     let flag = store.to_str().unwrap();
-
     for bad in [
         &["create-rule", "--store", flag, "--id", "r1", "--name", "N", "--engagement-pass"][..],
         &["create-rule", "--store", flag, "--id", "r1", "--name", "N", "--engagement-pass", "--engagement-targets", "notes", "--engagement-seconds", "0"][..],
         &["enforce", flag, "--once", "--session-debounce-seconds", "bad"][..],
     ] {
         let (code, out, err) = call(bad);
-        assert_eq!(code, 2, "expected exit 2 for {:?}", bad);
-        assert!(out.is_empty(), "expected empty stdout for {:?}", bad);
-        assert!(!err.is_empty(), "expected stderr message for {:?}", bad);
+        assert_eq!((code, out.is_empty(), err.is_empty()), (2, true, false), "{:?}", bad);
     }
 
     let ok_create = call(&[
@@ -226,19 +222,28 @@ fn usage_tracker_and_engagement_flags_validate_streams() {
     ]);
     assert_eq!(ok_create.0, 0, "{}", ok_create.2);
     for bad in [
-        &["request-pass", "--store", flag, "--id", "r1", "--elapsed-seconds", "bad"][..],
         &["check-status", "--store", flag, "--id", "r1", "--used-minutes", "bad"][..],
     ] {
         let (code, out, err) = call(bad);
-        assert_eq!(code, 2, "expected exit 2 for {:?}", bad);
-        assert!(out.is_empty(), "expected empty stdout for {:?}", bad);
-        assert!(!err.is_empty(), "expected stderr message for {:?}", bad);
+        assert_eq!((code, out.is_empty(), err.is_empty()), (2, true, false), "{:?}", bad);
     }
     let (code, out, err) = call(&["check-status", "--store", flag, "--id", "r1", "--at", "2026-01-01T00:00:00Z", "--json"]);
     assert_eq!(code, 0, "{}", err);
     assert!(err.is_empty());
     assert!(serde_json::from_str::<serde_json::Value>(out.trim()).is_ok());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn self_claimed_proof_and_pass_flags_are_refused_with_usage_and_exit_2() {
+    let claims = [("edit-rule", "--proof-typing"), ("edit-rule", "--proof-task"), ("delete-rule", "--proof-password"),
+        ("toggle-custom-rule", "--proof-verifier"), ("disable-pack", "--proof-typing"), ("request-pass", "--elapsed-seconds"),
+        ("request-pass", "--pass"), ("request-pass", "--engagement-pass"), ("request-pass", "--rest-of-day")];
+    for (command, claim) in claims {
+        let (code, out, err) = call(&[command, "--store", "/nonexistent/leko-never-written.json", "--id", "r1", claim, "1"]);
+        assert_eq!((code, out.as_str()), (2, ""), "{command} {claim}");
+        assert!(err.starts_with(&format!("The flag {claim} is not taken.")) && err.contains("Usage: leko"), "{err}");
+    }
 }
 
 #[test]

@@ -215,3 +215,65 @@ fn an_unknown_snapshot_version_is_refused() {
     assert!(verify_pin(&quarantine, &spec));
     clean(source.parent().unwrap());
 }
+
+fn script_addon(directory: &std::path::Path, name: &str, body: &str) -> CustomVerifierSpec {
+    use std::os::unix::fs::PermissionsExt;
+    let text = format!("#!/bin/sh\n{}\n", body);
+    let path = directory.join(format!("{}.bin", name));
+    fs::write(&path, &text).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    CustomVerifierSpec { addon_id: name.into(), sha256: hash(text.as_bytes()), config: serde_json::json!({}) }
+}
+
+const ECHO_NONCE: &str = r#"read line
+id=$(printf '%s' "$line" | sed 's/.*"challenge_id":"\([^"]*\)".*/\1/')
+nonce=$(printf '%s' "$line" | sed 's/.*"nonce":"\([^"]*\)".*/\1/')"#;
+
+#[test]
+fn the_rules_own_verifier_spec_runs_and_only_a_real_satisfied_exit_unlocks() {
+    use leko_core::domain::{allow_edit, ChangeDirection, EditDecision, ProposedEdit, SealProof};
+    use leko_core::models::Seal;
+    use leko_core::services::verify_rule_spec;
+    let directory = std::env::temp_dir().join(format!("leko-rule-spec-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    let reply = |status: &str, nonce: &str| format!("{ECHO_NONCE}\nprintf '{{\"challenge_id\":\"%s\",\"nonce\":\"%s\",\"status\":\"{status}\"}}' \"$id\" \"{nonce}\"");
+
+    let good = script_addon(&directory, "good", &reply("satisfied", "$nonce"));
+    assert_eq!(verify_rule_spec(&good, &directory, None), Verification::Satisfied, "the pinned add-on itself runs");
+    let pointed = CustomVerifierSpec { config: serde_json::json!({"executable": "/usr/bin/true"}), ..good.clone() };
+    assert_eq!(verify_rule_spec(&pointed, &directory, None), Verification::Satisfied, "a config path never replaces the pinned file");
+
+    let refused = script_addon(&directory, "refused", &reply("refused", "$nonce"));
+    assert_eq!(verify_rule_spec(&refused, &directory, None), Verification::NotSatisfied);
+    let stale = script_addon(&directory, "stale", &reply("satisfied", "0000"));
+    assert_eq!(verify_rule_spec(&stale, &directory, None), Verification::NotSatisfied, "a wrong nonce is refused");
+    let failing = script_addon(&directory, "failing", &format!("{}\nexit 1", reply("satisfied", "$nonce")));
+    assert_eq!(verify_rule_spec(&failing, &directory, None), Verification::NotSatisfied, "a non-zero exit is refused");
+
+    let changed = CustomVerifierSpec { sha256: "00".repeat(32), ..good.clone() };
+    assert_eq!(verify_rule_spec(&changed, &directory, None), Verification::NotSatisfied, "a changed sha stays locked");
+    let missing = CustomVerifierSpec { addon_id: "absent".into(), ..good.clone() };
+    assert_eq!(verify_rule_spec(&missing, &directory, None), Verification::NotSatisfied, "no add-on means locked");
+    let prompt = CustomVerifierSpec { config: serde_json::json!({"recipe": {"kind": "prompt", "text": "say yes"}}), ..good.clone() };
+    assert_eq!(verify_rule_spec(&prompt, &directory, None), Verification::NotSatisfied, "a prompt recipe never answers itself");
+
+    let moment = leko_core::Moment::parse("2026-01-01T00:00:00Z", chrono_tz::UTC).unwrap();
+    let mut rule = leko_core::models::TechnologyManagementRule {
+        id: "rule-1".into(), name: "Study".into(), enabled: true,
+        target: leko_core::models::Target::SpecificApps { apps: vec!["a".into()] },
+        schedule: Default::default(), penalty: Some(leko_core::models::Penalty::ForceClosePenalty),
+        pass: Default::default(), seal: Seal::NoSeal,
+        created_at: "2026-01-01T00:00:00Z".into(), updated_at: "2026-01-01T00:00:00Z".into(),
+    };
+    let weaken = ProposedEdit { field: "penalty".into(), direction: ChangeDirection::Weaken };
+    rule.seal = Seal::CustomVerifier { spec: changed.clone(), fallback_seal: None };
+    assert_eq!(allow_edit(&rule, &weaken, &moment, &SealProof::default()), EditDecision::Blocked);
+    let proven = SealProof { verifier_satisfied: true, ..SealProof::default() };
+    assert_eq!(allow_edit(&rule, &weaken, &moment, &proven), EditDecision::Allowed);
+    rule.seal = Seal::CustomVerifier { spec: changed, fallback_seal: Some(Box::new(Seal::TypingSeal { mode: leko_core::models::TypingMode::RandomText, length: 20 })) };
+    assert_eq!(allow_edit(&rule, &weaken, &moment, &SealProof::default()), EditDecision::Blocked, "the fallback seal still applies");
+    let typed = SealProof { typing_ok: true, ..SealProof::default() };
+    assert_eq!(allow_edit(&rule, &weaken, &moment, &typed), EditDecision::Allowed, "the fallback opens only with its own proof");
+    fs::remove_dir_all(directory).unwrap();
+}

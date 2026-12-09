@@ -76,7 +76,7 @@ class EnforcementLoopTests(unittest.TestCase):
             "cli/src/services/enforcement_loop.rs",
             "cli/tests/status_evaluate.rs",
             "cli/tests/output_modes.rs",
-            "cli/tests/pass_request.rs",
+            "cli/tests/proof_flows/pass_request.rs",
             "cli/tests/arguments.rs",
             "cli/tests/store_atomic.rs",
             "ui/src/timer_poll.rs",

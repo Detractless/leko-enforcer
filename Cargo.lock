@@ -1944,6 +1944,7 @@ dependencies = [
  "chrono-tz",
  "crc32fast",
  "flate2",
+ "libc",
  "pbkdf2",
  "rand 0.8.8",
  "serde",

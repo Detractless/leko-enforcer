@@ -1,5 +1,5 @@
 use crate::clock::Moment;
-use crate::domain::seal_eval::seal_satisfied;
+use crate::domain::seal_eval::{schedule_buffer, schedule_clear, seal_satisfied};
 use crate::domain::SealProof;
 use crate::models::target::{pack_exempts, pack_id_of, pack_rule_id, policy_pack, PackKind};
 use crate::models::{Pass, PassCap, Penalty, QueuedEdit, Schedule, Seal, Target, TechnologyManagementRule};
@@ -34,7 +34,11 @@ pub fn allow_edit(
     if edit.direction == ChangeDirection::Tighten {
         return EditDecision::Allowed;
     }
-    if seal_satisfied(&rule.seal, moment, proof) {
+    let mut proof = proof.clone();
+    proof.schedule_clear = schedule_buffer(&rule.seal)
+        .map(|buffer| schedule_clear(&rule.schedule.time_based, buffer, moment))
+        .unwrap_or(false);
+    if seal_satisfied(&rule.seal, moment, &proof) {
         return EditDecision::Allowed;
     }
     if matches!(rule.seal, Seal::QueuedDelaySeal { .. }) {
@@ -130,6 +134,14 @@ pub struct PackMoment<'a> {
     pub moment: &'a Moment,
     pub proof: &'a SealProof,
     pub timestamp: &'a str,
+    /// Proofs gathered for one rule each; a rule not listed uses `proof`.
+    pub rule_proofs: Option<&'a std::collections::BTreeMap<String, SealProof>>,
+}
+
+impl PackMoment<'_> {
+    fn proof_for(&self, rule_id: &str) -> &SealProof {
+        self.rule_proofs.and_then(|proofs| proofs.get(rule_id)).unwrap_or(self.proof)
+    }
 }
 
 fn pack_index(rules: &[TechnologyManagementRule], id: &str) -> Option<usize> {
@@ -164,7 +176,7 @@ pub fn change_pack(rules: &mut Vec<TechnologyManagementRule>, id: &str, change: 
         (_, Some(at_index)) => {
             let direction = if change == PackChange::Remove { ChangeDirection::Delete } else { ChangeDirection::Pause };
             let proposal = ProposedEdit { field: if change == PackChange::Remove { "rule" } else { "enabled" }.to_string(), direction };
-            match allow_edit(&rules[at_index], &proposal, at.moment, at.proof) {
+            match allow_edit(&rules[at_index], &proposal, at.moment, at.proof_for(&rules[at_index].id)) {
                 EditDecision::Allowed => apply_weakening(rules, at_index, change, at.timestamp),
                 EditDecision::Blocked => PackOutcome::Blocked { by: id.to_string() },
                 EditDecision::Queued => {
@@ -177,7 +189,7 @@ pub fn change_pack(rules: &mut Vec<TechnologyManagementRule>, id: &str, change: 
     }
 }
 
-fn switch_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Option<usize>, timestamp: &str) -> PackOutcome {
+pub(crate) fn switch_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Option<usize>, timestamp: &str) -> PackOutcome {
     match found {
         Some(index) => {
             rules[index].enabled = true;
@@ -209,7 +221,7 @@ fn turn_allow_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Opt
         if !rule.enabled || !pack_exempts(id, block_id) {
             continue;
         }
-        match allow_edit(rule, &proposal, at.moment, at.proof) {
+        match allow_edit(rule, &proposal, at.moment, at.proof_for(&rule.id)) {
             EditDecision::Allowed => {}
             EditDecision::Blocked => return PackOutcome::Blocked { by: block_id.to_string() },
             EditDecision::Queued => queued.push((index, block_id.to_string())),

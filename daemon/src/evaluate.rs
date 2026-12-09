@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::custom_rules::rules_file::{zone_from_env, ActiveRules, RulesFile};
-use crate::custom_rules::{merge_rules, rules_hash, score_rules, RulesOutcome};
+use crate::custom_rules::{merge_rules, rules_hash, score_rules, with_passes, RulesOutcome};
 use crate::live_cache::in_flight::{wait_for, Flight, InFlight, Waited, WAIT_LIMIT};
 use crate::live_cache::{CachedVerdict, PageKey, VerdictCache};
 use crate::page_facts::page_facts_line;
@@ -270,8 +270,10 @@ impl DaemonService {
         let combined = if ocr.is_empty() { facts } else { format!("{facts}\n{ocr}") };
         let glide_input = glide_input_for(&req.title, &domain, &combined, word_count);
         let active = self.rules_file.active(Utc::now());
-        let rules = ActiveRules { rules: merge_rules(&req.custom_rules, req.custom_rule_threshold, &active.rules), packs: active.packs };
-        let rules_key = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules.rules, &rules.packs);
+        let merged = merge_rules(&req.custom_rules, req.custom_rule_threshold, &active.rules);
+        let rules = ActiveRules { rules: merged, packs: active.packs, lifted: active.lifted };
+        let hash = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules.rules, &rules.packs);
+        let rules_key = with_passes(hash, &rules.lifted);
         let key = PageKey::new(&domain, &req.title, &glide_input, rules_key);
 
         while !req.force_evaluate {

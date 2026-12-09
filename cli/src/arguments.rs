@@ -8,7 +8,7 @@ pub const RULE_COMMANDS: &[&str] = &[
     "create-rule", "list-rules", "show-rule", "edit-rule", "delete-rule",
     "queue-edit", "cancel-edit", "request-pass", "check-status", "evaluate-rule",
     "countdowns", "add-custom-rule", "list-custom-rules", "toggle-custom-rule",
-    "remove-custom-rule", "list-packs", "enable-pack", "disable-pack",
+    "remove-custom-rule", "list-packs", "enable-pack", "disable-pack", "request-unseal",
 ];
 
 pub const INFRA_COMMANDS: &[&str] = &["settings", "agent", "enforce", "browser-status"];
@@ -26,9 +26,24 @@ pub const LEGACY_FLAGS: &[&str] = &[
 
 const BOOLEAN_FLAGS: &[&str] = &[
     "--json", "--write", "--queue", "--cancel", "--loop", "--once", "--dry-run",
-    "--proof-typing", "--proof-task", "--proof-password", "--proof-verifier",
     "--engagement-pass", "--rest-of-day",
 ];
+
+/// Refuses a flag that would claim a proof, make up a pass, or move the clock of a command
+/// that can unlock. Each refusal names the flag and ends with the usage line.
+fn refused_flag(command: &str, token: &str) -> Option<String> {
+    use crate::commands::proofs::{PASS_BUILDER_FLAGS, SELF_CLAIMED_FLAGS, UNLOCK_COMMANDS};
+    let why = if SELF_CLAIMED_FLAGS.contains(&token) {
+        "Leko checks seals and passes itself, so a flag cannot claim one."
+    } else if PASS_BUILDER_FLAGS.contains(&token) && command != "create-rule" {
+        "A pass comes only from the rule itself; set it with create-rule."
+    } else if (token == "--at" || token == "--zone") && UNLOCK_COMMANDS.contains(&command) {
+        "Commands that can unlock use the real clock and the Mac's time zone."
+    } else {
+        return None;
+    };
+    Some(format!("The flag {} is not taken. {} {}", token, why, usage()))
+}
 
 #[derive(Clone, Debug)]
 pub struct CliArgs {
@@ -78,6 +93,9 @@ pub fn parse(args: &[String]) -> Result<CliArgs, String> {
         if token.starts_with("--") {
             if LEGACY_FLAGS.contains(&token.as_str()) {
                 return Err(format!("The legacy flag {} was removed. {}", token, usage()));
+            }
+            if let Some(message) = refused_flag(&command, token) {
+                return Err(message);
             }
             if command == "browser-status" && token != "--json" {
                 return Err(crate::browser_guard::browser_status::USAGE.to_string());

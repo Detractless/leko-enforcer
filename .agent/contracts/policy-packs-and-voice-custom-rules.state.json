@@ -1,6 +1,7 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-09",
   "opened": "2026-12-09",
-  "authorizedBy": "Yes to all 9 recommended decisions in `policy-packs-and-voice-custom-rules-decisions.md` (leave `kroko-background-dictation` untouched for now). Please execute `policy-packs-and-voice-custom-rules` end-to-end on branch `feat/policy-packs-and-voice-custom-rules` and **STOP before merging into `main`**"
+  "authorizedBy": "Yes to all 9 recommended decisions in `policy-packs-and-voice-custom-rules-decisions.md` (leave `kroko-background-dictation` untouched for now). Please execute `policy-packs-and-voice-custom-rules` end-to-end on branch `feat/policy-packs-and-voice-custom-rules` and **STOP before merging into `main`**",
+  "done": "2026-12-09"
 }

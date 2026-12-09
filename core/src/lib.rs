@@ -9,7 +9,7 @@ pub mod countdowns {
     };
 }
 
-#[path = "domain/enforcement_bridge.rs"]
+#[path = "domain/enforcement_bridge/mod.rs"]
 pub mod enforcement;
 pub mod error;
 pub mod io;

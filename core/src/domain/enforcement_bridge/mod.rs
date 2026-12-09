@@ -1,6 +1,10 @@
+//! Enforcement bridge states and the browser guard that judges running browsers by heartbeat.
+
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+
+pub mod browser_guard;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExtensionStatus {

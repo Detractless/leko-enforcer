@@ -1,6 +1,7 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-09",
   "opened": "2026-12-09",
-  "authorizedBy": "Yes — I approve all 11 recommended answers in `universal-browsers-zero-rules-snail-decisions.md`. Please execute `universal-browsers-zero-rules-snail` end-to-end on branch `feat/universal-browsers-zero-rules-snail` and **STOP before merging into `main`**"
+  "authorizedBy": "Yes — I approve all 11 recommended answers in `universal-browsers-zero-rules-snail-decisions.md`. Please execute `universal-browsers-zero-rules-snail` end-to-end on branch `feat/universal-browsers-zero-rules-snail` and **STOP before merging into `main`**",
+  "done": "2026-12-09"
 }

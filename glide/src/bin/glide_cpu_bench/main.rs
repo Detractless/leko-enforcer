@@ -1,11 +1,13 @@
 //! `glide-cpu-bench`: small commands for the x86 baseline, all on the CPU path only.
 //! Results go to stdout as JSON lines, errors go to stderr. Exit 0 on success, 1 when a run,
-//! a parity check, a `--limit` / `--max-ms` limit or a `compare` ratio fails, 2 on bad arguments.
+//! a parity check, a `--limit` / `--max-ms` limit or a `compare` ratio fails, 2 on bad arguments
+//! or any `pack-q8` failure.
 
 mod bench;
 mod compare;
 mod cpu_details;
 mod manifest;
+mod pack_q8;
 mod parity;
 
 use std::path::PathBuf;
@@ -16,6 +18,7 @@ use cpu_details::{apply_threads, ThreadChoice};
 const USAGE: &str = "usage: glide-cpu-bench manifest --model-dir DIR
        glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference] [--limit X]
        glide-cpu-bench bench [--model-dir DIR] [--runs N] [--threads physical|all|N] [--pages FILE] [--max-ms SHAPE=MS]...
+       glide-cpu-bench pack-q8 --input FP16_PATH --output Q8_PATH
        glide-cpu-bench compare --base A.json --new B.json --max-ratio SHAPE.STAGE=R [--max-ratio SHAPE.STAGE=R]...";
 const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
@@ -138,6 +141,9 @@ fn main() -> ExitCode {
     };
     if command == "compare" {
         return ExitCode::from(compare::run(rest, USAGE));
+    }
+    if command == "pack-q8" {
+        return ExitCode::from(pack_q8::run(rest, USAGE));
     }
     let opts = match parse_options(command, rest) {
         Ok(opts) => opts,

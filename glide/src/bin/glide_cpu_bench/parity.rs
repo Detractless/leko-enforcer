@@ -200,6 +200,7 @@ pub fn run(
         serde_json::json!({
             "command": "parity",
             "pages": pairs.len(),
+            "weights": engine.msi_weights_kind(),
             "verdicts_matched": matched,
             "within_limit": within,
             "max_abs_diff": if max_diff.is_finite() { serde_json::json!(max_diff) } else { serde_json::json!("not a number") },

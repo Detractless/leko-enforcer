@@ -168,6 +168,7 @@ pub fn run(
     emit(&json!({
         "command": "bench",
         "ep": "cpu",
+        "weights": engine.msi_weights_kind(),
         "runs": runs,
         "warmups": 1,
         "load_ms": round3(load_ms),

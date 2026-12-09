@@ -154,6 +154,17 @@ impl GlideEngine {
         &self.model_path
     }
 
+    /// The weights the loaded MSI session runs: `"q8"` when a matching `.glidem-q8` was loaded
+    /// for the CPU, `"fp16"` otherwise. `None` before the model loads or on ONNX.
+    pub fn msi_weights_kind(&self) -> Option<&'static str> {
+        let guard = self.session.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(LoadedBackend::Msi(m)) = guard.as_ref() {
+            Some(m.weights_kind())
+        } else {
+            None
+        }
+    }
+
     fn build_session(&self) -> Result<LoadedBackend, DecisionError> {
         #[cfg(feature = "ort-fallback")]
         if self.config.execution_provider == ExecutionProvider::OrtCpu {

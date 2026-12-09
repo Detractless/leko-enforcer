@@ -1,0 +1,8 @@
+{
+  "status": "dropped",
+  "created": "2026-12-09",
+  "opened": "2026-12-09",
+  "authorizedBy": "Go ahead and execute `glide-speed-wave3a-q8` end-to-end on branch `feat/glide-speed-wave3a-q8` and **STOP before merging into `main`**",
+  "dropped": "2026-12-09",
+  "reason": "AC-007 0.015 limit not reachable with locked per-row/per-channel q8 rules; redraft at 0.05"
+}

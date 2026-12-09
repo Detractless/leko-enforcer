@@ -137,6 +137,12 @@ impl<'a> HeadView<'a> {
     }
 }
 
+/// Scratch values one (batch, head) pair needs so that no kernel allocates: `ROWS` rows of
+/// weights per key for the portable kernel, which also covers the `seq_len` the others use.
+pub fn head_scratch_len(seq_len: usize) -> usize {
+    attn_portable::ROWS * seq_len
+}
+
 /// Runs one (batch, head) pair into `out` (`[seq_len, head_dim]`, zeroed), with `scores`
 /// (at least `seq_len` long) as scratch. Nothing is allocated per query row; the portable
 /// kernel allocates its block buffers once per pair.

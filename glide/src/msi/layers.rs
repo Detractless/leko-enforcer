@@ -148,18 +148,32 @@ pub struct RopeTable {
 
 impl RopeTable {
     pub fn new(pos_ids: &[i64], head_dim: usize, theta: f32) -> Self {
+        let mut table = RopeTable { half_d: head_dim / 2, cos_sin: Vec::new() };
+        table.rebuild(pos_ids, head_dim, theta);
+        table
+    }
+
+    /// Refills this table for new position ids, reusing its storage: the same values as `new`.
+    pub fn rebuild(&mut self, pos_ids: &[i64], head_dim: usize, theta: f32) {
         let half_d = head_dim / 2;
         let inv_freq: Vec<f32> =
             (0..half_d).map(|d| 1.0_f32 / theta.powf((2 * d) as f32 / head_dim as f32)).collect();
         let positions = pos_ids.iter().map(|&p| usize::try_from(p).expect("position ids are >= 0") + 1).max();
-        let mut cos_sin = vec![(0.0_f32, 0.0_f32); positions.unwrap_or(0) * half_d];
+        let cos_sin = &mut self.cos_sin;
+        cos_sin.clear();
+        cos_sin.resize(positions.unwrap_or(0) * half_d, (0.0_f32, 0.0_f32));
         cos_sin.par_chunks_exact_mut(half_d.max(1)).enumerate().for_each(|(pos, row)| {
             for (cs, &f) in row.iter_mut().zip(&inv_freq) {
                 let (sin, cos) = (pos as f32 * f).sin_cos();
                 *cs = (cos, sin);
             }
         });
-        RopeTable { half_d, cos_sin }
+        self.half_d = half_d;
+    }
+
+    /// Heap bytes held by the table.
+    pub fn bytes(&self) -> usize {
+        self.cos_sin.capacity() * std::mem::size_of::<(f32, f32)>()
     }
 }
 
@@ -220,22 +234,53 @@ pub fn attention_bidirectional_with(
     window_half: Option<usize>,
     out: &mut [f32],
 ) {
-    let hidden = num_heads * head_dim;
-    debug_assert_eq!(out.len(), batch * seq_len * hidden);
-
     let mut staged = vec![0.0_f32; batch * num_heads * seq_len * head_dim];
-    staged
-        .par_chunks_exact_mut(seq_len * head_dim)
-        .enumerate()
-        .for_each(|(bh, o_bh)| {
+    let mut scores = vec![0.0_f32; batch * num_heads * speed_ops::head_scratch_len(seq_len)];
+    let shape = AttnShape { batch, seq_len, num_heads, head_dim, window_half };
+    attention_bidirectional_into(kernel, qkv, mask, shape, &mut staged, &mut scores, out);
+}
+
+/// The sizes of one attention call.
+#[derive(Clone, Copy)]
+pub struct AttnShape {
+    pub batch: usize,
+    pub seq_len: usize,
+    pub num_heads: usize,
+    pub head_dim: usize,
+    pub window_half: Option<usize>,
+}
+
+/// `attention_bidirectional_with` into caller buffers, so nothing is allocated: `staged` holds
+/// at least `batch * heads * seq_len * head_dim` values and `scores` at least
+/// `batch * heads * head_scratch_len(seq_len)`. Both are fully rewritten before they are read.
+pub fn attention_bidirectional_into(
+    kernel: OpsKernel,
+    qkv: &[f32],
+    mask: &[i64],
+    shape: AttnShape,
+    staged: &mut [f32],
+    scores: &mut [f32],
+    out: &mut [f32],
+) {
+    let AttnShape { batch, seq_len, num_heads, head_dim, window_half } = shape;
+    let hidden = num_heads * head_dim;
+    let (pairs, per_pair) = (batch * num_heads, speed_ops::head_scratch_len(seq_len));
+    assert_eq!(out.len(), batch * seq_len * hidden, "attention output shape");
+    let staged = &mut staged[..pairs * seq_len * head_dim];
+    let scores = &mut scores[..pairs * per_pair];
+    staged.par_chunks_exact_mut(seq_len * head_dim).zip(scores.par_chunks_exact_mut(per_pair)).enumerate().for_each(
+        |(bh, (o_bh, pair_scores))| {
             let (b, h) = (bh / num_heads, bh % num_heads);
             let b_qkv = &qkv[b * seq_len * 3 * hidden..(b + 1) * seq_len * 3 * hidden];
             let b_mask = &mask[b * seq_len..(b + 1) * seq_len];
             let view = HeadView::new(b_qkv, b_mask, num_heads, h, head_dim, window_half);
-            let mut scores = vec![0.0_f32; seq_len];
-            speed_ops::attend_head(kernel, &view, o_bh, &mut scores);
-        });
+            // attend_head adds into a zeroed output, and padded query rows stay 0.
+            o_bh.fill(0.0);
+            speed_ops::attend_head(kernel, &view, o_bh, pair_scores);
+        },
+    );
 
+    let staged = &*staged;
     out.par_chunks_exact_mut(hidden).enumerate().for_each(|(t, out_tok)| {
         let (b, i) = (t / seq_len, t % seq_len);
         for (h, o_head) in out_tok.chunks_exact_mut(head_dim).enumerate() {

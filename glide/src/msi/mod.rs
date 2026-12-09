@@ -1,9 +1,11 @@
 pub mod engine;
 pub mod gemm_blocked;
+pub mod gemm_q8;
 pub mod layers;
 #[cfg(target_os = "macos")]
 pub mod metal;
 pub mod packed_weights;
+pub mod q8_cpu;
 pub mod speed_ops;
 #[cfg(test)]
 mod tests;

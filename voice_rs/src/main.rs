@@ -38,6 +38,10 @@ fn app_support_dir() -> PathBuf {
     PathBuf::from(home).join("Library/Application Support/Leko")
 }
 
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
 fn emit_event(sink: &PillSink, event: &Value) {
     let Ok(mut guard) = sink.lock() else {
         return;
@@ -171,6 +175,9 @@ fn run_ui_loop() {
     let mut speech_cancel = Arc::new(AtomicBool::new(false));
     let mut last_handoff_id = String::new();
     let mut last_handoff_poll = Instant::now();
+    let guard_events_path = leko_core::enforcement::browser_guard::guard_files::events_path(&leko_core::store::default_pill_config_dir());
+    let mut guard_events = leko_voice::browser_guard_voice::EventPoller::new(&guard_events_path, unix_ms());
+    let mut last_guard_poll = Instant::now();
 
     loop {
         if let Some(ref mut child) = pill_child {
@@ -272,6 +279,15 @@ fn run_ui_loop() {
                     spawn_speech(&tts, &sink, &mut speech_cancel, text);
                 }
             }
+        }
+
+        let mut guard_lines = Vec::new();
+        if last_guard_poll.elapsed() >= Duration::from_millis(200) {
+            last_guard_poll = Instant::now();
+            guard_lines = guard_events.poll();
+        }
+        if !guard_lines.is_empty() {
+            spawn_speech(&tts, &sink, &mut speech_cancel, guard_lines.join(" "));
         }
 
         glide.maybe_unload_if_idle();

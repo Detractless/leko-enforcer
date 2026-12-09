@@ -11,7 +11,7 @@ pub const RULE_COMMANDS: &[&str] = &[
     "remove-custom-rule", "list-packs", "enable-pack", "disable-pack",
 ];
 
-pub const INFRA_COMMANDS: &[&str] = &["settings", "agent", "enforce"];
+pub const INFRA_COMMANDS: &[&str] = &["settings", "agent", "enforce", "browser-status"];
 
 pub const ADDON_COMMANDS: &[&str] = &["pin-addon", "list-addons", "verify-addon"];
 
@@ -78,6 +78,9 @@ pub fn parse(args: &[String]) -> Result<CliArgs, String> {
         if token.starts_with("--") {
             if LEGACY_FLAGS.contains(&token.as_str()) {
                 return Err(format!("The legacy flag {} was removed. {}", token, usage()));
+            }
+            if command == "browser-status" && token != "--json" {
+                return Err(crate::browser_guard::browser_status::USAGE.to_string());
             }
             let name = token.trim_start_matches('-').to_string();
             if BOOLEAN_FLAGS.contains(&token.as_str()) {

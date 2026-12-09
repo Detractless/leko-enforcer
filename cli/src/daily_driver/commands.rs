@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 
 use crate::arguments::{CliArgs, EXIT_USAGE};
+use crate::browser_guard::{host_install, wall_clock_ms};
 use crate::daily_driver::pill_config;
 use crate::daily_driver::{binaries, launch_agents, Paths};
 
@@ -56,6 +57,8 @@ pub fn agent(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write, paths: &P
             let (files, same) = launch_agents::write_all(&paths, &plans)
                 .map_err(|message| (message, 1))?;
             let links = binaries::install(&paths).map_err(|message| (message, 1))?;
+            let host = host_install::repair_manifests(&paths.home, &paths.bin_dir.join("leko-nmh"), wall_clock_ms())
+                .map_err(|message| (message, 1))?;
             let loaded = launch_agents::load(&paths, &plans);
             for note in &loaded {
                 if note.starts_with("load deferred") {
@@ -64,8 +67,8 @@ pub fn agent(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write, paths: &P
             }
             emit(
                 args, out,
-                json!({"command":"agent","action":"install","applied":true,"written":files,"unchanged":same,"binaries":{"changed":links.0,"unchanged":links.1},"loaded":loaded}),
-                &format!("Installed {} service(s); unchanged {}; binaries {:?}/{:?}.", files.len(), same.len(), links.0, links.1),
+                json!({"command":"agent","action":"install","applied":true,"written":files,"unchanged":same,"binaries":{"changed":links.0,"unchanged":links.1},"loaded":loaded,"hostManifests":host}),
+                &format!("Installed {} service(s); unchanged {}; binaries {:?}/{:?}. {}", files.len(), same.len(), links.0, links.1, host),
             )
         }
         "uninstall" => {

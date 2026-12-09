@@ -1,14 +1,14 @@
-use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use leko_core::enforcement::{BrowserId, Heartbeat};
+use leko_core::enforcement::browser_guard::fold_to_browser;
 use leko_core::models::DeviceAction;
 use leko_platform_macos as macos;
+
+use crate::browser_guard::running_browsers::{AppSystem, MacosApps};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedApp {
@@ -30,10 +30,6 @@ pub trait ForegroundObserver {
 pub trait OsExecutor {
     fn running_apps(&self) -> Result<Vec<ObservedApp>, String>;
     fn terminate_app(&mut self, app: &ObservedApp) -> Result<(), String>;
-    fn browsers(&self) -> Result<Vec<BrowserId>, String>;
-    fn heartbeats(&self) -> HashMap<BrowserId, Heartbeat>;
-    fn warn_browser(&mut self, browser: &BrowserId);
-    fn close_browser(&mut self, browser: &BrowserId);
     fn device_action(&mut self, action: DeviceAction) -> Result<(), String>;
     fn sleep(&self, millis: u64);
     fn shutdown_requested(&self) -> bool;
@@ -45,16 +41,19 @@ pub trait OsExecutor {
     fn tick_moment_override(&mut self) -> Option<String> {
         None
     }
+
+    /// The OS the browser guard looks at and closes browsers through; None turns the guard off.
+    fn app_system(&mut self) -> Option<&mut dyn AppSystem> {
+        None
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct MockExecutor {
     pub apps: Vec<ObservedApp>,
-    pub browsers: Vec<BrowserId>,
-    pub beats: HashMap<BrowserId, Heartbeat>,
     pub terminated: Vec<String>,
-    pub warned: Vec<String>,
-    pub closed: Vec<String>,
+    /// A fake OS for the browser guard, so no test touches a real app.
+    pub guard_system: Option<Box<dyn AppSystem>>,
     pub devices: Vec<DeviceAction>,
     pub sleeps: usize,
     pub shutdown: bool,
@@ -87,22 +86,6 @@ impl OsExecutor for MockExecutor {
         Ok(())
     }
 
-    fn browsers(&self) -> Result<Vec<BrowserId>, String> {
-        Ok(self.browsers.clone())
-    }
-
-    fn heartbeats(&self) -> HashMap<BrowserId, Heartbeat> {
-        self.beats.clone()
-    }
-
-    fn warn_browser(&mut self, browser: &BrowserId) {
-        self.warned.push(browser.bundle_id.clone());
-    }
-
-    fn close_browser(&mut self, browser: &BrowserId) {
-        self.closed.push(browser.bundle_id.clone());
-    }
-
     fn device_action(&mut self, action: DeviceAction) -> Result<(), String> {
         if self.fail_device {
             return Err("the device action is unavailable".to_string());
@@ -129,23 +112,18 @@ impl OsExecutor for MockExecutor {
         self.tick_cursor += 1;
         Some(self.clock_ticks[idx].clone())
     }
+
+    fn app_system(&mut self) -> Option<&mut dyn AppSystem> {
+        self.guard_system.as_mut().map(|system| system.as_mut() as &mut dyn AppSystem)
+    }
 }
 
 pub struct SystemExecutor {
     shutdown: Arc<AtomicBool>,
     heartbeats_path: Option<PathBuf>,
     eval_log_path: Option<PathBuf>,
+    apps: MacosApps,
 }
-
-const BROWSER_BUNDLES: &[&str] = &[
-    "com.apple.Safari",
-    "com.google.Chrome",
-    "org.mozilla.firefox",
-    "com.brave.Browser",
-    "company.thebrowser.Browser",
-    "com.microsoft.edgemac",
-    "com.operasoftware.Opera",
-];
 
 pub fn observe_with_frontmost<F, V>(
     frontmost_fn: F,
@@ -162,11 +140,9 @@ where
     if bundle_id.is_none() && visible_apps.is_empty() {
         return Ok(None);
     }
-    let is_browser = bundle_id
-        .as_deref()
-        .is_some_and(|id| BROWSER_BUNDLES.iter().any(|k| k.eq_ignore_ascii_case(id)));
+    let is_browser = bundle_id.as_deref().is_some_and(|id| fold_to_browser(id).is_some());
     let mut site = None;
-    if let (Some(bid), Some(path)) = (bundle_id.as_deref(), heartbeats_path.filter(|p| p.exists())) {
+    if let (Some(bid), Some(path)) = (bundle_id.as_deref(), heartbeats_path.filter(|p| p.is_file())) {
         if let Ok(bytes) = fs::read(path) {
             site = crate::services::usage_tracker::parse_site_from_heartbeats(&bytes, bid);
         }
@@ -204,18 +180,8 @@ impl SystemExecutor {
             shutdown,
             heartbeats_path,
             eval_log_path,
+            apps: MacosApps,
         })
-    }
-
-    fn load_heartbeats(&self) -> Result<HashMap<BrowserId, Heartbeat>, String> {
-        let Some(path) = &self.heartbeats_path else {
-            return Ok(HashMap::new());
-        };
-        if !path.exists() {
-            return Ok(HashMap::new());
-        }
-        let bytes = fs::read(path).map_err(|error| error.to_string())?;
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())
     }
 }
 
@@ -244,26 +210,6 @@ impl OsExecutor for SystemExecutor {
         macos::terminate(&target)
     }
 
-    fn browsers(&self) -> Result<Vec<BrowserId>, String> {
-        Ok(self.load_heartbeats()?.keys().cloned().collect())
-    }
-
-    fn heartbeats(&self) -> HashMap<BrowserId, Heartbeat> {
-        self.load_heartbeats().unwrap_or_default()
-    }
-
-    fn warn_browser(&mut self, browser: &BrowserId) {
-        let _ = writeln!(std::io::stderr(), "Browser {} has no healthy extension.", browser.bundle_id);
-    }
-
-    fn close_browser(&mut self, browser: &BrowserId) {
-        let target = macos::Application {
-            pid: browser.pid as i32,
-            bundle: Some(browser.bundle_id.clone()),
-        };
-        let _ = macos::terminate(&target);
-    }
-
     fn device_action(&mut self, action: DeviceAction) -> Result<(), String> {
         macos::perform_device_action(action)
     }
@@ -278,6 +224,10 @@ impl OsExecutor for SystemExecutor {
 
     fn observe_foreground(&mut self) -> Result<Option<ForegroundActivity>, String> {
         ForegroundObserver::observe_foreground(self)
+    }
+
+    fn app_system(&mut self) -> Option<&mut dyn AppSystem> {
+        Some(&mut self.apps)
     }
 }
 

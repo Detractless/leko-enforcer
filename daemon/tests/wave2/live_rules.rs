@@ -10,7 +10,7 @@ use chrono::{Duration as Span, SecondsFormat, Utc};
 use leko_cli::arguments::parse;
 use leko_cli::services::enforcement_loop::enforce_with;
 use leko_cli::services::os_executor::{MockExecutor, ObservedApp};
-use leko_core::enforcement::{BrowserId, Heartbeat};
+use leko_cli::browser_guard::running_browsers::{AppSystem, RunningApp};
 use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target, TimeBasedSchedule};
 use leko_core::services::{pass_state_path, save_pass_state, PassStateFile, StoredPass};
 use leko_core::store::{load, save, NativeStore};
@@ -255,22 +255,40 @@ async fn missing_corrupt_and_old_rules_files_are_safe_and_never_written() {
     assert!(service.rules_file.active_rules(now()).is_empty(), "a removed file means no rules");
 }
 
-fn run_enforcer(label: &str, rules: Vec<TechnologyManagementRule>) -> MockExecutor {
+/// A fake OS for the browser guard: one old browser with no heartbeat, which must never be closed
+/// on the first tick.
+#[derive(Debug)]
+struct SilentBrowser;
+
+impl AppSystem for SilentBrowser {
+    fn running(&self) -> Result<Vec<RunningApp>, String> {
+        Ok(vec![RunningApp { pid: 30, bundle: Some("com.vivaldi.Vivaldi".to_string()), executable: None, launched_ms: Some(1) }])
+    }
+    fn ask_to_quit(&mut self, _: i32, _: &str) -> Result<(), String> { panic!("closed a browser on the first tick") }
+    fn force_quit(&mut self, _: i32, _: &str) -> Result<(), String> { panic!("closed a browser on the first tick") }
+}
+
+/// Run the enforcer once; returns the mock and the guard status text it wrote.
+fn run_enforcer(label: &str, rules: Vec<TechnologyManagementRule>) -> (MockExecutor, String) {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join(format!("{label}.json"));
     write_rules(&store, rules);
-    let argv: Vec<String> =
-        ["enforce", store.to_str().unwrap(), "--once", "--at", "2026-01-01T12:00:00Z"].iter().map(|s| s.to_string()).collect();
+    let (beats, events) = (dir.path().join("browser-heartbeats"), dir.path().join("browser-guard-events.json"));
+    let argv: Vec<String> = [
+        "enforce", store.to_str().unwrap(), "--once", "--at", "2026-01-01T12:00:00Z",
+        "--heartbeats", beats.to_str().unwrap(), "--guard-events", events.to_str().unwrap(),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let parsed = parse(&argv).unwrap();
-    let browser = BrowserId { pid: 30, bundle_id: "com.example.Browser".to_string(), profile: "Default".to_string() };
-    let mut mock = MockExecutor::default();
+    let mut mock = MockExecutor { guard_system: Some(Box::new(SilentBrowser)), ..Default::default() };
     mock.apps.push(ObservedApp { pid: 20, bundle: Some("com.example.Shop".to_string()) });
-    mock.browsers.push(browser.clone());
-    mock.beats.insert(browser, Heartbeat { seen_at_ms: 0, block_id: "r1".to_string(), attached: true });
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let result = enforce_with(&parsed, &mut out, &mut err, &mut mock);
     assert!(result.is_ok(), "{label}: {}", String::from_utf8_lossy(&err));
-    mock
+    let status = fs::read_to_string(dir.path().join("browser-guard-status.json")).unwrap_or_default();
+    (mock, status)
 }
 
 #[test]
@@ -298,9 +316,9 @@ fn custom_website_rule_target_round_trips_through_the_core_store() {
     save(&path, &load(&path).unwrap()).unwrap();
     assert_eq!(load(&path).unwrap(), store, "a second save dropped the new rule");
 
-    let ignored = run_enforcer("custom", vec![custom("r1", "Block shopping pages.")]);
+    let (ignored, _) = run_enforcer("custom", vec![custom("r1", "Block shopping pages.")]);
     assert!(ignored.terminated.is_empty(), "the enforcer closed apps for a website text rule");
-    assert!(ignored.warned.is_empty() && ignored.closed.is_empty(), "the enforcer blocked sites for a website text rule");
-    let sites = run_enforcer("sites", vec![rule("r1", Target::SpecificWebsites { sites: vec!["shop.test".to_string()] })]);
-    assert!(!sites.warned.is_empty(), "the harness must see a real site block");
+    let (sites, status) = run_enforcer("sites", vec![rule("r1", Target::SpecificWebsites { sites: vec!["shop.test".to_string()] })]);
+    assert!(sites.terminated.is_empty());
+    assert!(status.contains("\"armed\": true") && status.contains("com.vivaldi.Vivaldi"), "the guard must judge the browser: {status}");
 }

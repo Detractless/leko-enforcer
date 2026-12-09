@@ -1930,6 +1930,7 @@ dependencies = [
  "leko-core",
  "leko-enforcers-browser",
  "leko-platform-macos",
+ "serde",
  "serde_json",
  "sha2",
 ]
@@ -2024,6 +2025,8 @@ name = "leko-platform-macos"
 version = "0.0.1"
 dependencies = [
  "leko-core",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

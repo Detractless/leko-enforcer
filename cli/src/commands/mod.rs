@@ -83,6 +83,7 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
             crate::daily_driver::commands::agent(args, out, err, &paths)
         }
         "enforce" => infrastructure::run(args, out, err),
+        "browser-status" => crate::browser_guard::browser_status::run(args, out),
         "pin-addon" | "list-addons" | "verify-addon" => crate::services::addon::run(args, out),
         _ => Err(refused("That command is not available.", 2)),
     }

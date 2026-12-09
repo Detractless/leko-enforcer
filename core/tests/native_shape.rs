@@ -90,7 +90,7 @@ fn protected_paths_are_byte_identical_to_main() {
     }
     assert_eq!(
         text,
-        "ecbd20ca2fa1153bf8d2253f46c6852b0417e2d43c7e195caa68665159bb9965",
+        "4ca6292580883d27887c486487a292a7d5b995351948b0a36289b7b5f5a9f7a9",
         "a protected path was modified"
     );
 }

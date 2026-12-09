@@ -1,13 +1,9 @@
-use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono_tz::Tz;
 use leko_core::clock::Moment;
 use leko_core::domain::{decide_tracked, PassState, UsageState};
-use leko_core::enforcement::{
-    judge_guard, BrowserId, DefaultHandshake, GuardAction, GuardConfig, Heartbeat,
-};
 use leko_core::models::Target;
 use leko_core::services::{
     domain_usage, load_pass_state, load_usage_state, UsageStateFile,
@@ -15,6 +11,9 @@ use leko_core::services::{
 use leko_core::store::load;
 
 use crate::arguments::CliArgs;
+use crate::browser_guard::guard_arming::{armed_for_targets, target_arms_guard};
+use crate::browser_guard::running_browsers::is_never_touched;
+use crate::browser_guard::{host_install, wall_clock_ms, GuardConfig, GuardRuntime};
 use crate::clock::CliClock;
 use crate::commands::{refused, CommandResult};
 use crate::services::os_executor::{ObservedApp, OsExecutor, SystemExecutor};
@@ -23,11 +22,7 @@ use crate::services::usage_tracker::{
     usage_state_path_for, write_pill_state,
 };
 
-const USAGE: &str = "Usage: leko enforce STORE.json [--once] [--dry-run] [--interval-ms N] [--heartbeats PATH] [--pill-events PATH]";
-
-const PROTECTED: &[&str] = &[
-    "com.apple.finder", "com.apple.dock", "loginwindow", "com.apple.systemuiserver",
-];
+const USAGE: &str = "Usage: leko enforce STORE.json [--once] [--dry-run] [--interval-ms N] [--heartbeats DIR] [--guard-events FILE] [--pill-events PATH]";
 
 struct Options {
     once: bool,
@@ -95,13 +90,7 @@ pub fn pass_state_for(args: &CliArgs, store: &Path, rule_id: &str) -> PassState 
 }
 
 fn is_protected(app: &ObservedApp) -> bool {
-    if app.pid == std::process::id() as i32 {
-        return true;
-    }
-    app.bundle
-        .as_deref()
-        .map(|bundle| PROTECTED.iter().any(|name| bundle.contains(name)))
-        .unwrap_or(true)
+    is_never_touched(app.pid, app.bundle.as_deref(), None, std::process::id() as i32)
 }
 
 fn terminate_apps<E: OsExecutor>(
@@ -132,38 +121,6 @@ fn terminate_apps<E: OsExecutor>(
     Ok(())
 }
 
-fn judge_browsers<E: OsExecutor>(
-    executor: &mut E,
-    now_ms: i64,
-    first_unhealthy: &mut HashMap<BrowserId, i64>,
-    dry_run: bool,
-    err: &mut dyn Write,
-    blocked: &mut Option<(String, String)>,
-) -> Result<(), String> {
-    let browsers = executor.browsers()?;
-    let beats: HashMap<BrowserId, Heartbeat> = executor.heartbeats();
-    let config = GuardConfig::default();
-    for (browser, action) in judge_guard(
-        &DefaultHandshake, &browsers, &beats, now_ms, true, first_unhealthy, &config,
-    ) {
-        match action {
-            GuardAction::Warn if !dry_run => executor.warn_browser(&browser),
-            GuardAction::Close if !dry_run => {
-                executor.close_browser(&browser);
-                *blocked = Some(("website".to_string(), browser.bundle_id.clone()));
-            }
-            GuardAction::Warn => {
-                let _ = writeln!(err, "Dry run: would warn {}.", browser.bundle_id);
-            }
-            GuardAction::Close => {
-                let _ = writeln!(err, "Dry run: would close {}.", browser.bundle_id);
-            }
-            GuardAction::None => {}
-        }
-    }
-    Ok(())
-}
-
 fn tick_moment<E: OsExecutor>(args: &CliArgs, executor: &mut E) -> Result<(Moment, bool), (String, i32)> {
     if let Some(raw) = executor.tick_moment_override() {
         let zone_name = args.flags.get("zone").map(String::as_str).unwrap_or("UTC");
@@ -189,7 +146,7 @@ pub fn enforce_with<E: OsExecutor>(
     let mut store = load(&path).map_err(|error| refused(error.to_string(), 1))?;
     let usage_path = usage_state_path_for(args, &path);
     let pass_path = pass_state_path_for(args, &path);
-    let mut first_unhealthy: HashMap<BrowserId, i64> = HashMap::new();
+    let mut guard = GuardConfig::from_args(args).map(|config| GuardRuntime::start(config, wall_clock_ms(), err));
     let mut last_problem: Option<String> = None;
     let mut last_usage_problem: Option<String> = None;
     let mut usage_file = UsageStateFile::default();
@@ -253,7 +210,7 @@ pub fn enforce_with<E: OsExecutor>(
         }
 
         let manual_usage = usage_override(args);
-        let mut website_locked = false;
+        let mut enforced_targets: Vec<&Target> = Vec::new();
         let mut blocked: Option<(String, String)> = None;
 
         for rule in &store.rules {
@@ -269,6 +226,9 @@ pub fn enforce_with<E: OsExecutor>(
             if !answer.enforced {
                 continue;
             }
+            if target_arms_guard(&rule.target) {
+                enforced_targets.push(&rule.target);
+            }
             match &rule.target {
                 Target::SpecificApps { apps } => {
                     terminate_apps(executor, apps, false, options.dry_run, err, &mut blocked)
@@ -278,11 +238,12 @@ pub fn enforce_with<E: OsExecutor>(
                     terminate_apps(executor, allowed_apps, true, options.dry_run, err, &mut blocked)
                         .map_err(|message| refused(message, 1))?;
                 }
+                // Pages are judged in the browser and the daemon; the browser guard only checks the
+                // browser itself is protected, and these rules arm it.
                 Target::SpecificWebsites { .. }
                 | Target::TopicDetectedWebsites { .. }
-                | Target::AllowOnlyWebsites { .. } => website_locked = true,
-                // Scored page by page in the daemon; the app enforcer takes no action for it.
-                Target::CustomWebsiteRule { .. } => {}
+                | Target::AllowOnlyWebsites { .. }
+                | Target::CustomWebsiteRule { .. } => {}
                 Target::WholeDevice { action } => {
                     if options.dry_run {
                         let _ = writeln!(err, "Dry run: would perform {:?}.", action);
@@ -295,9 +256,14 @@ pub fn enforce_with<E: OsExecutor>(
             }
         }
 
-        if website_locked {
-            judge_browsers(executor, moment.utc.timestamp_millis(), &mut first_unhealthy, options.dry_run, err, &mut blocked)
-                .map_err(|message| refused(message, 1))?;
+        if let Some(runtime) = guard.as_mut() {
+            if let Some(system) = executor.app_system() {
+                let armed = armed_for_targets(&enforced_targets);
+                let closed = runtime.run(system, armed, wall_clock_ms(), options.dry_run, err);
+                if let Some(bundle) = closed.into_iter().last() {
+                    blocked = Some(("website".to_string(), bundle));
+                }
+            }
         }
 
         if !options.dry_run {
@@ -335,6 +301,9 @@ pub fn enforce(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Comm
             .map(PathBuf::from)
             .map(|dir| dir.join("evaluations.jsonl"))
     });
+    if GuardConfig::from_args(args).is_some() {
+        host_install::repair_on_enforcer_start(err);
+    }
     let mut executor =
         SystemExecutor::new_with_sources(heartbeats, eval_log).map_err(|message| refused(message, 1))?;
     enforce_with(args, out, err, &mut executor)

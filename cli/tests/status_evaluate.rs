@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 
-use leko_core::enforcement::{BrowserId, Heartbeat};
+use leko_cli::browser_guard::running_browsers::{AppSystem, RunningApp};
 use leko_core::models::{
     Pass, PassCap, PassLength, PassRequirement, Penalty, Schedule, Seal, Target, TimeBasedSchedule,
 };
@@ -143,21 +143,30 @@ fn blocked_apps_are_terminated_until_the_pass_or_schedule_stops_them() {
     assert!(mock2.terminated.is_empty());
 }
 
+#[derive(Debug)] // a fake OS: one old Vivaldi with no heartbeat
+struct OneVivaldi;
+
+impl AppSystem for OneVivaldi {
+    fn running(&self) -> Result<Vec<RunningApp>, String> {
+        Ok(vec![RunningApp { pid: 7, bundle: Some("com.vivaldi.Vivaldi".into()), executable: None, launched_ms: Some(1) }])
+    }
+    fn ask_to_quit(&mut self, _: i32, _: &str) -> Result<(), String> { panic!("no close during startup grace") }
+    fn force_quit(&mut self, _: i32, _: &str) -> Result<(), String> { panic!("no close during startup grace") }
+}
+
 #[test]
-fn browser_heartbeats_drive_warn_and_close() {
-    let rule = rule(Target::SpecificWebsites { sites: vec!["site.test".to_string()] }, Pass::default());
-    let browser = BrowserId { pid: 30, bundle_id: "com.example.Browser".to_string(), profile: "Default".to_string() };
-    let mut mock = MockExecutor::default();
-    mock.browsers.push(browser.clone());
-    mock.beats.insert(browser, Heartbeat {
-        seen_at_ms: 0,
-        block_id: "r1".to_string(),
-        attached: true,
-    });
-    let (code, _, err) = loop_call("browser", &[], vec![rule], &mut mock);
-    assert_eq!(code, 0, "{}", err);
-    assert_eq!(mock.warned, vec!["com.example.Browser".to_string()]);
-    assert!(mock.closed.is_empty());
+fn browser_guard_judges_every_tick_and_gives_startup_grace() {
+    let rule = rule(Target::SpecificWebsites { sites: vec!["site.test".into()] }, Pass::default());
+    let support = std::env::temp_dir().join(format!("leko-loop-guard-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&support);
+    let (beats, events) = (support.join("browser-heartbeats"), support.join("browser-guard-events.json"));
+    let mut mock = MockExecutor { guard_system: Some(Box::new(OneVivaldi)), ..Default::default() };
+    let extra = ["--heartbeats", beats.to_str().unwrap(), "--guard-events", events.to_str().unwrap()];
+    assert_eq!(loop_call("browser", &extra, vec![rule], &mut mock).0, 0);
+    let status = fs::read_to_string(support.join("browser-guard-status.json")).unwrap();
+    assert!(status.contains("com.vivaldi.Vivaldi") && status.contains("starting_up"), "{status}");
+    assert!(!events.exists(), "no warning during the 20 second startup grace");
+    let _ = fs::remove_dir_all(&support);
 }
 
 #[test]

@@ -6,10 +6,21 @@ pub struct Application {
     pub bundle: Option<String>,
 }
 
+/// A running app with the extra facts the browser guard needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppDetails {
+    pub pid: i32,
+    pub bundle: Option<String>,
+    /// The file name of the app's executable, when macOS reports one.
+    pub executable: Option<String>,
+    /// When the app launched, in milliseconds since 1970, when macOS reports one.
+    pub launched_ms: Option<i64>,
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use crate::objc::{objc_autoreleasePoolPop, objc_autoreleasePoolPush, objc_getClass, objc_msgSend, sel_registerName, Id, Sel};
-    use super::Application;
+    use super::{AppDetails, Application};
     use std::ffi::{c_char, CStr};
     use std::ptr;
 
@@ -52,7 +63,26 @@ mod platform {
         if value.is_empty() { None } else { Some(value) }
     }
 
-    pub fn running() -> Result<Vec<Application>, String> {
+    unsafe fn text_of(value: Id) -> Option<String> {
+        if value.is_null() { return None; }
+        let bytes = id(value, b"UTF8String\0") as *const c_char;
+        if bytes.is_null() { return None; }
+        let text = CStr::from_ptr(bytes).to_string_lossy().into_owned();
+        if text.is_empty() { None } else { Some(text) }
+    }
+    unsafe fn executable_name(app: Id) -> Option<String> {
+        let url = id(app, b"executableURL\0");
+        if url.is_null() { return None; }
+        text_of(id(url, b"lastPathComponent\0"))
+    }
+    unsafe fn launch_ms(app: Id) -> Option<i64> {
+        let date = id(app, b"launchDate\0");
+        if date.is_null() { return None; }
+        let call: unsafe extern "C" fn(Id, Sel) -> f64 = std::mem::transmute(objc_msgSend as *const ());
+        Some((call(date, selector(b"timeIntervalSince1970\0")) * 1000.0) as i64)
+    }
+
+    pub fn running_details() -> Result<Vec<AppDetails>, String> {
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let workspace = id(class(b"NSWorkspace\0"), b"sharedWorkspace\0");
@@ -67,27 +97,43 @@ mod platform {
             let mut result = Vec::with_capacity(count);
             for index in 0..count {
                 let app = object(apps, selector(b"objectAtIndex:\0"), index);
-                result.push(Application { pid: integer(app, b"processIdentifier\0") as i32, bundle: bundle(app) });
+                result.push(AppDetails {
+                    pid: integer(app, b"processIdentifier\0") as i32,
+                    bundle: bundle(app),
+                    executable: executable_name(app),
+                    launched_ms: launch_ms(app),
+                });
             }
             objc_autoreleasePoolPop(pool);
             Ok(result)
         }
     }
 
+    pub fn running() -> Result<Vec<Application>, String> {
+        Ok(running_details()?.into_iter().map(|app| Application { pid: app.pid, bundle: app.bundle }).collect())
+    }
+
+    unsafe fn ask_exit(app: &Application, request: &'static [u8]) -> Result<(), String> {
+        let pool = objc_autoreleasePoolPush();
+        let lookup: unsafe extern "C" fn(Id, Sel, i32) -> Id = std::mem::transmute(objc_msgSend as *const ());
+        let current = lookup(class(b"NSRunningApplication\0"), selector(b"runningApplicationWithProcessIdentifier:\0"), app.pid);
+        let result = if current == ptr::null_mut() || bundle(current) != app.bundle {
+            Err("application exited or its identity changed".into())
+        } else {
+            let call: unsafe extern "C" fn(Id, Sel) -> i8 = std::mem::transmute(objc_msgSend as *const ());
+            if call(current, selector(request)) != 0 { Ok(()) } else { Err("macOS refused the termination request".into()) }
+        };
+        objc_autoreleasePoolPop(pool);
+        result
+    }
+
     pub fn terminate(app: &Application) -> Result<(), String> {
-        unsafe {
-            let pool = objc_autoreleasePoolPush();
-            let lookup: unsafe extern "C" fn(Id, Sel, i32) -> Id = std::mem::transmute(objc_msgSend as *const ());
-            let current = lookup(class(b"NSRunningApplication\0"), selector(b"runningApplicationWithProcessIdentifier:\0"), app.pid);
-            let result = if current == ptr::null_mut() || bundle(current) != app.bundle {
-                Err("application exited or its identity changed".into())
-            } else {
-                let call: unsafe extern "C" fn(Id, Sel) -> i8 = std::mem::transmute(objc_msgSend as *const ());
-                if call(current, selector(b"terminate\0")) != 0 { Ok(()) } else { Err("macOS refused the termination request".into()) }
-            };
-            objc_autoreleasePoolPop(pool);
-            result
-        }
+        unsafe { ask_exit(app, b"terminate\0") }
+    }
+
+    /// Force-quit after the app ignored a polite quit. Checks the bundle id of the pid again first.
+    pub fn force_terminate(app: &Application) -> Result<(), String> {
+        unsafe { ask_exit(app, b"forceTerminate\0") }
     }
 
     fn workspace_frontmost() -> Result<Option<Application>, String> {
@@ -178,6 +224,8 @@ mod platform {
     use super::Application;
     pub fn running() -> Result<Vec<Application>, String> { Err("App enforcement requires macOS.".into()) }
     pub fn terminate(_: &Application) -> Result<(), String> { Err("App enforcement requires macOS.".into()) }
+    pub fn force_terminate(_: &Application) -> Result<(), String> { Err("App enforcement requires macOS.".into()) }
+    pub fn running_details() -> Result<Vec<super::AppDetails>, String> { Err("App enforcement requires macOS.".into()) }
     pub fn frontmost() -> Result<Option<Application>, String> { Ok(None) }
 }
 
@@ -219,7 +267,7 @@ where
     Ok(active_fn()?.filter(|a| a.bundle.as_deref().is_some_and(|b| !b.is_empty())))
 }
 
-pub use platform::{frontmost, running, terminate};
+pub use platform::{force_terminate, frontmost, running, running_details, terminate};
 
 #[cfg(test)]
 mod tests {

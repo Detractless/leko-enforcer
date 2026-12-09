@@ -298,3 +298,51 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
 
 chrome.tabs.onActivated.addListener(() => syncPolicy(false));
 chrome.windows.onFocusChanged.addListener(() => syncPolicy(false));
+
+// Native host heartbeat: tells the Leko enforcer this browser runs the extension.
+const NATIVE_ALARM = "leko-native-host";
+let nativePort = null, beatTimer = null, retryTimer = null, beatSeq = 0, reconnectMs = 1000;
+
+function incognitoAllowed() {
+  return new Promise((resolve) => {
+    try { chrome.extension.isAllowedIncognitoAccess((ok) => resolve(Boolean(ok))); } catch (e) { resolve(false); }
+  });
+}
+
+async function sendHeartbeat() {
+  const port = nativePort, incognito = await incognitoAllowed();
+  if (!port || port !== nativePort) return;
+  beatSeq += 1;
+  try {
+    port.postMessage({ type: "heartbeat", seq: beatSeq, sent_at: Date.now(),
+      extension_version: chrome.runtime.getManifest().version, incognito_allowed: incognito });
+  } catch (err) { console.warn("[Leko Blocker Background] heartbeat failed", err); }
+}
+
+function scheduleReconnect() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => { retryTimer = null; connectNativeHost(); }, reconnectMs);
+  reconnectMs = Math.min(reconnectMs * 2, 30000);
+}
+
+function connectNativeHost() {
+  if (nativePort) return;
+  let port;
+  try { port = chrome.runtime.connectNative("com.leko.enforcer"); } catch (e) { return scheduleReconnect(); }
+  nativePort = port;
+  port.onMessage.addListener((reply) => { if (reply && reply.ok === true) reconnectMs = 1000; });
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (nativePort !== port) return;
+    clearInterval(beatTimer); nativePort = beatTimer = null; scheduleReconnect();
+  });
+  beatTimer = setInterval(sendHeartbeat, 5000);
+  sendHeartbeat();
+}
+
+chrome.alarms.create(NATIVE_ALARM, { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== NATIVE_ALARM || nativePort) return;
+  clearTimeout(retryTimer); retryTimer = null; connectNativeHost();
+});
+connectNativeHost();

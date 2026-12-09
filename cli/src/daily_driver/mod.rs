@@ -15,6 +15,7 @@ pub const DEFAULT_DAEMON_PORT: u16 = 8765;
 
 #[derive(Clone, Debug)]
 pub struct Paths {
+    pub home: PathBuf,
     pub launch_agents_dir: PathBuf,
     pub bin_dir: PathBuf,
     pub daemon_port: u16,
@@ -48,6 +49,7 @@ impl Paths {
         let target_dir = project_root.join("target");
         let load_services = std::env::var_os("LEKO_LAUNCH_AGENTS_DIR").is_none();
         Ok(Self {
+            home,
             launch_agents_dir,
             bin_dir,
             daemon_port,
@@ -60,6 +62,7 @@ impl Paths {
 
     pub fn for_test(root: &Path) -> Self {
         Self {
+            home: root.join("home"),
             launch_agents_dir: root.join("launch-agents"),
             bin_dir: root.join("bin"),
             daemon_port: DEFAULT_DAEMON_PORT,

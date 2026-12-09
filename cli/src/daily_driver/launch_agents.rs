@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use leko_core::enforcement::browser_guard::{events_path, heartbeat_dir};
+
 use crate::daily_driver::{xml, write_atomic, Paths, DAEMON_LABEL, ENFORCER_LABEL, PILL_LABEL};
 
 const DOCTYPE: &str = "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -60,6 +62,10 @@ fn enforcer(paths: &Paths) -> String {
             paths.rules_path().display().to_string(),
             "--pill-events".to_string(),
             paths.pill_events_path().display().to_string(),
+            "--heartbeats".to_string(),
+            heartbeat_dir(&paths.pill_config_dir).display().to_string(),
+            "--guard-events".to_string(),
+            events_path(&paths.pill_config_dir).display().to_string(),
         ]),
         "  <key>RunAtLoad</key>\n  <true/>".to_string(),
         "  <key>KeepAlive</key>\n  <true/>".to_string(),

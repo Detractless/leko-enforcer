@@ -1,6 +1,7 @@
 //! Voice custom website rules and policy packs, driven through the same change and inspect
 //! entry the voice turn uses, each test on its own temp rules file.
 
+mod browser_guard_voice;
 mod custom_rules;
 mod listing;
 mod packs;

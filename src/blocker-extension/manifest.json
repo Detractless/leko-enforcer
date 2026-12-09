@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Leko Enforcer Blocker",
   "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7wUT4PvF1wyfLkhEjiwRuYN2TpTfmDXHarFJEKEAIP67KCY30pz6YZky6dePnrO08v9RT5t5L4KIBQK/iuZNPgUGkHQNNG2CXJigMvYekGVxHkZQenMWAA9yY6f14TLtKgbYjHgFx1f3MtdJ5KD/QNClgF2YiKyDybaPmEv4S3cVUZFTEk9VhmS8jbq87r9Vn0BO5FwGxjRBoO+qfF+MAolo1y3bj5xOjLov8T3jFo+odiEJaHPMbCJGX4kJuon7qlNHWrzhMhLX/DJQeKCs2rOSGoDHV3dAW59PRiphI2b4iWsj0WDKu8vNC7/FwjkVcwK0IPtuiH6KQ06HVRI12wIDAQAB",
   "description": "Real-time page evaluation and content blocking backed by local WAE daemon. Host permissions cover all http and https sites because content scripts inject on arbitrary pages, plus localhost for the local evaluator. declarativeNetRequest applies v2 website rules at request time; alarms provide a fallback policy refresh when the service worker sleeps.",
   "icons": {
     "16": "ui/icons/icon-16.png",
@@ -17,6 +18,7 @@
     "activeTab",
     "alarms",
     "declarativeNetRequest",
+    "nativeMessaging",
     "storage",
     "tabs",
     "webNavigation"

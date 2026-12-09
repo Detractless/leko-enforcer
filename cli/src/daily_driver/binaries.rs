@@ -13,6 +13,9 @@ pub struct BinaryPlan {
 
 const NAMES: [&str; 5] = ["leko", "leko-pill", "leko-daemon", "glide-eval-cli", "leko-voice"];
 
+/// Linked when it was built, so an older build without the native host still installs.
+const OPTIONAL_NAMES: [&str; 1] = ["leko-nmh"];
+
 fn release_sources(paths: &Paths) -> Option<PathBuf> {
     let release = paths.target_dir.join("release");
     if NAMES.iter().all(|name| release.join(name).exists()) {
@@ -35,6 +38,7 @@ pub fn plan(paths: &Paths) -> Result<Vec<BinaryPlan>, String> {
     })?;
     Ok(NAMES
         .iter()
+        .chain(OPTIONAL_NAMES.iter().filter(|name| source_dir.join(name).exists()))
         .map(|name| BinaryPlan {
             name,
             source: source_dir.join(name),
@@ -81,7 +85,7 @@ pub fn install(paths: &Paths) -> Result<(Vec<String>, Vec<String>), String> {
 
 pub fn uninstall(paths: &Paths) -> Vec<String> {
     let mut removed = Vec::new();
-    for name in NAMES {
+    for name in NAMES.iter().chain(OPTIONAL_NAMES.iter()).copied() {
         let target = paths.bin_dir.join(name);
         let Ok(link) = fs::read_link(&target) else {
             continue;

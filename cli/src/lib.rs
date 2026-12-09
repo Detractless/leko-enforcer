@@ -1,4 +1,5 @@
 pub mod arguments;
+pub mod browser_guard;
 pub mod clock;
 pub mod commands;
 pub mod daily_driver;

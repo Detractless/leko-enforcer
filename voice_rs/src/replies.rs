@@ -162,6 +162,16 @@ pub fn handle_voice_turn_cancellable(
         }
     }
 
+    if let Some(reply) = crate::browser_guard_voice::answer(&normalized) {
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult {
+            predicted: "inspect_state".to_string(),
+            speech: Some(reply),
+            parakeet_retried: false,
+            draft_preserved: ctx.active_draft.is_some(),
+        });
+    }
+
     let mut active_text = normalized;
     let mut out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
     if is_cancelled(cancel) {

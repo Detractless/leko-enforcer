@@ -120,13 +120,13 @@ body { padding: 0 0 44px 0; }
 
 .leko-pill.move-mode {
   width: 112px; height: 30px; cursor: grab;
-  border-color: rgba(129, 140, 248, 0.7);
-  background: rgba(28, 28, 44, 0.96);
+  border-color: rgba(255, 255, 255, 0.62);
+  background: rgba(28, 28, 28, 0.96);
   animation: move-glow 1.8s ease-in-out infinite;
-  box-shadow: 0 0 0 3px rgba(99,102,241,0.18), 0 0 20px 4px rgba(99,102,241,0.25);
+  box-shadow: 0 0 0 3px rgba(255,255,255,0.10), 0 0 20px 4px rgba(255,255,255,0.14);
 }
 .leko-pill.move-mode .dash { display: block; }
 .leko-pill.move-mode .label { display: none; }
 @keyframes move-glow {
-  50% { box-shadow: 0 0 0 5px rgba(99,102,241,0.28), 0 0 30px 10px rgba(99,102,241,0.35); }
+  50% { box-shadow: 0 0 0 5px rgba(255,255,255,0.16), 0 0 30px 10px rgba(255,255,255,0.20); }
 }

@@ -1,7 +1,7 @@
 pub mod check_status;
 pub mod create_rule;
+pub mod custom_rules;
 pub mod edit_rule;
-pub mod evaluate_rule;
 pub mod list_rules;
 pub mod request_pass;
 pub mod show_rule;
@@ -65,7 +65,10 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
         "request-pass" => request_pass::run(args, out),
         "check-status" => check_status::run(args, out),
         "countdowns" => check_status::countdowns(args, out),
-        "evaluate-rule" => evaluate_rule::run(args, out),
+        "evaluate-rule" => check_status::run(args, out),
+        "add-custom-rule" => custom_rules::add::run(args, out),
+        "list-custom-rules" => custom_rules::list::run(args, out, err),
+        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run(args, out),
         "settings" if matches!(args.subcommand.as_deref(), None | Some("path" | "validate" | "init" | "import")) => infrastructure::run(args, out, err),
         "settings" => {
             let paths = crate::daily_driver::Paths::from_env()

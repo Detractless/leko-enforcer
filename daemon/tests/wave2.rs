@@ -10,6 +10,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 mod wave2 {
+    pub mod cli_pickup;
     pub mod live_rules;
     pub mod mock_glide;
     pub mod page_facts;

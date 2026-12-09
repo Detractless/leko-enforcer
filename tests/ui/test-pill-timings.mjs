@@ -125,7 +125,7 @@ test('letter_reveal_mode_types_individual_characters_across_word_windows', () =>
   assert.equal(steps[steps.length - 1], 'No go.');
 });
 
-test('stop_during_thinking_stays_red_even_while_held_and_ignores_stale_idle', () => {
+test('stop_during_thinking_stays_stopped_even_while_held_and_ignores_stale_idle', () => {
   const vm = mountPillVm();
   vm.ctx.window.__leko_on_event({ type: 'state', state: 'thinking' });
   assert.equal(vm.els.pill.className.includes('state-thinking'), true);

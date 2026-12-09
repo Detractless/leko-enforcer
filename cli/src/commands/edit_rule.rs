@@ -20,7 +20,7 @@ fn direction_of(args: &CliArgs) -> Result<ChangeDirection, (String, i32)> {
     }
 }
 
-fn proof_of(args: &CliArgs) -> SealProof {
+pub fn proof_of(args: &CliArgs) -> SealProof {
     SealProof {
         typing_ok: args.flags.contains_key("proof-typing"),
         task_ok: args.flags.contains_key("proof-task"),

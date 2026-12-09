@@ -90,11 +90,12 @@ test('panel_configuration_is_non_activating_and_always_on_top', () => {
 
 test('semantic_state_colors_and_thinking_dots_are_configured', () => {
   const tokens = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  for (const color of ['#181818', '#222222', '#585858', '#F2F2F2', '#8E8E8E',
-                       '#3ECF8E', '#F5B747', '#3B82F6',
-                       '#ECEEF2', '#FFFFFF', '#9CA3AF', '#141414', '#6E6E6E',
-                       '#059669', '#B45309', '#1D4ED8']) {
-    assert.ok(tokens.includes(color), color);
+  const mono = { 'dark-fill': '#111111', 'dark-hover': '#1C1C1C', 'dark-border': '#444444', 'dark-ink': '#F2F2F2',
+    'dark-muted': '#8E8E8E', 'dark-listen': '#FFFFFF', 'dark-think': '#D6D6D6', 'dark-speak': '#B4B4B4',
+    'light-fill': '#F0F0F0', 'light-hover': '#FFFFFF', 'light-border': '#B0B0B0', 'light-ink': '#141414',
+    'light-muted': '#6E6E6E', 'light-listen': '#111111', 'light-think': '#3D3D3D', 'light-speak': '#555555' };
+  for (const [name, color] of Object.entries(mono)) {
+    assert.ok(tokens.includes(`--color-${name}: ${color};`), `${name} ${color}`);
   }
   const css = readFileSync(resolve(ROOT, 'ui/src/web/pill.css'), 'utf8');
   assert.doesNotMatch(css, /chevron|NSMenu/);
@@ -285,16 +286,16 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   assert.match(cardCss, /--pill-close-hover-ink/);
   assert.doesNotMatch(cardCss, /scale\(1\.06\)/);
   const tokensCss = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(255, 0, 0, 0\.24\)/);
-  assert.match(tokensCss, /--pill-close-hover-ink: #dfc6c6/);
-  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(255, 0, 0, 0\.43\)/);
-  assert.match(tokensCss, /--pill-close-hover-ink: #7f1d1d/);
+  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(255, 255, 255, 0\.14\)/);
+  assert.match(tokensCss, /--pill-close-hover-ink: #FFFFFF/);
+  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(0, 0, 0, 0\.10\)/);
+  assert.match(tokensCss, /--pill-close-hover-ink: #0A0A0A/);
   const mainRs = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
   assert.match(mainRs, /webview\.set_bounds/);
   assert.match(mainRs, /poll_outside_click/);
 });
 
-test('stop_during_thinking_or_speaking_shows_red_stopped_state', () => {
+test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   const fromThinking = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'ptt_end', now_ms: 300 }, { event: 'thinking', now_ms: 320 }, { event: 'stop', now_ms: 500 }, { event: 'check', now_ms: 2000 }]);
   assert.deepEqual(fromThinking.map((s) => s.state), ['held', 'listening', 'thinking', 'stopped', 'idle']);
   assert.equal(fromThinking[3].text, '');
@@ -305,8 +306,10 @@ test('stop_during_thinking_or_speaking_shows_red_stopped_state', () => {
   assert.deepEqual(fromSpeaking.map((s) => s.state), ['speaking', 'stopped', 'idle']);
 
   const tokens = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  assert.ok(tokens.includes('#EF4444'));
-  assert.ok(tokens.includes('#B91C1C'));
+  for (const line of ['--color-dark-stop: #747474;', '--color-dark-stop-border: rgba(255, 255, 255, 0.13);',
+                      '--color-light-stop: #707070;', '--color-light-stop-border: rgba(0, 0, 0, 0.16);']) {
+    assert.ok(tokens.includes(line), line);
+  }
   const css = readFileSync(resolve(ROOT, 'ui/src/web/pill.css'), 'utf8');
   assert.match(css, /\.state-stopped[\s\S]*--pill-stop-border/);
   assert.match(css, /\.state-stopped \.bar[\s\S]*--pill-stop/);

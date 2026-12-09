@@ -7,7 +7,7 @@ use std::io::sink;
 use super::guard_fakes::*;
 use leko_cli::browser_guard::browser_closer::{run_close_step, CloseOutcome, CloseStep};
 use leko_cli::browser_guard::countdown_store::{load_countdowns, save_countdowns, CountdownFile, SavedCountdown};
-use leko_cli::browser_guard::guard_arming::{armed_for_targets, guard_armed, target_arms_guard, HARD_SAFETY_ALWAYS_ON};
+use leko_cli::browser_guard::guard_arming::{armed_for_targets, guard_armed, target_arms_guard};
 use leko_cli::browser_guard::guard_tick::{GuardAction, GuardState};
 use leko_cli::browser_guard::running_browsers::{is_never_touched, observe_running_browsers, running_browsers, RunningApp};
 use leko_cli::browser_guard::GuardRuntime;
@@ -106,7 +106,7 @@ fn running_browsers_come_from_the_os_app_list_not_from_heartbeats() {
         app(60, Some("org.mozilla.firefox.helper")),
     ];
     let found = running_browsers(&apps, 1);
-    let names: Vec<(&str, i32)> = found.iter().map(|item| (item.name, item.pid)).collect();
+    let names: Vec<(&str, i32)> = found.iter().map(|item| (item.name.as_str(), item.pid)).collect();
     assert_eq!(names, vec![("Safari", 30), ("Chrome", 20), ("Vivaldi", 10)], "one Vivaldi on its main pid, no Firefox");
     let seen = observe_running_browsers(&found, &dir, NOW, &mut Vec::new());
     let chrome = seen.iter().find(|item| item.name == "Chrome").unwrap();
@@ -116,7 +116,7 @@ fn running_browsers_come_from_the_os_app_list_not_from_heartbeats() {
 }
 
 #[test]
-fn the_guard_is_armed_by_any_website_rule_and_by_hard_safety_alone() {
+fn the_guard_is_armed_by_any_website_rule_and_never_by_hard_safety() {
     let sites = Target::SpecificWebsites { sites: vec!["a.test".into()] };
     let allow = Target::AllowOnlyWebsites { allowed_sites: vec![], allowed_topics: vec![] };
     let pack = Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["social_media".into()] };
@@ -124,13 +124,12 @@ fn the_guard_is_armed_by_any_website_rule_and_by_hard_safety_alone() {
     let apps = Target::SpecificApps { apps: vec!["x".into()] };
     let device = Target::WholeDevice { action: DeviceAction::Lock };
     for target in [&sites, &allow, &pack, &custom] {
-        assert!(target_arms_guard(target) && guard_armed(true, false));
+        assert!(target_arms_guard(target) && guard_armed(true));
     }
     assert!(!target_arms_guard(&apps) && !target_arms_guard(&device));
-    assert!(!guard_armed(false, false) && guard_armed(false, true));
-    assert!(HARD_SAFETY_ALWAYS_ON, "hard safety has no switch, so it is always on");
-    assert!(armed_for_targets(&[]), "an empty rule list still arms the guard through hard safety");
-    assert!(armed_for_targets(&[&apps, &device]));
+    assert!(!guard_armed(false) && guard_armed(true));
+    assert!(!armed_for_targets(&[]), "an empty rule list leaves the guard off");
+    assert!(!armed_for_targets(&[&apps, &device]), "app and device rules alone do not arm the guard");
 }
 
 #[test]

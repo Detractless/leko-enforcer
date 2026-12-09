@@ -19,9 +19,6 @@ use crate::seal_gate::rule_match::words;
 use crate::seal_gate::{load_rules, UNREADABLE, UNSAVED};
 use resolve::Intent;
 
-/// The reply when a sentence tries to change the adult content or streaming filter.
-pub const HARD_SAFETY: &str = "The adult content and streaming filters always stay on, so nothing changed.";
-
 /// The rules file the daemon reads: `LEKO_RULES_PATH`, else core's `rules_path_in` for the
 /// pill config folder.
 pub fn shared_rules_path() -> PathBuf {
@@ -43,7 +40,6 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
     }
     let intent = resolve::parse(&said, verb)?;
     let early = match &intent {
-        Intent::HardSafety => Some(HARD_SAFETY.to_string()),
         Intent::UnknownPack => Some(UNKNOWN_PACK.to_string()),
         Intent::Create(topic) if topic.trim().is_empty() => Some(ASK_TOPIC.to_string()),
         Intent::ManyPacks(ids) => {

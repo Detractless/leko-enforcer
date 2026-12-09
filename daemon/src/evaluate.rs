@@ -193,18 +193,27 @@ impl DaemonService {
         String::new()
     }
 
-    /// The website verdict, then the merged custom rules and active packs in one batch when it
-    /// allows, so packs can never undo a website block. The bool is true when the verdict may be
-    /// cached: the website call worked and the rules did not fail.
+    /// With nothing enabled (no rules, no packs) every page is allowed and glide is not called.
+    /// The website check runs only for the nsfw and streaming packs that are on, and only their
+    /// trees; a block there is final, so no allow pack can undo it. The other active packs and
+    /// the custom rules then go in one batch. The bool is true when the verdict may be cached.
     fn judge(&self, glide_input: &str, rules: &ActiveRules) -> (String, Option<String>, bool) {
-        let website = self.workers.score_glide(&json!({ "mode": "website", "text": glide_input }));
-        let website_ok = website.is_ok();
-        let (verdict, policy_triggered) =
-            website.map(|score| verdict_from_glide(&score)).unwrap_or_else(|_| ("ALLOW".to_string(), None));
-        if verdict != "ALLOW" {
-            return (verdict, policy_triggered, website_ok);
+        if rules.rules.is_empty() && rules.packs.is_empty() {
+            return ("ALLOW".to_string(), None, true);
         }
-        match score_rules(&self.workers, glide_input, &rules.rules, &rules.packs) {
+        let (safety, other_packs): (Vec<String>, Vec<String>) =
+            rules.packs.iter().cloned().partition(|id| matches!(id.as_str(), "nsfw" | "streaming"));
+        let mut website_ok = true;
+        if !safety.is_empty() {
+            let website = self.workers.score_glide(&json!({ "mode": "website", "text": glide_input, "trees": safety }));
+            website_ok = website.is_ok();
+            let (verdict, policy_triggered) =
+                website.map(|score| verdict_from_glide(&score)).unwrap_or_else(|_| ("ALLOW".to_string(), None));
+            if verdict != "ALLOW" {
+                return (verdict, policy_triggered, website_ok);
+            }
+        }
+        match score_rules(&self.workers, glide_input, &rules.rules, &other_packs) {
             RulesOutcome::Allow => ("ALLOW".to_string(), None, website_ok),
             RulesOutcome::Block(category) => ("BLOCK".to_string(), Some(category), website_ok),
             RulesOutcome::Failed => ("ALLOW".to_string(), None, false),

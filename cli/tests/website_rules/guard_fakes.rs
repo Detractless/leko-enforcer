@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use leko_cli::browser_guard::guard_tick::{GuardAction, Observed};
-use leko_cli::browser_guard::running_browsers::{AppSystem, RunningApp};
+use leko_cli::browser_guard::running_browsers::{AppSystem, RunningApp, SeenApp};
 use leko_cli::browser_guard::GuardConfig;
 use leko_core::enforcement::browser_guard::{HeartbeatRecord, PINNED_EXTENSION_ID};
 
@@ -94,4 +94,47 @@ pub fn warns(actions: &[GuardAction]) -> usize {
 
 pub fn quits(actions: &[GuardAction]) -> usize {
     actions.iter().filter(|action| matches!(action, GuardAction::AskQuit { .. })).count()
+}
+
+pub const WEB_SCHEMES: &str = "<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array></dict></array>";
+
+/// Build a fixture `.app` folder with an XML Info.plist holding `id` and the extra plist entries.
+pub fn make_app(root: &Path, relative: &str, id: &str, extra: &str) -> PathBuf {
+    let app = root.join(relative);
+    fs::create_dir_all(app.join("Contents")).unwrap();
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string>{extra}</dict></plist>\n"
+    );
+    fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+    app
+}
+
+/// Add a Chromium engine: `<framework>/Versions/1/Helpers/<helper>.app`.
+pub fn add_chromium_engine(app: &Path, framework: &str, helper: &str) {
+    fs::create_dir_all(app.join(format!("Contents/Frameworks/{framework}/Versions/1/Helpers/{helper}"))).unwrap();
+}
+
+/// A fake app list that also knows each app folder and activation policy. Clones share one list.
+#[derive(Clone, Debug, Default)]
+pub struct SeenSystem(pub Rc<RefCell<Vec<SeenApp>>>);
+
+impl SeenSystem {
+    pub fn with(apps: Vec<SeenApp>) -> Self {
+        SeenSystem(Rc::new(RefCell::new(apps)))
+    }
+}
+
+impl AppSystem for SeenSystem {
+    fn running(&self) -> Result<Vec<RunningApp>, String> {
+        Ok(self.0.borrow().iter().map(|seen| seen.app.clone()).collect())
+    }
+    fn running_apps(&self) -> Result<Vec<SeenApp>, String> {
+        Ok(self.0.borrow().clone())
+    }
+    fn ask_to_quit(&mut self, _: i32, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn force_quit(&mut self, _: i32, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }

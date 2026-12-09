@@ -187,12 +187,14 @@ async fn r_custom_rules_cost_one_batch_call_and_none_after_block() {
         let record = service.evaluate_page(page("https://rules.test/a", "A", &body_text(&prefix, 30))).await;
         assert_eq!(record.verdict, "BLOCK");
         assert_eq!(record.policy_triggered.as_deref(), Some(format!("custom_rule:{name}").as_str()));
-        assert_eq!(mock.calls_in_mode("website").len(), 1);
+        assert!(mock.calls_in_mode("website").is_empty(), "the website check runs only for the nsfw and streaming packs");
         assert_eq!(mock.calls_in_mode("custom_rules").len(), 1, "R rules must cost one batch call");
         assert_eq!(texts(&last_batch(&mock)), ["First rule", "Second rule", "Third rule"]);
     }
 
     mock.clear_calls();
+    let nsfw = leko_core::domain::pack_rule("nsfw", "adult content", "2026-01-01T00:00:00Z");
+    write_rules(&path, vec![nsfw, custom("c1", "First rule"), custom("c2", "Second rule"), custom("c3", "Third rule")]);
     mock.answer_website(BLOCK_WEBSITE);
     let record = service.evaluate_page(page("https://rules.test/b", "B", &body_text("blocked", 30))).await;
     assert_eq!((record.verdict.as_str(), record.policy_triggered.as_deref()), ("BLOCK", Some("nsfw")));
@@ -201,7 +203,7 @@ async fn r_custom_rules_cost_one_batch_call_and_none_after_block() {
     let bare = MockGlide::new();
     let no_rules = bare.service(None);
     no_rules.evaluate_page(page("https://rules.test/c", "C", &body_text("plain", 30))).await;
-    assert_eq!(bare.calls().len(), 1, "zero rules means no custom_rules call");
+    assert!(bare.calls().is_empty(), "zero rules means no glide call at all");
 }
 
 fn dir_names(dir: &Path) -> Vec<String> {

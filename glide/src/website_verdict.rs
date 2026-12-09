@@ -211,7 +211,8 @@ pub fn evaluate_website_with(
     })
 }
 
-/// Validate pack safety flags: rejects `shadow_mode: true` or `nsfw` override flags.
+/// Validate pack safety flags: rejects `shadow_mode: true`, and an allow override of the nsfw or
+/// streaming packs when either is named. An empty list is fine: both packs are opt in.
 pub fn enforce_policy_invariants(
     shadow_mode: bool,
     allow_overrides_hard_safety: bool,
@@ -222,9 +223,9 @@ pub fn enforce_policy_invariants(
             "shadow_mode must remain false".to_string(),
         ));
     }
-    if allow_overrides_hard_safety || !hard_safety.iter().any(|p| p == "nsfw") {
+    if allow_overrides_hard_safety && hard_safety.iter().any(|p| p == "nsfw" || p == "streaming") {
         return Err(DecisionError::InvalidInput(
-            "nsfw must remain non-overridable hard safety".to_string(),
+            "an allow pack must never override nsfw or streaming".to_string(),
         ));
     }
     Ok(())

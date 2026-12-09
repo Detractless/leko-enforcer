@@ -9,4 +9,5 @@ mod harness;
 use harness::{page_engines, regression_pages};
 
 mod custom_rules;
+mod nsfw_streaming_packs;
 mod policy_packs;

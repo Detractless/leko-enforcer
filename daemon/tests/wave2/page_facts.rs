@@ -103,7 +103,7 @@ fn page_facts_goldens_match_the_extractor_hash_and_cover_edge_cases() {
 async fn daemon_sends_glide_the_same_input_as_the_node_path() {
     let (_, cases) = goldens();
     let mock = MockGlide::new();
-    let service = mock.service(None);
+    let service = mock.service_with_nsfw();
     let mut expected = Vec::new();
     for (at, case) in cases.iter().enumerate() {
         let title = if at % 3 == 0 { String::new() } else { format!("Tab {at}") };
@@ -173,6 +173,8 @@ async fn evaluate_with_html_starts_no_node_python_or_llama_process() {
     }
     marker_script(&fakes, "fake-extract.mjs", &marks);
     let mock = MockGlide::new();
+    let nsfw_on = leko_core::domain::pack_rule("nsfw", "adult content", "2026-01-01T00:00:00Z");
+    leko_core::store::save(&tmp.path().join("rules.json"), &leko_core::store::NativeStore { version: 1, rules: vec![nsfw_on] }).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let child = Command::new(env!("CARGO_BIN_EXE_leko-daemon"))
         .args(["--port", &port.to_string()])

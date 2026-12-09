@@ -64,7 +64,7 @@ pub fn handle(frame: &[u8], args: &[String], parent_bundle: Option<&str>, now_ms
         Err(reason) => return refuse(reason),
     };
     let Some(bundle_id) = parent_bundle else {
-        return refuse("host was not started by a known browser");
+        return refuse("host was not started by an app");
     };
     let record = HeartbeatRecord {
         bundle_id: bundle_id.to_string(),

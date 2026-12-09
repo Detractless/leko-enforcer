@@ -117,7 +117,6 @@ fn website_rule_and_pack_replies_are_short_plain_and_dash_free() {
     leko_core::store::atomic::save(&path, &leko_core::store::native_json::NativeStore { version: 1, rules }).unwrap();
 
     let mut replies = vec![
-        leko_voice::custom_rules::HARD_SAFETY.to_string(),
         leko_voice::custom_rules::ASK_TOPIC.to_string(),
         leko_voice::custom_rules::UNKNOWN_PACK.to_string(),
     ];

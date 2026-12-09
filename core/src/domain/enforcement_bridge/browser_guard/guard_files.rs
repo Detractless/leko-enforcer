@@ -188,6 +188,19 @@ pub struct GuardEventLog {
 /// Append one event to the event file atomically, keeping the newest `EVENTS_KEPT`. A corrupt
 /// event file is set aside first, never overwritten.
 pub fn append_guard_event(path: &Path, kind: GuardEventKind, bundle_id: &str, seconds_left: i64, now_ms: i64) -> std::io::Result<GuardEvent> {
+    let name = super::browser_catalog::spoken_name(bundle_id);
+    append_named_guard_event(path, kind, bundle_id, name, seconds_left, now_ms)
+}
+
+/// Like `append_guard_event`, but names the browser itself (for an unlisted browser, its app name).
+pub fn append_named_guard_event(
+    path: &Path,
+    kind: GuardEventKind,
+    bundle_id: &str,
+    name: &str,
+    seconds_left: i64,
+    now_ms: i64,
+) -> std::io::Result<GuardEvent> {
     let mut log = match read_json::<GuardEventLog>(path) {
         JsonRead::Ok(log) => log,
         JsonRead::Missing => GuardEventLog::default(),
@@ -197,8 +210,7 @@ pub fn append_guard_event(path: &Path, kind: GuardEventKind, bundle_id: &str, se
         }
     };
     let id = log.events.iter().map(|event| event.id).max().unwrap_or(0) + 1;
-    let name = super::browser_catalog::spoken_name(bundle_id).to_string();
-    let event = GuardEvent { id, at_ms: now_ms, kind, bundle_id: bundle_id.to_string(), name, seconds_left };
+    let event = GuardEvent { id, at_ms: now_ms, kind, bundle_id: bundle_id.to_string(), name: name.to_string(), seconds_left };
     log.events.push(event.clone());
     let excess = log.events.len().saturating_sub(EVENTS_KEPT);
     log.events.drain(..excess);

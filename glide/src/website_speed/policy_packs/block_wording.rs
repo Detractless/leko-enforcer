@@ -1,4 +1,4 @@
-//! Contrastive wording for the 9 block packs, ported from the gate, intent and boundary trees at
+//! Contrastive wording for the 11 block packs, ported from the gate, intent and boundary trees at
 //! commit 94bf1e8. The Yes text says what counts; the No text names what looks similar but does
 //! not count, so the old boundary exemptions now live in the No option.
 
@@ -8,8 +8,8 @@ const fn block(id: &'static str, spoken: &'static str, rule: &'static str, yes: 
     PackWording { id, spoken, effect: PackEffect::Block, rule, yes, no, exempts: &[] }
 }
 
-/// The 9 block packs, in catalog order.
-pub const BLOCK_PACKS: [PackWording; 9] = [
+/// The 11 block packs, in catalog order.
+pub const BLOCK_PACKS: [PackWording; 11] = [
     block(
         "games",
         "gaming",
@@ -72,5 +72,19 @@ pub const BLOCK_PACKS: [PackWording; 9] = [
         "Block manga and comics pages: reading manga, manhwa, webtoons, or comic chapters online.",
         "Yes: the page itself lets you read manga, manhwa, webtoon, or comic chapters, or browse a comic reading library, such as MangaDex, Webtoon, or a scans site.",
         "No: the page is news, a review, a guide, or a wiki or encyclopedia article about manga or comics, or a store selling printed books.",
+    ),
+    block(
+        "nsfw",
+        "adult content",
+        "Block adult content pages: sexually explicit, pornographic, or adult entertainment material.",
+        "Yes: the page itself is dedicated sexually explicit, pornographic, or adult erotic content meant for sexual entertainment.",
+        "No: the page is mainstream entertainment, celebrity or music news, awards coverage, pop culture, political satire, a biography, or other safe media.",
+    ),
+    block(
+        "streaming",
+        "streaming",
+        "Block streaming pages: watching movies, television series, or full video episodes.",
+        "Yes: the page itself is a dedicated video streaming service, film catalog, or full TV episode viewing platform.",
+        "No: the page is music or audio streaming, a store, a news or tech article, a single video clip, a search results page, or information about a show.",
     ),
 ];

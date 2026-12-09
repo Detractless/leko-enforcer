@@ -684,7 +684,7 @@
     "note": "29 benchmark cases exist at commit 94bf1e8, not 31; option keys are shown to the model as written"
   },
   "ac018_metal": {
-    "median_s": 5.1818532704999996,
+    "median_s": 5.1818532705,
     "informational_only": true,
     "waived": "speed limit left to the Speed Lab",
     "per_page_s": [
@@ -695,7 +695,7 @@
       7.223912833,
       4.442257417,
       4.821931708,
-      3.9433033330000002,
+      3.943303333,
       5.7784348340000005,
       5.541774833,
       7.074563709,

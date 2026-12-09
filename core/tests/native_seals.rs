@@ -201,7 +201,7 @@ fn pack_edits_obey_seals_and_allow_packs_cannot_weaken_a_sealed_block_pack() {
     assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOn, &at), PackOutcome::TurnedOn);
     assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOn, &at), PackOutcome::AlreadyOn);
     assert_eq!(rules.len(), 2);
-    for id in ["nsfw", "streaming", "short_video", "gaming"] {
+    for id in ["short_video", "gaming"] {
         let before = rules.clone();
         assert_eq!(change_pack(&mut rules, id, PackChange::TurnOff, &at), PackOutcome::Unknown);
         assert_eq!(change_pack(&mut rules, id, PackChange::TurnOn, &at), PackOutcome::Unknown);
@@ -239,4 +239,29 @@ fn pack_edits_obey_seals_and_allow_packs_cannot_weaken_a_sealed_block_pack() {
     assert_eq!(change_pack(&mut rules, "games", PackChange::Remove, &at), PackOutcome::Blocked { by: "games".into() });
     assert_eq!(change_pack(&mut rules, "work", PackChange::Remove, &at), PackOutcome::Removed);
     assert_eq!(change_pack(&mut rules, "coding", PackChange::Remove, &at), PackOutcome::NotPresent);
+}
+
+#[test]
+fn a_sealed_nsfw_or_streaming_pack_cannot_be_turned_off() {
+    use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome};
+    let moment = Moment::parse("2026-01-01T00:00:30Z", UTC).unwrap();
+    let proof = SealProof::default();
+    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z" };
+    for id in ["nsfw", "streaming"] {
+        let mut rules = Vec::new();
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOn, &at), PackOutcome::TurnedOn);
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOn, &at), PackOutcome::AlreadyOn);
+        assert_eq!(rules.len(), 1, "a second enable must not add a duplicate");
+        assert_eq!(rules[0].seal, Seal::NoSeal, "packs start without a seal");
+        rules[0].seal = Seal::CountdownSeal { wait_seconds: 60, unseal_requested_at: None };
+        let before = rules.clone();
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOff, &at), PackOutcome::Blocked { by: id.into() });
+        assert_eq!(change_pack(&mut rules, id, PackChange::Remove, &at), PackOutcome::Blocked { by: id.into() });
+        assert_eq!(rules, before, "{id} stayed on during the seal");
+        rules[0].seal = Seal::NoSeal;
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOff, &at), PackOutcome::TurnedOff, "no seal, no block");
+    }
+    let mut rules = Vec::new();
+    change_pack(&mut rules, "games", PackChange::TurnOn, &at);
+    assert_eq!(rules[0].seal, Seal::NoSeal, "other packs keep no seal");
 }

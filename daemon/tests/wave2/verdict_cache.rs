@@ -224,7 +224,7 @@ async fn cache_is_bounded_lru_with_ttl_and_skips_pending_and_forced() {
     drop(cache);
 
     let mock = MockGlide::new();
-    let service = mock.service(None);
+    let service = mock.service_with_nsfw();
     let body = body_text("forced", 30);
     let forced = |force: bool| request(json!({ "url": "https://f.test/", "title": "F", "text": body, "force_evaluate": force }));
     assert!(!service.evaluate_page(forced(false)).await.cached);
@@ -258,7 +258,7 @@ async fn in_flight_dedupe_uses_domain_content_and_rules_key_and_never_leaks() {
     assert_ne!(key("a.test", "same", 1), key("a.test", "same", 2));
 
     let mock = MockGlide::new();
-    let service = mock.service(None);
+    let service = mock.service_with_nsfw();
     mock.delay(Some(0.6));
     let signed_in = body_text("inbox", 40);
     let first = run(&service, "https://mail.test/", &signed_in);

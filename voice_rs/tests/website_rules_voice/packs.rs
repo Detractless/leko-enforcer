@@ -1,6 +1,6 @@
 use leko_core::models::{Seal, Target};
 use leko_core::{Clock, Moment};
-use leko_voice::custom_rules::{handle, HARD_SAFETY, UNKNOWN_PACK};
+use leko_voice::custom_rules::{handle, UNKNOWN_PACK};
 use leko_voice::seal_gate::UNREADABLE;
 
 use crate::{assert_plain, custom_rule, pack, pack_on, rules_file, saved, say, LONG_SEAL};
@@ -10,7 +10,7 @@ fn utc_now() -> Moment {
 }
 
 #[test]
-fn voice_turns_packs_on_with_whole_word_names_and_never_touches_hard_safety() {
+fn voice_turns_packs_on_with_whole_word_names() {
     let (_dir, path) = rules_file(Vec::new());
     for (text, id, spoken) in [
         ("Block social media", "social_media", "social media"),
@@ -33,12 +33,7 @@ fn voice_turns_packs_on_with_whole_word_names_and_never_touches_hard_safety() {
     let settled = std::fs::read(&path).unwrap();
     let reply = say("Block social media", &path);
     assert_eq!(reply, "The social media pack is already on.");
-    for text in ["turn off adult content", "allow streaming", "disable the nsfw filter", "allow adult content sites", "turn off streaming"] {
-        let reply = say(text, &path);
-        assert_eq!(reply, HARD_SAFETY, "{text}");
-        assert_plain(&reply);
-    }
-    assert_eq!(std::fs::read(&path).unwrap(), settled, "a repeat or hard safety phrase changed the file");
+    assert_eq!(std::fs::read(&path).unwrap(), settled, "a repeat changed the file");
 
     // Everyday words and words inside other words never name a pack.
     let (_fresh_dir, fresh) = rules_file(Vec::new());
@@ -111,4 +106,29 @@ fn voice_turning_packs_and_custom_rules_off_never_gets_around_a_seal() {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "{text:?} overwrote a broken file");
         }
     }
+}
+
+#[test]
+fn maeve_turns_nsfw_and_streaming_packs_on_and_off() {
+    let (_dir, path) = rules_file(Vec::new());
+    for (on_text, off_text, id, spoken) in [
+        ("turn on adult content blocking", "turn off adult content blocking", "nsfw", "adult content"),
+        ("block streaming", "turn off streaming", "streaming", "streaming"),
+    ] {
+        assert!(!pack_on(&path, id), "{id} starts off");
+        let reply = say(on_text, &path);
+        assert_plain(&reply);
+        assert_eq!(reply, format!("The {spoken} pack is now on."), "{on_text}");
+        assert!(pack_on(&path, id), "{on_text} did not turn on {id}");
+        assert_eq!(say(on_text, &path), format!("The {spoken} pack is already on."));
+        let reply = say(off_text, &path);
+        assert_plain(&reply);
+        assert_eq!(reply, format!("The {spoken} pack is now off."), "{off_text}");
+        assert!(!pack_on(&path, id));
+    }
+    assert!(!pack_on(&path, "streaming") && !pack_on(&path, "nsfw"), "no wrong pack was turned on");
+    // A custom rule that only mentions streaming is still a custom rule.
+    say("block websites about sports streaming", &path);
+    assert!(!pack_on(&path, "streaming"));
+    assert!(saved(&path).iter().any(|rule| matches!(&rule.target, Target::CustomWebsiteRule { .. })));
 }

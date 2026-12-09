@@ -39,6 +39,7 @@
         "https://*/*"
       ],
       "js": [
+        "ui/snail-loader.js",
         "inspection_curtain.js"
       ],
       "run_at": "document_start",

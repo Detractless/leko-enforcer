@@ -141,13 +141,13 @@ async fn post_block_handoff(State(st): State<Arc<AppState>>, body: Bytes) -> Res
         return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "domain_required" }));
     }
     let pol = build_v2_policy(&st.settings_path);
-    let rule_meta = pol.blocked.get(&domain);
+    let rule_meta = pol.blocked_meta(&domain);
     let reason = val
         .get("reason")
         .and_then(Value::as_str)
         .unwrap_or("blocked");
     let pass_status = val.get("pass_status").and_then(Value::as_str);
-    let speech = format_block_speech(&domain, reason, rule_meta, pass_status);
+    let speech = format_block_speech(&domain, reason, rule_meta.as_ref(), pass_status);
     let emitted = st.handoff.emit(&st.handoff_path, &domain, reason, &speech);
     let id = emitted.as_ref().and_then(|v| v.get("id").cloned()).unwrap_or(Value::Null);
     json_resp(StatusCode::OK, json!({ "ok": emitted.is_some(), "id": id }))

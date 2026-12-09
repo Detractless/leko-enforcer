@@ -4,7 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use super::guard_fakes::{add_chromium_engine, make_app, SeenSystem, WEB_SCHEMES};
+use leko_cli::arguments::CliArgs;
+use leko_cli::browser_guard::browser_status::run_with;
 use leko_cli::browser_guard::host_install::repair_manifests;
+use leko_cli::browser_guard::running_browsers::{RunningApp, SeenApp};
+use leko_cli::browser_guard::{GuardConfig, GuardRuntime};
 use leko_cli::daily_driver::{launch_agents, Paths};
 use leko_core::enforcement::browser_guard::{
     countdown_path, events_path, heartbeat_dir, host_binary_path, pinned_origin, status_path, write_json_atomic, BrowserProtection,
@@ -165,4 +170,123 @@ fn the_enforcer_launch_agent_turns_the_browser_guard_on() {
     let again = launch_agents::plan(&paths);
     assert_eq!(again[0].content, enforcer.content, "the plist is stable");
     fs::remove_dir_all(root).unwrap();
+}
+
+fn manifest_at(home: &Path, relative: &str) -> PathBuf {
+    home.join("Library/Application Support").join(relative).join("NativeMessagingHosts/com.leko.enforcer.json")
+}
+
+fn root_with_state(home: &Path, relative: &str) {
+    let dir = home.join("Library/Application Support").join(relative);
+    fs::create_dir_all(dir.join("Default")).unwrap();
+    fs::write(dir.join("Local State"), r#"{"profile":{"info_cache":{}}}"#).unwrap();
+}
+
+#[test]
+fn host_manifests_follow_every_found_root_and_reprovision_is_rate_limited() {
+    let home = temp("roots-home");
+    let support = temp("roots-support");
+    for root in ["Vivaldi", "Google/Chrome", "Orion Next", "Deep/Er/Fork"] {
+        root_with_state(&home, root);
+    }
+    fs::create_dir_all(home.join("Library/Application Support/Mozilla")).unwrap();
+    // A folder that is not a browser (no profile in Local State) never gets a manifest.
+    fs::create_dir_all(home.join("Library/Application Support/Cursor")).unwrap();
+    fs::write(home.join("Library/Application Support/Cursor/Local State"), "{}").unwrap();
+    // An existing file in a hosts folder is left alone.
+    let hosts = home.join("Library/Application Support/Orion Next/NativeMessagingHosts");
+    fs::create_dir_all(&hosts).unwrap();
+    fs::write(hosts.join("other.json"), "keep me").unwrap();
+
+    let host = host_binary_path(&home);
+    let summary = repair_manifests(&home, &host, NOW).unwrap();
+    for root in ["Vivaldi", "Google/Chrome", "Orion Next", "Deep/Er/Fork", "Mozilla"] {
+        let raw = fs::read(manifest_at(&home, root)).unwrap_or_else(|_| panic!("missing manifest for {root}"));
+        let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(json["path"], host.to_str().unwrap());
+    }
+    assert!(summary.contains("Orion Next"), "an unlisted browser is named by its folder: {summary}");
+    assert!(!manifest_at(&home, "Cursor").exists(), "Electron app folders get nothing");
+    assert_eq!(fs::read_to_string(hosts.join("other.json")).unwrap(), "keep me");
+    let before = fs::read(manifest_at(&home, "Orion Next")).unwrap();
+    let again = repair_manifests(&home, &host, NOW + 1).unwrap();
+    assert!(again.to_lowercase().contains("already"), "{again}");
+    assert_eq!(fs::read(manifest_at(&home, "Orion Next")).unwrap(), before);
+
+    // The running guard rescans once for each new unprotected pid and never twice within 30 s.
+    let apps = home.join("Applications");
+    let vivaldi = make_app(&apps, "Vivaldi.app", "com.vivaldi.Vivaldi", WEB_SCHEMES);
+    let fork_app = make_app(&apps, "Fork.app", "org.example.fork", WEB_SCHEMES);
+    add_chromium_engine(&fork_app, "Fork Framework.framework", "Fork Helper.app");
+    let seen_at = |pid: i32, id: &str, path: &Path| SeenApp {
+        app: RunningApp { pid, bundle: Some(id.into()), executable: None, launched_ms: Some(1) },
+        bundle_path: Some(path.to_string_lossy().to_string()),
+        regular: true,
+    };
+    let mut system = SeenSystem::with(vec![seen_at(100, "com.vivaldi.Vivaldi", &vivaldi)]);
+    let config = GuardConfig { heartbeat_dir: support.join("hb"), events_path: support.join("events.json"), support_dir: support.clone() };
+    let mut sink = Vec::new();
+    let mut runtime = GuardRuntime::start(config, NOW, &mut sink).with_home(home.clone(), host.clone());
+    let target = manifest_at(&home, "Vivaldi");
+    fs::remove_file(&target).unwrap();
+    runtime.run(&mut system, false, NOW, true, &mut sink);
+    assert!(!target.exists(), "a dry run writes nothing");
+    runtime.run(&mut system, false, NOW, false, &mut sink);
+    assert!(target.exists(), "an unprotected browser triggers a rescan that rewrites the manifest");
+    fs::remove_file(&target).unwrap();
+    runtime.run(&mut system, false, NOW + 1_000, false, &mut sink);
+    assert!(!target.exists(), "the same pid never triggers a second rescan");
+    system.0.borrow_mut().push(seen_at(101, "org.example.fork", &fork_app));
+    runtime.run(&mut system, false, NOW + 5_000, false, &mut sink);
+    assert!(!target.exists(), "a new pid inside 30 s waits for the window");
+    runtime.run(&mut system, false, NOW + 31_000, false, &mut sink);
+    assert!(target.exists(), "the waiting pid triggers the next rescan after 30 s");
+    fs::remove_dir_all(home).unwrap();
+    fs::remove_dir_all(support).unwrap();
+}
+
+#[test]
+fn browser_status_names_unlisted_browsers_by_their_app_name() {
+    let (home, support) = (temp("names-home"), temp("names-support"));
+    let apps = home.join("Applications");
+    let engine = |app: &Path| add_chromium_engine(app, "Codex Framework.framework", "Codex Helper.app");
+    let shown = make_app(&apps, "ChatGPT.app", "com.openai.codex", &format!("<key>CFBundleDisplayName</key><string>ChatGPT</string><key>CFBundleName</key><string>Codex</string>{WEB_SCHEMES}"));
+    let named = make_app(&apps, "Plain Name.app", "com.example.second", &format!("<key>CFBundleName</key><string>Second Browser</string>{WEB_SCHEMES}"));
+    let filed = make_app(&apps, "Third One.app", "com.example.third", WEB_SCHEMES);
+    for app in [&shown, &named, &filed] {
+        engine(app);
+    }
+    let seen_at = |pid: i32, id: &str, path: &Path| SeenApp {
+        app: RunningApp { pid, bundle: Some(id.into()), executable: None, launched_ms: Some(1) },
+        bundle_path: Some(path.to_string_lossy().to_string()),
+        regular: true,
+    };
+    let system = SeenSystem::with(vec![
+        seen_at(1, "com.openai.codex", &shown),
+        seen_at(2, "com.example.second", &named),
+        seen_at(3, "com.example.third", &filed),
+    ]);
+    let run = |flags: &[(&str, &str)]| {
+        let args = CliArgs {
+            command: "browser-status".into(),
+            subcommand: None,
+            flags: flags.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect(),
+            positional: Vec::new(),
+        };
+        let mut out = Vec::new();
+        run_with(&args, &mut out, &support, &system, NOW).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let text = run(&[]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(text.contains("ChatGPT") && text.contains("Second Browser") && text.contains("Third One"), "{text}");
+    assert!(!text.contains("com.openai") && !text.contains("com.example") && !text.contains("Codex"), "never a bundle id: {text}");
+    assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'));
+    let json: Vec<BrowserStatusEntry> = serde_json::from_str(&run(&[("json", "")])).unwrap();
+    let ids: Vec<(&str, &str)> = json.iter().map(|item| (item.bundle_id.as_str(), item.name.as_str())).collect();
+    assert!(ids.contains(&("com.openai.codex", "ChatGPT")), "--json keeps the bundle id field: {ids:?}");
+    assert!(ids.contains(&("com.example.third", "Third One")), "{ids:?}");
+    fs::remove_dir_all(home).unwrap();
+    fs::remove_dir_all(support).unwrap();
 }

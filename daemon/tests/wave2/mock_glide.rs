@@ -98,6 +98,14 @@ impl MockGlide {
         }
     }
 
+    /// A service with only the nsfw pack on, so each page makes one website call.
+    pub fn service_with_nsfw(&self) -> Arc<DaemonService> {
+        let path = self.dir.path().join("nsfw-rules.json");
+        let pack = leko_core::domain::pack_rule("nsfw", "adult content", "2026-01-01T00:00:00Z");
+        leko_core::store::save(&path, &leko_core::store::NativeStore { version: 1, rules: vec![pack] }).unwrap();
+        self.service(Some(&path))
+    }
+
     /// A daemon service that scores with this worker, reading rules from `rules_path`.
     pub fn service(&self, rules_path: Option<&Path>) -> Arc<DaemonService> {
         let workers = WorkerPool::new(self.config());

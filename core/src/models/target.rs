@@ -43,7 +43,7 @@ pub enum PackKind {
 }
 
 /// One built-in policy pack: its id, kind, spoken name and, for an allow pack, the block packs
-/// it exempts. Allow packs never exempt the always on safety filters or custom website rules.
+/// it exempts. Allow packs never exempt nsfw, streaming or custom website rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyPack {
     pub id: &'static str,
@@ -60,8 +60,9 @@ const fn allow(id: &'static str, spoken: &'static str, exempts: &'static [&'stat
     PolicyPack { id, kind: PackKind::Allow, spoken, exempts }
 }
 
-/// The 15 policy packs: 9 block packs, then 6 allow packs.
-pub const POLICY_PACKS: [PolicyPack; 15] = [
+/// The 17 policy packs: 11 block packs, then 6 allow packs. The nsfw and streaming packs start
+/// off like every other pack and no allow pack ever exempts them.
+pub const POLICY_PACKS: [PolicyPack; 17] = [
     block("games", "gaming"),
     block("gambling", "gambling"),
     block("music", "music"),
@@ -71,6 +72,8 @@ pub const POLICY_PACKS: [PolicyPack; 15] = [
     block("social_media", "social media"),
     block("ai_chatbots", "AI chatbot"),
     block("manga_comics", "manga and comics"),
+    block("nsfw", "adult content"),
+    block("streaming", "streaming"),
     allow("email", "email", &["social_media"]),
     allow("news", "news", &["manga_comics", "games", "music", "shopping"]),
     allow("work", "work", &["ai_chatbots", "coding", "games", "music", "shopping", "food_delivery"]),
@@ -79,8 +82,7 @@ pub const POLICY_PACKS: [PolicyPack; 15] = [
     allow("language_arts", "language arts", &["games", "music"]),
 ];
 
-/// The catalog entry for a pack id, or None for any id outside the catalog. The always on
-/// safety filters are never in the catalog, so nothing here can turn them off.
+/// The catalog entry for a pack id, or None for any id outside the catalog.
 pub fn policy_pack(id: &str) -> Option<&'static PolicyPack> {
     POLICY_PACKS.iter().find(|pack| pack.id == id)
 }

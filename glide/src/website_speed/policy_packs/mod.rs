@@ -1,8 +1,9 @@
-//! Policy packs (AC-004 to AC-007): 15 named topic packs, each asked as its own contrastive
+//! Policy packs (AC-004 to AC-007): 15 named topic packs plus the nsfw and streaming packs (which run their own trees, see
+//! `safety_trees`), each asked as its own contrastive
 //! two option question, scored with every custom rule for the page in ONE `score_batch` call.
 //! A block pack matches at 0.70 or more. A matched allow pack sets aside only the matched block
 //! packs on its own list; it never sets aside a custom rule or the website check (nsfw and
-//! streaming). The winner is the first blocking custom rule or the strongest remaining block
+//! streaming, which no allow pack can ever set aside). The winner is the first blocking custom rule or the strongest remaining block
 //! pack, whichever has the higher probability; a custom rule wins a tie.
 
 mod allow_wording;
@@ -15,6 +16,7 @@ use serde::Serialize;
 use crate::scoring::{BatchAnswer, BatchQuestion, Scorer};
 use crate::types::{ChoiceRequest, DecisionError};
 use crate::website_speed::custom_rules::{custom_rules_request, CustomRuleSpec};
+use crate::website_speed::safety_trees::{evaluate_website_for, SafetyTrees};
 use crate::website_verdict::{round3, WebsiteVerdict, DEFAULT_CUSTOM_RULE_THRESHOLD};
 
 pub use allow_wording::ALLOW_PACKS;
@@ -46,7 +48,7 @@ pub struct PackWording {
     pub exempts: &'static [&'static str],
 }
 
-/// All 15 packs in catalog order: the 9 block packs, then the 6 allow packs.
+/// All 17 packs in catalog order: the 11 block packs, then the 6 allow packs.
 pub fn policy_packs() -> impl Iterator<Item = &'static PackWording> {
     BLOCK_PACKS.iter().chain(ALLOW_PACKS.iter())
 }
@@ -178,7 +180,15 @@ pub fn evaluate_packs_and_rules(
     pack_ids: &[String],
     rules: &[CustomRuleSpec],
 ) -> Result<PackRulesVerdict, DecisionError> {
-    let packs = resolve_packs(pack_ids)?;
+    let safety = SafetyTrees::from_ids(pack_ids);
+    let scored_ids: Vec<String> = pack_ids.iter().filter(|id| !matches!(id.trim(), "nsfw" | "streaming")).cloned().collect();
+    let packs = resolve_packs(&scored_ids)?;
+    if safety.nsfw || safety.streaming {
+        let website = evaluate_website_for(scorer, text, safety)?;
+        if website.verdict == "BLOCK" {
+            return Ok(with_website_check(&website, compose_pack_verdict(&packs, &vec![0.0; packs.len()], rules, &vec![0.0; rules.len()])));
+        }
+    }
     let (pack_raw, rule_raw) = score_packs_and_rules(scorer, text, &packs, rules)?;
     Ok(compose_pack_verdict(&packs, &pack_raw, rules, &rule_raw))
 }

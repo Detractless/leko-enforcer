@@ -1,6 +1,8 @@
-//! Find the browser that launched the host by walking the parent process chain.
+//! Find the browser that launched the host by walking the parent process chain. Any process that
+//! lives inside a `.app` counts; the browser is the outermost `.app`, so a helper process such as
+//! `Foo Helper (Renderer).app` inside `Foo.app` resolves to Foo's own bundle id.
 
-use leko_core::enforcement::browser_guard::fold_to_browser;
+use leko_core::enforcement::browser_guard::{fold_to_browser, is_valid_bundle_id};
 
 const MAX_STEPS: usize = 16;
 
@@ -11,18 +13,32 @@ pub struct ProcInfo {
     pub bundle_id: Option<String>,
 }
 
-/// Walk from `start_pid` up the parent chain and return the main bundle id of the first known
-/// browser (a helper folds into its main app). Stops at pid 1, an unknown pid, or 16 steps.
+/// The outermost `.app` folder of an executable path, or None when it is not inside a `.app`.
+pub fn outermost_app(path: &str) -> Option<&str> {
+    path.find(".app/").map(|at| &path[..at + 4])
+}
+
+/// Walk from `start_pid` up the parent chain and return the bundle id of the first process that
+/// lives in a `.app` (helpers of a listed browser fold into the main app). A bundle id that is not
+/// letters, digits, dots and dashes ends the walk with nothing. Once the walk has passed a process
+/// that is not in a `.app`, only a listed browser counts further up, so a host started from a
+/// shell inside some terminal app is not credited to that terminal. Stops at pid 1, an unknown
+/// pid, or 16 steps.
 pub fn find_browser(start_pid: i32, lookup: &dyn Fn(i32) -> Option<ProcInfo>) -> Option<String> {
     let mut pid = start_pid;
+    let mut passed_non_app = false;
     for _ in 0..MAX_STEPS {
         if pid <= 1 {
             return None;
         }
         let info = lookup(pid)?;
-        if let Some(browser) = info.bundle_id.as_deref().and_then(fold_to_browser) {
-            return Some(browser.bundle_id.to_string());
+        if let Some(id) = info.bundle_id.as_deref() {
+            if let Some(browser) = fold_to_browser(id) {
+                return Some(browser.bundle_id.to_string());
+            }
+            return (!passed_non_app && is_valid_bundle_id(id)).then(|| id.to_string());
         }
+        passed_non_app = true;
         if info.ppid == pid {
             return None;
         }
@@ -112,11 +128,6 @@ mod system {
         String::from_utf8(buffer).ok()
     }
 
-    /// The innermost enclosing `.app` folder of an executable path.
-    pub fn enclosing_app(path: &str) -> Option<&str> {
-        path.rfind(".app/").map(|at| &path[..at + 4])
-    }
-
     unsafe fn running_app_bundle(pid: i32) -> Option<String> {
         let f: unsafe extern "C" fn(Id, Sel, i32) -> Id = std::mem::transmute(objc_msgSend as *const ());
         let app = f(objc_getClass(b"NSRunningApplication\0".as_ptr().cast()), sel(b"runningApplicationWithProcessIdentifier:\0"), pid);
@@ -144,10 +155,8 @@ mod system {
         let ppid = parent_pid(pid)?;
         let bundle_id = unsafe {
             let pool = objc_autoreleasePoolPush();
-            let found = running_app_bundle(pid).or_else(|| {
-                let path = executable_path(pid)?;
-                bundle_at_path(enclosing_app(&path)?)
-            });
+            let from_path = executable_path(pid).and_then(|path| bundle_at_path(super::outermost_app(&path)?));
+            let found = from_path.or_else(|| running_app_bundle(pid));
             objc_autoreleasePoolPop(pool);
             found
         };

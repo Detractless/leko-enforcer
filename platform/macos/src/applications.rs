@@ -15,6 +15,10 @@ pub struct AppDetails {
     pub executable: Option<String>,
     /// When the app launched, in milliseconds since 1970, when macOS reports one.
     pub launched_ms: Option<i64>,
+    /// Where the app's `.app` folder is, when macOS reports one.
+    pub bundle_path: Option<String>,
+    /// True for a regular GUI app (activation policy regular), false for background or accessory ones.
+    pub regular: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -82,6 +86,12 @@ mod platform {
         Some((call(date, selector(b"timeIntervalSince1970\0")) * 1000.0) as i64)
     }
 
+    unsafe fn bundle_path_of(app: Id) -> Option<String> {
+        let url = id(app, b"bundleURL\0");
+        if url.is_null() { return None; }
+        text_of(id(url, b"path\0"))
+    }
+
     pub fn running_details() -> Result<Vec<AppDetails>, String> {
         unsafe {
             let pool = objc_autoreleasePoolPush();
@@ -102,6 +112,8 @@ mod platform {
                     bundle: bundle(app),
                     executable: executable_name(app),
                     launched_ms: launch_ms(app),
+                    bundle_path: bundle_path_of(app),
+                    regular: integer(app, b"activationPolicy\0") == 0,
                 });
             }
             objc_autoreleasePoolPop(pool);

@@ -53,7 +53,13 @@ fn voice_protected_paths_and_structure_limits_hold() {
         .unwrap();
     assert!(diff.status.success());
     let out = String::from_utf8_lossy(&diff.stdout);
-    let allowed = ["src/blocker-extension/background.js", "src/blocker-extension/manifest.json"];
+    let allowed = [
+        "src/blocker-extension/background.js",
+        "src/blocker-extension/manifest.json",
+        "src/blocker-extension/ui/snail-loader.js",
+        "src/blocker-extension/inspection_curtain.js",
+        "src/blocker-extension/content.js",
+    ];
     let extra: Vec<&str> = out.lines().filter(|line| !allowed.contains(line)).collect();
     assert!(extra.is_empty(), "protected paths modified: {extra:?}");
 

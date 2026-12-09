@@ -6,6 +6,7 @@
 
 pub mod custom_rules;
 pub mod policy_packs;
+pub mod safety_trees;
 pub(crate) mod tree_rounds;
 
 use crate::scoring::Scorer;

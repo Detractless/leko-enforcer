@@ -2,8 +2,6 @@
 //! running. Right before each step the pid's current bundle id is read again, and the step is
 //! skipped unless that pid still belongs to the same browser, so a reused pid is never touched.
 
-use leko_core::enforcement::browser_guard::fold_to_browser;
-
 use super::running_browsers::{is_never_touched, AppSystem};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +20,8 @@ pub enum CloseOutcome {
     Failed(String),
 }
 
-/// True when `pid` is still the same known browser (`bundle_id`) and is safe to act on.
+/// True when `pid` is still the same browser (`bundle_id`) and is safe to act on. Listed and
+/// discovered browsers alike: the exact bundle id must still match.
 fn same_browser<S: AppSystem + ?Sized>(system: &S, pid: i32, bundle_id: &str, own_pid: i32) -> bool {
     let Ok(apps) = system.running() else {
         return false;
@@ -30,7 +29,6 @@ fn same_browser<S: AppSystem + ?Sized>(system: &S, pid: i32, bundle_id: &str, ow
     apps.iter().any(|app| {
         app.pid == pid
             && !is_never_touched(app.pid, app.bundle.as_deref(), app.executable.as_deref(), own_pid)
-            && app.bundle.as_deref().and_then(fold_to_browser).map(|known| known.bundle_id) == Some(bundle_id)
             && app.bundle.as_deref() == Some(bundle_id)
     })
 }

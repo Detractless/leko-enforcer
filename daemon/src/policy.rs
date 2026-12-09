@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,9 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
 use leko_core::domain::{PassState, UsageState};
-use leko_core::models::{policy_pack, PackKind};
-use leko_core::store::atomic::load as load_native_store;
-use leko_core::store::native_json::NativeStore;
+use leko_core::models::{policy_pack, PackKind, Target};
+use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -152,22 +150,43 @@ pub fn format_block_speech(
     format!("{site} is blocked.{suffix}")
 }
 
+/// One blocked site as the extension reads it: `domain` plus the rule that blocks it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BlockedSite {
+    pub domain: String,
+    pub rule_id: String,
+    pub rule_title: String,
+    pub mechanic: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct V2Policy {
     pub version: String,
     pub allow_only: Option<Value>,
-    pub blocked: BTreeMap<String, Value>,
+    pub blocked: Vec<BlockedSite>,
     pub allowed: Vec<String>,
 }
 
+impl V2Policy {
+    /// The rule that blocks this domain (or a parent of it), as the handoff speech reads it.
+    pub fn blocked_meta(&self, domain: &str) -> Option<Value> {
+        let site = display_site(domain);
+        let hit = self.blocked.iter().find(|b| site == b.domain || site.ends_with(&format!(".{}", b.domain)))?;
+        Some(json!({ "rule_id": hit.rule_id, "rule_title": hit.rule_title, "mechanic": hit.mechanic }))
+    }
+}
+
+/// The rules file the policy reads: `LEKO_SETTINGS_PATH`, else the daemon's rules file
+/// (`LEKO_RULES_PATH`, else core's default).
 pub fn default_settings_path() -> PathBuf {
-    if let Ok(p) = std::env::var("LEKO_SETTINGS_PATH") {
-        if !p.trim().is_empty() {
-            return PathBuf::from(p);
+    for var in ["LEKO_SETTINGS_PATH", "LEKO_RULES_PATH"] {
+        if let Ok(p) = std::env::var(var) {
+            if !p.trim().is_empty() {
+                return PathBuf::from(p);
+            }
         }
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join("Library/Application Support/Leko/settings.zip")
+    leko_core::store::rules_path_in(&leko_core::store::default_pill_config_dir())
 }
 
 pub fn default_handoff_path() -> PathBuf {
@@ -180,67 +199,54 @@ pub fn default_handoff_path() -> PathBuf {
     PathBuf::from(home).join("Library/Application Support/Leko/block-handoff.json")
 }
 
-/// Build v2 extension policy directly from `leko-core` `settings.zip`.
+/// The rules in a rules file, one by one: a rule of a kind this build does not know, or a broken
+/// one, is skipped instead of failing the whole file. A missing or unreadable file has none.
+fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
+    let Ok(bytes) = fs::read(path) else { return Vec::new() };
+    let Ok(file) = serde_json::from_slice::<Value>(&bytes) else { return Vec::new() };
+    let rows = file.get("rules").and_then(Value::as_array).cloned().unwrap_or_default();
+    rows.into_iter()
+        .filter_map(|row| serde_json::from_value::<TechnologyManagementRule>(row).ok())
+        .filter(|rule| rule.validate().is_ok())
+        .collect()
+}
+
+/// Build the extension policy from the rules file: sites of every enforced specific-websites
+/// rule are blocked; the first enforced allow-only rule turns allow-only on with its sites.
 pub fn build_v2_policy(settings_path: &Path) -> V2Policy {
-    let store: NativeStore = if settings_path.is_file() {
-        load_native_store(settings_path).unwrap_or_else(|_| NativeStore::empty())
-    } else {
-        NativeStore::empty()
-    };
-    let moment = Moment {
-        utc: chrono::Utc::now(),
-        zone: chrono_tz::UTC,
-    };
-    let mut blocked = BTreeMap::new();
+    let rules = readable_rules(settings_path);
+    let moment = Moment { utc: chrono::Utc::now(), zone: chrono_tz::UTC };
+    let empty_usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
+    let empty_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };
+    let mut blocked: Vec<BlockedSite> = Vec::new();
     let mut allowed = Vec::new();
     let mut allow_only = None;
-
-    let empty_usage = UsageState {
-        period_key: String::new(),
-        used_minutes: 0,
-        sessions: 0,
-    };
-    let empty_pass = PassState {
-        earned_at: None,
-        used_in_window: 0,
-        window_key: String::new(),
-    };
-
-    for rule in &store.rules {
-        let decision = decide_tracked(rule, &moment, &empty_usage, false, &empty_pass);
-        let target_val = serde_json::to_value(&rule.target).unwrap_or(Value::Null);
-        if let Some(sites) = target_val.get("websites").and_then(Value::as_array) {
-            for site in sites.iter().filter_map(Value::as_str) {
-                let d = display_site(site);
-                if decision.enforced {
-                    blocked.insert(
-                        d,
-                        json!({
-                            "rule_id": rule.id,
-                            "rule_title": rule.name,
-                            "mechanic": "schedule",
-                        }),
-                    );
-                } else {
-                    allowed.push(d);
+    for rule in &rules {
+        if !decide_tracked(rule, &moment, &empty_usage, false, &empty_pass).enforced {
+            continue;
+        }
+        match &rule.target {
+            Target::SpecificWebsites { sites } => {
+                for domain in sites.iter().map(|site| display_site(site)) {
+                    if !blocked.iter().any(|b| b.domain == domain) {
+                        blocked.push(BlockedSite {
+                            domain,
+                            rule_id: rule.id.clone(),
+                            rule_title: rule.name.clone(),
+                            mechanic: "schedule".to_string(),
+                        });
+                    }
                 }
             }
-        }
-        if target_val.get("allow_only").and_then(Value::as_bool).unwrap_or(false) && allow_only.is_none() {
-            allow_only = Some(json!({
-                "rule_id": rule.id,
-                "rule_title": rule.name,
-                "mechanic": "allow_only",
-            }));
+            Target::AllowOnlyWebsites { allowed_sites, .. } if allow_only.is_none() => {
+                allow_only = Some(json!({ "rule_id": rule.id, "rule_title": rule.name, "mechanic": "allow_only" }));
+                allowed.extend(allowed_sites.iter().map(|site| display_site(site)));
+            }
+            _ => {}
         }
     }
-    let version = format!("v2-{}-{}", store.rules.len(), blocked.len());
-    V2Policy {
-        version,
-        allow_only,
-        blocked,
-        allowed,
-    }
+    let version = format!("v2-{}-{}-{}-{}", rules.len(), blocked.len(), allowed.len(), allow_only.is_some());
+    V2Policy { version, allow_only, blocked, allowed }
 }
 
 #[derive(Default)]

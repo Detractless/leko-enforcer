@@ -131,7 +131,9 @@ fn no_planned_stubs_and_no_overridable_flags() {
                     "CommunityLinkedWebsites",
                     "RestartSeal",
                     "shadow_mode",
-                    "nsfw",
+                    // nsfw is now an ordinary pack (off by default); only an override switch stays banned.
+                    "nsfw_override",
+                    "allow_nsfw",
                 ] {
                     if text.contains(term) {
                         hits.push(format!("{}:{}", path.display(), term));
@@ -164,6 +166,8 @@ fn policy_pack_catalog_has_the_fifteen_packs_spoken_names_and_exemption_map() {
             ("social_media", "social media"),
             ("ai_chatbots", "AI chatbot"),
             ("manga_comics", "manga and comics"),
+            ("nsfw", "adult content"),
+            ("streaming", "streaming"),
         ]
     );
     let allow: Vec<(&str, &str, Vec<&str>)> =
@@ -179,8 +183,8 @@ fn policy_pack_catalog_has_the_fifteen_packs_spoken_names_and_exemption_map() {
             ("language_arts", "language arts", vec!["games", "music"]),
         ]
     );
-    assert_eq!(POLICY_PACKS.len(), 15);
-    for id in HARD_SAFETY.iter().chain(["short_video", "shorts", "tiktok", "gaming", ""].iter()) {
+    assert_eq!(POLICY_PACKS.len(), 17);
+    for id in ["short_video", "shorts", "tiktok", "gaming", ""].iter() {
         assert!(policy_pack(id).is_none(), "{id} must not be a pack");
     }
     for pack in POLICY_PACKS.iter() {
@@ -193,6 +197,8 @@ fn policy_pack_catalog_has_the_fifteen_packs_spoken_names_and_exemption_map() {
     assert!(pack_exempts("email", "social_media"));
     assert!(!pack_exempts("email", "games"));
     assert!(!pack_exempts("games", "music"), "a block pack exempts nothing");
+    assert_eq!(policy_pack("nsfw").map(|p| p.kind), Some(PackKind::Block));
+    assert_eq!(policy_pack("streaming").map(|p| p.kind), Some(PackKind::Block));
     assert!(!pack_exempts("work", "nsfw") && !pack_exempts("news", "streaming"));
     assert!(POLICY_PACKS.iter().filter(|p| p.id == "gambling").all(|p| p.kind == PackKind::Block));
     assert!(POLICY_PACKS.iter().all(|p| !p.exempts.contains(&"gambling")), "gambling has no exemptions");

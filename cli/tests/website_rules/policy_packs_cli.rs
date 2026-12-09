@@ -61,9 +61,8 @@ fn pack_commands_obey_seals_refuse_hard_safety_and_report_errors() {
     let path = dir.join("rules.json");
 
     let state = pack_state(&path);
-    assert_eq!(state.len(), 15, "all 15 packs are listed even with no rules file");
+    assert_eq!(state.len(), 17, "all 17 packs are listed even with no rules file");
     assert!(state.iter().all(|(_, on)| !on), "every pack starts off");
-    assert!(!state.iter().any(|(id, _)| id == "nsfw" || id == "streaming"));
 
     let (code, out, _) = on(&path, &["enable-pack", "--id", "social_media"]);
     assert_eq!((code, out.trim()), (0, "Turned on the social media pack."));
@@ -77,10 +76,6 @@ fn pack_commands_obey_seals_refuse_hard_safety_and_report_errors() {
     assert!(text.contains("- social_media [On] social media (block pack)"), "{text}");
     assert!(text.contains("- ai_chatbots [Off] AI chatbot (block pack)"), "{text}");
 
-    for id in ["nsfw", "streaming"] {
-        refused_unchanged(&path, &["enable-pack", "--id", id], 1, "always stays on");
-        refused_unchanged(&path, &["disable-pack", "--id", id], 1, "always stays on");
-    }
     refused_unchanged(&path, &["enable-pack", "--id", "short_video"], 1, "No pack has the id short_video");
     refused_unchanged(&path, &["disable-pack", "--id", "gaming"], 1, "No pack has the id gaming");
     refused_unchanged(&path, &["enable-pack"], 2, "Usage: leko enable-pack --id ID");

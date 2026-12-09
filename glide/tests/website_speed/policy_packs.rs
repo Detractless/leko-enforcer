@@ -29,13 +29,12 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("../data/policy_pack_pages.json")).expect("policy pack pages")
 }
 
-fn all_ids() -> Vec<String> {
-    policy_packs().map(|p| p.id.to_string()).collect()
-}
+/// The 15 packs scored by question; nsfw and streaming run their own trees (nsfw_streaming_packs.rs).
+fn scored() -> impl Iterator<Item = &'static PackWording> { policy_packs().filter(|p| !matches!(p.id, "nsfw" | "streaming")) }
 
-fn ids_of(effect: PackEffect) -> Vec<String> {
-    policy_packs().filter(|p| p.effect == effect).map(|p| p.id.to_string()).collect()
-}
+fn all_ids() -> Vec<String> { scored().map(|p| p.id.to_string()).collect() }
+
+fn ids_of(effect: PackEffect) -> Vec<String> { scored().filter(|p| p.effect == effect).map(|p| p.id.to_string()).collect() }
 
 fn text(v: &Value) -> &str {
     v.as_str().expect("string field")
@@ -120,7 +119,7 @@ fn each_pack_is_its_own_two_option_question_with_contrastive_wording_at_0_70() {
     assert_eq!(POLICY_PACK_THRESHOLD, 0.70);
     assert_eq!(POLICY_PACK_THRESHOLD, DEFAULT_CUSTOM_RULE_THRESHOLD);
     let ours: Vec<&PackWording> = policy_packs().collect();
-    assert_eq!(ours.len(), 15);
+    assert_eq!(ours.len(), 17);
     assert_eq!(ours.len(), POLICY_PACKS.len(), "glide table must match leko_core::models::POLICY_PACKS");
     for (pack, core) in ours.iter().zip(POLICY_PACKS.iter()) {
         assert_eq!(pack.id, core.id);
@@ -129,7 +128,7 @@ fn each_pack_is_its_own_two_option_question_with_contrastive_wording_at_0_70() {
         assert_eq!(kind, core.kind, "{}", pack.id);
         assert_eq!(pack.exempts, core.exempts, "{}", pack.id);
     }
-    for missing in ["nsfw", "streaming", "unknown"] {
+    for missing in ["short_video", "unknown"] {
         assert!(matches!(find_pack(missing), Err(DecisionError::InvalidInput(_))), "{missing} must not be a pack");
     }
     let contrast = ["news", "review", "guide", "wiki", "help"];
@@ -280,7 +279,7 @@ fn allow_packs_exempt_only_their_listed_block_packs_and_never_hard_safety() {
     assert_eq!(v.policy_triggered.as_deref(), Some("social_media"), "only the listed pack is set aside");
     let v = run(&[("shopping", 0.9), ("news", 0.69)], &[]);
     assert_eq!(v.policy_triggered.as_deref(), Some("shopping"), "an allow pack under 0.70 sets nothing aside");
-    for block in policy_packs().filter(|p| p.effect == PackEffect::Block) {
+    for block in scored().filter(|p| p.effect == PackEffect::Block) {
         let mut pairs = every_allow.clone();
         pairs.push((block.id, 0.9));
         let listed = policy_packs().any(|a| a.exempts.contains(&block.id));
@@ -309,7 +308,7 @@ fn allow_packs_exempt_only_their_listed_block_packs_and_never_hard_safety() {
     let v = with_website_check(&website, packs);
     assert_eq!((v.verdict, v.policy_triggered.as_deref()), ("BLOCK", Some("nsfw")), "a website BLOCK stays BLOCK");
     assert!(!v.shadow_mode && !v.nsfw_overridable);
-    assert!(matches!(resolve_packs(&["streaming".into()]), Err(DecisionError::InvalidInput(_))));
+    assert!(matches!(resolve_packs(&["unknown".into()]), Err(DecisionError::InvalidInput(_))));
     record("ac007_scripted", json!({"pass": true}));
 }
 

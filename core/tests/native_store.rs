@@ -160,7 +160,8 @@ fn pack_rules_round_trip_and_old_rules_files_still_load() {
     assert_eq!(rule.pass, Pass::default());
     assert_eq!(rule.seal, Seal::NoSeal);
     assert_eq!(pack_id_of(&rule.target), Some("social_media"));
-    assert_eq!(pack_id_of(&Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["nsfw".into()] }), None);
+    assert_eq!(pack_id_of(&Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["nsfw".into()] }), Some("nsfw"));
+    assert_eq!(pack_id_of(&Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["tiktok".into()] }), None);
 
     let path = dir.join("rules.json");
     let store = NativeStore { version: 1, rules: vec![sample(), rule.clone()] };

@@ -21,9 +21,24 @@ pub struct RunningApp {
     pub launched_ms: Option<i64>,
 }
 
+/// A running app plus where it lives and whether it is a regular GUI app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeenApp {
+    pub app: RunningApp,
+    /// The `.app` folder, when the OS reports one.
+    pub bundle_path: Option<String>,
+    /// Activation policy regular. Background, accessory and headless processes are false.
+    pub regular: bool,
+}
+
 /// The OS operations the guard needs. Tests use fakes, so no test ever quits a real app.
 pub trait AppSystem: std::fmt::Debug {
     fn running(&self) -> Result<Vec<RunningApp>, String>;
+    /// Running apps with their folder and activation policy. The default treats every app from
+    /// `running` as a regular app with no known folder, which keeps simple fakes working.
+    fn running_apps(&self) -> Result<Vec<SeenApp>, String> {
+        Ok(self.running()?.into_iter().map(|app| SeenApp { app, bundle_path: None, regular: true }).collect())
+    }
     /// Ask the app to quit the polite way.
     fn ask_to_quit(&mut self, pid: i32, bundle_id: &str) -> Result<(), String>;
     /// Force the app to quit.
@@ -39,6 +54,17 @@ impl AppSystem for MacosApps {
         Ok(macos::applications::running_details()?
             .into_iter()
             .map(|app| RunningApp { pid: app.pid, bundle: app.bundle, executable: app.executable, launched_ms: app.launched_ms })
+            .collect())
+    }
+
+    fn running_apps(&self) -> Result<Vec<SeenApp>, String> {
+        Ok(macos::applications::running_details()?
+            .into_iter()
+            .map(|app| SeenApp {
+                app: RunningApp { pid: app.pid, bundle: app.bundle, executable: app.executable, launched_ms: app.launched_ms },
+                bundle_path: app.bundle_path,
+                regular: app.regular,
+            })
             .collect())
     }
 
@@ -87,8 +113,8 @@ pub fn is_never_touched(pid: i32, bundle: Option<&str>, executable: Option<&str>
 /// A known browser that is running, by its main app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunningBrowser {
-    pub bundle_id: &'static str,
-    pub name: &'static str,
+    pub bundle_id: String,
+    pub name: String,
     pub pid: i32,
     pub launched_ms: Option<i64>,
 }
@@ -107,10 +133,18 @@ pub fn running_browsers(apps: &[RunningApp], own_pid: i32) -> Vec<RunningBrowser
         if app.bundle.as_deref() != Some(browser.bundle_id) || found.iter().any(|item| item.bundle_id == browser.bundle_id) {
             continue;
         }
-        found.push(RunningBrowser { bundle_id: browser.bundle_id, name: browser.name, pid: app.pid, launched_ms: app.launched_ms });
+        found.push(RunningBrowser { bundle_id: browser.bundle_id.to_string(), name: browser.name.to_string(), pid: app.pid, launched_ms: app.launched_ms });
     }
-    found.sort_by_key(|item| KNOWN_BROWSERS.iter().position(|known| known.bundle_id == item.bundle_id));
+    sort_browsers(&mut found);
     found
+}
+
+/// Listed browsers first in catalog order, then unlisted ones by name.
+pub fn sort_browsers(found: &mut [RunningBrowser]) {
+    found.sort_by_key(|item| {
+        let place = KNOWN_BROWSERS.iter().position(|known| known.bundle_id == item.bundle_id);
+        (place.is_none(), place, item.name.to_lowercase())
+    });
 }
 
 /// Judge each running browser's heartbeat. A missing or bad heartbeat file, and any browser Leko has
@@ -125,18 +159,19 @@ pub fn observe_running_browsers(
     running
         .iter()
         .map(|browser| {
-            let read = read_heartbeat(heartbeat_dir, browser.bundle_id);
+            let read = read_heartbeat(heartbeat_dir, &browser.bundle_id);
             if let JsonRead::Bad(reason) = &read {
                 problems.push(format!("{}: {}", browser.name, reason));
             }
+            // A listed browser Leko has no extension for is never protected; an unlisted one can be.
             let supported = KNOWN_BROWSERS
                 .iter()
                 .find(|known| known.bundle_id == browser.bundle_id)
-                .is_some_and(|known| known.manifest_kind != HostManifestKind::Unsupported);
-            let protected = supported && judge_heartbeat(&read, browser.bundle_id, now_ms) == ExtensionStatus::Healthy;
+                .map_or(true, |known| known.manifest_kind != HostManifestKind::Unsupported);
+            let protected = supported && judge_heartbeat(&read, &browser.bundle_id, now_ms) == ExtensionStatus::Healthy;
             Observed {
-                bundle_id: browser.bundle_id.to_string(),
-                name: browser.name.to_string(),
+                bundle_id: browser.bundle_id.clone(),
+                name: browser.name.clone(),
                 pid: browser.pid,
                 launched_ms: browser.launched_ms,
                 protected,

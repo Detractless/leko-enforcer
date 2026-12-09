@@ -4,26 +4,30 @@
 //! `leko browser-status` and voice read.
 
 pub mod browser_closer;
+pub mod browser_setup;
 pub mod browser_status;
 pub mod countdown_store;
 pub mod guard_arming;
 pub mod guard_tick;
-pub mod host_install;
 pub mod running_browsers;
+
+pub use browser_setup::{browser_discovery, host_install};
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use leko_core::enforcement::browser_guard::{
-    append_guard_event, countdown_path, status_path, write_json_atomic, GuardEventKind, GuardStatus, COUNTDOWN_MS,
+    append_named_guard_event, countdown_path, status_path, write_json_atomic, GuardEventKind, GuardStatus, COUNTDOWN_MS,
 };
+use leko_platform_macos::browser_host::bundle_facts::read_bundle_facts;
 
 use crate::arguments::CliArgs;
 use browser_closer::{run_close_step, CloseOutcome, CloseStep};
+use browser_discovery::{BrowserDiscovery, RescanLimiter};
 use countdown_store::{load_countdowns, save_countdowns};
-use guard_tick::{GuardAction, GuardState};
-use running_browsers::{observe_running_browsers, running_browsers, AppSystem};
+use guard_tick::{GuardAction, GuardState, Observed};
+use running_browsers::{observe_running_browsers, AppSystem};
 
 /// Where the guard reads and writes. `--heartbeats DIR` and `--guard-events FILE` turn it on; the
 /// status and countdown files live beside the event file.
@@ -70,6 +74,11 @@ pub struct GuardRuntime {
     state: GuardState,
     own_pid: i32,
     last_problems: HashMap<String, String>,
+    discovery: BrowserDiscovery,
+    limiter: RescanLimiter,
+    /// The home folder and host binary used to rescan and rewrite host manifests when an
+    /// unprotected browser appears. Set only for the real Leko support folder or by `with_home`.
+    reprovision: Option<(PathBuf, PathBuf)>,
 }
 
 impl GuardRuntime {
@@ -83,30 +92,65 @@ impl GuardRuntime {
         if let Some(saved) = &loaded.file {
             state.resume(saved);
         }
-        GuardRuntime { config, state, own_pid: std::process::id() as i32, last_problems: HashMap::new() }
+        let reprovision = (config.support_dir == leko_core::store::default_pill_config_dir()).then(|| {
+            let home = host_install::home_from_env();
+            let host = host_install::host_binary_from_env(&home);
+            (home, host)
+        });
+        GuardRuntime {
+            config,
+            state,
+            own_pid: std::process::id() as i32,
+            last_problems: HashMap::new(),
+            discovery: BrowserDiscovery::default(),
+            limiter: RescanLimiter::default(),
+            reprovision,
+        }
+    }
+
+    /// Rescan browser data folders under `home` and rewrite host manifests for `host_binary`
+    /// whenever an unprotected browser shows up (at most once per new pid and every 30 s).
+    pub fn with_home(mut self, home: PathBuf, host_binary: PathBuf) -> Self {
+        self.reprovision = Some((home, host_binary));
+        self
+    }
+
+    fn reprovision_if_due(&mut self, observed: &[Observed], now_ms: i64, err: &mut dyn Write) {
+        let Some((home, host)) = self.reprovision.clone() else { return };
+        let pids: Vec<i32> = observed.iter().filter(|item| !item.protected).map(|item| item.pid).collect();
+        if !self.limiter.due(&pids, now_ms) {
+            return;
+        }
+        if let Err(message) = host_install::repair_manifests(&home, &host, now_ms) {
+            let _ = writeln!(err, "{message}");
+        }
     }
 
     /// Run one guard tick. Returns the bundle ids of browsers asked to close this tick. With
     /// `dry_run` it only says what it would do and writes nothing.
     pub fn run(&mut self, system: &mut dyn AppSystem, armed: bool, now_ms: i64, dry_run: bool, err: &mut dyn Write) -> Vec<String> {
-        let apps = match system.running() {
+        let apps = match system.running_apps() {
             Ok(apps) => apps,
             Err(problem) => {
                 let _ = writeln!(err, "Browser guard could not read the running apps: {problem}");
                 return Vec::new();
             }
         };
-        let running = running_browsers(&apps, self.own_pid);
+        let running = self.discovery.find(&apps, self.own_pid, &read_bundle_facts);
         let mut problems = Vec::new();
         let observed = observe_running_browsers(&running, &self.config.heartbeat_dir, now_ms, &mut problems);
         self.report_problems(&problems, err);
+        if !dry_run {
+            self.reprovision_if_due(&observed, now_ms, err);
+        }
+        let names: HashMap<String, String> = observed.iter().map(|item| (item.bundle_id.clone(), item.name.clone())).collect();
         let output = self.state.tick(now_ms, armed, &observed);
         if output.reset {
             let _ = writeln!(err, "Browser guard saw a sleep or clock jump; every browser gets a fresh 20 second window.");
         }
         let mut closed = Vec::new();
         for action in &output.actions {
-            self.carry_out(action, system, now_ms, dry_run, err, &mut closed);
+            self.carry_out(action, system, &names, now_ms, dry_run, err, &mut closed);
         }
         if !dry_run {
             let status = GuardStatus { written_at_ms: now_ms, armed, browsers: output.entries };
@@ -137,17 +181,19 @@ impl GuardRuntime {
         &self,
         action: &GuardAction,
         system: &mut dyn AppSystem,
+        names: &HashMap<String, String>,
         now_ms: i64,
         dry_run: bool,
         err: &mut dyn Write,
         closed: &mut Vec<String>,
     ) {
+        let name_of = |bundle_id: &str| names.get(bundle_id).cloned().unwrap_or_default();
         let events = &self.config.events_path;
         match action {
             GuardAction::Warn { bundle_id, seconds_left } => {
                 if dry_run {
                     let _ = writeln!(err, "Dry run: would warn {bundle_id}.");
-                } else if let Err(error) = append_guard_event(events, GuardEventKind::Warning, bundle_id, *seconds_left, now_ms) {
+                } else if let Err(error) = append_named_guard_event(events, GuardEventKind::Warning, bundle_id, &name_of(bundle_id), *seconds_left, now_ms) {
                     let _ = writeln!(err, "Browser guard could not save its warning: {error}");
                 }
                 let _ = writeln!(err, "Browser {bundle_id} has no healthy Leko extension; it closes in {} seconds.", COUNTDOWN_MS / 1000);
@@ -157,7 +203,7 @@ impl GuardRuntime {
                     let _ = writeln!(err, "Dry run: would close {bundle_id}.");
                     return;
                 }
-                if let Err(error) = append_guard_event(events, GuardEventKind::Closed, bundle_id, 0, now_ms) {
+                if let Err(error) = append_named_guard_event(events, GuardEventKind::Closed, bundle_id, &name_of(bundle_id), 0, now_ms) {
                     let _ = writeln!(err, "Browser guard could not save its close notice: {error}");
                 }
                 self.step(system, CloseStep::AskToQuit, bundle_id, *pid, err);

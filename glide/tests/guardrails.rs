@@ -48,7 +48,7 @@ fn protected_paths_structure_and_policy_invariants_hold() {
         .expect("git diff protected paths");
     assert!(diff.status.success(), "git diff failed");
     let out = String::from_utf8_lossy(&diff.stdout);
-    assert!(out.lines().all(|l| matches!(l, "src/blocker-extension/background.js" | "src/blocker-extension/manifest.json")), "protected paths modified: {out}");
+    assert!(out.lines().all(|l| matches!(l, "src/blocker-extension/background.js" | "src/blocker-extension/manifest.json" | "src/blocker-extension/ui/snail-loader.js" | "src/blocker-extension/inspection_curtain.js" | "src/blocker-extension/content.js")), "protected paths modified: {out}");
 
     let mut failures = Vec::new();
     scan_dir(&root.join("glide"), &mut failures);

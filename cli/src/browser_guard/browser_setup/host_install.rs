@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use leko_core::enforcement::browser_guard::{host_binary_path, repair_host_manifests, repair_summary};
 
-use super::wall_clock_ms;
+use super::super::wall_clock_ms;
 
 /// Write the manifests under `home` for `host_binary` and return one plain line saying what changed.
 pub fn repair_manifests(home: &Path, host_binary: &Path, now_ms: i64) -> Result<String, String> {
@@ -16,12 +16,12 @@ pub fn repair_manifests(home: &Path, host_binary: &Path, now_ms: i64) -> Result<
         .map_err(|error| format!("Could not repair the browser host setup: {error}"))
 }
 
-fn home_from_env() -> PathBuf {
+pub fn home_from_env() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// The host binary the manifests should name: `LEKO_BIN_DIR/leko-nmh` when set, else `~/bin/leko-nmh`.
-fn host_binary_from_env(home: &Path) -> PathBuf {
+pub fn host_binary_from_env(home: &Path) -> PathBuf {
     match std::env::var_os("LEKO_BIN_DIR") {
         Some(dir) => PathBuf::from(dir).join("leko-nmh"),
         None => host_binary_path(home),

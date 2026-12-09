@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 
 use leko_core::enforcement::browser_guard::{heartbeat_dir, pinned_origin, read_heartbeat, JsonRead, PINNED_GECKO_ID};
 use leko_platform_macos::browser_host::heartbeat_message::handle;
-use leko_platform_macos::browser_host::parent_browser::{find_browser, ProcInfo};
+use leko_platform_macos::browser_host::parent_browser::{find_browser, outermost_app, ProcInfo};
 use leko_platform_macos::browser_host::serve;
 use serde_json::{json, Value};
 
@@ -106,8 +106,8 @@ fn host_records_heartbeats_under_the_parent_browser_and_rejects_forged_ones() {
     let gecko = vec!["/x/com.leko.enforcer.json".to_string(), PINNED_GECKO_ID.to_string()];
     assert_eq!(handle(&good, &gecko, Some("org.mozilla.firefox"), 9, &other_dir)["ok"], json!(true));
 
-    // A chain with no known browser records nothing.
-    let none = chain(&[(50, 40, Some("com.apple.Terminal")), (40, 1, None)]);
+    // A chain that never reaches a .app records nothing.
+    let none = chain(&[(50, 40, None), (40, 1, None)]);
     assert_eq!(find_browser(50, &none), None);
     assert_eq!(find_browser(1, &none), None);
 
@@ -147,4 +147,48 @@ fn the_process_walk_stops_on_loops_and_long_chains() {
     let mut entries: Vec<(i32, i32, Option<&str>)> = (2..40).map(|p| (p, p + 1, None)).collect();
     entries.push((40, 1, Some("com.google.Chrome")));
     assert_eq!(find_browser(2, &chain(&entries)), None, "too far up to count");
+}
+
+#[test]
+fn host_accepts_any_parent_browser_app_and_rejects_non_apps_and_bad_ids() {
+    let support = tempfile::tempdir().unwrap();
+    let dir = heartbeat_dir(support.path());
+    let codex = "com.openai.codex";
+
+    // An unlisted fork: the host's parent is a helper inside the fork. The outermost .app wins.
+    assert_eq!(
+        outermost_app("/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Versions/1/Helpers/Codex Helper.app/Contents/MacOS/Codex Helper"),
+        Some("/Applications/ChatGPT.app")
+    );
+    assert_eq!(outermost_app("/usr/local/bin/leko-nmh"), None);
+    assert_eq!(outermost_app("/Users/me/Foo.app Support/tool"), None);
+    let lookup = chain(&[(300, 200, Some(codex)), (200, 1, Some(codex))]);
+    let parent = find_browser(300, &lookup);
+    assert_eq!(parent.as_deref(), Some(codex));
+    let reply = handle(&serde_json::to_vec(&beat(4)).unwrap(), &origin_args(), parent.as_deref(), 7000, &dir);
+    assert_eq!(reply, json!({"ok": true, "seq": 4}));
+    match read_heartbeat(&dir, codex) {
+        JsonRead::Ok(record) => assert_eq!((record.bundle_id.as_str(), record.seq, record.received_at_ms), (codex, 4, 7000)),
+        other => panic!("the unlisted browser's heartbeat is missing: {other:?}"),
+    }
+
+    // A parent that is not inside a .app, and a process tree that ends, record nothing.
+    let no_app = chain(&[(60, 50, None), (50, 1, None)]);
+    assert_eq!(find_browser(60, &no_app), None);
+    let before: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name()).collect();
+    assert_eq!(handle(&serde_json::to_vec(&beat(5)).unwrap(), &origin_args(), None, 8000, &dir)["ok"], json!(false));
+
+    // Bad ids never name a file: the walk rejects them and the writer refuses them too.
+    let long_id = format!("com.{}", "a".repeat(160));
+    let boundary_id = format!("com.{}", "a".repeat(151));
+    for bad in ["../evil", "com/evil", "a..b", "", ".hidden", "com.evil\u{0}x", "com evil", "com.évil", long_id.as_str()] {
+        assert_eq!(find_browser(9, &chain(&[(9, 1, Some(bad))])), None, "{bad:?} must not be accepted");
+        let reply = handle(&serde_json::to_vec(&beat(6)).unwrap(), &origin_args(), Some(bad), 9000, &dir);
+        assert_eq!(reply["ok"], json!(false), "{bad:?}");
+    }
+    assert_eq!(find_browser(9, &chain(&[(9, 1, Some(boundary_id.as_str()))])).as_deref(), Some(boundary_id.as_str()));
+    let after: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name()).collect();
+    assert_eq!(before, after, "nothing was written for rejected parents");
+    assert!(!support.path().join("evil.json").exists() && !dir.join("evil.json").exists());
+    assert!(std::fs::read_dir(support.path()).unwrap().flatten().all(|entry| entry.file_name() == "browser-heartbeats"));
 }

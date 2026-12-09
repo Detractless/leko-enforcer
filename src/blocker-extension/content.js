@@ -258,10 +258,7 @@ function triggerSpanNavigation(targetUrl) {
   currentUrl = window.location.href;
   retryAttempts = 0;
   if (retryTimeout) clearTimeout(retryTimeout);
-  if (window.__WAE_CURTAIN__) {
-    window.__WAE_CURTAIN__.mount();
-    window.__WAE_CURTAIN__.setStatus("Verifying updated route...");
-  }
+  if (window.__WAE_CURTAIN__) window.__WAE_CURTAIN__.mount();
   scheduleEvaluation();
 }
 

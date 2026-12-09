@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use leko_glide::{
-    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_packs_and_rules, evaluate_website, route_turn, ChoiceRequest, CustomRuleSpec, DecisionError,
+    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_packs_and_rules, evaluate_website, evaluate_website_for, route_turn, SafetyTrees, ChoiceRequest, CustomRuleSpec, DecisionError,
     ExecutionProvider, GlideConfig, GlideEngine, NoulRequest, Scorer,
 };
 use serde::Deserialize;
@@ -34,6 +34,9 @@ enum CliRequest {
     },
     Website {
         text: String,
+        /// Pack ids whose trees to run (`nsfw`, `streaming`). Left out means both.
+        #[serde(default)]
+        trees: Option<Vec<String>>,
     },
     CustomRule {
         text: String,
@@ -147,8 +150,11 @@ fn handle_line(engine: &GlideEngine, line: &str) -> Result<String, DecisionError
             let res = route_turn(engine, &text, &gate, &question)?;
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
-        CliRequest::Website { text } => {
-            let res = evaluate_website(engine, &text)?;
+        CliRequest::Website { text, trees } => {
+            let res = match trees {
+                Some(ids) => evaluate_website_for(engine, &text, SafetyTrees::from_ids(&ids))?,
+                None => evaluate_website(engine, &text)?,
+            };
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
         CliRequest::CustomRule {

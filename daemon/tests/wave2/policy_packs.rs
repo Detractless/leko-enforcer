@@ -40,7 +40,7 @@ fn rich_page() -> leko_daemon::evaluate::EvaluateRequest {
 async fn packs_get_the_untouched_facts_blob_and_thin_pages_are_still_scored() {
     let mock = MockGlide::new();
     let path = mock.dir.path().join("rules.json");
-    write_rules(&path, vec![pack("social_media"), pack("email")]);
+    write_rules(&path, vec![pack("social_media"), pack("email"), pack("nsfw")]);
     let service = mock.service(Some(&path));
 
     service.evaluate_page(rich_page()).await;

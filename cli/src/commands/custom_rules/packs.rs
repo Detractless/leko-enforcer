@@ -14,9 +14,6 @@ use crate::commands::custom_rules::{check_flags, id_flag, load, reply, rules_pat
 use crate::commands::edit_rule::proof_of;
 use crate::commands::{emit_json, emit_text, refused, CommandResult};
 
-/// The always on safety filters. They are never packs, so no command can turn them off.
-const ALWAYS_ON: [&str; 2] = ["nsfw", "streaming"];
-
 fn kind_word(kind: PackKind) -> &'static str {
     match kind {
         PackKind::Block => "block",
@@ -54,9 +51,6 @@ pub fn change(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     check_flags(args, &["id"], true)?;
     let id = id_flag(args)?;
     let id = id.trim();
-    if ALWAYS_ON.contains(&id) {
-        return Err(refused("That filter always stays on. Nothing was changed.", EXIT_REFUSED));
-    }
     let Some(pack) = POLICY_PACKS.iter().find(|pack| pack.id == id) else {
         return Err(refused(format!("No pack has the id {}. Nothing was changed.", id), EXIT_REFUSED));
     };

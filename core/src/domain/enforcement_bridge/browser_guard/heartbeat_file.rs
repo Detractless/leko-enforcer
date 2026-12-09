@@ -48,15 +48,30 @@ pub fn heartbeat_file(dir: &Path, bundle_id: &str) -> PathBuf {
     dir.join(format!("{safe}.json"))
 }
 
-/// Save a heartbeat atomically under its browser's main bundle id (helpers fold into the main
-/// app). Refuses a bundle id that is not a known browser.
+/// True for an id safe to name a file after: letters, digits, dots and dashes, at most 155
+/// characters, no "..", not starting with a dot.
+pub fn is_valid_bundle_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 155
+        && !id.starts_with('.')
+        && !id.contains("..")
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// Save a heartbeat atomically under its browser's main bundle id (helpers of a listed browser
+/// fold into its main app). Any other valid bundle id is stored as given; an invalid one is refused
+/// and nothing is written.
 pub fn write_heartbeat(dir: &Path, record: &HeartbeatRecord) -> std::io::Result<PathBuf> {
-    let browser = fold_to_browser(&record.bundle_id).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{} is not a known browser", record.bundle_id))
-    })?;
+    let main_id = match fold_to_browser(&record.bundle_id) {
+        Some(browser) => browser.bundle_id.to_string(),
+        None if is_valid_bundle_id(&record.bundle_id) => record.bundle_id.clone(),
+        None => {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the browser's bundle id is not valid"));
+        }
+    };
     let mut stored = record.clone();
-    stored.bundle_id = browser.bundle_id.to_string();
-    let path = heartbeat_file(dir, browser.bundle_id);
+    stored.bundle_id = main_id.clone();
+    let path = heartbeat_file(dir, &main_id);
     write_json_atomic(&path, &stored)?;
     Ok(path)
 }

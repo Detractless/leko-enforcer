@@ -6,11 +6,13 @@ use std::io::Write;
 use std::path::Path;
 
 use leko_core::enforcement::browser_guard::{
-    heartbeat_dir, read_json, status_path, BrowserProtection, BrowserStatusEntry, GuardStatus, JsonRead, STARTUP_GRACE_MS,
+    heartbeat_dir, read_json, speakable_name, status_path, BrowserProtection, BrowserStatusEntry, GuardStatus, JsonRead, STARTUP_GRACE_MS,
 };
 
 use super::guard_tick::Observed;
-use super::running_browsers::{observe_running_browsers, running_browsers, AppSystem, MacosApps};
+use super::browser_discovery::BrowserDiscovery;
+use super::running_browsers::{observe_running_browsers, AppSystem, MacosApps};
+use leko_platform_macos::browser_host::bundle_facts::read_bundle_facts;
 use super::wall_clock_ms;
 use crate::arguments::{CliArgs, EXIT_USAGE};
 
@@ -20,8 +22,8 @@ type CommandResult = Result<(), (String, i32)>;
 
 /// Judge live, with no countdowns: used when the enforcer's status file is missing or old.
 fn live_entries(system: &dyn AppSystem, support_dir: &Path, now_ms: i64) -> Result<Vec<BrowserStatusEntry>, String> {
-    let apps = system.running()?;
-    let running = running_browsers(&apps, std::process::id() as i32);
+    let apps = system.running_apps()?;
+    let running = BrowserDiscovery::default().find(&apps, std::process::id() as i32, &read_bundle_facts);
     let mut problems = Vec::new();
     let observed = observe_running_browsers(&running, &heartbeat_dir(support_dir), now_ms, &mut problems);
     Ok(observed.iter().map(|item| live_entry(item, now_ms)).collect())
@@ -52,6 +54,7 @@ fn seconds(age_ms: i64) -> i64 {
 
 /// One plain line for a browser, for example `Vivaldi  Protected  last heartbeat 3 s ago`.
 pub fn entry_line(entry: &BrowserStatusEntry) -> String {
+    let name = speakable_name(&entry.name);
     let age = entry.heartbeat_age_ms.map(|ms| format!("last heartbeat {} s ago", seconds(ms)));
     let state = match entry.protection {
         BrowserProtection::Protected => "Protected".to_string(),
@@ -60,9 +63,9 @@ pub fn entry_line(entry: &BrowserStatusEntry) -> String {
         BrowserProtection::Closing => format!("Closing in {} s", entry.closing_in_s.unwrap_or(0)),
     };
     match (entry.protection, age) {
-        (BrowserProtection::Unprotected, None) => format!("{}  {}  no heartbeat", entry.name, state),
-        (_, Some(age)) => format!("{}  {}  {}", entry.name, state, age),
-        (_, None) => format!("{}  {}", entry.name, state),
+        (BrowserProtection::Unprotected, None) => format!("{name}  {state}  no heartbeat"),
+        (_, Some(age)) => format!("{name}  {state}  {age}"),
+        (_, None) => format!("{name}  {state}"),
     }
 }
 

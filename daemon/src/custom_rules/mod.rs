@@ -14,13 +14,13 @@ use serde_json::{json, Value};
 
 use crate::workers::{WorkerConfig, WorkerPool};
 
-/// Names the built-in website policy the glide worker applies. Change it when that policy
+/// Names the website policy the glide worker applies (nsfw and streaming only while their packs are on). Change it when that policy
 /// changes, so verdicts cached under the old policy stop matching.
-pub const WEBSITE_POLICY_TAG: &str = "glide-website-policy-1";
+pub const WEBSITE_POLICY_TAG: &str = "glide-website-policy-2";
 
 /// Names the pack wording glide uses. Change it when the pack questions change, so verdicts
 /// cached under the old wording stop matching.
-pub const PACK_WORDING_TAG: &str = "glide-policy-packs-1";
+pub const PACK_WORDING_TAG: &str = "glide-policy-packs-2";
 
 /// The env var the glide worker reads to pick its website scoring order.
 const WEBSITE_MODE_ENV: &str = "LEKO_GLIDE_WEBSITE";

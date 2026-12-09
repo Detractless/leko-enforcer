@@ -1,5 +1,5 @@
-//! Reads a spoken sentence: its verb, the pack it names on whole words, whether it names an
-//! always on safety filter, and the words left once verbs and filler are gone.
+//! Reads a spoken sentence: its verb, the pack it names on whole words, and the words left
+//! once verbs and filler are gone.
 
 use crate::seal_gate::rule_match::has_any;
 
@@ -18,8 +18,6 @@ pub enum Verb {
 pub enum Intent {
     /// Save a custom website rule about this topic (empty when no topic was said).
     Create(String),
-    /// Names the adult content or streaming filter, which always stays on.
-    HardSafety,
     /// One catalog pack and the verb said with it.
     Pack { id: &'static str, verb: Verb },
     /// More than one pack in one sentence; nothing changes.
@@ -60,9 +58,11 @@ const COMMON: &[&str] = &["work", "email", "news", "math", "music"];
 const PACK_WORDS: &[&str] = &["sites", "websites", "site", "website", "pack", "packs", "category", "categories"];
 const PACK_ONLY: &[&str] = &["pack", "packs", "category", "categories"];
 
-/// Words that make a sentence name an always on safety filter.
-const HARD_CORE: &[&str] = &["adult", "nsfw", "porn", "pornography", "explicit", "streaming"];
-const HARD_EXTRA: &[&str] = &["content", "video", "videos", "material"];
+/// The adult content and streaming packs. Their words name a pack only when the sentence says
+/// nothing else, so a custom rule such as "sports streaming" is never taken for the pack.
+const SAFETY_PACKS: &[(&str, &[&str])] =
+    &[("nsfw", &["adult", "nsfw", "porn", "pornography", "explicit"]), ("streaming", &["streaming"])];
+const SAFETY_EXTRA: &[&str] = &["content", "video", "videos", "material"];
 
 /// Verb and filler words dropped before matching a rule by its topic.
 const FILLER: &[&str] = &[
@@ -91,23 +91,22 @@ pub fn object(said: &[String]) -> Vec<String> {
 /// Every catalog pack the sentence names on whole words. Common words count only next to a
 /// pack word such as "sites" or "pack", except "block music".
 pub fn named_packs(said: &[String], verb: Verb) -> Vec<&'static str> {
-    PACK_NAMES
+    let mut found: Vec<&'static str> = PACK_NAMES
         .iter()
         .filter(|(id, names)| {
             let common = COMMON.contains(id);
             has_any(said, names) && (!common || has_any(said, PACK_WORDS) || (*id == "music" && verb == Verb::Block))
         })
         .map(|(id, _)| *id)
-        .collect()
-}
-
-/// True when the object names only an always on safety filter, such as "adult content".
-fn names_hard_safety(object: &[String], verb: Verb) -> bool {
-    let core = object.iter().any(|word| HARD_CORE.contains(&word.as_str()));
-    if verb == Verb::Allow {
-        return core;
+        .collect();
+    let rest = object(said);
+    for (id, core) in SAFETY_PACKS {
+        let only_its_words = rest.iter().all(|word| core.contains(&word.as_str()) || SAFETY_EXTRA.contains(&word.as_str()));
+        if only_its_words && rest.iter().any(|word| core.contains(&word.as_str())) {
+            found.push(id);
+        }
     }
-    core && object.iter().all(|word| HARD_CORE.contains(&word.as_str()) || HARD_EXTRA.contains(&word.as_str()))
+    found
 }
 
 /// The topic words of a spoken custom rule: what follows "about", else "block", else "for".
@@ -137,9 +136,6 @@ pub fn parse(said: &[String], verb: Option<Verb>) -> Option<Intent> {
     }
     let verb = verb?;
     let object = object(said);
-    if names_hard_safety(&object, verb) {
-        return Some(Intent::HardSafety);
-    }
     let packs = named_packs(said, verb);
     match packs.len() {
         0 if has_any(said, PACK_ONLY) => Some(Intent::UnknownPack),

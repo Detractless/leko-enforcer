@@ -1,6 +1,7 @@
 //! The native messaging host loop: read framed messages, record heartbeats, reply with the seq.
 //! Frames are a 4-byte native-endian length followed by JSON, capped at 1 MiB.
 
+pub mod bundle_facts;
 pub mod heartbeat_message;
 pub mod parent_browser;
 

@@ -62,10 +62,10 @@ fn apply(lin: &Linear, m: usize, a: &[f32], rc: &mut RowCodes, scratch_b: &mut V
     match lin {
         Linear::F16 { w, n, k } => gemm_nt_f16(m, *n, *k, a, w, scratch_b, c),
         Linear::Q8(mat) => {
-            let kp = mat.kp();
-            let wide: &mut [i16] = if rc.kernel.wants_wide_rows() { &mut rc.wide[..m * kp] } else { &mut [] };
-            quantize_rows(a, m, mat.k, &mut rc.codes[..m * kp], wide, &mut rc.scales[..m]);
-            let rows = Q8Rows { m, kp, codes: &rc.codes[..m * kp], wide, scales: &rc.scales[..m] };
+            let (k, nb) = (mat.k, mat.nb());
+            let wide: &mut [i16] = if rc.kernel.wants_wide_rows() { &mut rc.wide[..m * k] } else { &mut [] };
+            quantize_rows(a, m, k, &mut rc.codes[..m * k], wide, &mut rc.scales[..m * nb]);
+            let rows = Q8Rows { m, k, codes: &rc.codes[..m * k], wide, scales: &rc.scales[..m * nb] };
             gemm_q8_f32(rc.kernel, &rows, mat, &mut c[..m * mat.n]);
         }
     }

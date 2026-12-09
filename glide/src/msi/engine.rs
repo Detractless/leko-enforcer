@@ -5,6 +5,7 @@ use std::time::Instant;
 
 #[cfg(target_os = "macos")]
 use crate::msi::metal::{context::archive_path_for, MetalContext, MetalRunner};
+use crate::msi::gemm_q8::q8_forced_off;
 use crate::msi::packed_weights::PackedWeights;
 use crate::msi::q8_cpu::forward_pass::{cpu_forward, fill_pos_ids};
 use crate::msi::q8_cpu::{Q8Weights, Workspace};
@@ -77,7 +78,7 @@ impl StageClock {
 /// file. Any problem is reported on stderr and the session runs FP16.
 fn load_q8(weights_path: &Path, weights: &PackedWeights) -> Option<Q8Weights> {
     let path = weights_path.with_extension("glidem-q8");
-    if !path.is_file() {
+    if q8_forced_off() || !path.is_file() {
         return None;
     }
     match Q8Weights::open(&path).and_then(|q| q.check_source(weights_path, weights).map(|()| q)) {

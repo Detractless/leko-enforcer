@@ -1,143 +1,107 @@
-//! W8A8 GEMM: `C[m][n] = A[m][k] @ W[n][k]^T` on i8 codes with exact i32 sums, then
-//! `sum as f32 * a_scale * w_scale` in f32. The weights are pre-packed panels (see `layout`),
-//! read in place with no run-time packing. Work items are (panel chunk, row block) pairs taken
-//! from one atomic counter, and each item writes only its own block of C.
+//! W8A8 GEMM with 64-K block scales: `C[m][n] = A[m][k] @ W[n][k]^T`. Each 64-K block is an exact
+//! i32 sum, scaled by `sa * sw` and fused into an f32 accumulator in block order (the contract in
+//! `tile_kernels::portable`), so every kernel returns the same bits. The weights are pre-packed
+//! panels (see `layout`), read in place. Work items are (row block, panel chunk) pairs taken from
+//! one atomic counter, and each item writes only its own block of C.
 
-mod arm_dotprod;
-mod kernel_choice;
+pub mod kernel_choice;
 pub mod layout;
-mod portable;
-mod x86_avx2;
-mod x86_vnni;
+pub mod quantize;
+pub mod tile_kernels;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rayon::prelude::*;
 
-pub use kernel_choice::{
-    active_q8_kernel, choose_q8_kernel, detected_q8_features, q8_kernel_supported, Q8Features, Q8Kernel,
-    ALL_Q8_KERNELS,
-};
-pub use layout::{pack_matrix_f16, padded_k, padded_n, quantize_rows, OwnedQ8Matrix, Q8Matrix, Q8Rows};
+pub use kernel_choice::{active_q8_kernel, entry_for, is_runnable, q8_forced_off, Q8Kernel};
+pub use layout::{q8b_sections, BlockMatrixBuf, Q8Matrix, Q8Rows, Q8bSections};
+pub use quantize::quantize_rows;
 
-use kernel_choice::{tile_fn, TileFn};
-use layout::{MR, NR};
+use tile_kernels::{PanelRun, RowTile, TileEntry, TileFn, KBLOCK, MR_MAX, NR};
 
-/// Activation rows per work item: 12 tiles, about 190 KB of codes at K = 2624.
+/// Activation rows per work item, rounded up to a multiple of the tile height.
 const MC: usize = 72;
 /// Weight panel bytes per work item, sized to stay in L2 while the row tiles reuse them.
 const PANEL_BUDGET: usize = 256 * 1024;
 
-/// Where the tile results go. Raw pointers so workers can share it; each item writes only its
-/// own rows and columns.
-#[derive(Clone, Copy)]
-enum Sink {
-    F32(*mut f32),
-    I32(*mut i32),
-}
-
 struct Job<'a> {
     tile: TileFn,
+    mr: usize,
+    mc: usize,
     a: &'a Q8Rows<'a>,
     w: &'a Q8Matrix<'a>,
     wide: bool,
-    sink: Sink,
-    kp: usize,
-    panels: usize,
+    out: *mut f32,
     chunk: usize,
+    panels: usize,
     row_blocks: usize,
 }
 
-// SAFETY: the sink pointers are written at disjoint (row block, panel chunk) regions only.
+// SAFETY: `out` is written at disjoint (row block, panel chunk) regions only.
 unsafe impl Sync for Job<'_> {}
 
 impl Job<'_> {
-    fn row_ptr(&self, row: usize) -> *const u8 {
-        if self.wide {
-            self.a.wide[row * self.kp..].as_ptr().cast()
-        } else {
-            self.a.codes[row * self.kp..].as_ptr().cast()
-        }
-    }
-
     fn item(&self, index: usize) {
+        let (k, nb, n) = (self.w.k, self.w.nb(), self.w.n);
         let (chunk, block) = (index / self.row_blocks, index % self.row_blocks);
         let (p0, p1) = (chunk * self.chunk, ((chunk + 1) * self.chunk).min(self.panels));
-        let (r0, r1) = (block * MC, ((block + 1) * MC).min(self.a.m));
-        let mut acc = [0i32; MR * NR];
-        for p in p0..p1 {
-            let panel = self.w.panels[p * NR * self.kp..].as_ptr();
-            let colsum = self.w.colsums[p * NR..].as_ptr();
-            let (col0, cols) = (p * NR, NR.min(self.w.n - p * NR));
-            for r in (r0..r1).step_by(MR) {
-                let rows = MR.min(r1 - r);
+        let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
+        let run = PanelRun {
+            codes: self.w.codes[p0 * NR * k..].as_ptr(),
+            scales: self.w.scales[p0 * NR * nb..].as_ptr(),
+            colsums: self.w.colsums[p0 * NR * nb..].as_ptr(),
+            panels: p1 - p0,
+            k,
+        };
+        for r in (r0..r1).step_by(self.mr) {
+            let rows = self.mr.min(r1 - r);
+            let mut tile = RowTile {
+                rows,
+                codes: [std::ptr::null(); MR_MAX],
+                wide: [std::ptr::null(); MR_MAX],
+                scales: [std::ptr::null(); MR_MAX],
+            };
+            for i in 0..MR_MAX {
                 // Missing rows repeat the last real row; their results are never stored.
-                let ptrs: [*const u8; MR] = std::array::from_fn(|i| self.row_ptr(r + i.min(rows - 1)));
-                // SAFETY: tile_fn checked the CPU features; every pointer covers kp codes or
-                // 16 * kp panel bytes, as Q8Rows and Q8Matrix sizes were asserted in `run`.
-                unsafe { (self.tile)(&ptrs, panel, self.kp, colsum, &mut acc) };
-                self.store(r, rows, col0, cols, &acc);
-            }
-        }
-    }
-
-    fn store(&self, r: usize, rows: usize, col0: usize, cols: usize, acc: &[i32; MR * NR]) {
-        let n = self.w.n;
-        for i in 0..rows {
-            let sums = &acc[i * NR..i * NR + cols];
-            let at = (r + i) * n + col0;
-            match self.sink {
-                Sink::F32(c) => {
-                    let a_scale = self.a.scales[r + i];
-                    let w_scales = &self.w.scales[col0..col0 + cols];
-                    // SAFETY: row r + i < m and columns col0..col0 + cols < n are inside C.
-                    let out = unsafe { std::slice::from_raw_parts_mut(c.add(at), cols) };
-                    for ((o, &s), &ws) in out.iter_mut().zip(sums).zip(w_scales) {
-                        *o = s as f32 * a_scale * ws;
-                    }
-                }
-                Sink::I32(c) => {
-                    // SAFETY: as above.
-                    let out = unsafe { std::slice::from_raw_parts_mut(c.add(at), cols) };
-                    out.copy_from_slice(sums);
+                let row = r + i.min(rows - 1);
+                tile.codes[i] = self.a.codes[row * k..].as_ptr();
+                tile.scales[i] = self.a.scales[row * nb..].as_ptr();
+                if self.wide {
+                    tile.wide[i] = self.a.wide[row * k..].as_ptr();
                 }
             }
+            // SAFETY: the kernel is detected (checked in `run`); every pointer covers the row,
+            // panel run and output extents asserted in `run`; items write disjoint regions.
+            unsafe { (self.tile)(&tile, &run, self.out.add(r * n + p0 * NR), n) };
         }
     }
 }
 
 /// `C = A @ W^T` in f32 through `kernel`. `c` holds `a.m * w.n` values.
 pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
-    assert!(c.len() >= a.m * w.n, "gemm_q8_f32 output shape");
-    run(kernel, a, w, Sink::F32(c.as_mut_ptr()));
-}
-
-/// The exact i32 sums of `A @ W^T` through `kernel`, with no scaling. For the parity tests.
-pub fn gemm_q8_i32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [i32]) {
-    assert!(c.len() >= a.m * w.n, "gemm_q8_i32 output shape");
-    run(kernel, a, w, Sink::I32(c.as_mut_ptr()));
-}
-
-fn run(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, sink: Sink) {
-    let kp = w.kp();
     assert!(w.sizes_match(), "q8 matrix parts do not match n and k");
-    assert_eq!(a.kp, kp, "activation rows and weights disagree on padded K");
+    assert_eq!(a.k, w.k, "activation rows and weights disagree on K");
+    assert!(c.len() >= a.m * w.n, "gemm_q8_f32 output shape");
+    let nb = w.k / KBLOCK;
+    assert!(a.codes.len() >= a.m * a.k && a.scales.len() >= a.m * nb, "q8 activation rows are too short");
+    let entry: &TileEntry = entry_for(kernel).unwrap_or_else(|| panic!("no q8 entry {}", kernel.name()));
+    assert!(entry.tile.is_some() && (entry.detected)(), "q8 kernel {} cannot run here", kernel.name());
     let wide = kernel.wants_wide_rows();
-    let row_codes = if wide { a.wide.len() } else { a.codes.len() };
-    assert!(row_codes >= a.m * kp && a.scales.len() >= a.m, "q8 activation rows are too short");
-    let tile = tile_fn(kernel);
-    if a.m == 0 || w.n == 0 {
+    assert!(!wide || a.wide.len() >= a.m * a.k, "q8 wide rows are too short");
+    if a.m == 0 {
         return;
     }
-    let panels = padded_n(w.n) / NR;
-    let row_blocks = a.m.div_ceil(MC);
+    let (mr, tile) = (entry.mr.clamp(1, MR_MAX), entry.tile.expect("checked above"));
+    let mc = mr * MC.div_ceil(mr);
+    let panels = w.n / NR;
+    let row_blocks = a.m.div_ceil(mc);
     let workers = rayon::current_num_threads().max(1);
-    let by_cache = (PANEL_BUDGET / (NR * kp).max(1)).max(1);
+    let by_cache = (PANEL_BUDGET / (NR * w.k)).max(1);
     // Enough chunks that chunks x row blocks gives every worker about two items.
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);
     let items = panels.div_ceil(chunk) * row_blocks;
-    let job = Job { tile, a, w, wide, sink, kp, panels, chunk, row_blocks };
+    let job = Job { tile, mr, mc, a, w, wide, out: c.as_mut_ptr(), chunk, panels, row_blocks };
     if items == 1 || workers == 1 {
         (0..items).for_each(|i| job.item(i));
         return;

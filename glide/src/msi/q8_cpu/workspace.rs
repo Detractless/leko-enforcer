@@ -4,7 +4,6 @@
 //! calls. A workspace over `TRIM_BYTES` after a call is dropped, so one huge batch does not
 //! keep its memory.
 
-use crate::msi::gemm_q8::layout::padded_k;
 use crate::msi::layers::RopeTable;
 use crate::msi::speed_ops::head_scratch_len;
 
@@ -48,7 +47,7 @@ impl CallSizes {
         if !self.q8 {
             return 0;
         }
-        (self.tokens() * padded_k(self.hidden)).max(self.mlp_rows() * padded_k(self.inter))
+        (self.tokens() * self.hidden).max(self.mlp_rows() * self.inter)
     }
 }
 
@@ -98,7 +97,7 @@ impl Workspace {
         fit(&mut self.mlp_act, s.mlp_rows() * s.inter);
         fit(&mut self.codes, s.code_slots());
         fit(&mut self.wide, if s.wide { s.code_slots() } else { 0 });
-        fit(&mut self.row_scales, if s.q8 { t } else { 0 });
+        fit(&mut self.row_scales, s.code_slots() / 64);
         fit(&mut self.pooled, s.batch * h);
         fit(&mut self.logits, s.batch * s.options);
     }

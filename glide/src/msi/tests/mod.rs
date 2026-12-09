@@ -4,6 +4,7 @@ mod attention_parity;
 mod blocked_gemm_parity;
 mod gemm_parity;
 mod ops_simd_parity;
+mod q8_gates;
 mod recorded_speed_reports;
 
 /// Deterministic pseudo-random values in `[-scale, scale)` (xorshift64*), so runs are repeatable.

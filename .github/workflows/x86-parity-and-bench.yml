@@ -136,6 +136,11 @@ jobs:
       - name: Make sure a local main branch exists
         run: git branch main origin/main 2>/dev/null || true
 
+      # The guardrail tests diff the protected paths against main. A lab branch is compared with the
+      # commit it started from, so later changes on main do not fail it.
+      - name: Point main at the fork point
+        run: git branch -f main "$(git merge-base origin/main HEAD)"
+
       - name: Log CPU details
         id: cpu
         run: |
@@ -206,7 +211,7 @@ jobs:
       # Intel SDE runs the model-free kernel exactness test on CPUs the runner may lack:
       # Sapphire Rapids (AVX-512 VNNI) and Alder Lake (AVX-VNNI, no AVX-512).
       - name: Intel SDE
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && !cancelled() }}
         uses: petarpetrovt/setup-sde@v6.0
 
       - name: q8 kernel exactness under SDE (spr, adl)

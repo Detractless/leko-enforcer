@@ -24,7 +24,7 @@ const TILE: Option<TileFn> = Some(tile);
 const TILE: Option<TileFn> = None;
 
 pub const ENTRY: TileEntry =
-    TileEntry { kernel: Q8Kernel::Avx2, mr: MR, ready: false, detected, tile: TILE };
+    TileEntry { kernel: Q8Kernel::Avx2, mr: MR, ready: true, detected, tile: TILE };
 
 #[cfg(target_arch = "x86_64")]
 pub fn detected() -> bool {

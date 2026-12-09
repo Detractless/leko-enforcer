@@ -35,7 +35,7 @@ const TILE_256: Option<TileFn> = None;
 pub const AVX512_VNNI: TileEntry = TileEntry {
     kernel: Q8Kernel::Avx512Vnni,
     mr: 12,
-    ready: false,
+    ready: true,
     detected: detected_avx512,
     tile: TILE_512,
 };
@@ -43,7 +43,7 @@ pub const AVX512_VNNI: TileEntry = TileEntry {
 pub const AVX_VNNI: TileEntry = TileEntry {
     kernel: Q8Kernel::AvxVnni,
     mr: 6,
-    ready: false,
+    ready: true,
     detected: detected_avx,
     tile: TILE_256,
 };

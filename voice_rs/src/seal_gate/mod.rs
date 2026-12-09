@@ -17,7 +17,7 @@ use rule_match::{has_any, named_rules, words};
 
 /// The reply when the rules file exists but cannot be read; the file is left as it is.
 pub const UNREADABLE: &str = "I couldn't read your rules file, so I left it unchanged.";
-const UNSAVED: &str = "I couldn't save your rules file, so nothing changed.";
+pub const UNSAVED: &str = "I couldn't save your rules file, so nothing changed.";
 
 const DELETE: &[&str] = &["delete", "remove"];
 const SEAL: &[&str] = &["seal", "lock"];
@@ -46,6 +46,10 @@ pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String
     let Some(now) = now() else {
         return Some("I couldn't read the clock, so nothing changed.".to_string());
     };
+    // Custom website rules and policy packs go first, before the plain site rule fallthrough.
+    if let Some(reply) = crate::custom_rules::handle(text, rules_path, &now) {
+        return Some(reply);
+    }
     let change = if has_any(&said, DELETE) {
         Some(Change::Delete)
     } else if has_any(&said, SEAL) {

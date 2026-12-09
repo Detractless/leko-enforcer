@@ -69,6 +69,8 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
         "add-custom-rule" => custom_rules::add::run(args, out),
         "list-custom-rules" => custom_rules::list::run(args, out, err),
         "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run(args, out),
+        "list-packs" => custom_rules::packs::list(args, out),
+        "enable-pack" | "disable-pack" => custom_rules::packs::change(args, out),
         "settings" if matches!(args.subcommand.as_deref(), None | Some("path" | "validate" | "init" | "import")) => infrastructure::run(args, out, err),
         "settings" => {
             let paths = crate::daily_driver::Paths::from_env()

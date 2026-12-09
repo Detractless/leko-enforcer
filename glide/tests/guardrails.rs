@@ -3,16 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("workspace root")
-        .to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root").to_path_buf()
 }
 
 fn scan_dir(dir: &Path, failures: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
+    let Ok(entries) = fs::read_dir(dir) else { return };
     let mut file_count = 0usize;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -31,11 +26,7 @@ fn scan_dir(dir: &Path, failures: &mut Vec<String>) {
                         failures.push(format!("em/en dash found in {}", path.display()));
                     }
                     if matches!(ext, "rs" | "py") && text.lines().count() >= 350 {
-                        failures.push(format!(
-                            "file {} has {} lines (max 349)",
-                            path.display(),
-                            text.lines().count()
-                        ));
+                        failures.push(format!("file {} has {} lines (max 349)", path.display(), text.lines().count()));
                     }
                 }
             }
@@ -49,30 +40,22 @@ fn scan_dir(dir: &Path, failures: &mut Vec<String>) {
 #[test]
 fn protected_paths_structure_and_policy_invariants_hold() {
     let root = repo_root();
-    let protected = [
-        "src/blocker-extension",
-        "src/page-regions/regions.mjs",
-        "enforcers",
-    ];
+    let protected = ["src/blocker-extension", "src/page-regions/regions.mjs", "enforcers"];
     let diff = Command::new("git")
         .args(["-C", root.to_str().unwrap(), "diff", "--name-only", "main", "--"])
         .args(protected)
         .output()
         .expect("git diff protected paths");
     assert!(diff.status.success(), "git diff failed");
-    assert!(
-        String::from_utf8_lossy(&diff.stdout).trim().is_empty(),
-        "protected paths modified: {}",
-        String::from_utf8_lossy(&diff.stdout)
-    );
+    let out = String::from_utf8_lossy(&diff.stdout);
+    assert!(out.trim().is_empty(), "protected paths modified: {out}");
 
     let mut failures = Vec::new();
     scan_dir(&root.join("glide"), &mut failures);
     scan_dir(&root.join("tools/glide-export"), &mut failures);
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
 
-    leko_glide::enforce_policy_invariants(false, false, &["nsfw".to_string()])
-        .expect("policy invariants hold");
+    leko_glide::enforce_policy_invariants(false, false, &["nsfw".to_string()]).expect("policy invariants hold");
 }
 
 /// Contract x86-parity-bench-baseline AC-007: the x86 workflow starts by hand only, needs no
@@ -344,5 +327,23 @@ fn release_profile_follows_the_recorded_ab_choice() {
     match chosen {
         "defaults" => assert!(section.is_none_or(|s| !s.contains("lto") && !s.contains("codegen-units")), "{section:?}"),
         v => assert_eq!(section, Some(format!("lto = \"{v}\"\ncodegen-units = 1").as_str()), "Cargo.toml differs"),
+    }
+}
+
+/// Contract policy-packs-and-voice-custom-rules AC-019: no MSI or blocker extension change, small files and folders.
+#[test]
+fn policy_pack_work_leaves_msi_and_blocker_extension_untouched() {
+    let root = repo_root();
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&root).args(args).output().expect("git").stdout;
+    let changed = [git(&["diff", "--name-only", "8bcc68b"]), git(&["ls-files", "--others", "--exclude-standard"])].concat();
+    let code = |p: &Path| matches!(p.extension().and_then(|e| e.to_str()), Some("rs" | "py" | "js" | "mjs" | "ts" | "kt" | "swift"));
+    let counted = |p: &Path| code(p) && !matches!(p.file_stem().and_then(|s| s.to_str()), Some("index" | "mod" | "main")) && !p.to_string_lossy().contains("test");
+    for file in String::from_utf8_lossy(&changed).lines() {
+        assert!(!file.starts_with("glide/src/msi/") && !file.starts_with("src/blocker-extension/"), "protected path changed: {file}");
+        let path = root.join(file);
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        assert!(!file.ends_with(".rs") || text.lines().count() < 350, "{file} has {} lines (max 349)", text.lines().count());
+        let n = fs::read_dir(path.parent().unwrap()).unwrap().flatten().filter(|e| e.path().is_file() && counted(&e.path())).count();
+        assert!(!code(&path) || n <= 8, "the folder of {file} holds {n} code files (max 8)");
     }
 }

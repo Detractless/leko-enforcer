@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod custom_rules;
 pub mod dictation;
 pub mod isolation;
 pub mod replies;

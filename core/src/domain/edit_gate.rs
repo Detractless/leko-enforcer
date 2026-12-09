@@ -1,7 +1,8 @@
 use crate::clock::Moment;
 use crate::domain::seal_eval::seal_satisfied;
 use crate::domain::SealProof;
-use crate::models::{Pass, PassCap, Seal, TechnologyManagementRule};
+use crate::models::target::{pack_exempts, pack_id_of, pack_rule_id, policy_pack, PackKind};
+use crate::models::{Pass, PassCap, Penalty, QueuedEdit, Schedule, Seal, Target, TechnologyManagementRule};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeDirection {
@@ -82,4 +83,143 @@ fn pass_tightened(old: &Pass, new: &Pass) -> bool {
         (PassCap::UnlimitedPasses, PassCap::LimitedPasses { .. }) => true,
         _ => false,
     }
+}
+
+/// A policy pack rule as saved in rules.json: id `pack-ID`, always on schedule, force close
+/// penalty and no seal. The caller adds a seal later through the normal seal commands.
+pub fn pack_rule(id: &str, spoken: &str, timestamp: &str) -> TechnologyManagementRule {
+    TechnologyManagementRule {
+        id: pack_rule_id(id),
+        name: format!("{spoken} pack"),
+        enabled: true,
+        target: Target::TopicDetectedWebsites { topics: Vec::new(), policy_packs: vec![id.to_string()] },
+        schedule: Schedule::default(),
+        penalty: Some(Penalty::ForceClosePenalty),
+        pass: Pass::default(),
+        seal: Seal::NoSeal,
+        created_at: timestamp.to_string(),
+        updated_at: timestamp.to_string(),
+    }
+}
+
+/// What a person asked to do with one pack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackChange {
+    TurnOn,
+    TurnOff,
+    Remove,
+}
+
+/// What `change_pack` did. Only the first four change the rules list, plus Queued, which adds a
+/// queued edit to the delay seal named in `by`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackOutcome {
+    TurnedOn,
+    TurnedOff,
+    Removed,
+    Queued { by: String },
+    AlreadyOn,
+    AlreadyOff,
+    NotPresent,
+    Blocked { by: String },
+    Unknown,
+}
+
+/// The seal context a pack change is checked against.
+pub struct PackMoment<'a> {
+    pub moment: &'a Moment,
+    pub proof: &'a SealProof,
+    pub timestamp: &'a str,
+}
+
+fn pack_index(rules: &[TechnologyManagementRule], id: &str) -> Option<usize> {
+    let rule_id = pack_rule_id(id);
+    rules.iter().position(|rule| rule.id == rule_id && pack_id_of(&rule.target) == Some(id))
+}
+
+fn queue_edit(rule: &mut TechnologyManagementRule, key: &str, value: &str, at: &str) {
+    if let Seal::QueuedDelaySeal { pending_edits, .. } = &mut rule.seal {
+        let edit = QueuedEdit { key: key.to_string(), value: value.to_string(), requested_at: at.to_string(), cancelled: false };
+        pending_edits.push(edit);
+    }
+}
+
+/// Turn a pack on, off or remove it, fail closed. Turning a block pack on is instant. Turning a
+/// block pack off or removing it goes through `allow_edit` as Pause or Delete. Turning an allow
+/// pack off or removing it is instant. Turning an allow pack on is checked as a Pause against
+/// every enabled block pack it exempts: one Blocked seal blocks it, and delay seals queue it.
+/// Ids outside the catalog, the always on safety filters included, never change anything.
+pub fn change_pack(rules: &mut Vec<TechnologyManagementRule>, id: &str, change: PackChange, at: &PackMoment) -> PackOutcome {
+    let Some(pack) = policy_pack(id) else { return PackOutcome::Unknown };
+    let found = pack_index(rules, id);
+    match (change, found) {
+        (PackChange::TurnOn, Some(at_index)) if rules[at_index].enabled => PackOutcome::AlreadyOn,
+        (PackChange::TurnOff, None) | (PackChange::Remove, None) => {
+            if change == PackChange::Remove { PackOutcome::NotPresent } else { PackOutcome::AlreadyOff }
+        }
+        (PackChange::TurnOff, Some(at_index)) if !rules[at_index].enabled => PackOutcome::AlreadyOff,
+        (PackChange::TurnOn, _) if pack.kind == PackKind::Allow => turn_allow_on(rules, id, found, at),
+        (PackChange::TurnOn, _) => switch_on(rules, id, found, at.timestamp),
+        (_, Some(at_index)) if pack.kind == PackKind::Allow => apply_weakening(rules, at_index, change, at.timestamp),
+        (_, Some(at_index)) => {
+            let direction = if change == PackChange::Remove { ChangeDirection::Delete } else { ChangeDirection::Pause };
+            let proposal = ProposedEdit { field: if change == PackChange::Remove { "rule" } else { "enabled" }.to_string(), direction };
+            match allow_edit(&rules[at_index], &proposal, at.moment, at.proof) {
+                EditDecision::Allowed => apply_weakening(rules, at_index, change, at.timestamp),
+                EditDecision::Blocked => PackOutcome::Blocked { by: id.to_string() },
+                EditDecision::Queued => {
+                    let value = if change == PackChange::Remove { "delete" } else { "false" };
+                    queue_edit(&mut rules[at_index], &proposal.field, value, at.timestamp);
+                    PackOutcome::Queued { by: id.to_string() }
+                }
+            }
+        }
+    }
+}
+
+fn switch_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Option<usize>, timestamp: &str) -> PackOutcome {
+    match found {
+        Some(index) => {
+            rules[index].enabled = true;
+            rules[index].updated_at = timestamp.to_string();
+        }
+        None => {
+            let spoken = policy_pack(id).map_or(id, |pack| pack.spoken);
+            rules.push(pack_rule(id, spoken, timestamp));
+        }
+    }
+    PackOutcome::TurnedOn
+}
+
+fn apply_weakening(rules: &mut Vec<TechnologyManagementRule>, index: usize, change: PackChange, timestamp: &str) -> PackOutcome {
+    if change == PackChange::Remove {
+        rules.remove(index);
+        return PackOutcome::Removed;
+    }
+    rules[index].enabled = false;
+    rules[index].updated_at = timestamp.to_string();
+    PackOutcome::TurnedOff
+}
+
+fn turn_allow_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Option<usize>, at: &PackMoment) -> PackOutcome {
+    let proposal = ProposedEdit { field: "allow_pack".to_string(), direction: ChangeDirection::Pause };
+    let mut queued = Vec::new();
+    for (index, rule) in rules.iter().enumerate() {
+        let Some(block_id) = pack_id_of(&rule.target) else { continue };
+        if !rule.enabled || !pack_exempts(id, block_id) {
+            continue;
+        }
+        match allow_edit(rule, &proposal, at.moment, at.proof) {
+            EditDecision::Allowed => {}
+            EditDecision::Blocked => return PackOutcome::Blocked { by: block_id.to_string() },
+            EditDecision::Queued => queued.push((index, block_id.to_string())),
+        }
+    }
+    if let Some((_, first)) = queued.first().cloned() {
+        for (index, _) in &queued {
+            queue_edit(&mut rules[*index], "allow_pack", id, at.timestamp);
+        }
+        return PackOutcome::Queued { by: first };
+    }
+    switch_on(rules, id, found, at.timestamp)
 }

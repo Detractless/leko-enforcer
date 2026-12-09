@@ -34,3 +34,73 @@ impl Target {
         matches!(self, Target::WholeDevice { .. })
     }
 }
+
+/// Whether a policy pack blocks pages or exempts pages from some block packs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackKind {
+    Block,
+    Allow,
+}
+
+/// One built-in policy pack: its id, kind, spoken name and, for an allow pack, the block packs
+/// it exempts. Allow packs never exempt the always on safety filters or custom website rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyPack {
+    pub id: &'static str,
+    pub kind: PackKind,
+    pub spoken: &'static str,
+    pub exempts: &'static [&'static str],
+}
+
+const fn block(id: &'static str, spoken: &'static str) -> PolicyPack {
+    PolicyPack { id, kind: PackKind::Block, spoken, exempts: &[] }
+}
+
+const fn allow(id: &'static str, spoken: &'static str, exempts: &'static [&'static str]) -> PolicyPack {
+    PolicyPack { id, kind: PackKind::Allow, spoken, exempts }
+}
+
+/// The 15 policy packs: 9 block packs, then 6 allow packs.
+pub const POLICY_PACKS: [PolicyPack; 15] = [
+    block("games", "gaming"),
+    block("gambling", "gambling"),
+    block("music", "music"),
+    block("shopping", "shopping"),
+    block("food_delivery", "food delivery"),
+    block("coding", "coding"),
+    block("social_media", "social media"),
+    block("ai_chatbots", "AI chatbot"),
+    block("manga_comics", "manga and comics"),
+    allow("email", "email", &["social_media"]),
+    allow("news", "news", &["manga_comics", "games", "music", "shopping"]),
+    allow("work", "work", &["ai_chatbots", "coding", "games", "music", "shopping", "food_delivery"]),
+    allow("education", "education", &["coding", "games", "music", "shopping", "food_delivery"]),
+    allow("math", "math", &["games", "music"]),
+    allow("language_arts", "language arts", &["games", "music"]),
+];
+
+/// The catalog entry for a pack id, or None for any id outside the catalog. The always on
+/// safety filters are never in the catalog, so nothing here can turn them off.
+pub fn policy_pack(id: &str) -> Option<&'static PolicyPack> {
+    POLICY_PACKS.iter().find(|pack| pack.id == id)
+}
+
+/// True when the allow pack lists the block pack as exempt.
+pub fn pack_exempts(allow_id: &str, block_id: &str) -> bool {
+    policy_pack(allow_id).is_some_and(|pack| pack.kind == PackKind::Allow && pack.exempts.contains(&block_id))
+}
+
+/// The rule id a pack is saved under in rules.json.
+pub fn pack_rule_id(id: &str) -> String {
+    format!("pack-{id}")
+}
+
+/// The pack id a rule holds, when the rule is a pack rule written by `pack_rule`.
+pub fn pack_id_of(target: &Target) -> Option<&str> {
+    match target {
+        Target::TopicDetectedWebsites { topics, policy_packs } if topics.is_empty() && policy_packs.len() == 1 => {
+            policy_pack(&policy_packs[0]).map(|pack| pack.id)
+        }
+        _ => None,
+    }
+}

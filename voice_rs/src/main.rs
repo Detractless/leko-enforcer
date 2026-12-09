@@ -147,7 +147,7 @@ fn spawn_speech(
 fn run_ui_loop() {
     let support = app_support_dir();
     let actions_path = support.join("pill-actions.json");
-    let rules_path = support.join("rules.json");
+    let rules_path = leko_voice::custom_rules::shared_rules_path();
     let pill_config_path = support.join("pill-config.json");
     let decision_log_path = support.join("decision_log.jsonl");
     let handoff_path = default_handoff_path();

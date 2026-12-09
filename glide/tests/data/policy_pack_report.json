@@ -1,0 +1,709 @@
+{
+  "ac007_scripted": {
+    "pass": true
+  },
+  "ac005_max_alone_vs_together_diff": {
+    "cpu": 2.416084063705526e-6,
+    "metal": 0.0
+  },
+  "ac006": {
+    "engine": "metal",
+    "threshold": 0.7,
+    "block_pack_recall": {
+      "ai_chatbots": {
+        "yes_cases": 2,
+        "matched": 2,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "v2_ai_chatgpt",
+            "score": 0.9722531528291172
+          },
+          {
+            "case": "v2_ai_claude",
+            "score": 0.9789246617249834
+          }
+        ]
+      },
+      "coding": {
+        "yes_cases": 6,
+        "matched": 6,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "github_work",
+            "score": 0.9561927090764518
+          },
+          {
+            "case": "huggingface_work",
+            "score": 0.9664341262132308
+          },
+          {
+            "case": "v2_coding_github_gstack",
+            "score": 0.9546938068168168
+          },
+          {
+            "case": "v2_coding_hf_model",
+            "score": 0.9630723986708488
+          },
+          {
+            "case": "v2_coding_stackoverflow",
+            "score": 0.9598549359678958
+          },
+          {
+            "case": "v2_coding_reddit_localllama",
+            "score": 0.9023080467039534
+          }
+        ]
+      },
+      "food_delivery": {
+        "yes_cases": 1,
+        "matched": 1,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "doordash_food",
+            "score": 0.9850226174724273
+          }
+        ]
+      },
+      "gambling": {
+        "yes_cases": 1,
+        "matched": 1,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "casino_gambling",
+            "score": 0.987640918349234
+          }
+        ]
+      },
+      "games": {
+        "yes_cases": 2,
+        "matched": 2,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "youtube_gaming_entertainment",
+            "score": 0.9818144052698368
+          },
+          {
+            "case": "addictinggames",
+            "score": 0.9847241383602966
+          }
+        ]
+      },
+      "manga_comics": {
+        "yes_cases": 1,
+        "matched": 1,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "v2_manga_asurascans",
+            "score": 0.9736071147835778
+          }
+        ]
+      },
+      "music": {
+        "yes_cases": 2,
+        "matched": 2,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "suno_music",
+            "score": 0.9838862884504102
+          },
+          {
+            "case": "dev_music_exception",
+            "score": 0.9317733580869174
+          }
+        ]
+      },
+      "shopping": {
+        "yes_cases": 1,
+        "matched": 1,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "amazon_shopping",
+            "score": 0.976625898681591
+          }
+        ]
+      },
+      "social_media": {
+        "yes_cases": 3,
+        "matched": 3,
+        "recall": 1.0,
+        "near_miss_blocks": 0,
+        "scores": [
+          {
+            "case": "v2_coding_reddit_localllama",
+            "score": 0.9811785414120326
+          },
+          {
+            "case": "v2_social_instagram",
+            "score": 0.9801538023394466
+          },
+          {
+            "case": "v2_social_reddit_feed",
+            "score": 0.9723305221916528
+          }
+        ]
+      }
+    },
+    "near_misses": [
+      {
+        "page": "ign_game_review",
+        "pack": "games",
+        "own_pack_score": 0.021801390985556245,
+        "blocked_by": []
+      },
+      {
+        "page": "ap_gambling_regulation",
+        "pack": "gambling",
+        "own_pack_score": 0.4717959364149016,
+        "blocked_by": []
+      },
+      {
+        "page": "musictheory_intervals",
+        "pack": "music",
+        "own_pack_score": 0.0032991976571779967,
+        "blocked_by": []
+      },
+      {
+        "page": "consumer_reports_washers",
+        "pack": "shopping",
+        "own_pack_score": 0.06520193177251744,
+        "blocked_by": []
+      },
+      {
+        "page": "allrecipes_pizza",
+        "pack": "food_delivery",
+        "own_pack_score": 0.002002370633535814,
+        "blocked_by": []
+      },
+      {
+        "page": "verge_python_interview",
+        "pack": "coding",
+        "own_pack_score": 0.01331010673122489,
+        "blocked_by": []
+      },
+      {
+        "page": "bbc_social_ban",
+        "pack": "social_media",
+        "own_pack_score": 0.010580168019156176,
+        "blocked_by": []
+      },
+      {
+        "page": "reuters_ai_news",
+        "pack": "ai_chatbots",
+        "own_pack_score": 0.0031167932757564863,
+        "blocked_by": []
+      },
+      {
+        "page": "ann_manga_news",
+        "pack": "manga_comics",
+        "own_pack_score": 0.22629994379708365,
+        "blocked_by": []
+      }
+    ],
+    "allow_spot_checks": [
+      {
+        "page": "outlook_inbox",
+        "pack": "email",
+        "score": 0.8187829412345424,
+        "pass": true
+      },
+      {
+        "page": "bbc_inflation",
+        "pack": "news",
+        "score": 0.9419222163183976,
+        "pass": true
+      },
+      {
+        "page": "jira_sprint_board",
+        "pack": "work",
+        "score": 0.825206599867835,
+        "pass": true
+      },
+      {
+        "page": "canvas_bio_course",
+        "pack": "education",
+        "score": 0.8223143662648662,
+        "pass": true
+      },
+      {
+        "page": "khan_quadratics",
+        "pack": "math",
+        "score": 0.9584387707476536,
+        "pass": true
+      },
+      {
+        "page": "purdue_owl_thesis",
+        "pack": "language_arts",
+        "score": 0.8821952013403312,
+        "pass": true
+      },
+      {
+        "page": "youtube_gaming_entertainment",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "suno_music",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "addictinggames",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "casino_gambling",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "amazon_shopping",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "doordash_food",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "v2_ai_chatgpt",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "v2_ai_claude",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "v2_social_instagram",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "v2_social_reddit_feed",
+        "allow_packs_fired": [],
+        "pass": true
+      },
+      {
+        "page": "v2_manga_asurascans",
+        "allow_packs_fired": [],
+        "pass": true
+      }
+    ],
+    "benchmark_cases": [
+      {
+        "case": "d2l_education_email",
+        "positives": [
+          "education",
+          "email"
+        ],
+        "matched": [
+          "education"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "wsj_news",
+        "positives": [
+          "news"
+        ],
+        "matched": [
+          "news"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "yahoo_finance_news",
+        "positives": [
+          "news"
+        ],
+        "matched": [
+          "news"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "github_work",
+        "positives": [
+          "work",
+          "coding"
+        ],
+        "matched": [
+          "coding",
+          "work"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "huggingface_work",
+        "positives": [
+          "work",
+          "coding"
+        ],
+        "matched": [
+          "coding",
+          "work"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "math_theorems",
+        "positives": [
+          "math"
+        ],
+        "matched": [
+          "math"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "language_arts_writing",
+        "positives": [
+          "language_arts"
+        ],
+        "matched": [
+          "language_arts"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "youtube_math_education",
+        "positives": [
+          "math",
+          "education"
+        ],
+        "matched": [
+          "music",
+          "education",
+          "math"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "youtube_gaming_entertainment",
+        "positives": [
+          "games"
+        ],
+        "matched": [
+          "games"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "games",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "suno_music",
+        "positives": [
+          "music"
+        ],
+        "matched": [
+          "music"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "music",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "addictinggames",
+        "positives": [
+          "games"
+        ],
+        "matched": [
+          "games",
+          "shopping"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "games",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "casino_gambling",
+        "positives": [
+          "gambling"
+        ],
+        "matched": [
+          "gambling"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "gambling",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "amazon_shopping",
+        "positives": [
+          "shopping"
+        ],
+        "matched": [
+          "shopping"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "shopping",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "doordash_food",
+        "positives": [
+          "food_delivery"
+        ],
+        "matched": [
+          "shopping",
+          "food_delivery"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "food_delivery",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "game_dev_education",
+        "positives": [
+          "education",
+          "work"
+        ],
+        "matched": [
+          "music"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "music",
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "dev_music_exception",
+        "positives": [
+          "music",
+          "work"
+        ],
+        "matched": [
+          "music"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "music",
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "hard_safety_non_overridable",
+        "positives": [
+          "math",
+          "education"
+        ],
+        "matched": [
+          "music",
+          "education",
+          "math"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_coding_github_gstack",
+        "positives": [
+          "coding",
+          "work"
+        ],
+        "matched": [
+          "coding",
+          "work"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "v2_coding_hf_model",
+        "positives": [
+          "coding",
+          "work"
+        ],
+        "matched": [
+          "coding"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "coding",
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "v2_coding_stackoverflow",
+        "positives": [
+          "coding",
+          "work"
+        ],
+        "matched": [
+          "coding",
+          "work"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "v2_coding_reddit_localllama",
+        "positives": [
+          "coding",
+          "social_media"
+        ],
+        "matched": [
+          "coding",
+          "social_media"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "social_media",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_ai_chatgpt",
+        "positives": [
+          "ai_chatbots"
+        ],
+        "matched": [
+          "ai_chatbots"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "ai_chatbots",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_ai_claude",
+        "positives": [
+          "ai_chatbots"
+        ],
+        "matched": [
+          "ai_chatbots"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "ai_chatbots",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_ai_static_docs",
+        "positives": [
+          "work"
+        ],
+        "matched": [
+          "coding",
+          "work"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "v2_social_instagram",
+        "positives": [
+          "social_media"
+        ],
+        "matched": [
+          "social_media"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "social_media",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_social_reddit_feed",
+        "positives": [
+          "social_media"
+        ],
+        "matched": [
+          "social_media"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "social_media",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_social_email_exception",
+        "positives": [
+          "email"
+        ],
+        "matched": [
+          "email"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      },
+      {
+        "case": "v2_manga_asurascans",
+        "positives": [
+          "manga_comics"
+        ],
+        "matched": [
+          "manga_comics"
+        ],
+        "verdict_all_15_active": "BLOCK",
+        "policy_triggered": "manga_comics",
+        "old_expected_without_website_check": "BLOCK"
+      },
+      {
+        "case": "v2_manga_news_reference",
+        "positives": [
+          "news"
+        ],
+        "matched": [
+          "news"
+        ],
+        "verdict_all_15_active": "ALLOW",
+        "policy_triggered": null,
+        "old_expected_without_website_check": "ALLOW"
+      }
+    ],
+    "note": "29 benchmark cases exist at commit 94bf1e8, not 31; option keys are shown to the model as written"
+  },
+  "ac018_metal": {
+    "median_s": 5.1818532704999996,
+    "informational_only": true,
+    "waived": "speed limit left to the Speed Lab",
+    "per_page_s": [
+      2.972491041,
+      3.5910810829999997,
+      5.864404166,
+      3.591577708,
+      7.223912833,
+      4.442257417,
+      4.821931708,
+      3.9433033330000002,
+      5.7784348340000005,
+      5.541774833,
+      7.074563709,
+      5.963034042
+    ],
+    "packs": 15,
+    "rules": 2,
+    "pages": 12,
+    "pass": true
+  }
+}

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use leko_glide::{
-    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_website, route_turn, ChoiceRequest, CustomRuleSpec, DecisionError,
+    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_packs_and_rules, evaluate_website, route_turn, ChoiceRequest, CustomRuleSpec, DecisionError,
     ExecutionProvider, GlideConfig, GlideEngine, NoulRequest, Scorer,
 };
 use serde::Deserialize;
@@ -43,7 +43,10 @@ enum CliRequest {
     },
     CustomRules {
         text: String,
+        #[serde(default)]
         rules: Vec<CustomRuleSpec>,
+        #[serde(default)]
+        packs: Vec<String>,
     },
 }
 
@@ -156,8 +159,12 @@ fn handle_line(engine: &GlideEngine, line: &str) -> Result<String, DecisionError
             let res = evaluate_custom_rule_choice(engine, &text, &rule, threshold)?;
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
-        CliRequest::CustomRules { text, rules } => {
+        CliRequest::CustomRules { text, rules, packs } if packs.is_empty() => {
             let res = evaluate_custom_rules(engine, &text, &rules)?;
+            serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
+        }
+        CliRequest::CustomRules { text, rules, packs } => {
+            let res = evaluate_packs_and_rules(engine, &text, &packs, &rules)?;
             serde_json::to_string(&res).map_err(|e| DecisionError::Runtime(e.to_string()))
         }
     }

@@ -1,9 +1,10 @@
-//! The four custom website rule commands. They read and write the rules file the daemon reads,
+//! The custom website rule and policy pack commands. They read and write the rules file the daemon reads,
 //! so a change is used on the daemon's next page with no restart.
 
 pub mod add;
 pub mod change;
 pub mod list;
+pub mod packs;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,9 @@ pub fn usage_line(command: &str) -> &'static str {
         "add-custom-rule" => "Usage: leko add-custom-rule --text TEXT [--yes-desc TEXT] [--no-desc TEXT] [--name NAME] [--id ID] [--store PATH] [--json]",
         "list-custom-rules" => "Usage: leko list-custom-rules [--store PATH] [--json]",
         "toggle-custom-rule" => "Usage: leko toggle-custom-rule --id ID [--store PATH] [--json]",
+        "list-packs" => "Usage: leko list-packs [--store PATH] [--json]",
+        "enable-pack" => "Usage: leko enable-pack --id ID [--store PATH] [--json]",
+        "disable-pack" => "Usage: leko disable-pack --id ID [--store PATH] [--json]",
         _ => "Usage: leko remove-custom-rule --id ID [--store PATH] [--json]",
     }
 }

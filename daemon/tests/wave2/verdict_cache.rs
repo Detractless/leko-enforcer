@@ -123,16 +123,16 @@ fn rules_hash_covers_every_input() {
     let cfg = mock.config();
     let rule = RuleToScore { text: "Rule".into(), yes_description: Some("yes".into()), no_description: Some("no".into()), threshold: None };
     let caller = vec!["Caller rule".to_string()];
-    let base = rules_hash(&cfg, &caller, Some(0.5), &[rule.clone()]);
-    assert_eq!(base, rules_hash(&cfg, &caller, Some(0.5), &[rule.clone()]));
+    let base = rules_hash(&cfg, &caller, Some(0.5), &[rule.clone()], &[]);
+    assert_eq!(base, rules_hash(&cfg, &caller, Some(0.5), &[rule.clone()], &[]));
     let mut seen = vec![base];
     let mut differs = |hash: u64, what: &str| {
         assert!(!seen.contains(&hash), "rules_hash ignores {what}");
         seen.push(hash);
     };
-    differs(rules_hash(&cfg, &["Other".to_string()], Some(0.5), &[rule.clone()]), "the caller rules");
-    differs(rules_hash(&cfg, &caller, Some(0.6), &[rule.clone()]), "the caller threshold");
-    differs(rules_hash(&cfg, &caller, None, &[rule.clone()]), "a missing caller threshold");
+    differs(rules_hash(&cfg, &["Other".to_string()], Some(0.5), &[rule.clone()], &[]), "the caller rules");
+    differs(rules_hash(&cfg, &caller, Some(0.6), &[rule.clone()], &[]), "the caller threshold");
+    differs(rules_hash(&cfg, &caller, None, &[rule.clone()], &[]), "a missing caller threshold");
     let edits: [(&str, fn(&mut RuleToScore)); 4] = [
         ("rule text", |r| r.text.push('!')),
         ("yes_description", |r| r.yes_description = Some("yes!".into())),
@@ -142,17 +142,17 @@ fn rules_hash_covers_every_input() {
     for (what, edit) in edits {
         let mut changed = rule.clone();
         edit(&mut changed);
-        differs(rules_hash(&cfg, &caller, Some(0.5), &[changed]), what);
+        differs(rules_hash(&cfg, &caller, Some(0.5), &[changed], &[]), what);
     }
     let mut ep = cfg.clone();
     ep.glide_ep = "metal".into();
-    differs(rules_hash(&ep, &caller, Some(0.5), &[rule.clone()]), "the execution provider");
+    differs(rules_hash(&ep, &caller, Some(0.5), &[rule.clone()], &[]), "the execution provider");
     let mut models = cfg.clone();
     models.glide_model_dir = Some(PathBuf::from("/models/other"));
-    differs(rules_hash(&models, &caller, Some(0.5), &[rule.clone()]), "the model folder");
+    differs(rules_hash(&models, &caller, Some(0.5), &[rule.clone()], &[]), "the model folder");
     let worker = fs::File::options().write(true).open(&cfg.glide_bin).unwrap();
     worker.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
-    differs(rules_hash(&cfg, &caller, Some(0.5), &[rule]), "a rebuilt glide worker");
+    differs(rules_hash(&cfg, &caller, Some(0.5), &[rule], &[]), "a rebuilt glide worker");
 }
 
 async fn rules_file_edit_misses_the_cache() {

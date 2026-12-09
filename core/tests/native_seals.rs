@@ -188,3 +188,55 @@ fn each_seal_declaration_matches_and_a_queued_edit_can_be_cancelled() {
     let with_proof = SealProof { verifier_satisfied: true, ..SealProof::default() };
     assert!(seal_satisfied(&no_fallback, &moment, &with_proof));
 }
+
+#[test]
+fn pack_edits_obey_seals_and_allow_packs_cannot_weaken_a_sealed_block_pack() {
+    use leko_core::domain::{change_pack, PackChange, PackMoment, PackOutcome};
+    let moment = Moment::parse("2026-01-01T00:00:30Z", UTC).unwrap();
+    let proof = SealProof::default();
+    let at = PackMoment { moment: &moment, proof: &proof, timestamp: "2026-01-01T00:00:30Z" };
+    let countdown = || Seal::CountdownSeal { wait_seconds: 60, unseal_requested_at: None };
+    let mut rules = vec![sealed(Seal::NoSeal)];
+
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOn, &at), PackOutcome::TurnedOn);
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOn, &at), PackOutcome::AlreadyOn);
+    assert_eq!(rules.len(), 2);
+    for id in ["nsfw", "streaming", "short_video", "gaming"] {
+        let before = rules.clone();
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOff, &at), PackOutcome::Unknown);
+        assert_eq!(change_pack(&mut rules, id, PackChange::TurnOn, &at), PackOutcome::Unknown);
+        assert_eq!(rules, before, "{id} changed the rules");
+    }
+
+    rules[1].seal = countdown();
+    let before = rules.clone();
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOff, &at), PackOutcome::Blocked { by: "games".into() });
+    assert_eq!(change_pack(&mut rules, "games", PackChange::Remove, &at), PackOutcome::Blocked { by: "games".into() });
+    assert_eq!(change_pack(&mut rules, "education", PackChange::TurnOn, &at), PackOutcome::Blocked { by: "games".into() });
+    assert_eq!(rules, before, "a sealed gaming pack must stay on and education must stay off");
+    assert_eq!(change_pack(&mut rules, "email", PackChange::TurnOn, &at), PackOutcome::TurnedOn, "email exempts only social media");
+    assert_eq!(change_pack(&mut rules, "email", PackChange::TurnOff, &at), PackOutcome::TurnedOff, "allow off is instant");
+
+    rules[1].seal = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
+    assert_eq!(change_pack(&mut rules, "news", PackChange::TurnOn, &at), PackOutcome::Queued { by: "games".into() });
+    assert!(rules.iter().all(|rule| rule.id != "pack-news"), "a queued allow pack is not on yet");
+    let Seal::QueuedDelaySeal { pending_edits, .. } = &rules[1].seal else { panic!() };
+    assert_eq!((pending_edits[0].key.as_str(), pending_edits[0].value.as_str()), ("allow_pack", "news"));
+    let later = Moment::parse("2026-01-01T00:02:00Z", UTC).unwrap();
+    let due = PackMoment { moment: &later, proof: &proof, timestamp: "2026-01-01T00:02:00Z" };
+    assert_eq!(change_pack(&mut rules, "news", PackChange::TurnOn, &due), PackOutcome::TurnedOn, "the retry lands once due");
+
+    rules[1].seal = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOff, &at), PackOutcome::Queued { by: "games".into() });
+    assert!(rules[1].enabled);
+
+    rules[1].seal = Seal::NoSeal;
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOff, &at), PackOutcome::TurnedOff);
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOff, &at), PackOutcome::AlreadyOff);
+    rules[1].seal = countdown();
+    assert_eq!(change_pack(&mut rules, "work", PackChange::TurnOn, &at), PackOutcome::TurnedOn, "a disabled block pack holds nothing back");
+    assert_eq!(change_pack(&mut rules, "games", PackChange::TurnOn, &at), PackOutcome::TurnedOn, "turning a block pack on is a tighten");
+    assert_eq!(change_pack(&mut rules, "games", PackChange::Remove, &at), PackOutcome::Blocked { by: "games".into() });
+    assert_eq!(change_pack(&mut rules, "work", PackChange::Remove, &at), PackOutcome::Removed);
+    assert_eq!(change_pack(&mut rules, "coding", PackChange::Remove, &at), PackOutcome::NotPresent);
+}

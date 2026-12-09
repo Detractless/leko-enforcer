@@ -26,6 +26,7 @@ url = "2"
 
 [dev-dependencies]
 leko-cli = { path = "../cli" }
+leko-voice = { path = "../voice_rs" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sha2 = "0.10"
 tempfile = "3"

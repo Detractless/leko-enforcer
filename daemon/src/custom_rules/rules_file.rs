@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
 use leko_core::domain::UsageState;
-use leko_core::models::Target;
+use leko_core::models::{policy_pack, Target};
 use leko_core::services::{domain_state, load_pass_state, pass_state_path, PassStateFile};
 use leko_core::store::{load as load_store, NativeStore};
 
@@ -61,6 +61,13 @@ impl<T> Tracked<T> {
     }
 }
 
+/// What is on right now: custom website rules in file order and policy pack ids, sorted.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ActiveRules {
+    pub rules: Vec<RuleToScore>,
+    pub packs: Vec<String>,
+}
+
 struct FileState {
     store: Tracked<NativeStore>,
     passes: Tracked<PassStateFile>,
@@ -100,10 +107,16 @@ impl RulesFile {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).store.good.rules.len()
     }
 
-    /// The custom website rules that are on right now: enabled, inside their schedule and with
-    /// no pass active, judged by core's `decide_tracked`. File order is kept.
+    /// The custom website rules that are on right now, in file order.
     pub fn active_rules(&self, now: DateTime<Utc>) -> Vec<RuleToScore> {
-        let Some(path) = self.path.as_deref() else { return Vec::new() };
+        self.active(now).rules
+    }
+
+    /// The custom website rules and the policy packs that are on right now: enabled, inside
+    /// their schedule and with no pass active, judged by core's `decide_tracked`. Rules keep file
+    /// order; pack ids are sorted, so the glide request and the cache key do not depend on order.
+    pub fn active(&self, now: DateTime<Utc>) -> ActiveRules {
+        let Some(path) = self.path.as_deref() else { return ActiveRules::default() };
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(error) = state.store.refresh(path, load_store) {
             state.warnings += 1;
@@ -116,12 +129,23 @@ impl RulesFile {
         }
         let moment = Moment { utc: now, zone: self.zone };
         let usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
-        let mut active = Vec::new();
+        let mut active = ActiveRules::default();
         for rule in &state.store.good.rules {
-            let Target::CustomWebsiteRule { text, yes_description, no_description } = &rule.target else { continue };
             let pass = domain_state(&state.passes.good, &rule.id);
-            if decide_tracked(rule, &moment, &usage, false, &pass).enforced {
-                active.push(RuleToScore {
+            let on = || decide_tracked(rule, &moment, &usage, false, &pass).enforced;
+            if let Target::TopicDetectedWebsites { topics, policy_packs } = &rule.target {
+                // Pack ids outside the catalog are skipped, so a hand-edited or future id never
+                // reaches glide, which refuses unknown packs.
+                let known = policy_packs.iter().filter(|id| policy_pack(id).is_some());
+                let fresh: Vec<&String> = known.filter(|id| !active.packs.contains(id)).collect();
+                if topics.is_empty() && !fresh.is_empty() && on() {
+                    active.packs.extend(fresh.into_iter().cloned());
+                }
+                continue;
+            }
+            let Target::CustomWebsiteRule { text, yes_description, no_description } = &rule.target else { continue };
+            if on() {
+                active.rules.push(RuleToScore {
                     text: text.clone(),
                     yes_description: yes_description.clone(),
                     no_description: no_description.clone(),
@@ -129,6 +153,7 @@ impl RulesFile {
                 });
             }
         }
+        active.packs.sort();
         active
     }
 }

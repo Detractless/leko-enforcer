@@ -92,3 +92,81 @@ fn calm_maeve_non_action_replies_and_parakeet_retry_hold() {
     .unwrap();
     assert!(abort.speech.is_none());
 }
+
+/// Every website rule and pack reply: at most 2 sentences and 25 words, no em or en dash, and
+/// no snake_case id.
+#[test]
+fn website_rule_and_pack_replies_are_short_plain_and_dash_free() {
+    use leko_core::models::{Seal, Target};
+    use leko_core::TechnologyManagementRule;
+    use std::path::Path;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rules.json");
+    let mut sealed = leko_core::domain::pack_rule("manga_comics", "manga and comics", "2026-01-01T00:00:00Z");
+    sealed.seal = Seal::CountdownSeal { wait_seconds: 3600, unseal_requested_at: None };
+    let mut topic = sealed.clone();
+    topic.id = "long-topic".into();
+    topic.name = "long topic".into();
+    topic.target = Target::CustomWebsiteRule {
+        text: "very long winded topic about many different celebrity rumours and gossip pages".into(),
+        yes_description: None,
+        no_description: None,
+    };
+    let rules: Vec<TechnologyManagementRule> = vec![sealed, topic];
+    leko_core::store::atomic::save(&path, &leko_core::store::native_json::NativeStore { version: 1, rules }).unwrap();
+
+    let mut replies = vec![
+        leko_voice::custom_rules::HARD_SAFETY.to_string(),
+        leko_voice::custom_rules::ASK_TOPIC.to_string(),
+        leko_voice::custom_rules::UNKNOWN_PACK.to_string(),
+    ];
+    let phrases = [
+        "block websites about sports streaming",
+        "block websites about sports streaming",
+        "add a custom website rule to block a very long topic with many many words in it today",
+        "block food delivery",
+        "block food delivery",
+        "turn off the food delivery pack",
+        "remove the food delivery pack",
+        "turn off the food delivery pack",
+        "remove the food delivery pack",
+        "block ai chatbots",
+        "allow work sites",
+        "block email sites",
+        "block gaming and gambling and coding",
+        "remove the manga pack",
+        "allow manga and comics sites",
+        "turn off the very long winded topic rule",
+        "remove the custom rule about knitting",
+        "block websites about",
+        "allow streaming",
+        "what policy packs are on",
+        "list my custom rules",
+    ];
+    for text in phrases {
+        let reply = leko_voice::turn_context::execute_core_command("change_state", text, &path, Path::new(""));
+        replies.push(reply.unwrap_or_else(|| panic!("no reply to {text:?}")));
+    }
+    for name in ["games", "gambling", "music", "shopping", "coding", "social_media", "news", "math", "language_arts", "education"] {
+        let spoken = leko_core::models::policy_pack(name).unwrap().spoken;
+        let text = format!("enable the {spoken} pack");
+        replies.push(leko_voice::turn_context::execute_core_command("change_state", &text, &path, Path::new("")).unwrap());
+    }
+    for text in ["what policy packs are on", "list my custom rules"] {
+        replies.push(leko_voice::turn_context::execute_core_command("inspect_state", text, &path, Path::new("")).unwrap());
+    }
+    for reply in &replies {
+        let words = reply.split_whitespace().count();
+        let chars: Vec<char> = reply.chars().collect();
+        let sentences = chars
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| matches!(c, '.' | '?' | '!') && chars.get(i + 1).map_or(true, |n| n.is_whitespace()))
+            .count();
+        assert!(words <= 25 && sentences <= 2, "too long ({words} words, {sentences} sentences): {reply}");
+        assert!(!reply.contains('\u{2014}') && !reply.contains('\u{2013}'), "dash in: {reply}");
+        assert!(!reply.contains('_'), "snake_case id in: {reply}");
+    }
+    assert!(replies.iter().any(|reply| reply.contains(" more.")), "{replies:?}");
+}

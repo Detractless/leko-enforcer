@@ -9,8 +9,8 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::custom_rules::rules_file::{zone_from_env, RulesFile};
-use crate::custom_rules::{merge_rules, rules_hash, score_rules, RuleToScore, RulesOutcome};
+use crate::custom_rules::rules_file::{zone_from_env, ActiveRules, RulesFile};
+use crate::custom_rules::{merge_rules, rules_hash, score_rules, RulesOutcome};
 use crate::live_cache::in_flight::{wait_for, Flight, InFlight, Waited, WAIT_LIMIT};
 use crate::live_cache::{CachedVerdict, PageKey, VerdictCache};
 use crate::page_facts::page_facts_line;
@@ -193,9 +193,10 @@ impl DaemonService {
         String::new()
     }
 
-    /// The website verdict, then the merged custom rules in one batch when it allows. The bool is
-    /// true when the verdict may be cached: the website call worked and the rules did not fail.
-    fn judge(&self, glide_input: &str, rules: &[RuleToScore]) -> (String, Option<String>, bool) {
+    /// The website verdict, then the merged custom rules and active packs in one batch when it
+    /// allows, so packs can never undo a website block. The bool is true when the verdict may be
+    /// cached: the website call worked and the rules did not fail.
+    fn judge(&self, glide_input: &str, rules: &ActiveRules) -> (String, Option<String>, bool) {
         let website = self.workers.score_glide(&json!({ "mode": "website", "text": glide_input }));
         let website_ok = website.is_ok();
         let (verdict, policy_triggered) =
@@ -203,7 +204,7 @@ impl DaemonService {
         if verdict != "ALLOW" {
             return (verdict, policy_triggered, website_ok);
         }
-        match score_rules(&self.workers, glide_input, rules) {
+        match score_rules(&self.workers, glide_input, &rules.rules, &rules.packs) {
             RulesOutcome::Allow => ("ALLOW".to_string(), None, website_ok),
             RulesOutcome::Block(category) => ("BLOCK".to_string(), Some(category), website_ok),
             RulesOutcome::Failed => ("ALLOW".to_string(), None, false),
@@ -211,7 +212,7 @@ impl DaemonService {
     }
 
     /// Judge the page, store a cacheable verdict and log it. Returns the record and whether it was cacheable.
-    fn run_page(&self, req: &EvaluateRequest, key: &PageKey, glide_input: &str, rules: &[RuleToScore], started: Instant) -> (EvaluationRecord, bool) {
+    fn run_page(&self, req: &EvaluateRequest, key: &PageKey, glide_input: &str, rules: &ActiveRules, started: Instant) -> (EvaluationRecord, bool) {
         let (verdict, policy_triggered, cacheable) = self.judge(glide_input, rules);
         if cacheable {
             let mut cache = self.cache.lock().unwrap_or_else(|p| p.into_inner());
@@ -259,9 +260,9 @@ impl DaemonService {
         let ocr = self.maybe_ocr(req.image_b64.as_deref(), word_count);
         let combined = if ocr.is_empty() { facts } else { format!("{facts}\n{ocr}") };
         let glide_input = glide_input_for(&req.title, &domain, &combined, word_count);
-        let file_rules = self.rules_file.active_rules(Utc::now());
-        let rules = merge_rules(&req.custom_rules, req.custom_rule_threshold, &file_rules);
-        let rules_key = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules);
+        let active = self.rules_file.active(Utc::now());
+        let rules = ActiveRules { rules: merge_rules(&req.custom_rules, req.custom_rule_threshold, &active.rules), packs: active.packs };
+        let rules_key = rules_hash(&self.workers.cfg, &req.custom_rules, req.custom_rule_threshold, &rules.rules, &rules.packs);
         let key = PageKey::new(&domain, &req.title, &glide_input, rules_key);
 
         while !req.force_evaluate {

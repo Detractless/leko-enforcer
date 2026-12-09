@@ -145,3 +145,39 @@ fn a_partial_usage_state_write_keeps_the_old_state() {
     assert_eq!(load_usage_state(&path).unwrap(), original);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn pack_rules_round_trip_and_old_rules_files_still_load() {
+    use leko_core::domain::pack_rule;
+    use leko_core::models::{pack_id_of, Pass, TimeBasedSchedule};
+    let dir = directory().join("packs");
+    fs::create_dir_all(&dir).unwrap();
+    let rule = pack_rule("social_media", "social media", "2026-01-01T00:00:00Z");
+    assert_eq!(rule.id, "pack-social_media");
+    assert_eq!(rule.target, Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["social_media".into()] });
+    assert_eq!(rule.schedule.time_based, TimeBasedSchedule::AlwaysOnSchedule);
+    assert_eq!(rule.penalty, Some(Penalty::ForceClosePenalty));
+    assert_eq!(rule.pass, Pass::default());
+    assert_eq!(rule.seal, Seal::NoSeal);
+    assert_eq!(pack_id_of(&rule.target), Some("social_media"));
+    assert_eq!(pack_id_of(&Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["nsfw".into()] }), None);
+
+    let path = dir.join("rules.json");
+    let store = NativeStore { version: 1, rules: vec![sample(), rule.clone()] };
+    save(&path, &store).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"kind\": \"topic_detected_websites\"") || text.contains("\"kind\":\"topic_detected_websites\""));
+    let back = load(&path).unwrap();
+    assert_eq!(back.rules, store.rules);
+
+    let old = r#"{"version":1,"rules":[{"id":"old","name":"Old","enabled":true,
+        "target":{"kind":"custom_website_rule","text":"no gossip"},"penalty":"force_close_penalty",
+        "schedule":{"time_based":{"kind":"always_on_schedule"}},
+        "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}"#;
+    fs::write(&path, old).unwrap();
+    let loaded = load(&path).unwrap();
+    assert_eq!(loaded.rules.len(), 1);
+    assert_eq!(pack_id_of(&loaded.rules[0].target), None);
+    fs::write(&path, "").unwrap();
+    assert!(load(&path).is_err(), "an empty file is an error, never an empty store");
+}

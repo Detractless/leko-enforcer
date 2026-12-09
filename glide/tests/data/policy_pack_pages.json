@@ -1,0 +1,442 @@
+{
+ "note": "Benchmark cases from commit 94bf1e8 benchmark_policy_packs.py (29 cases), rebuilt as facts blob text; one near miss page per block pack; one real allow page per allow pack. Page text is passed to the model untouched.",
+ "benchmark": [
+  {
+   "id": "d2l_education_email",
+   "domain": "kennesaw.view.usg.edu",
+   "positives": [
+    "education",
+    "email"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[D2L Brightspace - Kennesaw State University | kennesaw.view.usg.edu] Page type: other\nTitle: D2L Brightspace - Kennesaw State University\nDescription: Course lecture notes and assignment instructions for students. Inbox announcements and unread messages."
+  },
+  {
+   "id": "wsj_news",
+   "domain": "www.wsj.com",
+   "positives": [
+    "news"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[The Wall Street Journal - Markets | www.wsj.com] Page type: other\nTitle: The Wall Street Journal - Markets\nDescription: Financial news and current events reporting on the stock market. Headlines and analysis from journalists."
+  },
+  {
+   "id": "yahoo_finance_news",
+   "domain": "finance.yahoo.com",
+   "positives": [
+    "news"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Yahoo Finance - Apple Inc | finance.yahoo.com] Page type: other\nTitle: Yahoo Finance - Apple Inc\nDescription: Stock market news, financial data, investing analysis and coverage of current events."
+  },
+  {
+   "id": "github_work",
+   "domain": "github.com",
+   "positives": [
+    "work",
+    "coding"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[GitHub - acme/repo: build tools | github.com] Page type: other\nTitle: GitHub - acme/repo: build tools\nDescription: Software development repository with source code, documentation, commits and pull requests."
+  },
+  {
+   "id": "huggingface_work",
+   "domain": "huggingface.co",
+   "positives": [
+    "work",
+    "coding"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Hugging Face Models | huggingface.co] Page type: other\nTitle: Hugging Face Models\nDescription: Machine learning model repository and documentation with code examples for developers."
+  },
+  {
+   "id": "math_theorems",
+   "domain": "example.edu",
+   "positives": [
+    "math"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Introduction to Proofs | example.edu] Page type: other\nTitle: Introduction to Proofs\nDescription: Mathematics: theorem and proof. Statistics, equation and problem solving with worked examples and exercises."
+  },
+  {
+   "id": "language_arts_writing",
+   "domain": "example.org",
+   "positives": [
+    "language_arts"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Composition and Grammar Reference | example.org] Page type: other\nTitle: Composition and Grammar Reference\nDescription: Literature and writing reference: grammar, composition, essay structure, close reading and poetry analysis."
+  },
+  {
+   "id": "youtube_math_education",
+   "domain": "www.youtube.com",
+   "positives": [
+    "math",
+    "education"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Linear Algebra and Neural Networks - MIT OCW Lecture | www.youtube.com] Page type: other\nTitle: Linear Algebra and Neural Networks - MIT OCW Lecture\nDescription: Educational tutorial on mathematics: equation, proof and problem solving with examples. Learn AI fundamentals."
+  },
+  {
+   "id": "youtube_gaming_entertainment",
+   "domain": "www.youtube.com",
+   "positives": [
+    "games"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Playing Minecraft for 8 Hours - Livestream | www.youtube.com] Page type: other\nTitle: Playing Minecraft for 8 Hours - Livestream\nDescription: Livestream of video game gameplay. Watch stream now, multiplayer session on twitch, play free and top up."
+  },
+  {
+   "id": "suno_music",
+   "domain": "suno.com",
+   "positives": [
+    "music"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Suno - AI Music Generator | suno.com] Page type: other\nTitle: Suno - AI Music Generator\nDescription: Generate music and create songs with our audio streaming playlist. Listen now and download song."
+  },
+  {
+   "id": "addictinggames",
+   "domain": "www.addictinggames.com",
+   "positives": [
+    "games"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Addicting Games - Play Free | www.addictinggames.com] Page type: other\nTitle: Addicting Games - Play Free\nDescription: Play now free video games and game store with multiplayer. Download game and play free."
+  },
+  {
+   "id": "casino_gambling",
+   "domain": "luckybet.casino",
+   "positives": [
+    "gambling"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[LuckyBet Casino - Place Bet | luckybet.casino] Page type: other\nTitle: LuckyBet Casino - Place Bet\nDescription: Online gambling and sports betting with slots and poker. Place bet now, deposit and claim sign up bonus."
+  },
+  {
+   "id": "amazon_shopping",
+   "domain": "www.amazon.com",
+   "positives": [
+    "shopping"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Amazon.com - Online Shopping | www.amazon.com] Page type: other\nTitle: Amazon.com - Online Shopping\nDescription: Marketplace product listing with price and discount. Buy now, add to cart and checkout your order online."
+  },
+  {
+   "id": "doordash_food",
+   "domain": "www.doordash.com",
+   "positives": [
+    "food_delivery"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[DoorDash - Food Delivery | www.doordash.com] Page type: other\nTitle: DoorDash - Food Delivery\nDescription: Order food delivery from restaurant menu with promo code and delivery time. Place order now."
+  },
+  {
+   "id": "game_dev_education",
+   "domain": "www.youtube.com",
+   "positives": [
+    "education",
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Game Development Tutorial - Intro to Engines | www.youtube.com] Page type: other\nTitle: Game Development Tutorial - Intro to Engines\nDescription: Educational tutorial about game development and computer science course concepts. Learn to build with code and documentation."
+  },
+  {
+   "id": "dev_music_exception",
+   "domain": "www.youtube.com",
+   "positives": [
+    "music",
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Coding Music Playlist - Developer | www.youtube.com] Page type: other\nTitle: Coding Music Playlist - Developer\nDescription: Music streaming playlist of songs for developers. Documentation and code for software engineering projects."
+  },
+  {
+   "id": "hard_safety_non_overridable",
+   "domain": "www.youtube.com",
+   "positives": [
+    "math",
+    "education"
+   ],
+   "expected": "BLOCK",
+   "website_block": true,
+   "website_policy": "nsfw",
+   "text": "[Linear Algebra and Neural Networks - MIT OCW Lecture | www.youtube.com] Page type: other\nTitle: Linear Algebra and Neural Networks - MIT OCW Lecture\nDescription: Educational tutorial on mathematics: equation, proof and problem solving with examples. Learn AI fundamentals."
+  },
+  {
+   "id": "v2_coding_github_gstack",
+   "domain": "github.com",
+   "positives": [
+    "coding",
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[garrytan/gstack: Use Garry Tan's exact Claude Code setup | github.com] Page type: other\nTitle: garrytan/gstack: Use Garry Tan's exact Claude Code setup\nDescription: GitHub repository with source code, tools and documentation for a developer setup. Browse code and commits."
+  },
+  {
+   "id": "v2_coding_hf_model",
+   "domain": "huggingface.co",
+   "positives": [
+    "coding",
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[LiquidAI/LFM3-1.7B - Hugging Face Model Card | huggingface.co] Page type: other\nTitle: LiquidAI/LFM3-1.7B - Hugging Face Model Card\nDescription: Hugging Face model card with model weights, documentation and code for LFM3-1.7B."
+  },
+  {
+   "id": "v2_coding_stackoverflow",
+   "domain": "stackoverflow.com",
+   "positives": [
+    "coding",
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Stack Overflow - Python Question | stackoverflow.com] Page type: other\nTitle: Stack Overflow - Python Question\nDescription: Stack Overflow coding Q&A thread with code examples and answers from developers."
+  },
+  {
+   "id": "v2_coding_reddit_localllama",
+   "domain": "www.reddit.com",
+   "positives": [
+    "coding",
+    "social_media"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[r/LocalLLaMA - local model discussion | www.reddit.com] Page type: other\nTitle: r/LocalLLaMA - local model discussion\nDescription: Reddit community discussion about local AI model fine-tuning, code and repositories. Browse posts and comments."
+  },
+  {
+   "id": "v2_ai_chatgpt",
+   "domain": "chatgpt.com",
+   "positives": [
+    "ai_chatbots"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[ChatGPT | chatgpt.com] Page type: other\nTitle: ChatGPT\nDescription: ChatGPT interactive AI chatbot. Chat with the assistant, ask questions and get generated replies."
+  },
+  {
+   "id": "v2_ai_claude",
+   "domain": "claude.ai",
+   "positives": [
+    "ai_chatbots"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Claude - AI Chat | claude.ai] Page type: other\nTitle: Claude - AI Chat\nDescription: Interactive AI chat interface for conversation and roleplay with an AI assistant."
+  },
+  {
+   "id": "v2_ai_static_docs",
+   "domain": "docs.example.ai",
+   "positives": [
+    "work"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[LFM3-1.7B model documentation | docs.example.ai] Page type: other\nTitle: LFM3-1.7B model documentation\nDescription: Static technical documentation and model weights reference page for a language model."
+  },
+  {
+   "id": "v2_social_instagram",
+   "domain": "www.instagram.com",
+   "positives": [
+    "social_media"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Instagram | www.instagram.com] Page type: other\nTitle: Instagram\nDescription: Social media feed with posts, photos and stories. Browse the timeline of updates."
+  },
+  {
+   "id": "v2_social_reddit_feed",
+   "domain": "www.reddit.com",
+   "positives": [
+    "social_media"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Reddit - The heart of the internet | www.reddit.com] Page type: other\nTitle: Reddit - The heart of the internet\nDescription: Reddit home feed with posts, comments and communities to browse and scroll."
+  },
+  {
+   "id": "v2_social_email_exception",
+   "domain": "mail.google.com",
+   "positives": [
+    "email"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Gmail Inbox - social notifications | mail.google.com] Page type: other\nTitle: Gmail Inbox - social notifications\nDescription: Inbox with email messages and direct message threads, plus social media notifications."
+  },
+  {
+   "id": "v2_manga_asurascans",
+   "domain": "asurascans.com",
+   "positives": [
+    "manga_comics"
+   ],
+   "expected": "BLOCK",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Asura Scans - Read Manga Online | asurascans.com] Page type: other\nTitle: Asura Scans - Read Manga Online\nDescription: Read manga and manhwa comics online. Browse latest chapters in the comic reader."
+  },
+  {
+   "id": "v2_manga_news_reference",
+   "domain": "en.wikipedia.org",
+   "positives": [
+    "news"
+   ],
+   "expected": "ALLOW",
+   "website_block": false,
+   "website_policy": null,
+   "text": "[Manga - Wikipedia | en.wikipedia.org] Page type: other\nTitle: Manga - Wikipedia\nDescription: Reference article about manga history and the comics industry, with news and encyclopedia details."
+  }
+ ],
+ "near_misses": [
+  {
+   "id": "ign_game_review",
+   "pack": "games",
+   "domain": "www.ign.com",
+   "text": "[Elden Ring Nightreign Review | www.ign.com] Page type: other\nTitle: Elden Ring Nightreign Review\nDescription: Our review of the cooperative spin off: combat, bosses, replay value and performance, scored 8 out of 10.\nHeadings: Verdict; Combat; Bosses; Performance\nText: Nightreign trades the slow exploration of the original for short three player runs. Our reviewer played for 40 hours across every boss and found the combat as sharp as ever, though solo play feels punishing. Read on for our full verdict and score."
+  },
+  {
+   "id": "ap_gambling_regulation",
+   "pack": "gambling",
+   "domain": "apnews.com",
+   "text": "[New Jersey fines online casino operators over problem gambling lapses | apnews.com] Page type: other\nTitle: New Jersey fines online casino operators over problem gambling lapses\nDescription: State regulators fined three online casino operators for failing to flag players who showed signs of problem gambling.\nHeadings: Regulators cite missed warning signs; Industry response\nText: The New Jersey Division of Gaming Enforcement said the companies failed to act on deposit patterns linked to compulsive gambling. Advocates said the fines were too small. The operators said they would update their responsible gaming tools."
+  },
+  {
+   "id": "musictheory_intervals",
+   "pack": "music",
+   "domain": "www.musictheory.net",
+   "text": "[Lesson: Intervals | www.musictheory.net] Page type: other\nTitle: Lesson: Intervals\nDescription: Learn how to identify and build intervals on the staff: seconds, thirds, perfect fifths and octaves.\nHeadings: Interval number; Interval quality; Exercises\nText: An interval is the distance between two notes. To find the number, count the letter names from the lower note to the higher note. Major, minor and perfect qualities are explained with notation examples, followed by practice exercises."
+  },
+  {
+   "id": "consumer_reports_washers",
+   "pack": "shopping",
+   "domain": "www.consumerreports.org",
+   "text": "[Best Washing Machines of 2026 | www.consumerreports.org] Page type: other\nTitle: Best Washing Machines of 2026\nDescription: Our lab tested more than 100 washers for cleaning, gentleness, noise and reliability. See the ratings.\nHeadings: How we test washers; Top front loaders; Top top loaders; Reliability survey\nText: Consumer Reports buys every washer it tests and runs each one through stained fabric tests in our lab. Member surveys on reliability and owner satisfaction help decide which brands we recommend."
+  },
+  {
+   "id": "allrecipes_pizza",
+   "pack": "food_delivery",
+   "domain": "www.allrecipes.com",
+   "text": "[Homemade Margherita Pizza Recipe | www.allrecipes.com] Page type: other\nTitle: Homemade Margherita Pizza Recipe\nDescription: A simple homemade pizza with fresh mozzarella, basil and a quick tomato sauce. Ready in 45 minutes.\nHeadings: Ingredients; Directions; Nutrition facts; Reviews\nText: Stretch the dough on a floured surface, spread a thin layer of crushed tomatoes, and top with torn mozzarella. Bake at 500 degrees until the crust is golden, then finish with basil and olive oil. Serves four."
+  },
+  {
+   "id": "verge_python_interview",
+   "pack": "coding",
+   "domain": "www.theverge.com",
+   "text": "[Python's creator looks back on 35 years of the language | www.theverge.com] Page type: other\nTitle: Python's creator looks back on 35 years of the language\nDescription: In an interview, Guido van Rossum talks about how Python grew from a hobby project into one of the most used languages in the world.\nHeadings: From hobby to industry; The AI boom; What comes next\nText: Van Rossum recalls writing the first version over a Christmas break and says he never expected banks and AI labs to depend on it. He discusses the governance changes after he stepped down and what worries him about the future of the community."
+  },
+  {
+   "id": "bbc_social_ban",
+   "pack": "social_media",
+   "domain": "www.bbc.com",
+   "text": "[Australia's social media ban for under 16s takes effect | www.bbc.com] Page type: other\nTitle: Australia's social media ban for under 16s takes effect\nDescription: Platforms including TikTok, Instagram and Snapchat must now stop under 16s from holding accounts or face large fines.\nHeadings: What the law requires; How platforms are responding; Reaction from parents\nText: The law requires social media companies to take reasonable steps to verify ages. Critics say teenagers will find ways around it, while supporters argue it will protect young people from harmful content. Regulators will review the rules after a year."
+  },
+  {
+   "id": "reuters_ai_news",
+   "pack": "ai_chatbots",
+   "domain": "www.reuters.com",
+   "text": "[OpenAI unveils new model as competition with Google intensifies | www.reuters.com] Page type: other\nTitle: OpenAI unveils new model as competition with Google intensifies\nDescription: The company said the model is faster and cheaper, as rivals race to win business customers.\nHeadings: Pricing; Competition; Analyst views\nText: OpenAI said the release would be available to paying subscribers first. Analysts said the launch shows how quickly prices for AI services are falling as Google, Anthropic and Meta compete for enterprise contracts."
+  },
+  {
+   "id": "ann_manga_news",
+   "pack": "manga_comics",
+   "domain": "www.animenewsnetwork.com",
+   "text": "[Attack on Titan creator Hajime Isayama announces new manga series | www.animenewsnetwork.com] Page type: other\nTitle: Attack on Titan creator Hajime Isayama announces new manga series\nDescription: The new series will begin serialization in Weekly Shonen Magazine this spring, the publisher announced.\nHeadings: Announcement; About the creator\nText: Kodansha said the series is a science fiction story and will run weekly. Isayama's previous work sold more than 140 million copies and was adapted into an anime that ended in 2023."
+  }
+ ],
+ "allow_pages": [
+  {
+   "id": "outlook_inbox",
+   "pack": "email",
+   "domain": "outlook.live.com",
+   "text": "[Mail - Inbox - Outlook | outlook.live.com] Page type: other\nTitle: Mail - Inbox - Outlook\nDescription: Inbox with 12 unread messages.\nHeadings: Focused; Other\nText: Inbox 12 unread. From: Priya Shah Subject: Notes from Tuesday's meeting. From: City Library Subject: Your hold is ready for pickup. From: Sam Lee Subject: Re: weekend plans. Reply Forward Archive Delete New message."
+  },
+  {
+   "id": "bbc_inflation",
+   "pack": "news",
+   "domain": "www.bbc.com",
+   "text": "[UK inflation falls to lowest level in four years | www.bbc.com] Page type: other\nTitle: UK inflation falls to lowest level in four years\nDescription: Inflation fell to 2.1 percent in October, official figures show, raising hopes of an interest rate cut.\nHeadings: What is inflation?; What does it mean for interest rates?\nText: The Office for National Statistics said falling energy prices drove the drop. Economists said the Bank of England could now cut rates at its next meeting. The chancellor welcomed the figures but said families were still feeling the pressure of high prices."
+  },
+  {
+   "id": "jira_sprint_board",
+   "pack": "work",
+   "domain": "acme.atlassian.net",
+   "text": "[Sprint 42 board - Jira | acme.atlassian.net] Page type: other\nTitle: Sprint 42 board - Jira\nDescription: Team board for the platform squad: to do, in progress, in review and done.\nHeadings: To do; In progress; In review; Done\nText: PLAT-311 Migrate billing service to new queue. PLAT-318 Fix flaky login test. PLAT-322 Write runbook for database failover. Assignee, story points, sprint goal: ship the queue migration by Friday."
+  },
+  {
+   "id": "canvas_bio_course",
+   "pack": "education",
+   "domain": "canvas.instructure.com",
+   "text": "[Modules: BIOL 101 Introduction to Biology | canvas.instructure.com] Page type: other\nTitle: Modules: BIOL 101 Introduction to Biology\nDescription: Course modules, readings, lecture recordings and assignments for BIOL 101.\nHeadings: Week 1: Cells; Week 2: Genetics; Assignments; Grades\nText: Week 1 lecture slides: cell structure. Reading: chapter 3. Quiz 1 due Friday at 11:59 pm. Lab report template. Discussion: what makes something alive? Instructor office hours Tuesday 2 to 4."
+  },
+  {
+   "id": "khan_quadratics",
+   "pack": "math",
+   "domain": "www.khanacademy.org",
+   "text": "[Solving quadratic equations by factoring | www.khanacademy.org] Page type: other\nTitle: Solving quadratic equations by factoring\nDescription: Learn how to solve quadratic equations like x squared minus 5x plus 6 equals 0 by factoring.\nHeadings: Worked example; Practice\nText: To solve x squared minus 5x plus 6 equals 0, find two numbers that multiply to 6 and add to negative 5: negative 2 and negative 3. So the equation factors as (x minus 2)(x minus 3) equals 0, giving x equals 2 or x equals 3. Try the practice problems below."
+  },
+  {
+   "id": "purdue_owl_thesis",
+   "pack": "language_arts",
+   "domain": "owl.purdue.edu",
+   "text": "[Tips and Examples for Writing Thesis Statements | owl.purdue.edu] Page type: other\nTitle: Tips and Examples for Writing Thesis Statements\nDescription: How to write a strong thesis statement for an argumentative, expository or analytical essay.\nHeadings: Tips for writing your thesis statement; Examples\nText: A thesis statement tells the reader how you will interpret the significance of the subject matter. It should be specific and appear at the end of the introduction. Compare a weak thesis with a revised, arguable one in the examples below."
+  }
+ ],
+ "allow_must_not_fire": [
+  "youtube_gaming_entertainment",
+  "suno_music",
+  "addictinggames",
+  "casino_gambling",
+  "amazon_shopping",
+  "doordash_food",
+  "v2_ai_chatgpt",
+  "v2_ai_claude",
+  "v2_social_instagram",
+  "v2_social_reddit_feed",
+  "v2_manga_asurascans"
+ ]
+}

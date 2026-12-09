@@ -1,8 +1,7 @@
 //! Support for the wave 1a website_mode tests in pass_k_parity.rs (AC-003 and AC-004): a scorer
 //! that records every forward round and the node probability of every question it answered,
-//! either from a script (no weights) or by passing the questions on to a real engine.
-
-mod custom_rules;
+//! either from a script (no weights) or by passing the questions on to a real engine. main.rs
+//! loads this file as the harness of the website_speed test target.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};

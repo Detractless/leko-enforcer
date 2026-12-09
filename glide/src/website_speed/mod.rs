@@ -5,6 +5,7 @@
 //! same in both. `LEKO_GLIDE_WEBSITE=sequential|batched` picks one; otherwise the measured default.
 
 pub mod custom_rules;
+pub mod policy_packs;
 pub(crate) mod tree_rounds;
 
 use crate::scoring::Scorer;

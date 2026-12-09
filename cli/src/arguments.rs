@@ -8,7 +8,7 @@ pub const RULE_COMMANDS: &[&str] = &[
     "create-rule", "list-rules", "show-rule", "edit-rule", "delete-rule",
     "queue-edit", "cancel-edit", "request-pass", "check-status", "evaluate-rule",
     "countdowns", "add-custom-rule", "list-custom-rules", "toggle-custom-rule",
-    "remove-custom-rule",
+    "remove-custom-rule", "list-packs", "enable-pack", "disable-pack",
 ];
 
 pub const INFRA_COMMANDS: &[&str] = &["settings", "agent", "enforce"];

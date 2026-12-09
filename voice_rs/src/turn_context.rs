@@ -243,6 +243,9 @@ pub fn execute_core_command(
         return crate::seal_gate::run(&lower, extract_domain(&lower), rules_path);
     }
     if predicted == "inspect_state" && !rules_path.as_os_str().is_empty() {
+        if let Some(reply) = crate::custom_rules::list(&lower, rules_path) {
+            return Some(reply);
+        }
         let store = match crate::seal_gate::load_rules(rules_path) {
             Ok(store) => store,
             Err(reply) => return Some(reply.to_string()),

@@ -15,5 +15,5 @@ pub use penalty::Penalty;
 pub use rule::TechnologyManagementRule;
 pub use schedule::{Period, Schedule, TimeBasedSchedule, UsageLimit, Window};
 pub use seal::{QueuedEdit, Seal, TypingMode};
-pub use target::{DeviceAction, Target};
+pub use target::{pack_exempts, pack_id_of, pack_rule_id, policy_pack, DeviceAction, PackKind, PolicyPack, Target, POLICY_PACKS};
 pub use verifier_spec::CustomVerifierSpec;

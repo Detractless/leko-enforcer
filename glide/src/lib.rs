@@ -25,6 +25,10 @@ pub use types::{
 pub use website_speed::custom_rules::{
     custom_rules_request, evaluate_custom_rules, score_custom_rules, CustomRuleSpec, CustomRulesVerdict,
 };
+pub use website_speed::policy_packs::{
+    compose_pack_verdict, evaluate_packs_and_rules, find_pack, pack_request, policy_packs, resolve_packs,
+    score_packs_and_rules, with_website_check, PackEffect, PackRulesVerdict, PackWording, POLICY_PACK_THRESHOLD,
+};
 pub use website_speed::{choose_website_mode, website_mode, WebsiteMode, DEFAULT_WEBSITE_MODE, WEBSITE_MODE_ENV};
 pub use website_verdict::{
     custom_rule_request, enforce_policy_invariants, evaluate_custom_rule_choice, evaluate_policy_pack, evaluate_website,

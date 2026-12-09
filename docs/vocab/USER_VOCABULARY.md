@@ -35,6 +35,8 @@ Fields: `id`, `name`, `enabled`, `target`, `schedule`, `penalty`, `pass`, `seal`
 
 Invariant: a `WholeDevice` rule has no `penalty` and enforces on every unlock, sign-in and boot. Apps and websites rules require `Some(penalty)`.
 
+Policy packs: 15 packs, 9 block packs and 6 allow packs, each saved as a `pack-ID` rule with a `TopicDetectedWebsites` target and one id in `policy_packs`. All start off. The adult content and video streaming filters are hard safety, not packs, and always stay on. CLI: `leko list-packs [--json]`, `leko enable-pack --id ID`, `leko disable-pack --id ID`.
+
 ## Pillar 2: Schedule
 
 `Schedule { time_based, usage_based }`.

@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
 use leko_core::domain::{PassState, UsageState};
+use leko_core::models::{policy_pack, PackKind};
 use leko_core::store::atomic::load as load_native_store;
 use leko_core::store::native_json::NativeStore;
 use serde::{Deserialize, Serialize};
@@ -22,20 +23,14 @@ const SAFETY_REASONS: &[&str] = &[
     "adult_content",
 ];
 
+/// The plain spoken name for a block category. The 9 block packs use core's catalog name, so
+/// the spoken reason and the pack list never drift apart.
 fn category_phrase(key: &str) -> Option<&'static str> {
     match key {
         "nsfw" => Some("adult content"),
         "streaming" => Some("video streaming"),
-        "games" => Some("gaming"),
-        "gambling" => Some("gambling"),
-        "social_media" => Some("social media"),
-        "ai_chatbots" => Some("AI chatbots"),
-        "manga_comics" => Some("manga and comics"),
-        "shopping" => Some("shopping"),
         "news" => Some("news"),
-        "music" => Some("music"),
-        "food_delivery" => Some("food delivery"),
-        _ => None,
+        _ => policy_pack(key).filter(|pack| pack.kind == PackKind::Block).map(|pack| pack.spoken),
     }
 }
 

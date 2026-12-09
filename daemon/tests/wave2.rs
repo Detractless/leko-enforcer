@@ -14,6 +14,7 @@ mod wave2 {
     pub mod live_rules;
     pub mod mock_glide;
     pub mod page_facts;
+    pub mod policy_packs;
     pub mod verdict_cache;
 }
 

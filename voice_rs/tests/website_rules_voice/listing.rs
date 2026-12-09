@@ -1,0 +1,56 @@
+use leko_core::models::{Seal, Target};
+use leko_voice::seal_gate::UNREADABLE;
+
+use crate::{ask, assert_plain, custom_rule, pack, rules_file, say, site_rule};
+
+#[test]
+fn voice_lists_custom_rules_and_active_packs_briefly() {
+    let app = site_rule("rule-1", Target::SpecificApps { apps: vec!["Steam".into()] });
+    let site = site_rule("rule-2", Target::SpecificWebsites { sites: vec!["reddit.com".into()] });
+    let (_dir, path) = rules_file(vec![app.clone(), site.clone()]);
+    let custom = ask("List my custom rules", &path);
+    let packs = ask("What policy packs are on?", &path);
+    for reply in [&custom, &packs] {
+        assert_plain(reply);
+        assert!(reply.starts_with("Nothing is on."), "{reply}");
+    }
+    assert!(!custom.contains("Steam") && !custom.contains("reddit"), "app or site rules listed as custom: {custom}");
+
+    let mut rules = vec![app, site];
+    for (index, topic) in ["sports streaming", "celebrity gossip", "crypto trading tips and tricks", "true crime", "horoscopes", "diet fads", "fan fiction"]
+        .iter()
+        .enumerate()
+    {
+        rules.push(custom_rule(&format!("custom-{index}"), topic, Seal::NoSeal));
+    }
+    let mut off = custom_rule("custom-off", "knitting", Seal::NoSeal);
+    off.enabled = false;
+    rules.push(off);
+    rules.push(pack("social_media", Seal::NoSeal));
+    rules.push(pack("games", Seal::NoSeal));
+    let mut music = pack("music", Seal::NoSeal);
+    music.enabled = false;
+    rules.push(music);
+    let (_full_dir, full) = rules_file(rules);
+    let before = std::fs::read(&full).unwrap();
+
+    let custom = ask("List my custom rules", &full);
+    assert_plain(&custom);
+    assert_eq!(
+        custom,
+        "Custom rules on: sports streaming, celebrity gossip, crypto trading tips, true crime, horoscopes and 2 more."
+    );
+    assert!(!custom.contains("custom-") && !custom.contains("knitting"), "{custom}");
+
+    let packs = ask("What policy packs are on?", &full);
+    assert_plain(&packs);
+    assert_eq!(packs, "Policy packs on: gaming and social media.");
+    assert_eq!(say("What policy packs are on?", &full), packs, "a change turn answers the same list");
+    assert_eq!(say("list my custom rules", &full), custom);
+    assert_eq!(std::fs::read(&full).unwrap(), before, "listing changed the rules file");
+
+    std::fs::write(&full, "{not json").unwrap();
+    assert_eq!(ask("What policy packs are on?", &full), UNREADABLE);
+    assert_eq!(ask("List my custom rules", &full), UNREADABLE);
+    assert_eq!(std::fs::read_to_string(&full).unwrap(), "{not json");
+}

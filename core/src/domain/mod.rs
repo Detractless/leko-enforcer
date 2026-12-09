@@ -6,7 +6,9 @@ pub mod seal_eval;
 pub mod usage_eval;
 
 pub use decision::{decide, decide_tracked, Decision, DecisionReason};
-pub use edit_gate::{allow_edit, direction_of, ChangeDirection, EditDecision, ProposedEdit};
+pub use edit_gate::{
+    allow_edit, change_pack, direction_of, pack_rule, ChangeDirection, EditDecision, PackChange, PackMoment, PackOutcome, ProposedEdit,
+};
 pub use pass_eval::{pass_active, PassState};
 pub use schedule_eval::{is_time_active, routine_windows};
 pub use seal_eval::{queued_edits_due, seal_satisfied, SealProof};

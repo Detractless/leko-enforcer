@@ -1,6 +1,7 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-09",
   "opened": "2026-12-09",
-  "authorizedBy": "Yes — I approve all 8 recommended decisions in unprotected-browser-guard-decisions.md (including the explicit protected-path digest/guardrail update limited strictly to src/blocker-extension/background.js and src/blocker-extension/manifest.json). Please execute unprotected-browser-guard end-to-end on branch feat/unprotected-browser-guard and STOP before merging into main"
+  "authorizedBy": "Yes — I approve all 8 recommended decisions in unprotected-browser-guard-decisions.md (including the explicit protected-path digest/guardrail update limited strictly to src/blocker-extension/background.js and src/blocker-extension/manifest.json). Please execute unprotected-browser-guard end-to-end on branch feat/unprotected-browser-guard and STOP before merging into main",
+  "done": "2026-12-09"
 }

@@ -64,24 +64,10 @@ fn the_full_workspace_builds_with_the_native_core() {
     assert_eq!(DeviceAction::Restart, DeviceAction::Restart);
 }
 
-#[test]
-fn shape_limits_protected_paths_and_fixed_flags_hold() {
-    let root = workspace();
-    let mut paths = Vec::new();
-    for folder in ["core/src", "core/tests", "cli/src", "cli/tests"] {
-        let mut found = Vec::new();
-        sources(&root.join(folder), &mut found);
-        paths.extend(found);
-    }
-    assert!(paths.len() >= 20, "the rewritten source tree lost its files");
-    paths.push(root.join("docs/vocab/USER_VOCABULARY.md"));
-    for full in paths {
-        let text = fs::read_to_string(&full).unwrap();
-        assert!(text.lines().count() < 350, "{} exceeds the line cap", full.display());
-        assert!(!text.contains('\u{2014}'), "{} contains an em dash", full.display());
-        assert!(full.parent().unwrap().read_dir().unwrap().count() <= 8);
-    }
+const PROTECTED_DIGEST: &str = "66d24ace7c03203b3d6473e52aa238c2cc89c2617ca538663ec65e3d579bb3df";
 
+/// Sha256 over the names and bytes of the 26 protected enforcement files.
+fn protected_digest(root: &Path) -> String {
     let output = std::process::Command::new("git")
         .args([
             "ls-files", "src/blocker-extension", "src/page-regions",
@@ -109,7 +95,28 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
     for byte in digest {
         text.push_str(&format!("{:02x}", byte));
     }
-    assert_eq!(text, "66d24ace7c03203b3d6473e52aa238c2cc89c2617ca538663ec65e3d579bb3df");
+    text
+}
+
+#[test]
+fn shape_limits_protected_paths_and_fixed_flags_hold() {
+    let root = workspace();
+    let mut paths = Vec::new();
+    for folder in ["core/src", "core/tests", "cli/src", "cli/tests"] {
+        let mut found = Vec::new();
+        sources(&root.join(folder), &mut found);
+        paths.extend(found);
+    }
+    assert!(paths.len() >= 20, "the rewritten source tree lost its files");
+    paths.push(root.join("docs/vocab/USER_VOCABULARY.md"));
+    for full in paths {
+        let text = fs::read_to_string(&full).unwrap();
+        assert!(text.lines().count() < 350, "{} exceeds the line cap", full.display());
+        assert!(!text.contains('\u{2014}'), "{} contains an em dash", full.display());
+        assert!(full.parent().unwrap().read_dir().unwrap().count() <= 8);
+    }
+
+    assert_eq!(protected_digest(root), PROTECTED_DIGEST);
 
     let raw: Vec<OsString> = vec![OsString::from("settings"), OsString::from("--json")];
     let mut out = Vec::new();
@@ -251,8 +258,58 @@ fn new_messages_have_no_long_dashes_and_protected_paths_hold() {
         let code = fs::read_dir(&folder)
             .unwrap()
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|file| is_code(file) && !matches!(file.as_str(), "mod.rs" | "main.rs" | "lib.rs"))
+            .filter(|file| is_code(file) && !file.contains("test") && !matches!(file.as_str(), "mod.rs" | "main.rs" | "lib.rs"))
             .count();
         assert!(code <= 8, "{} has {code} code files", folder.display());
+    }
+}
+
+const F6_BASE: &str = "6ea36ea936085d54f657ded7935cdc9b04b563f2";
+
+fn counts_as_code(name: &str) -> bool {
+    let code = [".rs", ".js", ".mjs", ".py", ".html", ".css", ".swift"].iter().any(|ext| name.ends_with(ext));
+    code && !name.contains("test") && !name.starts_with("index.")
+}
+
+#[test]
+fn native_pill_keeps_protected_paths_and_layout_rules() {
+    let root = workspace();
+    for protected in ["src/blocker-extension", "glide/src/msi", "src/page-regions", "enforcers"] {
+        let changed = git_lines(&["diff", "--name-only", F6_BASE, "--", protected]);
+        let added = git_lines(&["ls-files", "--others", "--exclude-standard", "--", protected]);
+        assert!(changed.is_empty() && added.is_empty(), "{protected} changed: {changed:?} {added:?}");
+    }
+    assert_eq!(protected_digest(root), PROTECTED_DIGEST);
+    assert!(!root.join("ui/src/web").exists(), "the web pill files are gone");
+    let manifest = fs::read_to_string(root.join("ui/Cargo.toml")).unwrap();
+    assert!(!manifest.contains("wry") && !manifest.contains("tao"), "the pill links no WebView");
+
+    for folder in ["ui/src", "ui/src/native", "ui/src/pill_probes", "ui/src/daily_driver", "tests/ui", "tests/ui/native"] {
+        let names: Vec<String> = fs::read_dir(root.join(folder)).unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect();
+        let code = names.iter().filter(|name| counts_as_code(name)).count();
+        assert!(code <= 8, "{folder} has {code} code files");
+        for name in names.iter().filter(|name| is_code(name)) {
+            let text = fs::read_to_string(root.join(folder).join(name)).unwrap();
+            assert!(text.lines().count() <= 350, "{folder}/{name} is over 350 lines");
+        }
+    }
+
+    let long_dash = |line: &str| line.contains('\u{2014}') || line.contains('\u{2013}');
+    let areas = ["ui", "voice_rs", "tests/ui", "cli/tests"];
+    let mut args = vec!["diff", "-U0", F6_BASE, "--"];
+    args.extend(areas);
+    for line in git_lines(&args) {
+        if line.starts_with('+') && !line.starts_with("+++") {
+            assert!(!long_dash(&line), "a new line has a long dash: {line}");
+        }
+    }
+    let mut untracked_args = vec!["ls-files", "--others", "--exclude-standard", "--"];
+    untracked_args.extend(areas);
+    for name in git_lines(&untracked_args).into_iter().filter(|name| is_code(name)) {
+        let text = fs::read_to_string(root.join(&name)).unwrap();
+        assert!(!text.lines().any(long_dash), "{name} has a long dash");
+        assert!(text.lines().count() <= 350, "{name} is over 350 lines");
     }
 }

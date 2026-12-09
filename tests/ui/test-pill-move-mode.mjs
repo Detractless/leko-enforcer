@@ -5,10 +5,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mountPillVm } from "./test-pill-timings.mjs";
+import { replayOps } from "./test-pill-timings.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PILL = resolve(ROOT, "target/release/leko-pill");
+const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, "target/release/leko-pill");
 
 function settingsProbe(queries) {
   const input = queries.map((q) => JSON.stringify(q)).join("\n") + "\n";
@@ -17,55 +17,74 @@ function settingsProbe(queries) {
   return result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
-const context = (vm) => vm.listeners.get("pill:contextmenu")({ preventDefault() {} });
+const src = (file) => readFileSync(resolve(ROOT, "ui/src", file), "utf8");
+const msg = (t, message) => ({ t, op: "msg", msg: message });
+const posts = (out) => out.flatMap((r) => r.posts);
 test("right click toggles move mode", () => {
-  const vm = mountPillVm(); context(vm); context(vm);
-  assert.deepEqual(vm.posted, ["move_toggle", "move_toggle"]);
+  const out = replayOps([{ t: 0, op: "right_click" }, { t: 10, op: "right_click" }]);
+  assert.deepEqual(posts(out), ["move_toggle", "move_toggle"]);
+  assert.deepEqual(out.map((r) => r.move_mode), [true, false]);
 });
+
 test("drag moves pill without voice actions", () => {
-  const vm = mountPillVm(); context(vm);
-  vm.listeners.get("pill:pointerdown")({ button: 0 });
-  vm.listeners.get("pill:pointerup")({ button: 0 });
-  assert.deepEqual(vm.posted, ["move_toggle", "move_start", "move_end"]);
+  const out = replayOps([
+    { t: 0, op: "right_click" }, { t: 10, op: "down" }, { t: 20, op: "up" },
+  ]);
+  assert.deepEqual(posts(out), ["move_toggle", "move_start", "move_end"]);
 });
+
 test("pill styles match idle hover and move states", () => {
-  const css = readFileSync(new URL("../../ui/src/web/pill.css", import.meta.url), "utf8");
-  assert.match(css, /state-idle\.is-hovered \{ width: 72px; height: 24px;/);
-  assert.match(css, /move-mode \{\s*width: 112px; height: 30px;/);
-  assert.match(css, /move-mode \.dash \{ display: block;/);
+  const out = replayOps([
+    { t: 0, op: "hover", on: true }, { t: 10, op: "hover", on: false },
+    { t: 20, op: "right_click" }, { t: 30, op: "right_click" },
+  ]);
+  assert.deepEqual(out.map((r) => r.size), [[72, 24], [54, 16], [112, 30], [54, 16]]);
+  assert.equal(out[2].dash, true, "move mode shows the dash");
+  assert.equal(out[2].move_mode, true);
+  assert.match(src("native/controller.rs"), /if move_mode \{ return \(112\.0, 30\.0\); \}/);
 });
+
 test("keyboard moves and drops pill", () => {
-  const vm = mountPillVm(); vm.ctx.window.__leko_keyboard_move();
-  for (const key of ["ArrowRight", "Enter"]) vm.listeners.get("document:keydown")({ key, preventDefault() {} });
-  assert.deepEqual(vm.posted, ["move_keyboard_start", "move_key_right", "move_key_commit"]);
+  const out = replayOps([
+    { t: 0, op: "keyboard_move" }, { t: 10, op: "key", key: "right" }, { t: 20, op: "key", key: "commit" },
+  ]);
+  assert.deepEqual(posts(out), ["move_keyboard_start", "move_key_right", "move_key_commit"]);
+  assert.equal(out[1].slot[0], out[0].slot[0] + 10, "right moves one 10 point step");
+  assert.equal(out[2].move_mode, false, "Return drops the pill");
 });
+
 test("move requests during active voice are ignored", () => {
   for (const state of ["thinking", "speaking"]) {
-    const vm = mountPillVm(); vm.ctx.window.__leko_on_event({ state });
-    context(vm); vm.ctx.window.__leko_keyboard_move();
-    vm.ctx.window.__leko_on_event({ state: "reply_card", text: "hello" });
-    context(vm); vm.ctx.window.__leko_keyboard_move();
-    vm.ctx.window.__leko_on_event({ state: "speaking" });
-    vm.ctx.window.__leko_on_event({ state: "idle" });
-    assert.deepEqual(vm.posted, []);
-    assert.equal(vm.els.pill.className.includes("move-mode"), false);
+    const out = replayOps([
+      msg(0, { state }),
+      { t: 10, op: "right_click" }, { t: 20, op: "keyboard_move" },
+      msg(30, { state: "reply_card", text: "hello" }),
+      { t: 40, op: "right_click" }, { t: 50, op: "keyboard_move" },
+      msg(60, { state: "speaking" }), msg(70, { state: "idle" }),
+    ]);
+    assert.deepEqual(posts(out), [], state);
+    assert.ok(out.every((r) => r.move_mode === false), state);
   }
 });
+
 test("voice starting during movement ends move mode", () => {
   for (const keyboard of [false, true]) {
-    const vm = mountPillVm();
-    if (keyboard) vm.ctx.window.__leko_keyboard_move(); else context(vm);
-    vm.ctx.window.__leko_on_event({ state: "speaking" });
-    assert.equal(vm.els.pill.className.includes("move-mode"), false);
-    assert.equal(vm.els.pill.className.includes("state-speaking"), true);
-    assert.deepEqual(vm.posted, keyboard ? ["move_keyboard_start", "move_key_interrupt"] : ["move_toggle", "move_toggle"]);
+    const out = replayOps([{ t: 0, op: keyboard ? "keyboard_move" : "right_click" }, msg(10, { state: "speaking" })]);
+    assert.equal(out[1].move_mode, false);
+    assert.equal(out[1].state, "speaking");
+    assert.deepEqual(posts(out), keyboard ? ["move_keyboard_start", "move_key_interrupt"] : ["move_toggle", "move_toggle"]);
   }
 });
 
 test("move glow has window space above and below", () => {
-  const css = readFileSync(new URL("../../ui/src/web/pill.css", import.meta.url), "utf8");
-  assert.match(css, /html, body \{[^}]*padding: 0;/);
-  assert.match(css, /body \{ padding: 0 0 44px 0; \}/);
+  const card = src("card.rs");
+  const num = (name) => Number(new RegExp(`${name}: f64 = ([\\d.]+)`).exec(card)[1]);
+  const [windowH, inset, slotH] = [num("COMPACT_H"), num("CAPSULE_INSET"), num("SLOT_H")];
+  assert.ok(inset >= 40, `${inset} points above the capsule`);
+  assert.ok(windowH - inset - slotH >= 40, `${windowH - inset - slotH} points below the capsule`);
+  const [out] = replayOps([{ t: 0, op: "right_click" }]);
+  assert.deepEqual(out.slot.slice(2), [num("COMPACT_W"), slotH], "the slot is the capsule inside the larger window");
+  assert.match(src("move_mode.rs"), /\(slot\.0, slot\.1 - CAPSULE_INSET, COMPACT_W, COMPACT_H\)/);
 });
 
 test("anchor change snaps and other settings preserve position", () => {
@@ -94,8 +113,8 @@ test("anchor change snaps and other settings preserve position", () => {
 
     const poll = readFileSync(new URL("../../ui/src/daily_driver/poll.rs", import.meta.url), "utf8");
     assert.match(poll, /if update\.anchor\.is_some\(\) \{[\s\S]*clear_saved_position\(position_path\)/);
-    const main = readFileSync(new URL("../../ui/src/main.rs", import.meta.url), "utf8");
-    assert.match(main, /if reset_position \{[\s\S]*restore_displays/);
+    const app = src("native/app.rs");
+    assert.match(app, /if let Some\(anchor\) = update\.anchor \{[\s\S]*move_mode::restore_slot\(&self\.anchor/);
 
     const empty = mkdtempSync(join(tmpdir(), "leko-pill-empty-"));
     try {

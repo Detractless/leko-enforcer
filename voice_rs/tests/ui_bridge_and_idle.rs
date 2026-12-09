@@ -57,7 +57,7 @@ fn wav_roundtrip_and_pill_action_event_cycle_hold_headless() {
         assert!((a - b).abs() < 1e-3);
     }
 
-    // Verify JSONL stdin protocol compatibility with ui/src/main.rs and ui/src/web/pill.js:
+    // Verify JSONL stdin protocol compatibility with the native pill (ui/src/native/app.rs):
     // 1. audio_level: { type: "audio_level", level: number }
     let lvl = rms_to_audio_level(0.03, 0.06);
     assert_eq!(lvl["type"], "audio_level");

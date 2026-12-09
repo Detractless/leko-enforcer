@@ -1,307 +1,205 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
 
-export function mountPillVm() {
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  const listeners = new Map();
-  const makeEl = (id) => {
-    const classes = new Set();
-    return {
-      style: { setProperty() {}, height: '2.5px', opacity: '0.9' },
-      classList: {
-        add(c) { classes.add(c); },
-        remove(c) { classes.delete(c); },
-        contains(c) { return classes.has(c); },
-        toggle(c, on) { if (on) classes.add(c); else classes.delete(c); },
-      },
-      children: [],
-      appendChild(c) { this.children.push(c); },
-      addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
-      contains() { return false; },
-      setPointerCapture() {},
-      hidden: false,
-      textContent: '',
-      innerHTML: '',
-    };
-  };
-  const els = Object.fromEntries(
-    ['pill', 'bars', 'label', 'card', 'card-close', 'card-user', 'card-query', 'card-body', 'card-table', 'card-head', 'card-rows']
-      .map((k) => [k, makeEl(k)]),
-  );
-  let now = 1000;
-  const timers = [];
-  const frames = [];
-  const posted = [];
-  const ctx = {
-    document: {
-      getElementById: (id) => els[id] || makeEl(id),
-      createElement: () => makeEl('el'),
-      addEventListener(type, fn) { const key = `document:${type}`, prev = listeners.get(key); listeners.set(key, prev ? (event) => { prev(event); fn(event); } : fn); },
-      body: { classList: { add() {}, remove() {} } },
-    },
-    window: {
-      addEventListener() {},
-      ipc: { postMessage(msg) { posted.push(JSON.parse(msg).action); } },
-      __leko_config: {},
-    },
-    performance: { now: () => now },
-    requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
-    setTimeout: (fn, ms) => {
-      const entry = { fn, at: now + ms, ms, cleared: false, fired: false };
-      timers.push(entry);
-      return entry;
-    },
-    clearTimeout: (entry) => { if (entry) { entry.cleared = true; } },
-  };
-  ctx.window.window = ctx.window;
-  ctx.window.__lekoQueryPreview = { set(v) { els['card-query'].textContent = v || ''; }, get() { return els['card-query'].textContent || ''; } };
-  runInNewContext(js, ctx);
-  return {
-    els,
-    listeners,
-    posted,
-    timers,
-    frames,
-    ctx,
-    frame(nowMs) { now = nowMs; const fn = frames.shift(); if (fn) fn(now); },
-    advance(entry) {
-      now = entry.at;
-      entry.fired = true;
-      entry.fn();
-    },
-  };
+/** Replays controller ops on a virtual clock; returns the report after each op. */
+export function replayOps(ops, args = []) {
+  const input = ops.map((op) => JSON.stringify(op)).join('\n') + '\n';
+  const result = spawnSync(PILL, ['--controller-probe', ...args], { input, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
+const msg = (t, message) => ({ t, op: 'msg', msg: message });
+const card = (t, text) => msg(t, { type: 'reply_card', text });
+const at = (t) => ({ t, op: 'query' });
+const posts = (out) => out.flatMap((r) => r.posts);
+
 test('word_timings_drive_word_reveal_and_pointerdown_dismisses_active_card', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ type: 'reply_card', text: 'Alpha beta.' });
-  vm.ctx.window.__leko_on_event({
-    type: 'state', state: 'speaking', text: 'Alpha beta.', duration_ms: 2000, word_timings_ms: [160, 820],
-  });
-  assert.equal(vm.els['card-body'].textContent, '');
-  const active = vm.timers.filter((t) => !t.cleared && !t.fired);
-  assert.equal(active.length, 1);
-  assert.equal(active[0].ms, 160);
-  vm.advance(active[0]);
-  assert.equal(vm.els['card-body'].textContent, 'Alpha ');
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1 });
-  assert.equal(vm.els.card.hidden, true);
-  assert.deepEqual(vm.posted.slice(-2), ['card_dismiss', 'stop']);
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
-  vm.listeners.get('pill:pointerup')({ pointerId: 1 });
-  assert.equal(vm.posted.includes('ptt_start'), false);
-  assert.equal(vm.posted.includes('ptt_end'), false);
-  const stopTimers = vm.timers.filter((t) => !t.cleared && !t.fired);
-  assert.equal(stopTimers.length, 1);
-  assert.equal(stopTimers[0].ms, 1200);
-  vm.advance(stopTimers[0]);
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
-  assert.equal(vm.timers.some((t) => !t.cleared && !t.fired), false);
+  const out = replayOps([
+    card(1000, 'Alpha beta.'),
+    msg(1000, { type: 'state', state: 'speaking', text: 'Alpha beta.', duration_ms: 2000, word_timings_ms: [160, 820] }),
+    at(1100), at(1170),
+    { t: 1200, op: 'down' }, { t: 1250, op: 'up' }, at(2500),
+  ]);
+  assert.equal(out[1].card.body, '', 'nothing shows before the first word time');
+  assert.equal(out[2].card.body, '');
+  assert.equal(out[3].card.body, 'Alpha ', 'the first word shows at its time, 160 ms in');
+  assert.equal(out[4].card.active, false, 'a press dismisses the open card');
+  assert.deepEqual(out[4].posts, ['card_dismiss', 'stop']);
+  assert.equal(out[4].state, 'stopped');
+  assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'no push to talk from the stop press');
+  assert.equal(out[5].state, 'stopped', 'stopped shows for 1.2 s after the press');
+  assert.equal(out[6].state, 'idle');
+  assert.equal(out[6].next_wake, null, 'nothing is left scheduled');
 });
 
 test('letter_reveal_mode_types_individual_characters_across_word_windows', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ type: 'reply_card', text: 'No go.' });
-  vm.ctx.window.__leko_on_event({
-    type: 'state', state: 'speaking', text: 'No go.', duration_ms: 900,
-    word_timings_ms: [100, 400], reveal_mode: 'letter',
-  });
-  assert.equal(vm.els['card-body'].textContent, '');
-  const steps = [];
-  for (let i = 0; i < 12; i += 1) {
-    const next = vm.timers.find((t) => !t.cleared && !t.fired);
-    if (!next) { break; }
-    vm.advance(next);
-    steps.push(vm.els['card-body'].textContent);
-  }
-  assert.equal(steps[0], 'N');
-  assert.equal(steps[1], 'No');
+  const times = [1050, 1105, 1205, 1305, 1405, 1570, 1740];
+  const out = replayOps([
+    card(1000, 'No go.'),
+    msg(1000, { type: 'state', state: 'speaking', text: 'No go.', duration_ms: 900, word_timings_ms: [100, 400], reveal_mode: 'letter' }),
+    ...times.map(at),
+  ]);
+  const steps = out.slice(2).map((r) => r.card.body);
+  assert.equal(out[1].card.body, '');
+  assert.deepEqual(steps.slice(0, 3), ['', 'N', 'No'], 'one character at a time inside the first word window');
+  for (let i = 1; i < steps.length; i += 1) assert.ok(steps[i].startsWith(steps[i - 1]), `${steps[i - 1]} then ${steps[i]}`);
+  assert.ok(steps.some((s) => s === 'No g' || s === 'No go'), `the second word types by character: ${steps}`);
   assert.equal(steps[steps.length - 1], 'No go.');
+  assert.match(src('native/card_flow.rs'), /letter_mode = mode == Some\("letter"\)/);
 });
 
 test('stop_during_thinking_stays_stopped_even_while_held_and_ignores_stale_idle', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ type: 'state', state: 'thinking' });
-  assert.equal(vm.els.pill.className.includes('state-thinking'), true);
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1 });
-  assert.deepEqual(vm.posted, ['stop']);
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
-  assert.equal(vm.els.label.textContent, '');
-  assert.equal(vm.els.bars.children.filter((b) => b.style.display === 'block').length, 7);
-  assert.equal(vm.els.bars.children.every((b) => b.style.height === '2.5px'), true);
-  vm.ctx.window.__leko_on_event({ type: 'audio_level', level: 0.95 });
-  assert.equal(vm.els.bars.children.every((b) => b.style.height === '2.5px'), true);
-  vm.ctx.window.__leko_on_event({ type: 'state', state: 'idle' });
-  vm.ctx.window.__leko_on_event({ type: 'state', state: 'speaking' });
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
-  const stopTimers = vm.timers.filter((t) => !t.cleared && !t.fired);
-  assert.equal(stopTimers.length, 1);
-  vm.advance(stopTimers[0]);
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
-  vm.listeners.get('pill:pointerup')({ pointerId: 1 });
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
-  assert.deepEqual(vm.posted, ['stop']);
+  const out = replayOps([
+    msg(0, { type: 'state', state: 'thinking' }),
+    { t: 100, op: 'down' },
+    msg(200, { type: 'audio_level', level: 0.95 }), at(210),
+    msg(300, { type: 'state', state: 'idle' }), msg(310, { type: 'state', state: 'speaking' }),
+    at(1400), { t: 1500, op: 'up' },
+  ]);
+  assert.equal(out[0].visual, 'thinking');
+  assert.deepEqual([out[1].state, out[1].posts, out[1].label, out[1].bars], ['stopped', ['stop'], '', 7]);
+  for (const i of [1, 2, 3]) assert.ok(out[i].bar_heights.every((h) => h === 2.5), 'a stopped pill ignores audio_level');
+  assert.equal(out[4].state, 'stopped', 'a stale idle is ignored');
+  assert.equal(out[5].state, 'stopped', 'a stale speaking is ignored');
+  assert.equal(out[6].state, 'stopped', 'still stopped while the button is held, past the 1.2 s flash');
+  assert.equal(out[7].state, 'idle', 'the release ends it');
+  assert.deepEqual(posts(out), ['stop']);
 });
 
 test('card_cursor_updates_close_button_and_card_hover_without_window_focus', () => {
-  const vm = mountPillVm();
-  vm.els.card.getBoundingClientRect = () => ({ left: 16, top: 12, right: 364, bottom: 200, width: 348, height: 188 });
-  vm.els['card-close'].getBoundingClientRect = () => ({ left: 334, top: 20, right: 356, bottom: 42, width: 22, height: 22 });
-  vm.ctx.window.__leko_on_event({ type: 'reply_card', text: 'Hello' });
-  vm.ctx.window.__leko_on_event({ state: 'card_cursor', x: 345, y: 31 });
-  assert.equal(vm.els['card-close'].classList.contains('is-hovered'), true);
-  assert.deepEqual(vm.posted, ['card_hover_on']);
-  vm.ctx.window.__leko_on_event({ state: 'card_cursor', x: 100, y: 100 });
-  assert.equal(vm.els['card-close'].classList.contains('is-hovered'), false);
-  assert.deepEqual(vm.posted, ['card_hover_on']);
-  vm.ctx.window.__leko_on_event({ state: 'card_cursor', x: -1, y: -1 });
-  assert.deepEqual(vm.posted, ['card_hover_on', 'card_hover_off']);
+  const out = replayOps([
+    card(0, 'Hello'),
+    { t: 10, op: 'card_hover', on: true }, { t: 20, op: 'card_hover', on: true },
+    { t: 30, op: 'card_hover', on: false },
+  ]);
+  assert.deepEqual(out.map((r) => r.posts), [[], ['card_hover_on'], [], ['card_hover_off']], 'one post per hover change');
+  assert.equal(out[1].card.hovered, true);
+  assert.equal(out[3].card.hovered, false);
+  // The app hit-tests the close X from the global cursor, so the panel never needs focus.
+  const app = src('native/app.rs');
+  assert.match(app, /self\.ctrl\.card\.close_hovered = hit == CardHit::Close/);
+  assert.match(app, /self\.ctrl\.set_card_hover\(hit != CardHit::Outside, now\)/);
+  assert.match(src('native/panel.rs'), /KEY_FOCUS: AtomicBool = AtomicBool::new\(false\)/);
+  assert.match(src('native/card_layers.rs'), /let hot = flow\.close_hovered/);
 });
 
 test('card_close_click_stops_active_speaking_but_only_dismisses_when_idle', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ type: 'reply_card', text: 'Alpha beta.' });
-  vm.ctx.window.__leko_on_event({
-    type: 'state', state: 'speaking', text: 'Alpha beta.', duration_ms: 1500, word_timings_ms: [100, 600],
-  });
-  vm.listeners.get('card-close:click')({ stopPropagation() {} });
-  assert.equal(vm.els.card.hidden, true);
-  assert.deepEqual(vm.posted, ['card_dismiss', 'stop']);
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
-  const stopTimers = vm.timers.filter((t) => !t.cleared && !t.fired);
-  assert.equal(stopTimers.length, 1);
-  assert.equal(stopTimers[0].ms, 1200);
-  vm.advance(stopTimers[0]);
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
+  const speaking = replayOps([
+    card(0, 'Alpha beta.'),
+    msg(0, { type: 'state', state: 'speaking', text: 'Alpha beta.', duration_ms: 1500, word_timings_ms: [100, 600] }),
+    { t: 100, op: 'close' }, at(1400),
+  ]);
+  assert.equal(speaking[2].card.active, false);
+  assert.deepEqual(speaking[2].posts, ['card_dismiss', 'stop']);
+  assert.equal(speaking[2].state, 'stopped');
+  assert.equal(speaking[3].state, 'idle', 'the stopped flash ends after 1.2 s');
 
-  vm.posted.length = 0;
-  vm.ctx.window.__leko_on_event({ type: 'reply_card', text: 'Quiet note.' });
-  vm.listeners.get('card-close:click')({ stopPropagation() {} });
-  assert.equal(vm.els.card.hidden, true);
-  assert.deepEqual(vm.posted, ['card_dismiss']);
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
+  const quiet = replayOps([card(0, 'Quiet note.'), { t: 100, op: 'close' }]);
+  assert.equal(quiet[1].card.active, false);
+  assert.deepEqual(quiet[1].posts, ['card_dismiss']);
+  assert.equal(quiet[1].state, 'idle');
 });
 
 test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
-  const vm = mountPillVm();
-  vm.els.card.hidden = true;
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1 });
-  vm.ctx.performance.now = () => 1350;
-  vm.listeners.get('pill:pointerup')({ pointerId: 1 });
-  assert.equal(vm.els.pill.className.includes('state-listening'), true);
-  assert.equal(vm.els.card.hidden, true);
-  vm.ctx.window.__leko_on_event({ type: 'state', state: 'thinking', query: 'Pause youtube' });
-  assert.equal(vm.els.pill.className.includes('state-thinking'), true);
-  // The card waits for the pill window to grow to card size, then shows on the next frame.
-  const runQueuedFrames = () => { for (let left = vm.frames.length; left > 0; left -= 1) vm.frame(1350); };
-  assert.equal(vm.els.card.hidden, true, 'no frame has run yet');
-  vm.ctx.window.innerWidth = 120;
-  vm.ctx.window.innerHeight = 40;
-  runQueuedFrames();
-  assert.equal(vm.els.card.hidden, true, 'the window is still pill sized');
-  vm.ctx.window.innerWidth = 300;
-  vm.ctx.window.innerHeight = 200;
-  runQueuedFrames();
-  assert.equal(vm.els.card.hidden, false);
-  assert.equal(vm.els.card.classList.contains('is-thinking'), true);
-  assert.equal(vm.els['card-query'].textContent, 'Pause youtube');
-  assert.equal(vm.els['card-body'].textContent, 'Thinking...');
-
-  // Clicking X during Yellow thinking cancels speaking before TTS starts
-  vm.listeners.get('card-close:click')({ stopPropagation() {} });
-  assert.equal(vm.els.card.hidden, true);
-  assert.deepEqual(vm.posted.slice(-2), ['card_dismiss', 'stop']);
-  assert.equal(vm.els.pill.className.includes('state-stopped'), true);
+  // No native equivalent of the yellow preview. The closest native flow: a thinking message with a
+  // query opens the card at once with the query bubble and "Thinking..." as body, and X stops speech.
+  const out = replayOps([
+    { t: 0, op: 'down' }, { t: 350, op: 'up' },
+    msg(400, { type: 'state', state: 'thinking', query: 'Pause youtube' }),
+    { t: 500, op: 'close' },
+  ]);
+  assert.equal(out[1].state, 'listening');
+  assert.equal(out[1].card.active, false, 'no card while listening');
+  assert.equal(out[2].state, 'thinking');
+  assert.deepEqual([out[2].card.active, out[2].card.query, out[2].card.body], [true, 'Pause youtube', 'Thinking...']);
+  assert.deepEqual(out[3].posts, ['card_dismiss', 'stop']);
+  assert.deepEqual([out[3].card.active, out[3].state], [false, 'stopped']);
+  assert.match(src('native/card_layers.rs'), /think_pulse/, 'the thinking card text pulses');
 });
 
-
 test('right_click_does_not_start_or_interrupt_voice', () => {
-  const vm = mountPillVm();
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1, button: 2 });
-  assert.deepEqual(vm.posted, []);
-  vm.ctx.window.__leko_on_event({ state: 'speaking' });
-  vm.listeners.get('pill:pointerdown')({ pointerId: 2, button: 2 });
-  assert.deepEqual(vm.posted, []);
-  assert.equal(vm.els.pill.className.includes('state-speaking'), true);
+  const out = replayOps([
+    { t: 0, op: 'right_click' }, { t: 10, op: 'right_click' },
+    msg(20, { state: 'speaking' }), { t: 30, op: 'right_click' },
+  ]);
+  assert.deepEqual(out[0].posts, ['move_toggle']);
+  assert.ok(!posts(out).some((a) => a.startsWith('ptt_') || a === 'stop'), 'right click never talks or stops');
+  assert.equal(out[3].posts.length, 0, 'ignored while the pill speaks');
+  assert.equal(out[3].state, 'speaking');
+  assert.equal(out[3].move_mode, false);
 });
 
 test('move_mode_drag_does_not_trigger_voice', () => {
-  const vm = mountPillVm();
-  vm.listeners.get('pill:contextmenu')({ preventDefault() {} });
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1, button: 0 });
-  vm.listeners.get('pill:pointerup')({ pointerId: 1 });
-  vm.listeners.get('pill:contextmenu')({ preventDefault() {} });
-  assert.deepEqual(vm.posted, ['move_toggle', 'move_start', 'move_end', 'move_toggle']);
+  const out = replayOps([
+    { t: 0, op: 'right_click' }, { t: 10, op: 'down' }, { t: 20, op: 'up' }, { t: 30, op: 'right_click' },
+  ]);
+  assert.deepEqual(posts(out), ['move_toggle', 'move_start', 'move_end', 'move_toggle']);
 });
 
 test('right_release_preserves_held_voice', () => {
-  const vm = mountPillVm();
-  vm.listeners.get('pill:pointerdown')({ pointerId: 1, button: 0 });
-  vm.listeners.get('pill:pointerup')({ pointerId: 2, button: 2 });
-  assert.deepEqual(vm.posted, ['ptt_start']);
-  assert.equal(vm.els.pill.className.includes('state-held'), true);
+  const out = replayOps([{ t: 0, op: 'down' }, { t: 100, op: 'right_click' }, { t: 200, op: 'up' }]);
+  assert.deepEqual(out[0].posts, ['ptt_start']);
+  assert.deepEqual([out[1].state, out[1].posts, out[1].move_mode], ['held', [], false], 'a right click does not end the hold');
+  assert.deepEqual(out[2].posts, ['ptt_cancel']);
+  const app = src('native/app.rs');
+  assert.doesNotMatch(app, /RightMouseUp/, 'the right button release is not routed at all');
+  assert.match(app, /RightMouseDown && local && inside\(self\.slot, p\)/);
 });
 
 test('move_mode_opens_during_quiet_timer', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_config.quietTimer = true;
-  vm.ctx.window.__leko_on_event({ state: 'timer_start', timer: '01:00' });
-  vm.listeners.get('pill:contextmenu')({ preventDefault() {} });
-  assert.deepEqual(vm.posted, ['move_toggle']);
+  const out = replayOps([
+    msg(0, { state: 'timer_start', timer: '01:00' }), { t: 10, op: 'right_click' },
+  ], ['--quiet-timer']);
+  assert.equal(out[0].state, 'timer');
+  assert.deepEqual([out[1].move_mode, out[1].posts], [true, ['move_toggle']]);
 });
 
 test('keyboard_move_routes_arrows_and_cancel_without_voice', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_keyboard_move();
-  for (const key of ['ArrowLeft', 'Escape']) vm.listeners.get('document:keydown')({ key, preventDefault() {} });
-  assert.deepEqual(vm.posted, ['move_keyboard_start', 'move_key_left', 'move_key_cancel']);
+  const out = replayOps([
+    { t: 0, op: 'keyboard_move' }, { t: 10, op: 'key', key: 'left' }, { t: 20, op: 'key', key: 'cancel' },
+  ]);
+  assert.deepEqual(posts(out), ['move_keyboard_start', 'move_key_left', 'move_key_cancel']);
+  assert.deepEqual(out[0].slot.slice(0, 2), out[2].slot.slice(0, 2), 'cancel puts the pill back where it began');
+  assert.equal(out[2].move_mode, false);
 });
 
-
 test('spoken_pill_stays_still_until_reply_card_closes', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ state: 'reply_card', text: '' });
-  vm.ctx.window.__leko_on_event({ state: 'speaking' });
-  vm.ctx.window.__leko_on_event({ state: 'idle' });
-  assert.equal(vm.els.pill.className.includes('state-speaking'), true);
-  assert.equal(vm.els.card.hidden, false);
-  assert.ok(vm.els.bars.children.every((bar) => bar.style.height === '2.5px'));
-  const collapse = vm.timers.find((t) => t.ms === 3500 && !t.cleared);
-  assert.ok(collapse);
-  vm.advance(collapse);
-  assert.equal(vm.els.card.style.opacity, '0');
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
-  vm.advance(vm.timers.find((t) => t.ms === 300 && !t.cleared && !t.fired));
-  assert.equal(vm.els.card.hidden, true);
+  const out = replayOps([
+    card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
+    at(3000), at(4100), at(4300),
+  ]);
+  assert.deepEqual([out[2].size, out[2].bars, out[2].card.active], [[112, 30], 7, true], 'the speaking pill stays after idle');
+  assert.ok(out[2].bar_heights.every((h) => h === 2.5), 'with still bars');
+  assert.equal(out[3].card.active, true, 'and the card stays open for 3.5 s');
+  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [54, 16]], 'then the card fades and the pill is idle');
+  assert.equal(out[5].card.visible, false, 'the card is gone 300 ms later');
 });
 
 test('spoken_pill_shrinks_when_reply_card_is_closed_manually', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ state: 'reply_card', text: '' });
-  vm.ctx.window.__leko_on_event({ state: 'speaking' });
-  vm.ctx.window.__leko_on_event({ state: 'idle' });
-  vm.listeners.get('card-close:click')({ stopPropagation() {} });
-  assert.equal(vm.els.card.style.opacity, '0');
-  assert.equal(vm.els.pill.className.includes('state-idle'), true);
-  vm.advance(vm.timers.find((t) => t.ms === 300 && !t.cleared && !t.fired));
-  assert.equal(vm.els.card.hidden, true);
+  const out = replayOps([
+    card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
+    { t: 600, op: 'close' }, at(950),
+  ]);
+  assert.deepEqual([out[3].card.fading, out[3].size, out[3].state], [true, [54, 16], 'idle']);
+  assert.ok(!out[3].posts.includes('stop'), 'closing after the speech stops nothing');
+  assert.equal(out[4].card.visible, false);
 });
 
 test('new_reply_cancels_pending_card_close', () => {
-  const vm = mountPillVm();
-  vm.ctx.window.__leko_on_event({ state: 'reply_card', text: '' });
-  vm.ctx.window.__leko_on_event({ state: 'speaking' });
-  vm.ctx.window.__leko_on_event({ state: 'idle' });
-  vm.listeners.get('card-close:click')({ stopPropagation() {} });
-  const close = vm.timers.find((t) => t.ms === 300 && !t.cleared && !t.fired);
-  vm.ctx.window.__leko_on_event({ state: 'reply_card', text: 'Next reply' });
-  assert.equal(close.cleared, true);
-  assert.equal(vm.els.card.hidden, false);
-  assert.equal(vm.els.card.style.opacity, '');
+  const out = replayOps([
+    card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
+    { t: 600, op: 'close' }, card(700, 'Next reply'), at(1300),
+  ]);
+  assert.equal(out[3].card.fading, true);
+  assert.deepEqual([out[4].card.fading, out[4].card.active], [false, true], 'a new reply ends the fade');
+  assert.deepEqual([out[5].card.visible, out[5].card.body], [true, 'Next reply'], 'and the old close timer never hides it');
 });

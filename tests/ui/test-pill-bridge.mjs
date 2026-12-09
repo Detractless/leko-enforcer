@@ -7,8 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PILL = resolve(ROOT, 'target/release/leko-pill');
-const LEKO = resolve(ROOT, 'target/release/leko');
+const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+const LEKO = process.env.LEKO_BIN || resolve(ROOT, 'target/release/leko');
 
 test('placement_anchor_persists_in_user_config', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pill-config-'));
@@ -37,8 +37,9 @@ test('swift_pill_builds_without_new_rust_dependencies', () => {
   const workspace = readFileSync(resolve(ROOT, 'Cargo.toml'), 'utf8');
   assert.match(workspace, /"ui"/);
   assert.equal(existsSync(resolve(ROOT, 'ui/pill')), false);
-  const sources = ['src/main.rs', 'src/state.rs', 'src/timer_poll.rs', 'src/web/pill.html',
-                   'src/web/pill.css', 'src/web/pill.js', 'src/web/tokens.css'];
+  const sources = ['src/lib.rs', 'src/main.rs', 'src/state.rs', 'src/timer_poll.rs', 'src/card.rs',
+                   'src/native/app.rs', 'src/native/panel.rs', 'src/native/controller.rs', 'src/native/palette.rs'];
+  assert.equal(existsSync(resolve(ROOT, 'ui/src/web')), false, 'the WebView pill is gone');
   for (const source of sources) {
     const path = resolve(ROOT, 'ui', source);
     assert.ok(existsSync(path), source);

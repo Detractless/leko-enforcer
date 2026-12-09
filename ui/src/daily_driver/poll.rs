@@ -2,7 +2,6 @@ use std::fs;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
 
 pub use crate::daily_driver::settings_refresh::SettingsUpdate;
 use crate::daily_driver::settings_refresh::{detect_changes, valid_anchor};
@@ -17,8 +16,6 @@ pub enum PollSignal {
     TimerStop,
     Settings(SettingsUpdate),
 }
-
-const POLL_INTERVAL_MS: u64 = 250;
 
 pub fn keep_last_good(previous: &PillSettings, current: &PillSettings) -> PillSettings {
     let mut next = current.clone();
@@ -43,6 +40,50 @@ pub fn apply_change(
     update
 }
 
+/// Files whose changes wake the watcher. Writes that replace a file by rename show up
+/// as a change to the folder, in-place writes as a change to the file itself.
+const WATCHED: [&str; 3] = ["pill-config.json", "pill-events.json", "rules.pass-state.json"];
+
+/// Blocks until something in `dir` changes or `timeout` passes. kqueue sleeps in the
+/// kernel, so a resting pill wakes for file changes only and never polls.
+#[cfg(target_os = "macos")]
+fn wait_for_change(dir: &Path, armed: &mut dyn FnMut() -> Option<std::time::Duration>) {
+    use std::os::unix::ffi::OsStrExt;
+    let open = |p: &Path| {
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+        let fd = unsafe { libc::open(c.as_ptr(), libc::O_EVTONLY) };
+        (fd >= 0).then_some(fd)
+    };
+    let fds: Vec<i32> = std::iter::once(dir.to_path_buf()).chain(WATCHED.iter().map(|f| dir.join(f))).filter_map(|p| open(&p)).collect();
+    let kq = unsafe { libc::kqueue() };
+    if kq < 0 {
+        let timeout = armed();
+        thread::sleep(timeout.unwrap_or(std::time::Duration::from_secs(1)));
+    } else {
+        let notes = libc::NOTE_WRITE | libc::NOTE_EXTEND | libc::NOTE_ATTRIB | libc::NOTE_RENAME | libc::NOTE_DELETE;
+        let changes: Vec<libc::kevent> = fds.iter().map(|&fd| libc::kevent {
+            ident: fd as usize, filter: libc::EVFILT_VNODE, flags: libc::EV_ADD | libc::EV_CLEAR,
+            fflags: notes, data: 0, udata: std::ptr::null_mut(),
+        }).collect();
+        unsafe { libc::kevent(kq, changes.as_ptr(), changes.len() as i32, std::ptr::null_mut(), 0, std::ptr::null()) };
+        let timeout = armed();
+        let ts = timeout.map(|t| libc::timespec { tv_sec: t.as_secs() as libc::time_t, tv_nsec: t.subsec_nanos() as libc::c_long });
+        let ts_ptr = ts.as_ref().map_or(std::ptr::null(), |t| t as *const libc::timespec);
+        let mut out: [libc::kevent; 8] = unsafe { std::mem::zeroed() };
+        unsafe { libc::kevent(kq, std::ptr::null(), 0, out.as_mut_ptr(), out.len() as i32, ts_ptr) };
+        unsafe { libc::close(kq) };
+    }
+    for fd in fds { unsafe { libc::close(fd) }; }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait_for_change(_dir: &Path, armed: &mut dyn FnMut() -> Option<std::time::Duration>) {
+    let timeout = armed();
+    thread::sleep(timeout.unwrap_or(std::time::Duration::from_secs(1)));
+}
+
+/// Watches the support folder and sends blocked events, settings changes and the quiet
+/// timer. The quiet timer is the only periodic wake: once a second while it counts down.
 pub fn spawn_poll_thread<F>(dir: PathBuf, send: F)
 where
     F: Fn(PollSignal) + Send + 'static,
@@ -51,36 +92,36 @@ where
         let mut timer_active = false;
         let mut settings = try_read_config(&dir).unwrap_or_default();
         let position_path = dir.join("pill-position.json");
+        let events_path = dir.join("pill-events.json");
+        let mut last_events = fs::read_to_string(&events_path).unwrap_or_default();
         loop {
-            if let Ok(text) = fs::read_to_string(dir.join("pill-events.json")) {
-                let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-                if value.get("event").and_then(|v| v.as_str()) == Some("blocked") {
-                    send(PollSignal::Event("{\"state\":\"blocked\"}".to_string()));
+            let mut check = || {
+                let events = fs::read_to_string(&events_path).unwrap_or_default();
+                if events != last_events {
+                    let value: serde_json::Value = serde_json::from_str(&events).unwrap_or_default();
+                    if value.get("event").and_then(|v| v.as_str()) == Some("blocked") {
+                        send(PollSignal::Event("{\"state\":\"blocked\"}".to_string()));
+                    }
+                    last_events = events;
                 }
-            }
-            if let Some(next) = try_read_config(&dir) {
-                let next = keep_last_good(&settings, &next);
-                let update = apply_change(&settings, &next, &position_path);
-                settings = next;
-                if update != SettingsUpdate::default() {
-                    send(PollSignal::Settings(update));
+                if let Some(next) = try_read_config(&dir) {
+                    let next = keep_last_good(&settings, &next);
+                    let update = apply_change(&settings, &next, &position_path);
+                    settings = next;
+                    if update != SettingsUpdate::default() { send(PollSignal::Settings(update)); }
                 }
-                match poll_step_with_threshold(
-                    settings.quiet,
-                    settings.threshold_minutes,
-                    &mut timer_active,
-                    &dir,
-                    now_epoch_seconds(),
-                ) {
+                match poll_step_with_threshold(settings.quiet, settings.threshold_minutes, &mut timer_active, &dir, now_epoch_seconds()) {
                     Some(TimerUpdate::Start(text)) => send(PollSignal::Timer(text)),
                     Some(TimerUpdate::Stop) => send(PollSignal::TimerStop),
                     None => {}
                 }
-            }
-            thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                timer_active.then(|| std::time::Duration::from_secs(1))
+            };
+            wait_for_change(&dir, &mut check);
         }
     });
 }
+
 
 pub fn maybe_probe() -> bool {
     if !std::env::args().any(|arg| arg == "--settings-probe") {

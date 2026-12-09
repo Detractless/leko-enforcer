@@ -1,0 +1,161 @@
+//! AppKit glue for the pill window: the non-activating panel, screens, mouse,
+//! focus and event monitors. Every function here runs on the main thread.
+//! Rects use global top-left coordinates (y grows down from the primary screen top).
+
+use super::Rect;
+use block2::RcBlock;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+use objc2::{msg_send, sel, ClassType, MainThreadMarker};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationOptions, NSBackingStoreType, NSColor, NSEvent,
+    NSEventMask, NSPanel, NSRunningApplication, NSScreen, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_quartz_core::CALayer;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+static KEY_FOCUS: AtomicBool = AtomicBool::new(false);
+
+/// The panel may take key focus only during keyboard move or while a card is open.
+pub fn allow_key_focus(on: bool) { KEY_FOCUS.store(on, Ordering::SeqCst); }
+
+fn panel_class() -> &'static AnyClass {
+    static CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+    CLASS.get_or_init(|| {
+        extern "C-unwind" fn can_key(_: &AnyObject, _: Sel) -> Bool { Bool::new(KEY_FOCUS.load(Ordering::SeqCst)) }
+        extern "C-unwind" fn never(_: &AnyObject, _: Sel) -> Bool { Bool::NO }
+        let mut builder = ClassBuilder::new(c"LekoNativePillPanel", NSPanel::class()).expect("register pill panel");
+        unsafe {
+            builder.add_method(sel!(canBecomeKeyWindow), can_key as extern "C-unwind" fn(_, _) -> _);
+            builder.add_method(sel!(canBecomeMainWindow), never as extern "C-unwind" fn(_, _) -> _);
+        }
+        builder.register()
+    })
+}
+
+pub struct Panel {
+    pub window: Retained<NSPanel>,
+    pub root: Retained<CALayer>,
+}
+
+fn cocoa_rect(rect: Rect, primary_h: f64) -> NSRect {
+    NSRect::new(NSPoint::new(rect.0, primary_h - (rect.1 + rect.3)), NSSize::new(rect.2, rect.3))
+}
+
+impl Panel {
+    /// A borderless, clear, click-through panel that floats over full screen apps.
+    pub fn new(_mtm: MainThreadMarker, rect: Rect, primary_h: f64) -> Panel {
+        let frame = cocoa_rect(rect, primary_h);
+        let window: Retained<NSPanel> = unsafe {
+            let alloc: Allocated<NSPanel> = msg_send![panel_class(), alloc];
+            msg_send![alloc, initWithContentRect: frame, styleMask: NSWindowStyleMask::NonactivatingPanel,
+                backing: NSBackingStoreType::Buffered, defer: false]
+        };
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setLevel(25);
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(false);
+        window.setHidesOnDeactivate(false);
+        window.setAcceptsMouseMovedEvents(true);
+        window.setIgnoresMouseEvents(true);
+        // CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary
+        window.setCollectionBehavior(NSWindowCollectionBehavior(337));
+        let root = CALayer::new();
+        root.setGeometryFlipped(true);
+        root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into());
+        if let Some(view) = window.contentView() {
+            view.setLayer(Some(&root));
+            view.setWantsLayer(true);
+        }
+        Panel { window, root }
+    }
+
+    pub fn set_frame(&self, rect: Rect, primary_h: f64) {
+        self.window.setFrame_display(cocoa_rect(rect, primary_h), true);
+        self.root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into());
+    }
+
+    pub fn set_ignores_mouse(&self, ignore: bool) { self.window.setIgnoresMouseEvents(ignore); }
+
+    pub fn scale(&self) -> f64 { self.window.backingScaleFactor() }
+
+    pub fn show(&self) { self.window.orderFrontRegardless(); }
+
+    /// Brings the panel forward with key focus, for keyboard move.
+    pub fn focus(&self, mtm: MainThreadMarker) {
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        self.window.makeKeyAndOrderFront(None);
+    }
+
+    pub fn resign(&self) { if self.window.isKeyWindow() { self.window.resignKeyWindow(); } }
+}
+
+/// Every screen in global top-left coordinates, primary first, plus the primary height.
+pub fn screens(mtm: MainThreadMarker) -> (Vec<Rect>, f64) {
+    let all = NSScreen::screens(mtm);
+    let frames: Vec<NSRect> = all.iter().map(|s| s.frame()).collect();
+    let primary_h = frames.first().map_or(900.0, |f| f.size.height);
+    let rects = frames.iter()
+        .map(|f| (f.origin.x, primary_h - (f.origin.y + f.size.height), f.size.width, f.size.height))
+        .collect();
+    (rects, primary_h)
+}
+
+pub fn mouse_location(primary_h: f64) -> (f64, f64) {
+    let p = NSEvent::mouseLocation();
+    (p.x, primary_h - p.y)
+}
+
+pub fn left_button_down() -> bool { NSEvent::pressedMouseButtons() & 1 != 0 }
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+}
+
+/// Real state of a key from the HID system, used by the hold watchdog.
+pub fn key_down(code: u16) -> bool { unsafe { CGEventSourceKeyState(1, code) } }
+
+pub fn frontmost_pid() -> i32 {
+    NSWorkspace::sharedWorkspace().frontmostApplication().map_or(0, |a| a.processIdentifier())
+}
+
+pub fn restore_previous_app(pid: i32) {
+    if pid <= 0 || pid == std::process::id() as i32 { return; }
+    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+        #[allow(deprecated)]
+        app.activateWithOptions(NSApplicationActivationOptions(1));
+    }
+}
+
+/// Mouse events the pill listens to while it is not under the cursor.
+pub const GLOBAL_EVENTS: NSEventMask = NSEventMask(
+    NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseDown.0 | NSEventMask::LeftMouseUp.0
+        | NSEventMask::LeftMouseDragged.0 | NSEventMask::RightMouseDown.0,
+);
+
+/// Events delivered to the pill's own window.
+pub const LOCAL_EVENTS: NSEventMask = NSEventMask(
+    GLOBAL_EVENTS.0 | NSEventMask::ScrollWheel.0 | NSEventMask::KeyDown.0,
+);
+
+/// Installs both monitors. `local` returns true to swallow the event.
+pub fn install_monitors(
+    global: impl Fn(&NSEvent) + 'static,
+    local: impl Fn(&NSEvent) -> bool + 'static,
+) -> Vec<Retained<AnyObject>> {
+    let global_block = RcBlock::new(move |event: NonNull<NSEvent>| global(unsafe { event.as_ref() }));
+    let local_block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        if local(unsafe { event.as_ref() }) { std::ptr::null_mut() } else { event.as_ptr() }
+    });
+    let mut monitors = Vec::new();
+    monitors.extend(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(GLOBAL_EVENTS, &global_block));
+    monitors.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(LOCAL_EVENTS, &local_block) });
+    monitors
+}

@@ -156,71 +156,45 @@ pub fn parse_card_payload(value: &serde_json::Value) -> (String, Vec<String>, Ve
     (text, columns, rows)
 }
 
-pub fn merge_html(html: &str, tokens: &str, css: &str, card_css: &str, query_js: &str, js: &str) -> String {
-    html.replace(
-        "<title>Leko Pill</title>",
-        &format!("<title>Leko Pill</title><style>{}</style><style>{}</style><style>{}</style>", tokens, css, card_css),
-    )
-    .replace("</body>", &format!("<script>{}</script><script>{}</script></body>", query_js, js))
+fn table_cells(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(|c| c.trim().trim_matches('*').trim().to_string()).collect()
 }
 
-#[cfg(target_os = "macos")]
-pub unsafe fn resize_panel(
-    window: *mut std::ffi::c_void,
-    target_rect: (f64, f64, f64, f64),
-    screen_height: f64,
-) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
+fn is_separator(line: &str) -> bool {
+    let cells = table_cells(line);
+    !cells.is_empty() && cells.iter().all(|c| !c.is_empty() && c.contains('-') && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+}
 
-    #[repr(C)]
-    struct Point {
-        x: f64,
-        y: f64,
-    }
-    #[repr(C)]
-    struct Size {
-        width: f64,
-        height: f64,
-    }
-    #[repr(C)]
-    struct Rect {
-        origin: Point,
-        size: Size,
-    }
-    unsafe impl objc2::Encode for Point {
-        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
-    }
-    unsafe impl objc2::Encode for Size {
-        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
-    }
-    unsafe impl objc2::Encode for Rect {
-        const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
-    }
-
-    if window.is_null() {
-        return;
-    }
-    let (left, top, width, height) = target_rect;
-    let frame = Rect {
-        origin: Point { x: left, y: screen_height - top - height },
-        size: Size { width, height },
+/// Pulls the first Markdown table out of a reply: (body without the table, columns, rows).
+pub fn split_markdown_table(text: &str) -> (String, Vec<String>, Vec<Vec<String>>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let piped = |i: usize| lines.get(i).is_some_and(|l| l.trim_start().starts_with('|'));
+    let Some(head) = (0..lines.len()).find(|&i| piped(i) && piped(i + 1) && is_separator(lines[i + 1])) else {
+        return (text.to_string(), Vec::new(), Vec::new());
     };
-    let object = window as *mut AnyObject;
-    let _: () = msg_send![object, setFrame: frame display: false animate: false];
-}
-
-#[cfg(not(target_os = "macos"))]
-pub unsafe fn resize_panel(
-    _window: *mut std::ffi::c_void,
-    _target_rect: (f64, f64, f64, f64),
-    _screen_height: f64,
-) {
+    let mut end = head + 2;
+    while piped(end) { end += 1; }
+    let columns = table_cells(lines[head]);
+    let rows = lines[head + 2..end].iter().map(|l| table_cells(l)).collect();
+    let body: Vec<&str> = lines[..head].iter().chain(lines[end..].iter()).copied().collect();
+    (body.join("\n").trim().to_string(), columns, rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_table_becomes_columns_and_leaves_the_body() {
+        let (body, cols, rows) = split_markdown_table("Top sites:\n| Site | Time |\n|---|---:|\n| **x.com** | 12m |\n| news | 3m |\nDone.");
+        assert_eq!(body, "Top sites:\nDone.");
+        assert_eq!(cols, vec!["Site", "Time"]);
+        assert_eq!(rows, vec![vec!["x.com", "12m"], vec!["news", "3m"]]);
+        assert_eq!(split_markdown_table("a | b").1.len(), 0);
+    }
 
     #[test]
     fn compact_panel_has_room_for_move_glow() {

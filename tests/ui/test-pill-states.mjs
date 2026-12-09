@@ -5,9 +5,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
+import { msg, replay, state as st } from './native/pill-probe.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PILL = resolve(ROOT, 'target/release/leko-pill');
+const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
+const gray = (name, rest) => new RegExp(`${name}: ${rest},`);
 
 function headless(events, extraArgs = []) {
   const input = events.map((event) => JSON.stringify(event)).join('\n') + '\n';
@@ -27,7 +29,8 @@ test('one_unified_pill_replaces_the_circle_ui', () => {
   assert.equal(existsSync(resolve(ROOT, 'ui/web')), false);
   assert.equal(existsSync(resolve(ROOT, 'ui/src')), true);
   assert.equal(existsSync(resolve(ROOT, 'ui/pill')), false);
-  assert.ok(existsSync(resolve(ROOT, 'ui/src/web/pill.html')));
+  assert.equal(existsSync(resolve(ROOT, 'ui/src/web')), false, 'the WebView pill is gone');
+  assert.ok(existsSync(resolve(ROOT, 'ui/src/native/app.rs')), 'the native AppKit pill is the one pill');
 });
 test('idle_pill_is_a_tiny_textless_capsule', () => {
   const [idle] = headless([{ event: 'idle', now_ms: 0, duration_ms: 0 }]);
@@ -78,71 +81,90 @@ test('quiet_timer_only_appears_for_an_active_timed_pass', () => {
   assert.equal(cleared.timer, '');
 });
 test('panel_configuration_is_non_activating_and_always_on_top', () => {
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  for (const flag of ['with_transparent(true)', 'with_always_on_top(true)',
-                      'with_decorations(false)', 'with_focused(false)',
-                      '.with_html(&html)']) {
-    assert.ok(main.includes(flag), flag);
+  const panel = src('native/panel.rs');
+  for (const flag of ['NSWindowStyleMask::NonactivatingPanel', 'setOpaque(false)', 'NSColor::clearColor()',
+                      'setHasShadow(false)', 'setLevel(25)', 'setHidesOnDeactivate(false)',
+                      'NSWindowCollectionBehavior(337)', 'canBecomeMainWindow']) {
+    assert.ok(panel.includes(flag), flag);
   }
-  assert.equal((main.match(/with_transparent\(true\)/g) || []).length, 2);
-  assert.ok(existsSync(resolve(ROOT, 'ui/src/web/pill.css')));
+  assert.doesNotMatch(readFileSync(resolve(ROOT, 'ui/Cargo.toml'), 'utf8'), /wry|tao/, 'no WebView crates');
+  assert.match(src('native/app.rs'), /Panel::new\(mtm, win, primary_h\)/);
 });
 
 test('semantic_state_colors_and_thinking_dots_are_configured', () => {
-  const tokens = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  const mono = { 'dark-fill': '#111111', 'dark-hover': '#1C1C1C', 'dark-border': '#444444', 'dark-ink': '#F2F2F2',
-    'dark-muted': '#8E8E8E', 'dark-listen': '#FFFFFF', 'dark-think': '#D6D6D6', 'dark-speak': '#B4B4B4',
-    'light-fill': '#F0F0F0', 'light-hover': '#FFFFFF', 'light-border': '#B0B0B0', 'light-ink': '#141414',
-    'light-muted': '#6E6E6E', 'light-listen': '#111111', 'light-think': '#3D3D3D', 'light-speak': '#555555' };
-  for (const [name, color] of Object.entries(mono)) {
-    assert.ok(tokens.includes(`--color-${name}: ${color};`), `${name} ${color}`);
+  const palette = src('native/palette.rs');
+  const dark = palette.slice(palette.indexOf('pub const DARK'), palette.indexOf('pub const LIGHT'));
+  const light = palette.slice(palette.indexOf('pub const LIGHT'), palette.indexOf('pub fn palette'));
+  const mono = { fill: ['0x11', '0xF0'], hover: ['0x1C', '0xFF'], border: ['0x44', '0xB0'], ink: ['0xF2', '0x14'],
+    muted: ['0x8E', '0x6E'], listen: ['0xFF', '0x11'], think: ['0xD6', '0x3D'], speak: ['0xB4', '0x55'] };
+  for (const [name, [d, l]] of Object.entries(mono)) {
+    assert.match(dark, gray(name, `hex\\(${d}\\)`), `dark ${name} ${d}`);
+    assert.match(light, gray(name, `hex\\(${l}\\)`), `light ${name} ${l}`);
   }
-  const css = readFileSync(resolve(ROOT, 'ui/src/web/pill.css'), 'utf8');
-  assert.doesNotMatch(css, /chevron|NSMenu/);
-  assert.match(css, /\.dots/);
-  assert.match(css, /cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
+  assert.doesNotMatch(palette, /chevron|NSMenu/);
+  assert.match(palette, /pub fn dot_pulse/);
+  assert.match(palette, /index as f64 \* 180\.0/);
+  assert.match(palette, /cycle = 1200\.0/);
+  assert.match(src('native/pill_layers.rs'), /make\(3, DOT \/ 2\.0\)/);
+  const out = replay([msg(0, st('thinking')), { t: 1000, op: 'query' }]);
+  assert.deepEqual([out[1].state, out[1].bars, out[1].label], ['thinking', 0, ''], 'thinking draws dots, not bars');
 });
 
 test('headless_tests_never_grab_the_microphone_or_open_windows', () => {
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(main, /--headless/);
-  assert.match(main, /event_loop\.run/);
-  assert.doesNotMatch(main, /AVAudio|microphone/);
+  const mod = src('pill_probes/mod.rs');
+  assert.match(mod, /--headless/);
+  assert.match(mod, /--controller-probe/);
+  assert.doesNotMatch(mod + src('state.rs') + src('native/controller.rs'), /AVAudio|microphone|NSWindow|NSPanel/);
+  const [idle] = headless([{ event: 'idle', now_ms: 0, duration_ms: 0 }]);
+  assert.equal(idle.state, 'idle');
 });
 
 test('hover_events_and_audio_levels_drive_pill_visuals', () => {
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /next === 'hover_on'/);
-  assert.match(js, /next === 'hover_off'/);
-  assert.match(js, /is-hovered/);
-  assert.match(js, /event\.type === 'audio_level'/);
-  assert.match(js, /WEIGHTS_7/);
-  assert.doesNotMatch(js, /MAEVE/);
-  const css = readFileSync(resolve(ROOT, 'ui/src/web/pill.css'), 'utf8');
-  assert.match(css, /\.leko-pill\.is-hovered \{ background: var\(--pill-hover\); \}/);
-  assert.match(css, /\.state-idle\.is-hovered \{ width: 72px; height: 24px; \}/);
-  assert.doesNotMatch(css, /:hover/);
+  const out = replay([
+    { t: 0, op: 'msg', msg: st('idle') },
+    msg(10, { state: 'hover_on' }), msg(20, { state: 'hover_off' }),
+    { t: 30, op: 'hover', on: true }, { t: 40, op: 'hover', on: false },
+    msg(100, st('speaking')), msg(120, { type: 'audio_level', level: 1 }), msg(1000, st('speaking')),
+  ]);
+  assert.deepEqual(out[1].size, [72, 24], 'a hover_on event grows idle to 72x24');
+  assert.deepEqual(out[2].size, [54, 16], 'hover_off shrinks it back');
+  assert.deepEqual(out[3].size, [72, 24]);
+  assert.deepEqual(out[4].size, [54, 16]);
+  assert.deepEqual([out[3].posts, out[4].posts], [['hover_on'], ['hover_off']]);
+  assert.ok(Math.max(...out[6].bar_heights) > Math.max(...out[7].bar_heights) + 1, 'bars follow audio_level');
+  const palette = src('native/palette.rs');
+  assert.match(palette, /const WEIGHTS_7/);
+  assert.doesNotMatch(palette, /MAEVE/);
+  const layers = src('native/pill_layers.rs');
+  assert.match(layers, /pill_colors\(/);
+  assert.doesNotMatch(layers, /:hover/);
 });
 
 test('hold_and_click_actions_are_written_with_stdout_flush', () => {
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /pointerdown/);
-  assert.match(js, /pointerup/);
-  assert.match(js, /pointercancel/);
-  assert.match(js, /state !== 'held'/);
-  assert.match(js, /\(state === 'held' \|\| state === 'listening'\) && next === 'idle'/);
-  assert.match(js, /next === 'blocked' \|\| next === 'error'/);
-  assert.match(js, /heldFor <= 200/);
-  assert.match(js, /window\.ipc\.postMessage/);
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(main, /stdout\(\)\.flush/);
+  const out = replay([
+    { t: 0, op: 'down' }, { t: 150, op: 'up' }, { t: 1000, op: 'down' }, { t: 1500, op: 'up' },
+    msg(2000, st('thinking')), { t: 2100, op: 'down' },
+  ]);
+  const lost = replay([{ t: 0, op: 'down' }, { t: 1000, op: 'lost_up' }, { t: 1500, op: 'query' }]);
+  assert.deepEqual(out.slice(0, 6).map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], ['stop']]);
+  assert.deepEqual(lost[2].posts, ['ptt_end'], 'a lost mouse up ends the hold');
+  const native = src('native/mod.rs');
+  const emit = native.slice(native.indexOf('pub fn emit'), native.indexOf('pub fn write_action'));
+  assert.match(emit, /stdout\(\)\.lock\(\)/);
+  assert.match(emit, /out\.flush\(\)/);
+  assert.match(native, /pub fn write_action[\s\S]*emit\(action\)/, 'file actions also go to stdout');
+  const app = src('native/app.rs');
+  assert.match(app, /a => write_action\(a\)/);
+  assert.match(app, /LeftMouseDown/);
+  assert.match(app, /LeftMouseUp/);
+  assert.match(app, /pointer_down\(Source::Mouse/);
+  assert.match(src('native/controller.rs'), /held_for <= 200\.0/);
 });
 
 test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   const [offStart] = headless([{ event: 'timer_start', now_ms: 0, duration_ms: 185000 }]);
   assert.equal(offStart.state, 'idle');
   assert.equal(offStart.dash, true);
-
   const [onStart, onStop] = headless(
     [
       { event: 'timer_start', now_ms: 0, duration_ms: 185000 },
@@ -157,7 +179,6 @@ test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   assert.equal(onStop.state, 'idle');
   assert.equal(onStop.timer, '');
   assert.equal(onStop.dash, true);
-
   const dir = mkdtempSync(join(tmpdir(), 'leko-pill-timer-'));
   try {
     writeFileSync(join(dir, 'pill-events.json'), JSON.stringify({
@@ -166,7 +187,6 @@ test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
     const [defaultOff] = timerProbe([{ dir, now_epoch: 1767268802 }]);
     assert.equal(defaultOff.quiet, false);
     assert.equal(defaultOff.update, 'none');
-
     writeFileSync(join(dir, 'pill-config.json'), JSON.stringify({ quietTimer: true }));
     const [started, stopped] = timerProbe([
       {
@@ -188,9 +208,7 @@ test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /window\.__leko_config\.quietTimer/);
+  assert.match(src('native/app.rs'), /self\.ctrl\.quiet = config\.quiet/);
 });
 
 test('quiet_timer_respects_15_minute_threshold_and_returns_idle', () => {
@@ -250,49 +268,35 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
     { event: 'escape', now_ms: 5100 },
   ]).slice(2);
   assert.equal(settled.card_active, false);
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /streamText/);
-  assert.match(js, /tokenizeStream/);
-  assert.match(js, /tokenWeight/);
-  assert.match(js, /startTokenStream/);
-  assert.match(js, /event\.duration_ms/);
-  assert.match(js, /event\.word_timings_ms/);
-  assert.match(js, /if \(cardActive\) \{ dismissCard\(\); \}/);
-  assert.match(js, /renderTable/);
-  assert.match(js, /Escape/);
-  assert.match(js, /card_hover_on/);
-  assert.match(js, /force_release/);
-  assert.match(js, /next === 'held' && !localPressed/);
-  assert.match(js, /cardClose\.addEventListener\('click'/);
-  assert.match(js, /canDismissOutside\(\)/);
-  const html = readFileSync(resolve(ROOT, 'ui/src/web/pill.html'), 'utf8');
-  assert.match(html, /id="card-close"/);
-  assert.match(html, /id="card-user"/);
-  assert.match(html, /id="card-query"/);
-  const cardCss = readFileSync(resolve(ROOT, 'ui/src/web/card.css'), 'utf8');
-  assert.match(cardCss, /width: min\(348px, calc\(100vw - 24px\)\)/);
-  assert.match(cardCss, /max-height: calc\(100vh - 104px\)/);
-  assert.match(cardCss, /word-wrap: break-word/);
-  assert.match(cardCss, /border: 1px solid var\(--pill-speak-border\)/);
-  assert.match(cardCss, /\.reply-card\.is-thinking[\s\S]*--pill-think-border/);
-  assert.match(cardCss, /\.reply-card\.has-query \.card-body/);
-  assert.match(cardCss, /padding: 28px 38px 25px 16px/);
-  assert.match(cardCss, /\.card-close[\s\S]*top: 6px;[\s\S]*right: 6px;/);
-  assert.match(cardCss, /\.card-close/);
-  assert.match(cardCss, /\.card-close:hover/);
-  assert.match(cardCss, /\.card-close\.is-hovered/);
-  assert.match(cardCss, /--pill-close-border/);
-  assert.match(cardCss, /--pill-close-hover-bg/);
-  assert.match(cardCss, /--pill-close-hover-ink/);
-  assert.doesNotMatch(cardCss, /scale\(1\.06\)/);
-  const tokensCss = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(255, 255, 255, 0\.14\)/);
-  assert.match(tokensCss, /--pill-close-hover-ink: #FFFFFF/);
-  assert.match(tokensCss, /--pill-close-hover-bg: rgba\(0, 0, 0, 0\.10\)/);
-  assert.match(tokensCss, /--pill-close-hover-ink: #0A0A0A/);
-  const mainRs = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(mainRs, /webview\.set_bounds/);
-  assert.match(mainRs, /poll_outside_click/);
+  // The reveal, table, close X and sizes of the native card.
+  const flow = src('native/card_flow.rs');
+  assert.match(flow, /fn stream_text/);
+  assert.match(flow, /pub fn tokenize/);
+  assert.match(flow, /pub fn token_weight/);
+  assert.match(flow, /fn start_token_stream/);
+  assert.match(flow, /"duration_ms"/);
+  assert.match(flow, /"word_timings_ms"/);
+  assert.match(src('native/controller.rs'), /"force_release" => self\.release_hold\(true, now\)/);
+  assert.match(src('native/controller.rs'), /"cancel" && self\.card\.active/);
+  assert.match(src('native/app.rs'), /CardHit::Close => self\.ctrl\.close_click/);
+  assert.match(flow, /pub fn can_dismiss_outside/);
+  const cardRs = src('native/card_layers.rs');
+  assert.match(cardRs, /CARD_W: f64 = 348\.0/);
+  assert.match(cardRs, /close\.setFrame\(rect\(CARD_W - 28\.0, 6\.0, 22\.0, 22\.0\)\)/);
+  assert.match(src('native/app.rs'), /screen\.3 - 104\.0/, 'the card fits the screen height minus 104');
+  assert.match(cardRs, /query_bg/);
+  assert.match(cardRs, /close_hover_bg/);
+  const palette = src('native/palette.rs');
+  assert.match(palette, /close_hover_bg: tint\(1\.0, 0\.14\)/);
+  assert.match(palette, /close_hover_ink: hex\(0xFF\)/);
+  assert.match(palette, /close_hover_bg: tint\(0\.0, 0\.10\)/);
+  assert.match(palette, /close_hover_ink: hex\(0x0A\)/);
+  assert.match(src('native_input.rs'), /fn poll_outside_click/);
+  const [thinking] = replay([msg(0, st('thinking', { query: 'What is on today?' }))]).slice(-1);
+  assert.equal(thinking.card.active, true);
+  assert.equal(thinking.card.query, 'What is on today?');
+  assert.match(thinking.card.body, /Thinking/);
+  assert.match(palette, /pub fn think_pulse/);
 });
 
 test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
@@ -301,32 +305,31 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   assert.equal(fromThinking[3].text, '');
   assert.equal(fromThinking[3].width, 112);
   assert.equal(fromThinking[3].bars, 7);
-
   const fromSpeaking = headless([{ event: 'speaking', now_ms: 0 }, { event: 'stop', now_ms: 200 }, { event: 'check', now_ms: 1600 }]);
   assert.deepEqual(fromSpeaking.map((s) => s.state), ['speaking', 'stopped', 'idle']);
-
-  const tokens = readFileSync(resolve(ROOT, 'ui/src/web/tokens.css'), 'utf8');
-  for (const line of ['--color-dark-stop: #747474;', '--color-dark-stop-border: rgba(255, 255, 255, 0.13);',
-                      '--color-light-stop: #707070;', '--color-light-stop-border: rgba(0, 0, 0, 0.16);']) {
-    assert.ok(tokens.includes(line), line);
+  const palette = src('native/palette.rs');
+  for (const line of ['stop: hex(0x74),', 'stop_border: tint(1.0, 0.13),', 'stop: hex(0x70),', 'stop_border: tint(0.0, 0.16),']) {
+    assert.ok(palette.includes(line), line);
   }
-  const css = readFileSync(resolve(ROOT, 'ui/src/web/pill.css'), 'utf8');
-  assert.match(css, /\.state-stopped[\s\S]*--pill-stop-border/);
-  assert.match(css, /\.state-stopped \.bar[\s\S]*--pill-stop/);
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /state === 'thinking' \|\| state === 'speaking'/);
-  assert.match(js, /post\('stop'\)/);
-  assert.match(js, /stopPress/);
+  assert.match(palette, /"stopped" => \(fill, p\.stop_border, p\.stop\)/, 'stopped uses the stop border and bars');
+  const ctrl = src('native/controller.rs');
+  assert.match(ctrl, /self\.state == "thinking" \|\| self\.state == "speaking"/);
+  assert.match(ctrl, /self\.post\("stop"\)/);
+  assert.match(ctrl, /stop_press/);
+  const press = replay([msg(0, st('speaking')), { t: 100, op: 'down' }, { t: 200, op: 'up' }]);
+  assert.deepEqual([press[1].state, press[1].posts], ['stopped', ['stop']], 'a press during speech stops it');
 });
 
 test('late_thinking_after_stop_does_not_revive_thinking_state', () => {
   const states = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'thinking', now_ms: 300 }, { event: 'stop', now_ms: 400 }, { event: 'thinking', now_ms: 500, query: 'late query' }, { event: 'check', now_ms: 1800 }]);
   assert.deepEqual(states.map((s) => s.state), ['held', 'thinking', 'stopped', 'stopped', 'idle']);
   assert.equal(states[3].card_active, false);
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /state === 'stopped' && \(stopPress \|\| localTimer\)/);
+  const late = replay([{ t: 0, op: 'down' }, msg(300, st('thinking')), { t: 400, op: 'down' }, msg(500, st('thinking', { query: 'late query' }))]);
+  assert.equal(late[2].state, 'stopped');
+  assert.equal(late[3].state, 'stopped', 'a late thinking does not revive the stopped pill');
+  assert.equal(late[3].card.active, false);
+  assert.match(src('native/controller.rs'), /fn stopped_guard\(&self\) -> bool \{ self\.state == "stopped" && \(self\.stop_press/);
 });
-
 test('pill config hot reload preserves custom position', () => {
   const dir = mkdtempSync(join(tmpdir(), 'leko-pill-reload-'));
   try {
@@ -340,8 +343,8 @@ test('pill config hot reload preserves custom position', () => {
     assert.equal(quiet.quiet_script, 'window.__leko_config.quietTimer=true;'); assert.equal(quiet.anchor, null);
     assert.equal(threshold.theme_script, null); assert.equal(threshold.anchor, null);
     assert.equal(readFileSync(position, 'utf8'), custom);
-    const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-    assert.match(main, /Message::Settings\(update\)/); assert.match(main, /webview\.evaluate_script\(script\)/);
+    const app = src('native/app.rs');
+    assert.match(app, /PollSignal::Settings\(update\)/); assert.match(app, /self\.palette = palette\(&config\.theme\)/);
+    assert.doesNotMatch(app, /evaluate_script|webview/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-

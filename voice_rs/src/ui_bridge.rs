@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 use serde_json::{json, Value};
 
 use crate::isolation::stream_feed::HoldFeed;
-use crate::replies::{run_turn, TurnSignal};
+use crate::replies::{run_turn, TurnResult, TurnSignal};
 use crate::turn_context::TurnContext;
 use crate::workers::{GlideWorker, SherpaOnnxSttWorker};
 
@@ -191,6 +191,19 @@ pub struct TurnRequest {
     pub isolation_feed: Mutex<Option<HoldFeed>>,
 }
 
+/// Runs one turn on its own thread. A panic inside the turn still sends `Done` with an
+/// error, so the pill never waits on a turn that died.
+pub fn spawn_guarded_turn<F>(tx: mpsc::Sender<TurnSignal>, turn_id: u64, turn: F) -> JoinHandle<()>
+where
+    F: FnOnce(&mpsc::Sender<TurnSignal>) -> TurnResult + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn(&tx)))
+            .unwrap_or_else(|_| TurnResult::Error("turn crashed".to_string()));
+        let _ = tx.send(TurnSignal::Done { turn_id, result });
+    })
+}
+
 pub struct TurnRunner {
     tx: mpsc::Sender<TurnSignal>,
     rx: mpsc::Receiver<TurnSignal>,
@@ -223,10 +236,7 @@ impl TurnRunner {
         self.active_id = turn_id;
         req.glide.set_turn_cancel(Some(Arc::clone(&token)));
         let tx = self.tx.clone();
-        self.handle = Some(std::thread::spawn(move || {
-            let result = run_turn(&req, &token, &tx, turn_id);
-            let _ = tx.send(TurnSignal::Done { turn_id, result });
-        }));
+        self.handle = Some(spawn_guarded_turn(tx, turn_id, move |tx| run_turn(&req, &token, tx, turn_id)));
     }
 
     pub fn poll(&mut self) -> Option<TurnSignal> {

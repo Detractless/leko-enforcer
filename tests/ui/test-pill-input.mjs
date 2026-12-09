@@ -6,7 +6,14 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PILL = resolve(ROOT, 'target/release/leko-pill');
+const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
+const replay = (ops) => {
+  const input = ops.map((op) => JSON.stringify(op)).join('\n') + '\n';
+  const result = spawnSync(PILL, ['--controller-probe'], { input, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+};
+const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
 
 function probe(points) {
   const input = points.map((point) => JSON.stringify(point)).join('\n') + '\n';
@@ -19,10 +26,10 @@ const inside = { x: 150, y: 120 };
 const outside = { x: 500, y: 500 };
 
 test('cursor_poll_uses_an_injectable_provider', () => {
-  const source = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
+  const source = src('native_input.rs');
   assert.match(source, /trait CursorProvider/);
   assert.match(source, /struct TestCursor/);
-  assert.match(source, /NSEvent::mouseLocation/);
+  assert.match(src('native/panel.rs'), /NSEvent::mouseLocation/);
   const [first] = probe([inside]);
   assert.equal(first.inside, true);
 });
@@ -36,73 +43,76 @@ test('poll_cadence_adapts_to_proximity', () => {
   const [near, far] = probe([inside, outside]);
   assert.equal(near.cadence_ms, 16);
   assert.equal(far.cadence_ms, 90);
-  const source = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
-  assert.match(source, /if near \{ 16 \} else \{ 90 \}/);
+  assert.match(src('native_input.rs'), /if near \{ 16 \} else \{ 90 \}/);
 });
 
 test('click_through_flips_only_while_inside', () => {
   const [near, far] = probe([inside, outside]);
   assert.equal(near.ignore_mouse, false);
   assert.equal(far.ignore_mouse, true);
-  const source = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
-  assert.match(source, /setIgnoresMouseEvents/);
+  assert.match(src('native/panel.rs'), /setIgnoresMouseEvents/);
+  const [clear] = replay([{ t: 0, op: 'mouse', x: 5, y: 5 }]);
+  assert.equal(clear.click_through, true);
 });
 
 test('window_calls_stay_on_main_thread', () => {
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  const loopAt = main.indexOf('event_loop.run(');
-  assert.ok(loopAt > 0);
-  assert.match(main.slice(loopAt), /set_ignores_mouse/, 'NSWindow mutation must happen inside the event loop');
-  assert.match(main, /Message::PollTick/);
-  assert.doesNotMatch(main, /thread::spawn\(move \|\| \{[\s\S]{0,400}set_ignores_mouse/);
+  const app = src('native/app.rs');
+  assert.match(app, /MainThreadMarker::new\(\)\.expect/);
+  assert.match(app, /self\.panel\.set_ignores_mouse\(/, 'NSWindow mutation happens in the app state');
+  // The stdin and poll threads only hand work to the main queue.
+  assert.match(app, /DispatchQueue::main\(\)\.exec_async\(move \|\| with_app\(\|app\| app\.on_message/);
+  assert.match(app, /DispatchQueue::main\(\)\.exec_async\(move \|\| with_app\(\|app\| app\.on_signal/);
+  assert.doesNotMatch(app, /thread::spawn\([^)]*\{[\s\S]{0,400}set_ignores_mouse/);
 });
 
 test('first_mouse_down_is_accepted_without_activation', () => {
-  const native = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
-  assert.match(native, /LekoNonActivatingPanel/);
-  assert.match(native, /canBecomeKeyWindow/);
-  assert.doesNotMatch(native, /NSWindow::class\(\)\.instance_method/);
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(main, /with_accept_first_mouse\(true\)/);
-  assert.match(main, /set_ignores_mouse/);
-  assert.doesNotMatch(main, /160\.0 \/ scale/);
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /pointerdown/);
+  const panel = src('native/panel.rs');
+  assert.match(panel, /LekoNativePillPanel/);
+  assert.match(panel, /NSWindowStyleMask::NonactivatingPanel/);
+  assert.match(panel, /setIgnoresMouseEvents/);
+  // A press on the capsule goes straight to the controller as a push to talk start.
+  assert.match(src('native/app.rs'), /LeftMouseDown && local[\s\S]{0,200}pointer_down\(Source::Mouse/);
+  const [down] = replay([{ t: 0, op: 'down' }]);
+  assert.deepEqual(down.posts, ['ptt_start'], 'the first press starts a hold, no extra click needed');
 });
 
 test('interaction_never_steals_keyboard_focus', () => {
-  const native = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
-  assert.match(native, /styleMask: 128usize/);
-  assert.match(native, /canBecomeMainWindow/);
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(main, /ActivationPolicy::Accessory/);
-  assert.match(main, /set_activate_ignoring_other_apps\(false\)/);
-  assert.match(main, /focused\(false\)/);
+  const panel = src('native/panel.rs');
+  assert.match(panel, /canBecomeMainWindow/);
+  assert.match(panel, /KEY_FOCUS: AtomicBool = AtomicBool::new\(false\)/, 'key focus is off by default');
+  assert.match(panel, /NonactivatingPanel/);
+  assert.match(src('native/app.rs'), /NSApplicationActivationPolicy::Accessory/);
+  // Pressing, holding and releasing never opens move mode or focus handling.
+  const out = replay([{ t: 0, op: 'down' }, { t: 500, op: 'up' }]);
+  assert.ok(out.every((r) => r.move_mode === false));
 });
 
 test('hold_and_click_still_emit_the_same_actions', () => {
-  const js = readFileSync(resolve(ROOT, 'ui/src/web/pill.js'), 'utf8');
-  assert.match(js, /pointerup/);
-  assert.match(js, /heldFor <= 200/);
-  assert.match(js, /post\('ptt_start'\)/);
+  const out = replay([
+    { t: 0, op: 'down' }, { t: 150, op: 'up' },
+    { t: 1000, op: 'down' }, { t: 1500, op: 'up' },
+  ]);
+  assert.deepEqual(out.map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end']]);
   // A hold of 200 ms or less is a click: it posts ptt_cancel; a longer hold posts ptt_end.
-  assert.match(js, /post\(heldFor <= 200 \? 'ptt_cancel' : 'ptt_end'\)/);
+  assert.match(src('native/controller.rs'), /held_for <= 200\.0 \{ "ptt_cancel" \} else \{ "ptt_end" \}/);
   const voice = readFileSync(resolve(ROOT, 'voice_rs/src/main.rs'), 'utf8');
   assert.match(voice, /"ptt_cancel"( \| "stop")? =>/);
   assert.match(voice, /"ptt_end" =>/);
 });
 
 test('platform_hooks_keep_non_macos_builds_safe', () => {
-  const source = readFileSync(resolve(ROOT, 'ui/src/native_input.rs'), 'utf8');
-  assert.match(source, /#\[cfg\(not\(target_os = "macos"\)\)\]/);
-  assert.match(source, /fn set_ignores_mouse/);
+  const lib = src('lib.rs');
+  assert.match(lib, /#\[cfg\(not\(target_os = "macos"\)\)\]/);
+  assert.match(lib, /probe flags still work/);
+  assert.match(src('pill_probes/mod.rs'), /#\[cfg\(target_os = "macos"\)\]\s*pub mod render_check/);
+  assert.match(src('native_input.rs'), /pub trait CursorProvider/, 'the input model has no AppKit types');
 });
 
 test('headless_input_tests_are_deterministic', () => {
-  const main = readFileSync(resolve(ROOT, 'ui/src/main.rs'), 'utf8');
-  assert.match(main, /--input-probe/);
-  assert.match(main, /--headless/);
-  assert.doesNotMatch(main, /AVAudio|microphone/);
+  const mod = src('pill_probes/mod.rs');
+  assert.match(mod, /--input-probe/);
+  assert.match(mod, /--headless/);
+  assert.doesNotMatch(mod + src('native_input.rs'), /AVAudio|microphone/);
   const a = probe([inside, outside]);
   const b = probe([inside, outside]);
   assert.deepEqual(a, b);

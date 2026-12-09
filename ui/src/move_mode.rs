@@ -41,6 +41,32 @@ pub fn clamp_pill_window(rect: Rect, anchor: &str, screens: &[Rect]) -> Rect {
     (rect.0 + bounded.0 - slot.0, rect.1 + bounded.1 - slot.1, rect.2, rect.3)
 }
 
+/// The pill slot after a restart: the saved spot pulled onto a visible screen, or the anchor spot.
+pub fn restore_slot(anchor: &str, path: &Path, screens: &[Rect]) -> Rect {
+    use crate::card::{window_frame, CAPSULE_INSET, COMPACT_H, COMPACT_W, SLOT_H};
+    let primary = screens.first().copied().unwrap_or((0.0, 0.0, 1440.0, 900.0));
+    let rect = restore_displays(path, window_frame(anchor, primary, COMPACT_W, COMPACT_H), screens);
+    (rect.0, rect.1 + CAPSULE_INSET, COMPACT_W, SLOT_H)
+}
+
+/// The compact window around a pill slot, which is what gets saved.
+pub fn slot_window(slot: Rect) -> Rect {
+    use crate::card::{CAPSULE_INSET, COMPACT_H, COMPACT_W};
+    (slot.0, slot.1 - CAPSULE_INSET, COMPACT_W, COMPACT_H)
+}
+
+/// One keyboard move step of 10 points, kept on screen. Cancel and interrupt go back to `start`.
+pub fn key_step(slot: Rect, start: Rect, key: &str, screens: &[Rect]) -> Rect {
+    if key == "cancel" || key == "interrupt" { return start; }
+    let (dx, dy) = match key { "left" => (-10.0, 0.0), "right" => (10.0, 0.0), "up" => (0.0, -10.0), "down" => (0.0, 10.0), _ => (0.0, 0.0) };
+    clamp_pill_slot((slot.0 + dx, slot.1 + dy, slot.2, slot.3), screens)
+}
+
+/// The slot while dragging: where it started plus how far the mouse moved, kept on screen.
+pub fn drag_slot(from: Rect, start: (f64, f64), mouse: (f64, f64), screens: &[Rect]) -> Rect {
+    clamp_pill_slot((from.0 + mouse.0 - start.0, from.1 + mouse.1 - start.1, from.2, from.3), screens)
+}
+
 pub fn restore_displays(path: &Path, fallback: Rect, screens: &[Rect]) -> Rect {
     let position = std::fs::read_to_string(path).ok()
         .and_then(|s| serde_json::from_str::<Vec<f64>>(&s).ok())
@@ -184,12 +210,19 @@ mod tests {
     }
 }
 
+/// Global hotkeys through Carbon: id 1 is the move shortcut (Command+Shift+Option+M, on
+/// release) and id 2 is push to talk (Control+Option+Space, press and release). Carbon
+/// calls the handler on the main thread from the app run loop, so nothing polls.
 #[cfg(target_os = "macos")]
 mod shortcut {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static PRESSED: AtomicBool = AtomicBool::new(false);
+    use std::sync::OnceLock;
+    pub const MOVE: u32 = 1;
+    pub const PUSH_TO_TALK: u32 = 2;
+    static CALLBACK: OnceLock<fn(u32, bool)> = OnceLock::new();
     const SIGNATURE: u32 = u32::from_be_bytes(*b"Leko");
+    const PRESSED: u32 = 5;
+    const RELEASED: u32 = 6;
     #[repr(C)]
     struct EventType { class: u32, kind: u32 }
     #[repr(C)]
@@ -202,56 +235,39 @@ mod shortcut {
         fn RegisterEventHotKey(code: u32, modifiers: u32, id: HotKeyId, target: *mut c_void, options: u32, out: *mut *mut c_void) -> i32;
         fn UnregisterEventHotKey(key: *mut c_void) -> i32;
         fn GetEventParameter(event: *mut c_void, name: u32, ty: u32, actual: *mut u32, size: u32, actual_size: *mut u32, data: *mut c_void) -> i32;
+        fn GetEventKind(event: *mut c_void) -> u32;
     }
     extern "C" fn handle(_: *mut c_void, event: *mut c_void, _: *mut c_void) -> i32 {
         let mut id = HotKeyId { signature: 0, id: 0 };
         let status = unsafe { GetEventParameter(event, u32::from_be_bytes(*b"----"), u32::from_be_bytes(*b"hkid"), std::ptr::null_mut(), std::mem::size_of::<HotKeyId>() as u32, std::ptr::null_mut(), &mut id as *mut _ as *mut c_void) };
-        if status == 0 && id.signature == SIGNATURE && id.id == 1 { PRESSED.store(true, Ordering::SeqCst); 0 } else { -9874 }
+        if status != 0 || id.signature != SIGNATURE { return -9874; }
+        let pressed = unsafe { GetEventKind(event) } == PRESSED;
+        if let Some(cb) = CALLBACK.get() { cb(id.id, pressed); }
+        0
     }
-    pub struct KeyboardShortcut { handler: *mut c_void, key: *mut c_void }
-    impl KeyboardShortcut {
-        pub fn register() -> Result<Self, String> {
-            let mut handler = std::ptr::null_mut(); let mut key = std::ptr::null_mut();
+    pub struct Hotkeys { handler: *mut c_void, keys: Vec<*mut c_void> }
+    impl Hotkeys {
+        /// Registers both hotkeys. `callback(id, pressed)` runs on the main thread.
+        pub fn register(callback: fn(u32, bool)) -> Result<Self, String> {
+            let _ = CALLBACK.set(callback);
+            let mut handler = std::ptr::null_mut();
             let target = unsafe { GetApplicationEventTarget() };
-            let event = EventType { class: u32::from_be_bytes(*b"keyb"), kind: 6 };
-            let status = unsafe { InstallEventHandler(target, handle, 1, &event, std::ptr::null_mut(), &mut handler) };
+            let class = u32::from_be_bytes(*b"keyb");
+            let events = [EventType { class, kind: PRESSED }, EventType { class, kind: RELEASED }];
+            let status = unsafe { InstallEventHandler(target, handle, 2, events.as_ptr(), std::ptr::null_mut(), &mut handler) };
             if status != 0 { return Err(format!("event handler error {status}")); }
-            let status = unsafe { RegisterEventHotKey(46, (1 << 8) | (1 << 9) | (1 << 11), HotKeyId { signature: SIGNATURE, id: 1 }, target, 0, &mut key) };
-            if status != 0 { unsafe { RemoveEventHandler(handler); } return Err(format!("shortcut registration error {status}")); }
-            Ok(Self { handler, key })
+            let mut keys = Vec::new();
+            for (code, mods, id) in [(46, (1 << 8) | (1 << 9) | (1 << 11), MOVE), (49, (1 << 12) | (1 << 11), PUSH_TO_TALK)] {
+                let mut key = std::ptr::null_mut();
+                let status = unsafe { RegisterEventHotKey(code, mods, HotKeyId { signature: SIGNATURE, id }, target, 0, &mut key) };
+                if status == 0 { keys.push(key); } else { eprintln!("[leko-pill] hotkey {id} unavailable: {status}"); }
+            }
+            Ok(Self { handler, keys })
         }
-        pub fn pressed(&self) -> bool { PRESSED.swap(false, Ordering::SeqCst) }
     }
-    impl Drop for KeyboardShortcut {
-        fn drop(&mut self) { unsafe { UnregisterEventHotKey(self.key); RemoveEventHandler(self.handler); } }
+    impl Drop for Hotkeys {
+        fn drop(&mut self) { unsafe { for k in &self.keys { UnregisterEventHotKey(*k); } RemoveEventHandler(self.handler); } }
     }
 }
 #[cfg(target_os = "macos")]
-pub use shortcut::KeyboardShortcut;
-#[cfg(target_os = "macos")]
-static KEY_FOCUS_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(target_os = "macos")]
-pub fn key_focus_allowed() -> bool { KEY_FOCUS_ALLOWED.load(std::sync::atomic::Ordering::SeqCst) }
-#[cfg(target_os = "macos")]
-pub fn allow_key_focus(allowed: bool) { KEY_FOCUS_ALLOWED.store(allowed, std::sync::atomic::Ordering::SeqCst); }
-#[cfg(target_os = "macos")]
-pub unsafe fn focus_panel(window: *mut std::ffi::c_void) {
-    use objc2::{msg_send, runtime::{AnyClass, AnyObject, Bool}};
-    let app: *mut AnyObject = msg_send![AnyClass::get("NSApplication").unwrap(), sharedApplication];
-    let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
-    let _: () = msg_send![window as *mut AnyObject, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
-}
-
-#[cfg(target_os = "macos")]
-pub fn display_bounds(id: u32) -> (f64, f64, f64, f64) {
-    #[repr(C)]
-    struct Point { x: f64, y: f64 }
-    #[repr(C)]
-    struct Size { width: f64, height: f64 }
-    #[repr(C)]
-    struct Rect { origin: Point, size: Size }
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" { fn CGDisplayBounds(display: u32) -> Rect; }
-    let rect = unsafe { CGDisplayBounds(id) };
-    (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
-}
+pub use shortcut::{Hotkeys, MOVE as HOTKEY_MOVE, PUSH_TO_TALK as HOTKEY_PTT};

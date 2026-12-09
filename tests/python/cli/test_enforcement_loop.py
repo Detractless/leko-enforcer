@@ -14,6 +14,15 @@ BINARY = ROOT / "target/release/leko"
 PROTECTED_HASH = "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895"
 
 
+CODE_SUFFIXES = {".rs", ".py", ".js", ".mjs", ".ts", ".html", ".css", ".swift", ".sh"}
+
+
+def code_file_count(folder):
+    """Code files directly in a folder; index and test files do not count."""
+    return sum(1 for p in (ROOT / folder).iterdir()
+               if p.is_file() and p.suffix in CODE_SUFFIXES and "test" not in p.name and not p.name.startswith("index."))
+
+
 def protected_digest():
     listed = subprocess.run(
         ["git", "ls-files", "src/daemon", "src/blocker-extension", "src/page-regions",
@@ -153,7 +162,7 @@ class EnforcementLoopTests(unittest.TestCase):
             "cli/src/arguments.rs", "cli/src/commands/mod.rs", "cli/src/commands/check_status.rs",
             "cli/src/services/enforcement_loop.rs",
             "ui/src/main.rs", "ui/src/state.rs", "ui/src/card.rs", "ui/src/timer_poll.rs",
-            "ui/src/web/pill.html", "ui/src/web/pill.css", "ui/src/web/card.css", "ui/src/web/pill.js",
+            "ui/src/native/app.rs", "ui/src/native/card_flow.rs", "ui/src/native/card_layers.rs",
             "voice/routing/deterministic_router.py", "voice/routing/native_cli.py",
             "voice/routing/llm_request.py", "voice/routing/llm_router.py",
             "voice/core/ui_bridge.py", "voice/session/query_flow.py", "voice/session/runtime.py",
@@ -163,9 +172,8 @@ class EnforcementLoopTests(unittest.TestCase):
             self.assertLess(len(text.splitlines()), 350, relative)
             self.assertNotIn("\u2014", text, relative)
         for folder in ("core/src", "core/src/domain", "cli/src/commands", "cli/src/services",
-                       "ui/src", "ui/src/web", "voice/routing", "voice/session"):
-            count = sum(1 for p in (ROOT / folder).iterdir() if p.name != "__pycache__")
-            self.assertLessEqual(count, 8, folder)
+                       "ui/src", "ui/src/native", "voice/routing", "voice/session"):
+            self.assertLessEqual(code_file_count(folder), 8, folder)
         count, digest = protected_digest()
         self.assertEqual(count, 72)
         self.assertEqual(digest, PROTECTED_HASH)

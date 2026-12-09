@@ -3,18 +3,28 @@ name = "leko-pill"
 version = "0.0.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Floating monochrome WebView pill for Leko Voice Assistant"
+description = "Floating monochrome native AppKit pill for Leko Voice Assistant"
+
+[lib]
+name = "leko_pill"
+path = "src/lib.rs"
 
 [[bin]]
 name = "leko-pill"
 path = "src/main.rs"
 
 [dependencies]
-wry = { version = "0.47", features = ["transparent"] }
-tao = "0.30"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.5"
-objc2-app-kit = { version = "0.2", features = ["NSEvent", "NSScreen", "NSWindow"] }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+block2 = { version = "0.6", default-features = false, features = ["alloc"] }
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+libc = "0.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSGeometry", "NSAttributedString", "NSDictionary", "NSObject", "NSValue"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFString", "CFAttributedString", "CFDictionary"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGColorSpace", "CGContext", "CGBitmapContext", "CGImage", "CGPath", "CGGeometry", "CGEventTypes", "CGEventSource", "CGRemoteOperation", "objc2"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFramesetter", "CTFrame", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATextLayer", "CAShapeLayer", "CATransaction", "CAMediaTimingFunction", "objc2-core-graphics", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-quartz-core", "NSApplication", "NSResponder", "NSPanel", "NSWindow", "NSView", "NSEvent", "NSScreen", "NSRunningApplication", "NSWorkspace", "NSGraphics", "NSColor", "NSFont", "NSFontDescriptor", "NSStringDrawing", "NSAttributedString"] }

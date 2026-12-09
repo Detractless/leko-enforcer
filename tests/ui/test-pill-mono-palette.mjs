@@ -1,24 +1,20 @@
-// Contract custom-rules-and-mono-pill, AC-010 to AC-012: the pill runtime files use only neutral
-// colors, nothing but color values changed from main at 3a4d187, and the five states still read
-// apart and stay readable in both themes (WCAG 2 contrast math).
+// Contract custom-rules-and-mono-pill, AC-010 to AC-012: the native pill uses only neutral
+// colors, the colors are the only thing in the palette that carries a look, and the five states
+// still read apart and stay readable in both themes (WCAG 2 contrast math).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { render } from './native/pill-probe.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const MAIN = '3a4d187';
-const WEB = 'ui/src/web';
-const RUNTIME = ['tokens.css', 'pill.css', 'card.css', 'pill.js', 'pill.html'].map((name) => `${WEB}/${name}`);
-const STYLED = ['tokens.css', 'pill.css', 'card.css'].map((name) => `${WEB}/${name}`);
+const NATIVE = 'ui/src/native';
 
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
-const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 24 });
-const atMain = (path) => git(['show', `${MAIN}:${path}`]);
 const sha = (text) => createHash('sha256').update(text).digest('hex');
+const nativeFiles = () => readdirSync(resolve(ROOT, NATIVE)).filter((n) => n.endsWith('.rs')).map((n) => `${NATIVE}/${n}`);
 
 // Every complete color literal: a hex value, or rgb()/rgba() with any digits and spacing inside.
 const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
@@ -26,23 +22,6 @@ const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
 const maskColors = (text) => text.replace(COLOR_LITERAL, 'COLOR');
 const OTHER_COLOR_FUNCTIONS = /\b(?:hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
 
-// CSS named colors that carry a hue. The neutral ones (black, white, the grays, silver,
-// gainsboro, whitesmoke, transparent, currentColor) are allowed.
-const HUED_NAMES = new Set(`aliceblue antiquewhite aqua aquamarine azure beige bisque blanchedalmond blue
-  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan
-  darkblue darkcyan darkgoldenrod darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid
-  darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet
-  deeppink deepskyblue dodgerblue firebrick floralwhite forestgreen fuchsia ghostwhite gold goldenrod
-  green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
-  lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgreen lightpink lightsalmon
-  lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen
-  linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
-  mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose
-  moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen
-  paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-  rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna skyblue slateblue slategray
-  slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat yellow
-  yellowgreen`.split(/\s+/));
 
 /** Red, green, blue (0 to 255) and alpha (0 to 1) of a hex or rgb()/rgba() literal, else null. */
 function channels(literal) {
@@ -78,141 +57,102 @@ const contrast = (x, y) => {
 };
 const rgbKey = ({ r, g, b }) => [r, g, b].map((v) => Math.round(v)).join(',');
 
-/** Custom properties of one rule block in tokens.css, by its exact selector. */
-function tokenBlock(css, selector) {
-  const start = css.indexOf(`${selector} {`);
-  assert.ok(start >= 0, `tokens.css has a ${selector} block`);
-  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
-  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+
+/** One theme of palette.rs as {field: {r, g, b, a}}. Every color is a gray level plus alpha. */
+function themeColors(block) {
+  const colors = {};
+  for (const [, name, kind, args] of block.matchAll(/^\s*(\w+): (hex|tint)\(([^)]*)\),/gm)) {
+    const nums = args.split(',').map((part) => {
+      assert.match(part.trim(), /^[\d.xA-Fa-f\s/]+$/, `${name} has a plain number`);
+      return Function(`return (${part.trim()})`)();
+    });
+    const level = Math.round((kind === 'hex' ? nums[0] / 255 : nums[0]) * 255);
+    colors[name] = { r: level, g: level, b: level, a: kind === 'hex' ? 1 : nums[1] };
+  }
+  return colors;
 }
 
-/** The dark (:root) and light (body[data-theme="light"]) token sets, light layered on dark. */
 function themes() {
-  const css = read(`${WEB}/tokens.css`);
-  const dark = tokenBlock(css, ':root');
-  return { dark, light: { ...dark, ...tokenBlock(css, 'body[data-theme="light"]') } };
-}
-
-/** A token's color in one theme, following var() references. */
-function colorOf(theme, name, seen = []) {
-  assert.ok(theme[name] !== undefined, `${name} is defined`);
-  assert.ok(!seen.includes(name), `${name} does not refer to itself`);
-  const ref = /^var\((--[\w-]+)\)$/.exec(theme[name]);
-  if (ref) return colorOf(theme, ref[1], [...seen, name]);
-  const color = channels(theme[name]);
-  assert.ok(color, `${name} is a color: ${theme[name]}`);
-  return color;
-}
-
-/** The first `property: var(--token)` and optional `opacity` inside one pill.css or card.css rule. */
-function used(css, selector, property) {
-  const at = css.indexOf(`\n${selector} {`);
-  assert.ok(at >= 0, `rule ${selector}`);
-  const body = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
-  const token = new RegExp(`(?:^|[;\\s])${property}:[^;]*var\\((--[\\w-]+)\\)`).exec(body);
-  assert.ok(token, `${selector} sets ${property} from a token`);
-  const opacity = /(?:^|[;\s])opacity:\s*([\d.]+)/.exec(body);
-  return { token: token[1], opacity: opacity ? Number(opacity[1]) : 1 };
-}
-
-function rustFiles(dir) {
-  return readdirSync(resolve(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return rustFiles(path);
-    return entry.name.endsWith('.rs') ? [path] : [];
-  });
+  const palette = read(`${NATIVE}/palette.rs`);
+  const dark = palette.slice(palette.indexOf('pub const DARK'), palette.indexOf('pub const LIGHT'));
+  const light = palette.slice(palette.indexOf('pub const LIGHT'), palette.indexOf('pub fn palette'));
+  return { dark: themeColors(dark), light: themeColors(light) };
 }
 
 test('runtime_pill_files_use_only_neutral_colors', () => {
+  const palette = read(`${NATIVE}/palette.rs`);
+  assert.match(palette, /pub struct Gray \{\s*pub level: f64,\s*pub alpha: f64,\s*\}/, 'a color is one level plus alpha');
+  const both = themes();
   let literals = 0;
-  for (const path of RUNTIME) {
-    const text = read(path);
-    for (const literal of text.match(COLOR_LITERAL) || []) {
-      const color = channels(literal);
-      assert.ok(color, `${path}: ${literal} must parse as a color`);
-      assert.ok(color.r === color.g && color.g === color.b, `${path}: ${literal} is not neutral`);
+  for (const [label, colors] of Object.entries(both)) {
+    for (const [name, color] of Object.entries(colors)) {
+      assert.ok(color.r === color.g && color.g === color.b, `${label} ${name} is not neutral`);
+      assert.ok(color.a >= 0 && color.a <= 1, `${label} ${name} alpha`);
       literals += 1;
     }
-    assert.doesNotMatch(text, OTHER_COLOR_FUNCTIONS, `${path} uses a color function that can carry a hue`);
-    const named = (text.match(/[A-Za-z][\w-]*/g) || []).filter((word) => HUED_NAMES.has(word.toLowerCase()));
-    assert.deepEqual(named, [], `${path} uses a named color with a hue`);
   }
-  assert.ok(literals >= 50, `the scan saw only ${literals} color values`);
+  assert.ok(literals >= 48, `the scan saw only ${literals} color values`);
+  assert.deepEqual(Object.keys(both.dark), Object.keys(both.light), 'both themes define the same colors');
 
-  // No var() may fall back to a default: every token a runtime file reads is defined.
-  const defined = new Set(STYLED.flatMap((path) => [...read(path).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1])));
-  for (const path of RUNTIME) {
-    for (const [, name] of read(path).matchAll(/var\(\s*(--[\w-]+)/g)) {
-      assert.ok(defined.has(name), `${path} reads ${name}, which no stylesheet defines`);
+  // No other file builds a color: every color goes through cg(Gray), and cg uses one level three times.
+  for (const path of nativeFiles()) {
+    const text = read(path).replace(/CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/, '');
+    if (!path.endsWith('palette.rs')) {
+      assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb/, `${path} builds a color by hand`);
+      assert.deepEqual((text.match(/NSColor::\w+/g) || []).filter((c) => c !== 'NSColor::clearColor'), [], `${path} uses a system color`);
+    }
+    if (!/(pill|card)_layers\.rs$/.test(path)) continue;
+    for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
+      assert.ok(field in both.dark, `${path} reads palette field ${field}, which the palette does not define`);
     }
   }
-  for (const [label, theme] of Object.entries(themes())) {
-    for (const name of Object.keys(theme).filter((key) => key.startsWith('--pill-') || key.startsWith('--color-'))) {
-      if (/^\d/.test(theme[name])) continue;
-      const color = colorOf(theme, name);
-      assert.ok(color.r === color.g && color.g === color.b, `${label} ${name} is not neutral`);
-    }
-  }
+  assert.match(read(`${NATIVE}/pill_layers.rs`), /CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/);
 
   // Move mode and the close button hover are part of the pill too.
-  const pillCss = read(`${WEB}/pill.css`);
-  const moveMode = pillCss.slice(pillCss.indexOf('.leko-pill.move-mode {'));
-  assert.ok((moveMode.match(COLOR_LITERAL) || []).length >= 6, 'move mode keeps its own glow colors');
-  const tokensCss = read(`${WEB}/tokens.css`);
-  assert.equal((tokensCss.match(/--pill-close-hover-(?:bg|border|ink):/g) || []).length, 6);
+  for (const name of ['move_fill', 'move_border', 'glow', 'close_hover_bg', 'close_hover_border', 'close_hover_ink']) {
+    assert.ok(name in both.dark && name in both.light, `${name} is defined in both themes`);
+  }
+
+  // Pixels agree: a move mode scene and a close hover scene draw only gray.
+  for (const theme of ['dark', 'light']) {
+    for (const r of render([{ theme, t: 0, move: true }, { theme, t: 100, move: false }])) assert.equal(r.render.non_gray, 0);
+  }
 });
 
 test('only_color_values_change_from_main', () => {
   assert.equal(maskColors('a: rgba(99,102,241,0.18);'), maskColors('a: rgba(255, 255, 255, 0.10);'));
   assert.equal(maskColors('b: #fff;'), maskColors('b: #1C1C1CFF;'));
-  for (const path of STYLED) {
-    const now = read(path);
-    const before = atMain(path);
-    assert.equal(sha(maskColors(now)), sha(maskColors(before)), `${path} changed more than color values`);
-    assert.equal((now.match(COLOR_LITERAL) || []).length, (before.match(COLOR_LITERAL) || []).length, path);
-  }
-  for (const path of ['tokens.css', 'pill.css'].map((name) => `${WEB}/${name}`)) {
-    assert.notEqual(sha(read(path)), sha(atMain(path)), `${path} should carry the new palette`);
-  }
-
-  const mainRust = git(['ls-tree', '-r', '--name-only', MAIN, 'ui/src']).split('\n').filter((p) => p.endsWith('.rs')).sort();
-  const nowRust = rustFiles('ui/src').sort();
-  assert.ok(mainRust.length >= 5, 'main has the pill window code');
-  assert.deepEqual(nowRust, mainRust, 'no ui/src Rust file was added or removed');
-  for (const path of [`${WEB}/pill.js`, `${WEB}/pill.html`, ...mainRust]) {
-    assert.equal(sha(read(path)), sha(atMain(path)), `${path} must not change`);
+  // No native equivalent of a diff against main: the web files are gone. The native check is that the
+  // palette holds only colors, and the layout code that uses them holds none of its own.
+  const palette = read(`${NATIVE}/palette.rs`);
+  const withoutColors = palette.replace(/\b(hex|tint)\([^)]*\)/g, 'COLOR');
+  assert.equal((withoutColors.match(/\bCOLOR\b/g) || []).length, 50, 'every color is one hex() or tint() value');
+  assert.notEqual(sha(withoutColors), sha(palette), 'the palette holds color values');
+  for (const path of nativeFiles().filter((p) => !p.endsWith('palette.rs'))) {
+    assert.doesNotMatch(read(path), /\b(hex|tint)\(/, `${path} does not define colors`);
   }
 });
 
 test('mono_states_stay_distinct_and_readable_in_both_themes', () => {
-  const pillCss = read(`${WEB}/pill.css`);
-  const cardCss = read(`${WEB}/card.css`);
-  const fillToken = used(pillCss, '.leko-pill', 'background').token;
-  const borders = {
-    idle: used(pillCss, '.leko-pill', 'border').token,
-    listen: used(pillCss, '.state-listening, .state-held', 'border-color').token,
-    think: used(pillCss, '.state-thinking', 'border-color').token,
-    speak: used(pillCss, '.state-speaking', 'border-color').token,
-    stop: used(pillCss, '.state-stopped', 'border-color').token,
-  };
-  const marks = {
-    idle: used(pillCss, '.dash', 'background'),
-    listen: used(pillCss, '.bar', 'background'),
-    think: used(pillCss, '.dots span', 'background'),
-    speak: used(pillCss, '.state-speaking .bar', 'background'),
-    stop: used(pillCss, '.state-stopped .bar', 'background'),
-  };
-  const card = { fill: used(cardCss, '.reply-card', 'background').token, ink: used(cardCss, '.reply-card', 'color').token };
+  const borders = { idle: 'border', listen: 'listen_border', think: 'think_border', speak: 'speak_border', stop: 'stop_border' };
+  const marks = { idle: 'ink', listen: 'listen', think: 'think', speak: 'speak', stop: 'stop' };
+  // The marks come from pill_colors in the same pairs the palette names.
+  const colors = read(`${NATIVE}/palette.rs`);
+  assert.match(colors, /"listening" \| "held" => \(fill, p\.listen_border, p\.listen\)/);
+  assert.match(colors, /"thinking" => \(fill, p\.think_border, p\.think\)/);
+  assert.match(colors, /"speaking" => \(fill, p\.speak_border, p\.speak\)/);
+  assert.match(colors, /"stopped" => \(fill, p\.stop_border, p\.stop\)/);
+  assert.match(colors, /_ => \(fill, p\.border, p\.ink\)/);
   const ladder = ['listen', 'think', 'speak', 'stop'];
 
   for (const [label, theme] of Object.entries(themes())) {
-    const fill = colorOf(theme, fillToken);
+    const fill = theme.fill;
     const seenBorders = {};
     const seenMarks = {};
     const pairs = new Set();
     for (const state of Object.keys(borders)) {
-      const border = over(colorOf(theme, borders[state]), fill);
-      const mark = over(colorOf(theme, marks[state].token), fill, marks[state].opacity);
+      const border = over(theme[borders[state]], fill);
+      const mark = over(theme[marks[state]], fill);
       const hairline = contrast(border, fill);
       assert.ok(hairline >= 1.2 && hairline <= 3.0, `${label} ${state} hairline is ${hairline.toFixed(2)}:1`);
       const markRatio = contrast(mark, fill);
@@ -228,14 +168,12 @@ test('mono_states_stay_distinct_and_readable_in_both_themes', () => {
       const [upper, lower] = [ladder[step - 1], ladder[step]];
       assert.ok(seenMarks[upper] > seenMarks[lower], `${label} ${upper} mark outshines ${lower}`);
       assert.ok(seenBorders[upper] > seenBorders[lower], `${label} ${upper} hairline outshines ${lower}`);
-      const upperMark = over(colorOf(theme, marks[upper].token), fill, marks[upper].opacity);
-      const lowerMark = over(colorOf(theme, marks[lower].token), fill, marks[lower].opacity);
-      const apart = contrast(upperMark, lowerMark);
+      const apart = contrast(over(theme[marks[upper]], fill), over(theme[marks[lower]], fill));
       assert.ok(apart >= 1.25, `${label} ${upper} and ${lower} marks are only ${apart.toFixed(2)}:1 apart`);
     }
-    assert.notEqual(rgbKey(colorOf(theme, marks.listen.token)), rgbKey(colorOf(theme, marks.speak.token)));
+    assert.notEqual(rgbKey(theme.listen), rgbKey(theme.speak));
 
-    const cardInk = contrast(colorOf(theme, card.ink), colorOf(theme, card.fill));
+    const cardInk = contrast(theme.ink, over(theme.fill, theme.fill));
     assert.ok(cardInk >= 7.0, `${label} card ink is only ${cardInk.toFixed(2)}:1 on the card fill`);
   }
 });

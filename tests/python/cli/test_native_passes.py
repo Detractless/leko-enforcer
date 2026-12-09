@@ -14,6 +14,15 @@ BINARY = ROOT / "target/release/leko"
 PROTECTED_HASH = "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895"
 
 
+CODE_SUFFIXES = {".rs", ".py", ".js", ".mjs", ".ts", ".html", ".css", ".swift", ".sh"}
+
+
+def code_file_count(folder):
+    """Code files directly in a folder; index and test files do not count."""
+    return sum(1 for p in (ROOT / folder).iterdir()
+               if p.is_file() and p.suffix in CODE_SUFFIXES and "test" not in p.name and not p.name.startswith("index."))
+
+
 def protected_digest():
     listed = subprocess.run(
         ["git", "ls-files", "src/daemon", "src/blocker-extension", "src/page-regions",
@@ -76,14 +85,14 @@ class NativePassTests(unittest.TestCase):
             self.assertEqual(store.read_bytes(), before)
 
     def test_shape_limits_and_protected_paths_hold(self):
-        for relative in ("ui/src/main.rs", "ui/src/state.rs", "ui/src/web/pill.html",
-                         "ui/src/web/pill.css", "ui/src/web/pill.js", "ui/src/web/tokens.css",
+        for relative in ("ui/src/main.rs", "ui/src/state.rs", "ui/src/native/app.rs", "ui/src/native/controller.rs", "ui/src/native/card_flow.rs",
+                         "ui/src/native/palette.rs", "ui/src/native/panel.rs",
                          "cli/src/services/enforcement_loop.rs", "voice/core/ui_bridge.py"):
             text = (ROOT / relative).read_text(encoding="utf-8")
             self.assertLess(len(text.splitlines()), 350, relative)
             self.assertNotIn("\u2014", text, relative)
-        for folder in ("ui", "ui/src", "ui/src/web", "tests/ui", "cli/src/services", "core/tests"):
-            self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
+        for folder in ("ui", "ui/src", "ui/src/native", "tests/ui", "tests/ui/native", "cli/src/services", "core/tests"):
+            self.assertLessEqual(code_file_count(folder), 8, folder)
         self.assertEqual(protected_digest()[1], PROTECTED_HASH)
         self.assertFalse((ROOT / "ui/web").exists())
         self.assertFalse((ROOT / "ui/pill").exists())

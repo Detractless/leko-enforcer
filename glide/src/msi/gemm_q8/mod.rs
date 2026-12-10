@@ -111,8 +111,22 @@ impl Job<'_> {
     }
 }
 
+/// Driver knobs: activation rows per work item and weight bytes per panel chunk.
+#[derive(Clone, Copy)]
+pub struct Tuning {
+    pub mc: usize,
+    pub panel_budget: usize,
+}
+
+pub const DEFAULT_TUNING: Tuning = Tuning { mc: MC, panel_budget: PANEL_BUDGET };
+
 /// `C = A @ W^T` in f32 through `kernel`. `c` holds `a.m * w.n` values.
 pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
+    gemm_q8_tuned(kernel, a, w, c, DEFAULT_TUNING)
+}
+
+/// `gemm_q8_f32` with explicit driver knobs (the speed probe sweeps them; same bits for all).
+pub fn gemm_q8_tuned(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32], tuning: Tuning) {
     assert!(w.sizes_match(), "q8 matrix parts do not match n and k");
     assert_eq!(a.k, w.k, "activation rows and weights disagree on K");
     assert!(c.len() >= a.m * w.n, "gemm_q8_f32 output shape");
@@ -126,11 +140,11 @@ pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
         return;
     }
     let (mr, tile) = (entry.mr.clamp(1, MR_MAX), entry.tile.expect("checked above"));
-    let mc = mr * MC.div_ceil(mr);
+    let mc = mr * tuning.mc.div_ceil(mr);
     let panels = w.n / NR;
     let row_blocks = a.m.div_ceil(mc);
     let workers = rayon::current_num_threads().max(1);
-    let by_cache = (PANEL_BUDGET / (NR * w.k)).max(1);
+    let by_cache = (tuning.panel_budget / (NR * w.k)).max(1);
     // Enough chunks that chunks x row blocks gives every worker about two items.
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);

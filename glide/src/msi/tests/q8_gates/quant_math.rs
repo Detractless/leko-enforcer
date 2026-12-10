@@ -101,3 +101,43 @@ fn portable_tile_equals_the_naive_contract_loop() {
         }
     }
 }
+
+/// `quantize_rows` (AVX2 on x86) equals the scalar `quantize_block` per block, bit for bit, on
+/// ordinary, tiny, huge, tie, NaN, infinite and zero blocks, with and without wide rows, on the
+/// serial (m < 16) and parallel (m >= 16) paths.
+#[test]
+fn quantize_rows_matches_the_scalar_block_quantizer() {
+    use crate::msi::gemm_q8::layout::quantize_block;
+    let (k, nb) = (192, 3);
+    for m in [1, 5, 15, 16, 37] {
+        let mut rng = Rng::new(900 + m as u64);
+        let mut x: Vec<f32> = (0..m * k)
+            .map(|i| {
+                let u = (rng.next() >> 40) as f32 / 8.4e6 - 1.0;
+                match (i / 64) % 6 {
+                    0 => u * 3.0,
+                    1 => u * 1e-38,
+                    2 => u * 3e30,
+                    3 => (((rng.next() >> 40) % 255) as f32 - 127.0) * 0.5,
+                    4 => if i % 7 == 0 { f32::NAN } else { u },
+                    _ => if i % 64 == 5 { f32::INFINITY } else { u },
+                }
+            })
+            .collect();
+        x[0] = 0.0;
+        for with_wide in [false, true] {
+            let (mut codes, mut scales) = (vec![0i8; m * k], vec![0f32; m * nb]);
+            let mut wide = vec![0i16; if with_wide { m * k } else { 0 }];
+            quantize_rows(&x, m, k, &mut codes, &mut wide, &mut scales);
+            for b in 0..m * nb {
+                let mut want = [0i8; 64];
+                let s = quantize_block(&x[b * 64..(b + 1) * 64], &mut want);
+                assert_eq!(scales[b].to_bits(), s.to_bits(), "scale m={m} block {b}");
+                assert_eq!(&codes[b * 64..(b + 1) * 64], &want, "codes m={m} block {b}");
+                if with_wide {
+                    assert!(wide[b * 64..(b + 1) * 64].iter().zip(want).all(|(&w, c)| w == c as i16), "wide m={m} block {b}");
+                }
+            }
+        }
+    }
+}

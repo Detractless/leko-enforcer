@@ -190,6 +190,89 @@ pub fn quantize_block(x: &[f32], out: &mut [i8]) -> f32 {
     amax / QMAX
 }
 
+/// One row: scalar reference path, used off x86 or without AVX2.
+fn quantize_row_scalar(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
+    for (b, s) in scales.iter_mut().enumerate() {
+        let span = b * KBLOCK..(b + 1) * KBLOCK;
+        *s = quantize_block(&src[span.clone()], &mut codes[span]);
+    }
+    if let Some(w) = wide {
+        for (d, &c) in w.iter_mut().zip(codes.iter()) {
+            *d = c as i16;
+        }
+    }
+}
+
+fn quantize_row(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: avx2 detected; slices hold `scales.len() * 64` values each (asserted by the caller).
+        unsafe { quantize_row_avx2(src, codes, scales, wide) };
+        return;
+    }
+    quantize_row_scalar(src, codes, scales, wide)
+}
+
+/// Same arithmetic as `quantize_block` / `code_of`, 8 lanes at a time, so the bits are equal.
+/// NaN lanes are zeroed before the clamp (scalar: NaN gives code 0); `max_ps(x, acc)` keeps `acc`
+/// when `x` is NaN, like `f32::max`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn quantize_row_avx2(src: &[f32], codes: &mut [i8], scales: &mut [f32], mut wide: Option<&mut [i16]>) {
+    use std::arch::x86_64::*;
+    let (abs, lo, hi) = (_mm256_castsi256_ps(_mm256_set1_epi32(0x7fff_ffff)), _mm256_set1_ps(-127.5), _mm256_set1_ps(127.5));
+    let (half, nhalf) = (_mm256_set1_ps(0.5), _mm256_set1_ps(-0.5));
+    let (qlo, qhi) = (_mm256_set1_epi32(-127), _mm256_set1_epi32(127));
+    for (b, scale) in scales.iter_mut().enumerate() {
+        let x = src.as_ptr().add(b * KBLOCK);
+        let mut v = [_mm256_setzero_ps(); 8];
+        let mut m = _mm256_setzero_ps();
+        for (i, vi) in v.iter_mut().enumerate() {
+            *vi = _mm256_loadu_ps(x.add(i * 8));
+            m = _mm256_max_ps(_mm256_and_ps(*vi, abs), m);
+        }
+        let m = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps::<1>(m));
+        let m = _mm_max_ps(m, _mm_movehl_ps(m, m));
+        let amax = _mm_cvtss_f32(_mm_max_ss(m, _mm_shuffle_ps::<1>(m, m)));
+        let dst = codes.as_mut_ptr().add(b * KBLOCK);
+        if amax == 0.0 || !amax.is_finite() {
+            _mm256_storeu_si256(dst.cast(), _mm256_setzero_si256());
+            _mm256_storeu_si256(dst.add(32).cast(), _mm256_setzero_si256());
+            if let Some(w) = wide.as_deref_mut() {
+                w[b * KBLOCK..(b + 1) * KBLOCK].fill(0);
+            }
+            *scale = 0.0;
+            continue;
+        }
+        let inv = _mm256_set1_ps(QMAX / amax);
+        let mut q = [_mm256_setzero_si256(); 8];
+        for (qi, vi) in q.iter_mut().zip(&v) {
+            let y = _mm256_mul_ps(*vi, inv);
+            let y = _mm256_and_ps(y, _mm256_cmp_ps::<_CMP_ORD_Q>(y, y));
+            let y = _mm256_min_ps(_mm256_max_ps(y, lo), hi);
+            let t = _mm256_cvttps_epi32(y);
+            let f = _mm256_sub_ps(y, _mm256_cvtepi32_ps(t));
+            let up = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_GE_OQ>(f, half));
+            let down = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_LE_OQ>(f, nhalf));
+            let r = _mm256_add_epi32(_mm256_sub_epi32(t, up), down);
+            *qi = _mm256_max_epi32(_mm256_min_epi32(r, qhi), qlo);
+        }
+        // packs works per 128-bit lane; permute4x64 with 0xD8 restores element order.
+        let w16 = [0, 2, 4, 6].map(|i| _mm256_permute4x64_epi64::<0xD8>(_mm256_packs_epi32(q[i], q[i + 1])));
+        for (i, pair) in [(0, 1), (2, 3)].into_iter().enumerate() {
+            let c8 = _mm256_packs_epi16(w16[pair.0], w16[pair.1]);
+            _mm256_storeu_si256(dst.add(i * 32).cast(), _mm256_permute4x64_epi64::<0xD8>(c8));
+        }
+        if let Some(w) = wide.as_deref_mut() {
+            let wp = w.as_mut_ptr().add(b * KBLOCK);
+            for (i, v16) in w16.iter().enumerate() {
+                _mm256_storeu_si256(wp.add(i * 16).cast(), *v16);
+            }
+        }
+        *scale = amax / QMAX;
+    }
+}
+
 /// Quantizes `m` rows of `src[m][k]` into `codes[m][k]` and `scales[m][k / 64]`; fills
 /// `wide[m][k]` with the same codes as i16 when `wide` is not empty.
 pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &mut [i16], scales: &mut [f32]) {
@@ -201,29 +284,26 @@ pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &m
         return;
     }
     let with_wide = !wide.is_empty();
-    let row = |r: usize, row_codes: &mut [i8], row_scales: &mut [f32], row_wide: Option<&mut [i16]>| {
-        for b in 0..nb {
-            let span = b * KBLOCK..(b + 1) * KBLOCK;
-            row_scales[b] = quantize_block(&src[r * k + span.start..r * k + span.end], &mut row_codes[span]);
-        }
-        if let Some(w) = row_wide {
-            for (d, &c) in w.iter_mut().zip(row_codes.iter()) {
-                *d = c as i16;
-            }
-        }
-    };
-    let (codes, scales) = (&mut codes[..m * k], &mut scales[..m * nb]);
+    let (src, codes, scales) = (&src[..m * k], &mut codes[..m * k], &mut scales[..m * nb]);
     if m < 16 {
         for r in 0..m {
             let w = if with_wide { Some(&mut wide[r * k..(r + 1) * k]) } else { None };
-            row(r, &mut codes[r * k..(r + 1) * k], &mut scales[r * nb..(r + 1) * nb], w);
+            quantize_row(&src[r * k..(r + 1) * k], &mut codes[r * k..(r + 1) * k], &mut scales[r * nb..(r + 1) * nb], w);
         }
         return;
     }
-    let rows = codes.par_chunks_mut(k).zip(scales.par_chunks_mut(nb)).enumerate();
+    // Four rows per rayon task keeps the split overhead small next to the work.
+    const TASK: usize = 4;
+    let rows = src.par_chunks(k * TASK).zip(codes.par_chunks_mut(k * TASK)).zip(scales.par_chunks_mut(nb * TASK));
+    let run = |((s, c), sc): ((&[f32], &mut [i8]), &mut [f32]), mut w: Option<&mut [i16]>| {
+        for i in 0..sc.len() / nb {
+            let wi = w.as_deref_mut().map(|w| &mut w[i * k..(i + 1) * k]);
+            quantize_row(&s[i * k..(i + 1) * k], &mut c[i * k..(i + 1) * k], &mut sc[i * nb..(i + 1) * nb], wi);
+        }
+    };
     if with_wide {
-        rows.zip(wide[..m * k].par_chunks_mut(k)).for_each(|((r, (c, s)), w)| row(r, c, s, Some(w)));
+        rows.zip(wide[..m * k].par_chunks_mut(k * TASK)).for_each(|(r, w)| run(r, Some(w)));
     } else {
-        rows.for_each(|(r, (c, s))| row(r, c, s, None));
+        rows.for_each(|r| run(r, None));
     }
 }

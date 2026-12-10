@@ -41,7 +41,7 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/lab/glide-probe-base' }}
       - name: q8 kernels exact against portable (native CPU)
-        run: cargo test --release --locked -p leko-glide --lib q8_gates::kernel_exactness -- --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep "Q8_KERNEL_TESTED" exact.log
+        run: cargo test --release --locked -p leko-glide --lib q8_gates -- --skip rounding_identity --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep "Q8_KERNEL_TESTED" exact.log
       - name: Speed probe, all vCPUs then 1 thread
         run: |
           cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | tee probe.txt

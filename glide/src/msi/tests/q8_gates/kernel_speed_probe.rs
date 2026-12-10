@@ -11,7 +11,7 @@ use half::f16;
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
-use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, KBLOCK};
+use crate::msi::gemm_q8::{gemm_q8_f32, gemm_q8_tuned, quantize_rows, Tuning, DEFAULT_TUNING, KBLOCK};
 use crate::msi::layers::gemm_nt_f16;
 
 /// (name, n, k) per layer matrix; MACs per row add up to the 12.26 M of one layer.
@@ -73,8 +73,68 @@ fn q8_kernel_speed_probe() {
     for (kernel, ms) in &totals {
         println!("Q8_PROBE {{\"shape\":\"layer\",\"kernel\":\"{kernel}\",\"threads\":{threads},\"ms\":{ms:.3},\"ratio_vs_fp16\":{:.4}}}", ms / base);
     }
+    layer_by_rows();
+    driver_sweep();
     #[cfg(target_arch = "x86_64")]
     instruction_rates();
+}
+
+/// Layer ratio (avx2 gemm + quantize over fp16) at the row counts a page prompt can have.
+fn layer_by_rows() {
+    let threads = rayon::current_num_threads();
+    for m in [113usize, 160, 264, 400] {
+        let (mut fp, mut q8, mut quant) = (0.0, 0.0, 0.0);
+        for (_, n, k) in SHAPES {
+            let mut rng = Rng::new(n as u64 * 7 + k as u64);
+            let x: Vec<f32> = (0..m * k).map(|_| ((rng.next() >> 40) as f32 / 8.4e6 - 1.0) * 3.0).collect();
+            let w16: Vec<f16> = (0..n * k).map(|_| f16::from_f32((rng.next() >> 40) as f32 / 8.4e7 - 0.1)).collect();
+            let (mut scratch, mut c) = (vec![], vec![0f32; m * n]);
+            fp += median_ms(|| gemm_nt_f16(m, n, k, &x, &w16, &mut scratch, &mut c));
+            let nb = k / KBLOCK;
+            let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
+            let scales: Vec<f32> = (0..n * nb).map(|_| rng.scale().max(1e-4)).collect();
+            let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
+            let (mut ac, mut aw, mut asc) = (vec![0i8; m * k], vec![0i16; m * k], vec![0f32; m * nb]);
+            quant += median_ms(|| quantize_rows(&x, m, k, &mut ac, &mut aw, &mut asc));
+            let rows = Q8Rows { m, k, codes: &ac, wide: &aw, scales: &asc };
+            q8 += median_ms(|| gemm_q8_f32(Q8Kernel::Avx2, &rows, &w.view(), &mut c));
+        }
+        println!("Q8_PROBE {{\"shape\":\"rows{m}\",\"kernel\":\"avx2\",\"threads\":{threads},\"fp16_ms\":{fp:.3},\"gemm_ms\":{q8:.3},\"quant_ms\":{quant:.3},\"ratio_vs_fp16\":{:.4}}}", (q8 + quant) / fp);
+    }
+}
+
+/// Driver knobs (rows per item x weight bytes per chunk) on two shapes at 264 rows, gemm only.
+fn driver_sweep() {
+    if !is_runnable_kernel(Q8Kernel::Avx2) {
+        return;
+    }
+    let threads = rayon::current_num_threads();
+    for (name, n, k) in [SHAPES[0], SHAPES[3]] {
+        let mut rng = Rng::new(n as u64 + k as u64);
+        let nb = k / KBLOCK;
+        let x: Vec<f32> = (0..M * k).map(|_| ((rng.next() >> 40) as f32 / 8.4e6 - 1.0) * 3.0).collect();
+        let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
+        let scales: Vec<f32> = (0..n * nb).map(|_| rng.scale().max(1e-4)).collect();
+        let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
+        let (mut ac, mut aw, mut asc, mut c) = (vec![0i8; M * k], vec![0i16; M * k], vec![0f32; M * nb], vec![0f32; M * n]);
+        quantize_rows(&x, M, k, &mut ac, &mut aw, &mut asc);
+        let rows = Q8Rows { m: M, k, codes: &ac, wide: &aw, scales: &asc };
+        let mut out = vec![];
+        for mc in [24usize, 48, 72, 120] {
+            for kb in [64usize, 128, 256] {
+                let t = Tuning { mc, panel_budget: kb * 1024 };
+                out.push((mc, kb, median_ms(|| gemm_q8_tuned(Q8Kernel::Avx2, &rows, &w.view(), &mut c, t))));
+            }
+        }
+        let base = median_ms(|| gemm_q8_tuned(Q8Kernel::Avx2, &rows, &w.view(), &mut c, DEFAULT_TUNING));
+        for (mc, kb, ms) in out {
+            println!("Q8_PROBE {{\"shape\":\"sweep_{name}\",\"kernel\":\"avx2\",\"threads\":{threads},\"mc\":{mc},\"budget_kb\":{kb},\"gemm_ms\":{ms:.3},\"vs_default\":{:.4}}}", ms / base);
+        }
+    }
+}
+
+fn is_runnable_kernel(kernel: Q8Kernel) -> bool {
+    entries().iter().any(|e| e.kernel == kernel && is_runnable(e))
 }
 
 fn add(totals: &mut Vec<(String, f64)>, kernel: &str, ms: f64) {

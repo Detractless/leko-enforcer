@@ -12,9 +12,11 @@ use objc2_metal::{MTLBuffer, MTLDevice, MTLResourceOptions};
 
 use crate::types::DecisionError;
 
-/// Scratch bytes kept between forwards (about 1100 tokens). A bigger forward, such as a large
+/// Scratch bytes kept between forwards (about 630 tokens). A bigger forward, such as a large
 /// batch, gets one-off buffers that are freed right after, so RAM while loaded stays small.
-const RETAIN_BYTES: usize = 32 << 20;
+/// The limit follows the bytes a token needs: at 32 MiB the smaller scratch kept a 1100 token
+/// batch that used to be a one-off, and RAM after warm-up rose by about 7 MB.
+const RETAIN_BYTES: usize = 18 << 20;
 
 pub(super) type Buf = Retained<ProtocolObject<dyn MTLBuffer>>;
 

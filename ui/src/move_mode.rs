@@ -78,20 +78,34 @@ pub fn restore_displays(path: &Path, fallback: Rect, screens: &[Rect]) -> Rect {
     (rect.0 + visible.0 - slot.0, rect.1 + visible.1 - slot.1, rect.2, rect.3)
 }
 
-pub fn card_frame(slot: Rect, size: Rect, screen: Rect) -> (Rect, &'static str) {
-    let center_x = slot.0 + slot.2 / 2.0 - size.2 / 2.0;
-    let centered = center_x >= screen.0 && center_x + size.2 <= screen.0 + screen.2;
-    let right = slot.0 + slot.2 / 2.0 >= screen.0 + screen.2 / 2.0;
-    let top = slot.1 + slot.3 / 2.0 < screen.1 + screen.3 / 2.0;
-    let anchor = match (top, centered, right) {
-        (true, true, _) => "top-center", (false, true, _) => "bottom-center",
-        (true, false, true) => "top-right", (true, false, false) => "top-left",
-        (false, false, true) => "bottom-right", (false, false, false) => "bottom-left",
-    };
-    let x = if centered { center_x } else if right { slot.0 + slot.2 - size.2 } else { slot.0 };
-    let inset = crate::card::CAPSULE_INSET;
-    let y = if top { slot.1 - inset } else { slot.1 + slot.3 + inset - size.3 };
-    ((x, y, size.2, size.3), anchor)
+/// Clear space around the slot inside the panel, so the move mode glow is never clipped.
+pub const GLOW_PAD: f64 = 48.0;
+
+/// The panel around a closed pill: the saved compact window widened by the glow margin.
+pub fn panel_window(slot: Rect) -> Rect {
+    let w = slot_window(slot);
+    (w.0 - GLOW_PAD, w.1, w.2 + 2.0 * GLOW_PAD, w.3)
+}
+
+/// Clear space (above, below) the slot inside `visible`, a top-left screen visibleFrame.
+pub fn card_space(slot: Rect, visible: Rect) -> (f64, f64) {
+    (slot.1 - visible.1, visible.1 + visible.3 - (slot.1 + slot.3))
+}
+
+/// Where an open card goes, in global top-left coordinates. It opens above the pill and
+/// flips below only when it does not fit above and there is more room below. The card is
+/// kept inside `visible` and the slot never moves. Returns (panel, card, side).
+pub fn card_placement(slot: Rect, card: (f64, f64), visible: Rect, gap: f64) -> (Rect, Rect, &'static str) {
+    let (above, below) = card_space(slot, visible);
+    let flip = above < card.1 + gap && below > above;
+    let y = if flip { slot.1 + slot.3 + gap } else { slot.1 - gap - card.1 };
+    let y = y.clamp(visible.1, (visible.1 + visible.3 - card.1).max(visible.1));
+    let x = (slot.0 + slot.2 / 2.0 - card.0 / 2.0).clamp(visible.0, (visible.0 + visible.2 - card.0).max(visible.0));
+    let rect = (x, y, card.0, card.1);
+    let pad = panel_window(slot);
+    let (l, t) = (pad.0.min(x - 16.0), pad.1.min(y - 8.0));
+    let (r, b) = ((pad.0 + pad.2).max(x + card.0 + 16.0), (pad.1 + pad.3).max(y + card.1 + 8.0));
+    ((l, t, r - l, b - t), rect, if flip { "below" } else { "above" })
 }
 
 pub fn save(path: &Path, rect: Rect) -> std::io::Result<()> {
@@ -119,9 +133,9 @@ mod tests {
         let compact = clamp((-100.0, 850.0, 160.0, 120.0), (0.0, 0.0, 1000.0, 900.0));
         assert_eq!(compact, (0.0, 780.0, 160.0, 120.0));
         let slot = (compact.0, compact.1 + 44.0, 160.0, 32.0);
-        let (card, _) = card_frame(slot, (0.0, 0.0, 380.0, 260.0), (0.0, 0.0, 1000.0, 900.0));
-        assert_eq!(slot.0, card.0);
-        assert_eq!(compact.1 + compact.3, card.1 + card.3);
+        let (panel, card, side) = card_placement(slot, (348.0, 260.0), (0.0, 25.0, 1000.0, 875.0), 8.0);
+        assert_eq!((side, card.0, card.1 + card.3), ("above", 0.0, slot.1 - 8.0), "near the bottom it opens above");
+        assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= slot.1 + slot.3 + 44.0, "the panel holds card and pill");
     }
     #[test]
     fn visible_pill_has_equal_side_and_bottom_gaps_without_moving_top() {
@@ -150,14 +164,16 @@ mod tests {
     }
 
     #[test]
-    fn card_centers_when_space_permits() {
-        let screen = (0.0, 0.0, 1000.0, 900.0);
-        for (y, expected) in [(700.0, "bottom-center"), (44.0, "top-center")] {
+    fn card_opens_above_by_default_and_below_only_near_the_top() {
+        let visible = (0.0, 25.0, 1000.0, 875.0);
+        for y in [700.0, 450.0, 340.0] {
             let slot = (420.0, y, 160.0, 32.0);
-            let (card, anchor) = card_frame(slot, (0.0, 0.0, 380.0, 292.0), screen);
-            assert_eq!(anchor, expected);
+            let (_, card, side) = card_placement(slot, (348.0, 292.0), visible, 8.0);
+            assert_eq!((side, card.1 + card.3), ("above", y - 8.0));
             assert_eq!(card.0 + card.2 / 2.0, slot.0 + slot.2 / 2.0);
         }
+        let (_, card, side) = card_placement((420.0, 60.0, 160.0, 32.0), (348.0, 292.0), visible, 8.0);
+        assert_eq!((side, card.1), ("below", 100.0));
     }
     #[test]
     fn legacy_position_preserves_pill_location() {
@@ -186,12 +202,13 @@ mod tests {
         assert_eq!(clamp_displays(secondary, &screens[..1]).0, 0.0);
     }
     #[test]
-    fn card_opens_toward_available_screen_space() {
-        let screen = (0.0, 0.0, 1000.0, 900.0);
-        let slot = (0.0, 44.0, 160.0, 32.0);
-        let (frame, anchor) = card_frame(slot, (0.0, 0.0, 380.0, 260.0), screen);
-        assert_eq!(anchor, "top-left");
-        assert_eq!(frame, (0.0, 0.0, 380.0, 260.0));
+    fn card_stays_inside_the_visible_frame() {
+        let visible = (0.0, 25.0, 1000.0, 875.0);
+        let (_, card, side) = card_placement((-20.0, 200.0, 160.0, 32.0), (348.0, 400.0), visible, 8.0);
+        assert_eq!((side, card.0), ("below", 0.0));
+        assert!(card.1 >= 25.0 && card.1 + card.3 <= 900.0);
+        let (_, card, _) = card_placement((900.0, 860.0, 160.0, 32.0), (348.0, 900.0), visible, 8.0);
+        assert_eq!((card.0 + card.2, card.1), (1000.0, 25.0));
     }
     #[test]
     fn saved_position_restores_on_available_display() {

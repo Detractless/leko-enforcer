@@ -9,7 +9,7 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{msg_send, sel, ClassType, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSBackingStoreType, NSColor, NSEvent,
-    NSEventMask, NSPanel, NSRunningApplication, NSScreen, NSWindowCollectionBehavior,
+    NSEventMask, NSEventModifierFlags, NSEventType, NSPanel, NSRunningApplication, NSScreen, NSWindowCollectionBehavior,
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -40,6 +40,9 @@ fn panel_class() -> &'static AnyClass {
 pub struct Panel {
     pub window: Retained<NSPanel>,
     pub root: Retained<CALayer>,
+    /// Top-left drawing layer for the pill and card. AppKit keeps the hosted root layer
+    /// bottom-up, so everything is drawn in this flipped child instead.
+    pub canvas: Retained<CALayer>,
 }
 
 fn cocoa_rect(rect: Rect, primary_h: f64) -> NSRect {
@@ -66,18 +69,29 @@ impl Panel {
         // CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary
         window.setCollectionBehavior(NSWindowCollectionBehavior(337));
         let root = CALayer::new();
-        root.setGeometryFlipped(true);
         root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into());
         if let Some(view) = window.contentView() {
             view.setLayer(Some(&root));
             view.setWantsLayer(true);
         }
-        Panel { window, root }
+        let canvas = super::pill_layers::canvas(&root, rect.2, rect.3);
+        Panel { window, root, canvas }
     }
 
     pub fn set_frame(&self, rect: Rect, primary_h: f64) {
         self.window.setFrame_display(cocoa_rect(rect, primary_h), true);
-        self.root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into());
+        let size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into();
+        self.root.setFrame(size);
+        self.canvas.setFrame(size);
+    }
+
+    /// Queues a real mouse event at a global top-left point, for the debug test hooks.
+    pub fn post_mouse(&self, mtm: MainThreadMarker, kind: NSEventType, p: (f64, f64), primary_h: f64) {
+        let frame = self.window.frame();
+        let local = NSPoint::new(p.0 - frame.origin.x, primary_h - p.1 - frame.origin.y);
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind, local, NSEventModifierFlags(0), 0.0, self.window.windowNumber(), None, 0, 1, 1.0);
+        if let Some(event) = event { NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false); }
     }
 
     pub fn set_ignores_mouse(&self, ignore: bool) { self.window.setIgnoresMouseEvents(ignore); }
@@ -107,8 +121,22 @@ pub fn screens(mtm: MainThreadMarker) -> (Vec<Rect>, f64) {
     (rects, primary_h)
 }
 
+/// The visible part of every screen (no menu bar or Dock), in global top-left coordinates.
+pub fn visible_screens(mtm: MainThreadMarker, primary_h: f64) -> Vec<Rect> {
+    NSScreen::screens(mtm).iter().map(|s| s.visibleFrame())
+        .map(|f| (f.origin.x, primary_h - (f.origin.y + f.size.height), f.size.width, f.size.height)).collect()
+}
+
 pub fn mouse_location(primary_h: f64) -> (f64, f64) {
     let p = NSEvent::mouseLocation();
+    (p.x, primary_h - p.y)
+}
+
+/// Where a mouse event happened, in global top-left coordinates. Local events carry
+/// their window; global monitor events are already in screen coordinates.
+pub fn event_point(mtm: MainThreadMarker, event: &NSEvent, primary_h: f64) -> (f64, f64) {
+    let p = event.locationInWindow();
+    let p = match event.window(mtm) { Some(w) => w.convertPointToScreen(p), None => p };
     (p.x, primary_h - p.y)
 }
 

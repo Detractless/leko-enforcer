@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { msg, replay, scratch, state } from './pill-probe.mjs';
+import { debug, mid, msg, outputLines, place, replay, scratch, sleep, snapshot, state, waitFor, withDebugPill } from './pill-probe.mjs';
 
 const center = (slot) => ({ x: slot[0] + slot[2] / 2, y: slot[1] + slot[3] / 2 });
 
@@ -102,4 +102,42 @@ test('a long hold or a lost mouse up never leaves the pill stuck', () => {
   assert.equal(capped[1].state, 'held');
   assert.deepEqual(capped[2].posts, ['ptt_end'], 'the 5 minute cap ends the hold');
   assert.equal(capped[2].hold, false);
+});
+
+test('a click or hold on the pill while thinking or speaking stops at once, card above or below', async () => {
+  const reply = 'This answer keeps going for a while so the pill is still speaking when it is clicked.';
+  await withDebugPill(async (pill) => {
+    for (const where of ['bottom', 'top']) {
+      for (const busy of ['thinking', 'speaking']) {
+        for (const hold of [0, 700]) {
+          const name = `${busy}, card ${where === 'bottom' ? 'above' : 'below'}, ${hold ? 'hold' : 'click'}`;
+          await place(pill, where);
+          pill.send(state(busy, { query: 'What is next?' }));
+          if (busy === 'speaking') pill.send({ type: 'reply_card', text: reply, query: 'What is next?', duration_ms: 6000 });
+          await sleep(400);
+          const s = await snapshot(pill);
+          assert.equal(s.state, busy, `${name}: state`);
+          assert.ok(s.card, `${name}: the card is open`);
+          assert.equal(s.side, where === 'bottom' ? 'above' : 'below', `${name}: card side`);
+          const seen = outputLines(pill).filter((l) => l.action).length;
+          const at = mid(s.capsule);
+          const down = await debug(pill, { debug: 'mouse', kind: 'down', ...at });
+          assert.equal(down.through, false, `${name}: the pill takes the click, it does not pass through`);
+          if (hold) await sleep(hold);
+          await debug(pill, { debug: 'mouse', kind: 'up', ...at });
+          assert.ok(await waitFor(() => outputLines(pill).slice(seen).some((l) => l.action === 'stop'), 1000), `${name}: stop is sent`);
+          await sleep(200);
+          const sent = outputLines(pill).filter((l) => l.action).slice(seen).map((l) => l.action);
+          assert.equal(sent.filter((a) => a === 'stop').length, 1, `${name}: exactly one stop (${sent})`);
+          assert.ok(!sent.some((a) => a.startsWith('ptt')), `${name}: no push to talk starts (${sent})`);
+          const after = await snapshot(pill);
+          assert.equal(after.card, null, `${name}: the card closes`);
+          await debug(pill, { debug: 'mouse', kind: 'moved', x: at.x, y: at.y + 200 });
+          assert.ok(await waitFor(async () => (await snapshot(pill)).state === 'idle', 2500), `${name}: back to idle`);
+          const rest = await snapshot(pill);
+          assert.equal(rest.ignores_mouse, true, `${name}: clicks pass through again once the pointer leaves`);
+        }
+      }
+    }
+  });
 });

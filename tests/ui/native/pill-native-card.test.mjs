@@ -1,7 +1,7 @@
 // AC-006: the reply card reveals words on time, lays out tables, wraps, scrolls and closes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { msg, render, replay, state } from './pill-probe.mjs';
+import { centroid, debug, inside, mid, msg, outputLines, place, render, replay, sleep, snapshot, state, waitFor, withDebugPill } from './pill-probe.mjs';
 
 const words = (body) => body.trim().split(/\s+/).filter(Boolean).length;
 const card = (text, extra = {}) => ({ type: 'reply_card', text, ...extra });
@@ -89,4 +89,100 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
   assert.equal(out[6].layout.scroll, small.content_h - small.card_h, 'scrolling reaches the last line');
   assert.ok(out[7].layout.card_h <= 1300, 'the card fits a large screen too');
   for (const r of out) assert.equal(r.render.non_gray, 0);
+});
+
+// Live pixel checks on the real window: what the user sees, not what the layout says.
+const TABLE = 'Here is the plan.\n\n| Day | Plan |\n| --- | --- |\n| Mon | Gym |\n| Tue | Rest |';
+const gray = (lo, hi) => (p) => p[3] > 250 && p[0] === p[1] && p[0] >= lo && p[0] <= hi;
+const count = (s, r, keep) => centroid(s, r, keep).n;
+
+async function openCard(pill, text, query) {
+  pill.send(state('speaking'));
+  pill.send(card(text, { query, duration_ms: 200 }));
+  await sleep(1200);
+  return snapshot(pill);
+}
+
+/** Rows (card-local points) drawn as long #44 table lines, merged into one value per line. */
+function tableLines(s) {
+  const c = s.card; const out = [];
+  for (let y = c[1]; y < c[1] + c[3]; y += 0.5) {
+    if (count(s, [c[0], y, c[2], 0.5], gray(0x40, 0x48)) > 200 && !out.some((v) => y - c[1] - v <= 1.5)) out.push(y - c[1]);
+  }
+  return out;
+}
+
+test('the card reads top to bottom with the close button at the top right, above or below the pill', async () => {
+  await withDebugPill(async (pill) => {
+    for (const where of ['bottom', 'top']) {
+      const slot = await place(pill, where);
+      const s = await openCard(pill, TABLE, 'What is my plan this week?');
+      const c = s.card;
+      assert.equal(s.side, where === 'bottom' ? 'above' : 'below', `pill near the ${where}`);
+      assert.deepEqual(s.slot, slot, 'the pill stays where it was saved');
+      assert.ok(inside(c, s.visible), `card ${c} stays inside the screen ${s.visible}`);
+      const cap = s.capsule;
+      if (s.side === 'above') assert.ok(c[1] + c[3] < cap[1], 'card ends above the pill');
+      else assert.ok(c[1] > cap[1] + cap[3], 'card starts below the pill');
+      assert.equal(s.at(mid(c).x, mid(c).y)[3], 255, 'the card is drawn where it is reported');
+
+      const user = centroid(s, c, gray(34, 38));
+      const bot = centroid(s, c, gray(25, 28));
+      assert.ok(user.n > 400 && bot.n > 400, `both bubbles drawn (${user.n}, ${bot.n})`);
+      assert.ok(user.y < bot.y, `user bubble (${user.y}) sits above Maeve (${bot.y})`);
+      assert.ok(user.x > bot.x, 'user bubble is on the right, Maeve on the left');
+
+      const rows = tableLines(s);
+      assert.equal(rows.length, 2, `a line under the header and between rows, none after the last (${rows})`);
+      const band = (top) => [c[0] + 20, c[1] + top, c[2] - 40, 12];
+      const header = band(rows[0] - 13);
+      const firstRow = band(rows[0] + 1);
+      assert.equal(count(s, header, gray(0xD0, 0xFF)), 0, 'the band above the first line holds no body ink');
+      assert.ok(count(s, header, gray(0x80, 0x9C)) > 15, 'it holds the muted header text');
+      assert.ok(count(s, firstRow, gray(0xD0, 0xFF)) > 15, 'the band below it holds row text');
+
+      const plain = await snapshot(pill);
+      const hover = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + c[2] - 17, y: c[1] + 17 });
+      assert.equal(hover.through, false, 'the close button takes the mouse');
+      await sleep(150);
+      const hovered = await snapshot(pill);
+      let sx = 0; let sy = 0; let n = 0;
+      for (let y = c[1]; y < c[1] + c[3]; y += 0.5) {
+        for (let x = c[0]; x < c[0] + c[2]; x += 0.5) {
+          if (Math.abs(plain.at(x, y)[0] - hovered.at(x, y)[0]) > 20) { sx += x; sy += y; n += 1; }
+        }
+      }
+      assert.ok(n > 100, `hovering the close button lights it up (${n} pixels)`);
+      const x = { x: sx / n, y: sy / n };
+      assert.ok(x.x > c[0] + c[2] / 2 && x.y < c[1] + c[3] / 2, `close button ${x.x},${x.y} is in the upper right of ${c}`);
+      assert.ok(c[0] + c[2] - x.x < 40 && x.y - c[1] < 40, 'and tucked into that corner');
+
+      const stops = outputLines(pill).filter((l) => l.action === 'stop').length;
+      await debug(pill, { debug: 'mouse', kind: 'down', x: x.x, y: x.y });
+      await debug(pill, { debug: 'mouse', kind: 'up', x: x.x, y: x.y });
+      assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'clicking the close button closes the card');
+      assert.equal(outputLines(pill).filter((l) => l.action === 'stop').length, stops + 1, 'and stops the reply once');
+      await sleep(1400);
+    }
+  });
+});
+
+test('scrolling a long card moves the text the natural way', async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer that wraps.`).join('\n\n');
+    const s = await openCard(pill, long, 'Tell me everything?');
+    assert.ok(s.content_h > s.card[3], 'the card is taller than its view');
+    const top = (shot) => {
+      for (let y = shot.card[1] + 1; y < shot.card[1] + 80; y += 0.5) if (count(shot, [shot.card[0], y, shot.card[2], 0.5], gray(34, 38)) > 150) return y;
+      return NaN;
+    };
+    const before = top(s);
+    await debug(pill, { debug: 'scroll', dy: -10 });
+    const after = await snapshot(pill);
+    assert.equal(after.scroll, 10, 'a 10 point swipe up scrolls 10 points down the text');
+    assert.ok(Math.abs(top(after) - (before - 10)) <= 1, `and the text moves up with the fingers (${before} to ${top(after)})`);
+    await debug(pill, { debug: 'scroll', dy: 10 });
+    assert.equal((await snapshot(pill)).scroll, 0, 'a swipe down goes back to the top');
+  });
 });

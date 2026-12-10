@@ -3,13 +3,13 @@
 //! thread. Nothing is scheduled at idle: frames run only while something animates,
 //! and the button watchdog runs only while a hold is active.
 
-use super::card_layers::{CardHit, CardLayers, WIN_EXTRA, WIN_W};
+use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
 use super::controller::{Controller, Source};
 use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
 use super::pill_layers::PillLayers;
 use super::{emit, inside, next_wake, now_ms, support_dir, takes_clicks, write_action, Rect};
-use crate::card::{CAPSULE_INSET, COMPACT_W, SLOT_H};
+use crate::card::{COMPACT_W, SLOT_H};
 use crate::daily_driver::poll::{spawn_poll_thread, PollSignal};
 use crate::move_mode;
 use crate::timer_poll::read_config;
@@ -26,7 +26,6 @@ use std::time::Duration;
 
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 
-const CARD_GAP: f64 = 8.0;
 const KEY_SPACE: u16 = 49;
 
 fn with_app(f: impl FnOnce(&mut App)) {
@@ -50,7 +49,12 @@ pub struct App {
     slot: Rect,
     win: Rect,
     screens: Vec<Rect>,
+    visible: Vec<Rect>,
     primary_h: f64,
+    card_win: Option<Rect>,
+    /// Test hook (LEKO_PILL_DEBUG=1 only): debug commands on stdin and a pointer override.
+    debug: bool,
+    pointer: Option<(f64, f64)>,
     scale: f64,
     ignoring: bool,
     drag: Option<((f64, f64), Rect)>,
@@ -62,14 +66,18 @@ pub struct App {
 }
 
 impl App {
-    fn mouse(&self) -> (f64, f64) { panel::mouse_location(self.primary_h) }
+    fn mouse(&self) -> (f64, f64) { self.pointer.unwrap_or_else(|| panel::mouse_location(self.primary_h)) }
 
-    fn reload_screens(&mut self) { (self.screens, self.primary_h) = panel::screens(self.mtm); }
+    fn reload_screens(&mut self) {
+        (self.screens, self.primary_h) = panel::screens(self.mtm);
+        self.visible = panel::visible_screens(self.mtm, self.primary_h);
+    }
 
-    fn screen_for(&self, r: Rect) -> Rect {
+    /// The visible frame (no menu bar or Dock) of the screen nearest `r`.
+    fn visible_for(&self, r: Rect) -> Rect {
         let c = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
         let dist = |s: &Rect| { let k = move_mode::clamp((c.0, c.1, 0.0, 0.0), *s); (k.0 - c.0).powi(2) + (k.1 - c.1).powi(2) };
-        self.screens.iter().copied().min_by(|a, b| dist(a).total_cmp(&dist(b))).unwrap_or((0.0, 0.0, 1440.0, 900.0))
+        self.visible.iter().copied().min_by(|a, b| dist(a).total_cmp(&dist(b))).unwrap_or((0.0, 25.0, 1440.0, 875.0))
     }
 
     /// The pill capsule in global coordinates, centered in its slot.
@@ -78,7 +86,7 @@ impl App {
         (self.slot.0 + (self.slot.2 - w) / 2.0, self.slot.1 + (self.slot.3 - h) / 2.0, w, h)
     }
 
-    fn card_rect(&self) -> Rect { (self.win.0, self.win.1 + self.card.card_y, self.win.2, self.card.card_h) }
+    fn card_rect(&self) -> Rect { self.card_win.unwrap_or((0.0, 0.0, 0.0, 0.0)) }
 
     fn save(&self) { let _ = move_mode::save(&self.position_path, move_mode::slot_window(self.slot)); }
 
@@ -119,21 +127,23 @@ impl App {
         let now = now_ms();
         self.route_posts();
         let visible = self.ctrl.card.visible();
-        let screen = self.screen_for(self.slot);
-        if self.ctrl.card.active { self.card.layout(&self.ctrl.card, self.palette, (screen.3 - 104.0).max(120.0)); }
-        let win = if visible {
-            move_mode::card_frame(self.slot, (0.0, 0.0, WIN_W, self.card.card_h + WIN_EXTRA), screen).0
+        let screen = self.visible_for(self.slot);
+        let (above, below) = move_mode::card_space(self.slot, screen);
+        if self.ctrl.card.active { self.card.layout(&self.ctrl.card, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
+        let (win, card) = if visible {
+            let (win, card, _) = move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP);
+            (win, Some(card))
         } else {
-            move_mode::slot_window(self.slot)
+            (move_mode::panel_window(self.slot), None)
         };
+        self.card_win = card;
         if win != self.win { self.panel.set_frame(win, self.primary_h); self.win = win; }
         let scale = self.panel.scale();
         if scale != self.scale { self.scale = scale; self.pill.set_scale(scale); self.card.set_scale(scale); }
         let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, COMPACT_W, SLOT_H);
         self.pill.render(&mut self.ctrl, self.palette, local_slot, now);
-        if visible {
-            let card_y = if local_slot.1 <= CAPSULE_INSET + 0.5 { CAPSULE_INSET + SLOT_H + CARD_GAP } else { 0.0 };
-            self.card.render(&self.ctrl.card, self.palette, card_y, now);
+        if let Some(c) = card {
+            self.card.render(&self.ctrl.card, self.palette, c.0 - win.0, c.1 - win.1, now);
         } else {
             self.card.clear();
         }
@@ -178,10 +188,14 @@ impl App {
 
     /// One mouse, scroll or key event. Returns true to swallow a local event.
     fn on_event(&mut self, event: &NSEvent, local: bool) -> bool {
+        // A test pill hears only its own posted events (timestamp 0), never the real mouse.
+        if self.debug && self.pointer.is_some() && event.timestamp() > 0.0 { return false; }
         let now = now_ms();
-        let p = self.mouse();
-        let lp = (p.0 - self.win.0, p.1 - self.win.1);
         let kind = event.r#type();
+        let pointer = matches!(kind, NSEventType::MouseMoved | NSEventType::LeftMouseDragged | NSEventType::LeftMouseDown
+            | NSEventType::LeftMouseUp | NSEventType::RightMouseDown);
+        let p = if pointer { panel::event_point(self.mtm, event, self.primary_h) } else { self.mouse() };
+        let lp = (p.0 - self.win.0, p.1 - self.win.1);
         let mut swallow = false;
         if kind == NSEventType::MouseMoved || kind == NSEventType::LeftMouseDragged {
             if let (Some((start, from)), true) = (self.drag, kind == NSEventType::LeftMouseDragged) {
@@ -231,8 +245,41 @@ impl App {
     }
 
     fn on_message(&mut self, value: &Value) {
+        if let (true, Some(cmd)) = (self.debug, value.get("debug").and_then(Value::as_str)) { return self.on_debug(cmd, value); }
         self.ctrl.handle_message(value, now_ms());
         self.refresh();
+    }
+
+    /// Test commands: real mouse events posted to the panel, slot moves, scrolling and a
+    /// snapshot of the real hosted layer tree. Each prints one JSON line.
+    fn on_debug(&mut self, cmd: &str, v: &Value) {
+        let num = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let p = (num("x"), num("y"));
+        let mut out = json!({ "debug": cmd });
+        self.pointer.get_or_insert((-1.0e4, -1.0e4));
+        match cmd {
+            "mouse" => {
+                self.pointer = Some(p);
+                self.refresh();
+                out["through"] = json!(self.ignoring);
+                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("right") => NSEventType::RightMouseDown, _ => NSEventType::MouseMoved };
+                if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
+            }
+            "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
+            "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
+            "snapshot" => {
+                let shot = crate::pill_probes::render_check::draw(&self.panel.root, self.win.2, self.win.3);
+                let (w, h) = shot.as_ref().map(|s| (s.1, s.2)).unwrap_or((0, 0));
+                if let (Some((buf, ..)), Some(path)) = (&shot, v.get("path").and_then(Value::as_str)) { let _ = std::fs::write(path, buf); }
+                let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
+                out = json!({ "debug": cmd, "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
+                    "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring,
+                    "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
+                    "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h });
+            }
+            _ => {}
+        }
+        println!("{out}");
     }
 
     fn on_signal(&mut self, signal: PollSignal) {
@@ -266,10 +313,11 @@ pub fn run() {
     let (screens, primary_h) = panel::screens(mtm);
     let position_path = support.join("pill-position.json");
     let slot = move_mode::restore_slot(&config.anchor, &position_path, &screens);
-    let win = move_mode::slot_window(slot);
+    let win = move_mode::panel_window(slot);
     let panel = Panel::new(mtm, win, primary_h);
-    let pill = PillLayers::new(&panel.root);
-    let card = CardLayers::new(&panel.root);
+    let pill = PillLayers::new(&panel.canvas);
+    let card = CardLayers::new(&panel.canvas);
+    let visible = panel::visible_screens(mtm, primary_h);
     let monitors = panel::install_monitors(
         |event| with_app(|app| { app.on_event(event, false); }),
         |event| { let mut swallow = false; with_app(|app| swallow = app.on_event(event, true)); swallow },
@@ -279,7 +327,8 @@ pub fn run() {
     };
     let app = App {
         mtm, panel, pill, card, ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
-        anchor: config.anchor.clone(), position_path, slot, win, screens, primary_h, scale: 0.0, ignoring: true,
+        anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
+        debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         drag: None, keyboard_start: None, wake: None, wake_gen: 0, _monitors: monitors, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));

@@ -1,7 +1,7 @@
 // Shared runner for the native pill tests: finds the pill binary, runs its probe modes,
 // starts a live pill on a scratch support folder and reads its memory footprint.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,10 +62,10 @@ export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export async function waitFor(check, ms, step = 50) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    if (check()) return true;
+    if (await check()) return true;
     await sleep(step);
   }
-  return check();
+  return await check();
 }
 
 /** phys_footprint of one process in bytes, from the macOS footprint tool. */
@@ -87,3 +87,80 @@ export function children(pid) {
 export function openFiles(pid) {
   return spawnSync('lsof', ['-p', String(pid)], { encoding: 'utf8', maxBuffer: 16 << 20 }).stdout || '';
 }
+
+/** Starts a live pill with the LEKO_PILL_DEBUG test hooks turned on. */
+export const startDebugPill = (supportDir, env = {}) => startPill(supportDir, { LEKO_PILL_DEBUG: '1', ...env });
+
+/** Lines the pill printed, parsed; non-JSON lines are skipped. */
+export function outputLines(pill) {
+  return pill.output().split('\n').flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
+}
+
+/** Sends one debug command and waits for its JSON reply. */
+export async function debug(pill, command) {
+  const seen = outputLines(pill).filter((l) => l.debug === command.debug).length;
+  pill.send(command);
+  const ok = await waitFor(() => outputLines(pill).filter((l) => l.debug === command.debug).length > seen, 5000, 20);
+  if (!ok) throw new Error(`no reply to ${JSON.stringify(command)}: ${pill.errors().slice(-400)}`);
+  return outputLines(pill).filter((l) => l.debug === command.debug).at(-1);
+}
+
+/**
+ * Renders the real on-screen layer tree and returns its pixels. `at(x, y)` reads the
+ * pixel under a global top-left point as [r, g, b, a] (premultiplied, row 0 on top).
+ */
+export async function snapshot(pill) {
+  const path = join(pill.supportDir, `shot-${Date.now()}.rgba`);
+  const info = await debug(pill, { debug: 'snapshot', path });
+  const buf = readFileSync(path);
+  const scale = info.width / info.win[2];
+  const at = (x, y) => {
+    const px = Math.floor((x - info.win[0]) * scale);
+    const py = Math.floor((y - info.win[1]) * scale);
+    if (px < 0 || py < 0 || px >= info.width || py >= info.height) return [0, 0, 0, 0];
+    const i = (py * info.width + px) * 4;
+    return [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]];
+  };
+  return { ...info, buf, scale, at };
+}
+
+/** Center of the pixels inside rect `r` (global points) that pass `keep([r,g,b,a])`, and their count. */
+export function centroid(shot, r, keep) {
+  let sx = 0; let sy = 0; let n = 0;
+  for (let y = r[1]; y < r[1] + r[3]; y += 0.5) {
+    for (let x = r[0]; x < r[0] + r[2]; x += 0.5) {
+      if (keep(shot.at(x, y))) { sx += x; sy += y; n += 1; }
+    }
+  }
+  return n ? { x: sx / n, y: sy / n, n } : { x: NaN, y: NaN, n: 0 };
+}
+
+/** Runs `body(pill)` against a started debug pill (optional settings file), then shuts it down. */
+export async function withDebugPill(body, config) {
+  const dir = scratch();
+  if (config) writeFileSync(join(dir, 'pill-config.json'), JSON.stringify({ anchor: 'bottom-center', quietTimer: false, ...config }));
+  const pill = startDebugPill(dir);
+  try {
+    if (!(await waitFor(() => pill.output().includes('"check"'), 5000))) throw new Error(`pill did not start: ${pill.errors()}`);
+    await sleep(300);
+    return await body(pill);
+  } finally {
+    pill.close();
+    await Promise.race([pill.exited, sleep(3000)]);
+    pill.kill();
+  }
+}
+
+/** Moves the pill near the bottom or top edge of its screen and returns the new slot. */
+export async function place(pill, where) {
+  const v = (await snapshot(pill)).visible;
+  const y = where === 'top' ? v[1] + 20 : v[1] + v[3] - 50;
+  await debug(pill, { debug: 'slot', x: Math.round(v[0] + v[2] / 2 - 80), y });
+  return (await snapshot(pill)).slot;
+}
+
+/** Point center of a rect. */
+export const mid = (r) => ({ x: r[0] + r[2] / 2, y: r[1] + r[3] / 2 });
+
+/** True when rect `a` lies inside rect `b`. */
+export const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3];

@@ -283,7 +283,7 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs, /CARD_W: f64 = 348\.0/);
   assert.match(cardRs, /close\.setFrame\(rect\(CARD_W - 28\.0, 6\.0, 22\.0, 22\.0\)\)/);
-  assert.match(src('native/app.rs'), /screen\.3 - 104\.0/, 'the card fits the screen height minus 104');
+  assert.match(src('native/app.rs'), /above\.max\(below\) - CARD_GAP - 8\.0/, 'the card fits the roomier side of the pill, above or below');
   assert.match(cardRs, /query_bg/);
   assert.match(cardRs, /close_hover_bg/);
   const palette = src('native/palette.rs');

@@ -4,16 +4,95 @@
 use super::controller::Controller;
 use super::palette::{dot_pulse, move_glow, pill_colors, Gray, Palette};
 use super::Rect;
-use objc2::rc::Retained;
-use objc2_app_kit::NSFont;
-use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::CGColor;
-use objc2_foundation::NSString;
-use objc2_quartz_core::{kCAAlignmentCenter, CALayer, CATextLayer, CATransaction};
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::AnyObject;
+use objc2::AnyThread;
+use objc2_app_kit::{NSFont, NSFontAttributeName};
+use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
+use objc2_core_text::CTFramesetter;
+use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
+use objc2_quartz_core::{kCAAlignmentCenter, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
 pub fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect { CGRect::new(CGPoint::new(x, y), CGSize::new(w, h)) }
+
+/// The top-left drawing layer, added under the hosted root. AppKit resets
+/// `geometryFlipped` on a view's own root layer, so the flip lives on this child.
+pub fn canvas(root: &CALayer, w: f64, h: f64) -> Retained<CALayer> {
+    let canvas = CALayer::new();
+    canvas.setGeometryFlipped(true);
+    canvas.setFrame(rect(0.0, 0.0, w, h));
+    root.addSublayer(&canvas);
+    canvas
+}
+
+/// A rectangle path with one radius per corner: top-left, top-right, bottom-right, bottom-left.
+pub fn rounded_path(x: f64, y: f64, w: f64, h: f64, radii: [f64; 4]) -> CFRetained<CGMutablePath> {
+    let [tl, tr, br, bl] = radii;
+    let path = CGMutablePath::new();
+    let none = std::ptr::null();
+    unsafe {
+        CGMutablePath::move_to_point(Some(&path), none, x + tl, y);
+        CGMutablePath::add_arc_to_point(Some(&path), none, x + w, y, x + w, y + h, tr);
+        CGMutablePath::add_arc_to_point(Some(&path), none, x + w, y + h, x, y + h, br);
+        CGMutablePath::add_arc_to_point(Some(&path), none, x, y + h, x, y, bl);
+        CGMutablePath::add_arc_to_point(Some(&path), none, x, y, x + w, y, tl);
+        CGMutablePath::close_subpath(Some(&path));
+    }
+    path
+}
+
+pub fn as_path(path: &CGMutablePath) -> &CGPath { path }
+
+/// One path made of plain line segments.
+pub fn lines(runs: &[&[(f64, f64)]]) -> CFRetained<CGMutablePath> {
+    let path = CGMutablePath::new();
+    for run in runs {
+        for (i, &(x, y)) in run.iter().enumerate() {
+            unsafe {
+                if i == 0 { CGMutablePath::move_to_point(Some(&path), std::ptr::null(), x, y) }
+                else { CGMutablePath::add_line_to_point(Some(&path), std::ptr::null(), x, y) }
+            }
+        }
+    }
+    path
+}
+
+pub fn text_layer(parent: &CALayer, font: &NSFont, scale: f64) -> Retained<CATextLayer> {
+    let layer = CATextLayer::new();
+    set_font(&layer, font);
+    layer.setWrapped(true);
+    layer.setContentsScale(scale);
+    parent.addSublayer(&layer);
+    layer
+}
+
+pub fn shape(parent: &CALayer) -> Retained<CAShapeLayer> {
+    let layer = CAShapeLayer::new();
+    layer.setLineWidth(1.0);
+    parent.addSublayer(&layer);
+    layer
+}
+
+/// Text size from Core Text, the same engine CATextLayer draws with.
+pub fn measure(text: &str, font: &NSFont, max_w: f64) -> (f64, f64) {
+    if text.is_empty() { return (0.0, 0.0); }
+    autoreleasepool(|_| {
+        let key: &NSString = unsafe { NSFontAttributeName };
+        let value: &AnyObject = font;
+        let attrs = NSDictionary::from_slices(&[key], &[value]);
+        let s = NSString::from_str(text);
+        let attr = unsafe { NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &s, Some(&attrs)) };
+        let cf: &CFAttributedString = unsafe { &*(Retained::as_ptr(&attr) as *const CFAttributedString) };
+        let setter = unsafe { CTFramesetter::with_attributed_string(cf) };
+        let size = unsafe {
+            setter.suggest_frame_size_with_constraints(CFRange { location: 0, length: 0 }, None, CGSize::new(max_w, 1.0e6), std::ptr::null_mut())
+        };
+        (size.width.ceil() + 1.0, size.height.ceil() + 1.0)
+    })
+}
 
 /// Sets the font of a text layer from an NSFont, which is toll-free bridged to CTFont.
 pub fn set_font(layer: &CATextLayer, font: &NSFont) {
@@ -31,8 +110,11 @@ const BAR_W: f64 = 2.5;
 const BAR_GAP: f64 = 3.5;
 const DOT: f64 = 4.5;
 const DOT_GAP: f64 = 5.0;
+const HALO_STEPS: usize = 12;
 
 pub struct PillLayers {
+    ring: Retained<CALayer>,
+    halo: Vec<Retained<CALayer>>,
     capsule: Retained<CALayer>,
     dash: Retained<CALayer>,
     label: Retained<CATextLayer>,
@@ -45,9 +127,14 @@ pub struct PillLayers {
 
 impl PillLayers {
     pub fn new(root: &CALayer) -> PillLayers {
+        // Move mode glow, as the old CSS drew it: a soft halo plus a thin ring.
+        // The halo is stacked capsules, not a layer shadow, so snapshots and the screen agree.
+        let halo: Vec<Retained<CALayer>> = (0..HALO_STEPS).map(|_| { let l = CALayer::new(); l.setHidden(true); root.addSublayer(&l); l }).collect();
+        let ring = CALayer::new();
+        ring.setHidden(true);
+        root.addSublayer(&ring);
         let capsule = CALayer::new();
         capsule.setBorderWidth(1.0);
-        capsule.setShadowOffset(CGSize::new(0.0, 0.0));
         root.addSublayer(&capsule);
         let dash = CALayer::new();
         dash.setCornerRadius(1.0);
@@ -61,12 +148,12 @@ impl PillLayers {
         };
         let bars = make(7, BAR_W / 2.0);
         let dots = make(3, DOT / 2.0);
-        PillLayers { capsule, dash, label, bars, dots, last_size: (0.0, 0.0), last_label: String::new(), last_mono: None }
+        PillLayers { ring, halo, capsule, dash, label, bars, dots, last_size: (0.0, 0.0), last_label: String::new(), last_mono: None }
     }
 
     pub fn set_scale(&self, scale: f64) {
-        for l in [&*self.capsule, &*self.dash, &**self.label] { l.setContentsScale(scale); }
-        for l in self.bars.iter().chain(self.dots.iter()) { l.setContentsScale(scale); }
+        for l in [&*self.ring, &*self.capsule, &*self.dash, &**self.label] { l.setContentsScale(scale); }
+        for l in self.bars.iter().chain(self.dots.iter()).chain(self.halo.iter()) { l.setContentsScale(scale); }
     }
 
     /// Draws one frame. `slot` is the 160x32 pill slot in window coordinates.
@@ -89,21 +176,41 @@ impl PillLayers {
 
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        if ctrl.move_mode {
-            let (scale, blur) = move_glow(now);
-            self.capsule.setShadowColor(Some(&cg(Gray { level: p.glow.level, alpha: 1.0 })));
-            self.capsule.setShadowOpacity((p.glow.alpha * scale).min(1.0) as f32);
-            self.capsule.setShadowRadius(blur / 2.0);
-        } else {
-            self.capsule.setShadowOpacity(0.0);
-        }
-        self.dash.setHidden(!ctrl.dash() || ctrl.move_mode);
+        self.render_glow(ctrl.move_mode, p, (cx, cy, w, h), now);
+        self.dash.setHidden(!ctrl.dash());
         self.dash.setFrame(rect(cx - 6.0, cy - 1.0, 12.0, 2.0));
         self.dash.setBackgroundColor(Some(&cg(mark)));
         self.render_label(ctrl, mark, cx, cy);
         self.render_bars(ctrl, mark, cx, cy, now);
         self.render_dots(&state, ctrl.move_mode, mark, cx, cy, now);
         CATransaction::commit();
+    }
+
+    /// CSS parity: `0 0 0 3px glow*.71, 0 0 20px 4px glow` breathing to
+    /// `0 0 0 5px glow*1.14, 0 0 30px 10px glow*1.43` over 1.8 s.
+    fn render_glow(&mut self, on: bool, p: &Palette, (cx, cy, w, h): (f64, f64, f64, f64), now: f64) {
+        self.ring.setHidden(!on);
+        for l in &self.halo { l.setHidden(!on); }
+        if !on { return; }
+        let (_, blur) = move_glow(now);
+        let k = (blur - 20.0) / 10.0;
+        let tone = |alpha: f64| Gray { level: p.glow.level, alpha: alpha.clamp(0.0, 1.0) };
+        let i = 3.0 + 2.0 * k;
+        self.ring.setFrame(rect(cx - w / 2.0 - i, cy - h / 2.0 - i, w + 2.0 * i, h + 2.0 * i));
+        self.ring.setCornerRadius(h / 2.0 + i);
+        self.ring.setBackgroundColor(Some(&cg(tone(p.glow.alpha * (0.714 + 0.43 * k)))));
+        // CSS `0 0 blur spread`: the capsule grown by spread, faded by a Gaussian with sigma blur/2.
+        let (spread, sigma, alpha) = (4.0 + 6.0 * k, blur / 2.0, p.glow.alpha * (1.0 + 0.43 * k));
+        let fade = |t: f64| alpha / (1.0 + (1.702 * t / sigma).exp());
+        let step = 4.0 * sigma / HALO_STEPS as f64;
+        let edge = |j: usize| -2.0 * sigma + (j as f64 + 1.0) * step;
+        for (j, l) in self.halo.iter().enumerate() {
+            let a = fade(edge(j) - step / 2.0) - if j + 1 < HALO_STEPS { fade(edge(j + 1) - step / 2.0) } else { 0.0 };
+            let e = (spread + edge(j)).max(-h / 2.0 + 0.5);
+            l.setFrame(rect(cx - w / 2.0 - e, cy - h / 2.0 - e, w + 2.0 * e, h + 2.0 * e));
+            l.setCornerRadius(h / 2.0 + e);
+            l.setBackgroundColor(Some(&cg(tone(a))));
+        }
     }
 
     fn render_label(&mut self, ctrl: &Controller, mark: Gray, cx: f64, cy: f64) {

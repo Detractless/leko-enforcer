@@ -1,4 +1,6 @@
-// Tiled attention on simdgroup 8x8 matrices (FlashAttention layout), FP32 throughout.
+// Tiled attention on simdgroup 8x8 matrices (FlashAttention layout), FP32 math. The output is
+// stored as half: the Wo GEMM that reads it stages its input as half anyway, so the result is
+// the same to the bit and the store and the read move half the bytes.
 // One simdgroup (32 threads) owns AT_QB blocks of 8 queries of one head and walks the keys in
 // blocks of 8: S = Q K^T as 8 products over the 64 head dims, an online softmax per query row
 // on the lane-held elements, then O += P V as 8 more products. Q and O stay in registers; K and
@@ -30,7 +32,7 @@ inline float at_row_sum(float v) {
 kernel void attn_tiled(
     device const float*   qkv         [[buffer(0)]],
     device const int64_t* mask        [[buffer(1)]],
-    device float*         out         [[buffer(2)]],
+    device half*          out         [[buffer(2)]],
     constant uint&        seq_len     [[buffer(3)]],
     constant uint&        num_heads   [[buffer(4)]],
     constant int&         window_half [[buffer(5)]],
@@ -148,10 +150,10 @@ kernel void attn_tiled(
         const float sum = at_row_sum(l[b]);
         if (qi < seq_len) {
             const float inv = (mask[tok0 + qi] != 0 && sum > 0.0f) ? (1.0f / sum) : 0.0f;
-            device float2* po = (device float2*)(out + (tok0 + qi) * hidden + head + fn);
+            device half2* po = (device half2*)(out + (tok0 + qi) * hidden + head + fn);
             #pragma clang loop unroll(full)
             for (ushort c = 0; c < 8; ++c) {
-                po[c * 4] = AT_EL(o[b][c]) * inv;
+                po[c * 4] = half2(AT_EL(o[b][c]) * inv);
             }
         }
     }

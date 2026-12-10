@@ -294,7 +294,7 @@ impl MetalRunner {
             set_u32(&enc, num_heads as u32, 4);
             set_i32(&enc, win, 5);
             enc.dispatchThreadgroups_threadsPerThreadgroup(sz((seq_len + 2 * ATTN_TILE - 2) / ATTN_TILE, num_heads, batch), sz(32, 1, 1));
-            layer_gemm(rec.stage("wo_gemm")?, Flow::F32, [attn_buf, hidden_buf], (layer, 1), gemm(total_tokens, h, h), true)?;
+            layer_gemm(rec.stage("wo_gemm")?, Flow::HalfSource, [attn_buf, hidden_buf], (layer, 1), gemm(total_tokens, h, h), true)?;
 
             dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, l_i32, TensorKind::MlpNorm, norm_buf)?;
 

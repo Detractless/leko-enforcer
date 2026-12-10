@@ -17,7 +17,7 @@ use crate::msi::metal::gemm::{variant_pipelines, VARIANT};
 use crate::types::DecisionError;
 
 /// Every kernel; the GEMM lives in its own file. The archive name hashes this whole source.
-pub(super) const SHADER_SOURCE: &str =
+pub(in crate::msi) const SHADER_SOURCE: &str =
     concat!(include_str!("shaders.metal"), include_str!("attention.metal"), include_str!("gemm_simd.metal"));
 
 /// Kernels built at start-up, in `MetalContext` field order, before the GEMM variant.

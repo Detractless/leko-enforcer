@@ -3,6 +3,8 @@
 mod attention_parity;
 mod blocked_gemm_parity;
 mod gemm_parity;
+#[cfg(target_os = "macos")]
+mod metal_gemm;
 mod ops_simd_parity;
 mod q8_gates;
 mod recorded_speed_reports;

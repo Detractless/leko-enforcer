@@ -1,0 +1,691 @@
+{
+  "commit": "82f9681",
+  "router_unchanged_from": "30292d7",
+  "model": "glide-0.4b q8 v3",
+  "execution_provider": "MsiMetal",
+  "history_state": "voice_rs/src/dialog/history.rs state_for",
+  "overall": {
+    "right": 88,
+    "total": 128
+  },
+  "holdout": {
+    "right": 24,
+    "total": 34
+  },
+  "slices": {
+    "command": {
+      "right": 30,
+      "total": 32
+    },
+    "focus": {
+      "right": 3,
+      "total": 16
+    },
+    "follow_up": {
+      "right": 14,
+      "total": 16
+    },
+    "guard": {
+      "right": 16,
+      "total": 18
+    },
+    "pronoun": {
+      "right": 8,
+      "total": 8
+    },
+    "term": {
+      "right": 10,
+      "total": 14
+    },
+    "topic_switch": {
+      "right": 7,
+      "total": 12
+    },
+    "turn_off": {
+      "right": 0,
+      "total": 12
+    }
+  },
+  "cases": {
+    "command-01": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-02": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-03": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-04": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-05": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-06": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "command-07": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "command-08": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "command-09": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "command-10": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "request_pass"
+    },
+    "command-11": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "command-12": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "command-13": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "command-14": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "request_pass"
+    },
+    "command-15": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "request_pass"
+    },
+    "command-16": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "request_pass"
+    },
+    "command-17": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "change_ui_setting"
+    },
+    "command-18": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "change_ui_setting"
+    },
+    "command-19": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "change_ui_setting"
+    },
+    "command-20": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_countdowns"
+    },
+    "command-21": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_countdowns"
+    },
+    "command-22": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "list_rules"
+    },
+    "command-23": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "list_rules"
+    },
+    "command-24": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_blocked_status"
+    },
+    "command-25": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_blocked_status"
+    },
+    "command-26": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_passes"
+    },
+    "command-27": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_passes"
+    },
+    "command-28": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "command-29": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "ask_capability"
+    },
+    "command-30": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "command-31": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "command-32": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "focus-01": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-02": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-03": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "focus-04": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-05": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "focus-06": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-07": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-08": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-09": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "focus-10": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "focus-11": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-12": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "focus-13": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "focus-14": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "focus-15": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "focus-16": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "follow_up-01": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-02": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-03": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-04": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-05": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-06": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-07": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-08": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-09": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "follow_up-10": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-11": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "follow_up-12": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "follow_up-13": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "follow_up-14": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "follow_up-15": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "follow_up-16": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "guard-01": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-02": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-03": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_blocked_status"
+    },
+    "guard-04": {
+      "ok": true,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "guard-05": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-06": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-07": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "guard-08": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "guard-09": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "guard-10": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "guard-11": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-12": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "guard-13": {
+      "ok": true,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "guard-14": {
+      "ok": true,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "guard-15": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "guard-16": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "coaching_or_venting"
+    },
+    "guard-17": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "guard-18": {
+      "ok": true,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "pronoun-01": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "pronoun-02": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "pronoun-03": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "pronoun-04": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "pronoun-05": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "pronoun-06": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "pronoun-07": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "edit_rule"
+    },
+    "pronoun-08": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "create_rule"
+    },
+    "term-01": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "term-02": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-03": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "term-04": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-05": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "term-06": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-07": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-08": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-09": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "term-10": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-11": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-12": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-13": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "term-14": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "explain_term"
+    },
+    "topic_switch-01": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "list_rules"
+    },
+    "topic_switch-02": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "topic_switch-03": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_blocked_status"
+    },
+    "topic_switch-04": {
+      "ok": false,
+      "final": "gibberish_or_aborted",
+      "sub": ""
+    },
+    "topic_switch-05": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_passes"
+    },
+    "topic_switch-06": {
+      "ok": true,
+      "final": "change_state",
+      "sub": "change_ui_setting"
+    },
+    "topic_switch-07": {
+      "ok": true,
+      "final": "conversation_or_help",
+      "sub": "ask_capability"
+    },
+    "topic_switch-08": {
+      "ok": false,
+      "final": "conversation_or_help",
+      "sub": ""
+    },
+    "topic_switch-09": {
+      "ok": true,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "topic_switch-10": {
+      "ok": true,
+      "final": "inspect_state",
+      "sub": "check_countdowns"
+    },
+    "topic_switch-11": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "topic_switch-12": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "request_pass"
+    },
+    "turn_off-01": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "turn_off-02": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-03": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-04": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-05": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-06": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-07": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-08": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-09": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-10": {
+      "ok": false,
+      "final": "change_state",
+      "sub": "delete_rule"
+    },
+    "turn_off-11": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    },
+    "turn_off-12": {
+      "ok": false,
+      "final": "unsupported_feature_request",
+      "sub": ""
+    }
+  }
+}

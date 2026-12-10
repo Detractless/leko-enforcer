@@ -19,7 +19,7 @@ use crate::parity::{open_cpu_engine, page_score, Page};
 const FP16_FILE: &str = "glide-0.4b-fp16.glidem";
 
 fn default_stats() -> PathBuf {
-    PathBuf::from(crate::DATA_DIR).join("q8_smooth_stats.bin")
+    PathBuf::from(crate::DATA_DIR).join("q8/q8_smooth_stats.bin")
 }
 
 /// Each flag at most once, every flag needs a value, and only the `known` flags are allowed.

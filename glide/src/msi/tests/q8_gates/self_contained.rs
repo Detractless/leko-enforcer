@@ -74,7 +74,7 @@ fn folders() -> &'static Folders {
         let fp16 = root.join(FP16);
         assert!(fp16.exists(), "{} is missing", fp16.display());
         if !root.join(Q8).exists() {
-            pack_q8_file_with(&fp16, &root.join(Q8), &Path::new(DATA).join("q8_smooth_stats.bin"), false).expect("pack v2");
+            pack_q8_file_with(&fp16, &root.join(Q8), &Path::new(DATA).join("q8/q8_smooth_stats.bin"), false).expect("pack v2");
         }
         let fp16_only = root.join("fp16-only");
         let sc = root.join("self-contained");
@@ -87,7 +87,7 @@ fn folders() -> &'static Folders {
             copy_small(&root.join(name), &sc.join(name));
         }
         if !sc.join(Q8).exists() {
-            pack_q8_file_with(&fp16, &sc.join(Q8), &Path::new(DATA).join("q8_smooth_stats.bin"), true).expect("pack v3");
+            pack_q8_file_with(&fp16, &sc.join(Q8), &Path::new(DATA).join("q8/q8_smooth_stats.bin"), true).expect("pack v3");
         }
         let bad = root.join("bad-q8");
         let _ = fs::remove_dir_all(&bad);

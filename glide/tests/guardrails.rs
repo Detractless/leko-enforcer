@@ -330,7 +330,7 @@ fn release_profile_follows_the_recorded_ab_choice() {
     }
 }
 
-/// Contract policy-packs-and-voice-custom-rules AC-019: no MSI or blocker extension change, small files and folders.
+/// Contract policy-packs-and-voice-custom-rules AC-019: no MSI or blocker extension change, small files and folders. The MSI part ends at a07856f, where gen1-consolidation decision 1a lifted it.
 #[test]
 fn policy_pack_work_leaves_msi_and_blocker_extension_untouched() {
     let root = repo_root();
@@ -339,7 +339,7 @@ fn policy_pack_work_leaves_msi_and_blocker_extension_untouched() {
     let code = |p: &Path| matches!(p.extension().and_then(|e| e.to_str()), Some("rs" | "py" | "js" | "mjs" | "ts" | "kt" | "swift"));
     let counted = |p: &Path| code(p) && !matches!(p.file_stem().and_then(|s| s.to_str()), Some("index" | "mod" | "main")) && !p.to_string_lossy().contains("test");
     for file in String::from_utf8_lossy(&changed).lines() {
-        assert!(!file.starts_with("glide/src/msi/"), "protected path changed: {file}");
+        assert!(!file.starts_with("glide/src/msi/") || git(&["diff", "--name-only", "8bcc68b", "a07856f", "--", file]).is_empty(), "protected path changed before decision 1a: {file}");
         let path = root.join(file);
         let Ok(text) = fs::read_to_string(&path) else { continue };
         assert!(!file.ends_with(".rs") || text.lines().count() < 350, "{file} has {} lines (max 349)", text.lines().count());

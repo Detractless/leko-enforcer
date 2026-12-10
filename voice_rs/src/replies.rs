@@ -2,12 +2,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use leko_glide::pass_k::route_turn;
 use leko_glide::scoring::Scorer;
 use leko_glide::DecisionError;
 use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
+use crate::dialog::block_step;
 use crate::spoken_to_written::normalize_written_text;
 use crate::turn_context::{
     append_decision_log, build_draft, execute_core_command, next_verification_style,
@@ -94,9 +94,28 @@ pub fn handle_voice_turn_with_paths(
 }
 
 /// Cancellable voice turn handler; aborts cleanly before side effects when `cancel` is set.
-/// `_stt` and `_audio_16k` are kept so callers do not change; no second STT pass runs any more.
+/// A finished turn joins the thread's history; a cancelled one leaves no trace.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_voice_turn_cancellable(
+    scorer: &dyn Scorer,
+    stt: &dyn SttBackend,
+    tts: &dyn TtsBackend,
+    ctx: &mut TurnContext,
+    audio_16k: &[f32],
+    initial_transcript: &str,
+    rules_path: &Path,
+    pill_config_path: &Path,
+    decision_log_path: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<VoiceTurnResult, DecisionError> {
+    let res = turn_body(scorer, stt, tts, ctx, audio_16k, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)?;
+    ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
+    Ok(res)
+}
+
+/// `_stt` and `_audio_16k` are kept so callers do not change; no second STT pass runs any more.
+#[allow(clippy::too_many_arguments)]
+fn turn_body(
     scorer: &dyn Scorer,
     _stt: &dyn SttBackend,
     tts: &dyn TtsBackend,
@@ -112,7 +131,9 @@ pub fn handle_voice_turn_cancellable(
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
     if ctx.is_expired(std::time::Instant::now()) {
+        let thread = std::mem::take(&mut ctx.dialog);
         *ctx = TurnContext::default();
+        ctx.dialog = thread;
     }
     let normalized = normalize_written_text(initial_transcript);
     if is_greeting(&normalized) {
@@ -168,8 +189,13 @@ pub fn handle_voice_turn_cancellable(
         });
     }
 
+    if let Some(reply) = block_step::answer_pending(&mut ctx.dialog.block, &normalized, rules_path) {
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.block.is_some() });
+    }
+
     let active_text = normalized;
-    let out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
+    let out = ctx.dialog.route(scorer, &active_text)?;
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -196,7 +222,12 @@ pub fn handle_voice_turn_cancellable(
         });
     }
 
+    let block_reply = match out.predicted.as_str() {
+        "change_state" => block_step::follow_up(&mut ctx.dialog.block, &active_text, rules_path),
+        _ => None,
+    };
     let speech = match out.predicted.as_str() {
+        "change_state" if block_reply.is_some() => block_reply,
         "change_state" => {
             let extracted = ctx.active_draft.clone().unwrap_or_default();
             let step = build_draft(&active_text, &extracted, false);

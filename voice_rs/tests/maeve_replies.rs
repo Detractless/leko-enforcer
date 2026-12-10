@@ -13,13 +13,15 @@ struct MockScorer;
 impl Scorer for MockScorer {
     fn score_choice(&self, req: &ChoiceRequest) -> Result<ChoiceResult, DecisionError> {
         let mut probs = BTreeMap::new();
-        let pick = if req.state.contains("weather") && req.options.iter().any(|(k, _)| k == "out_of_scope_or_gibberish") {
+        // Follow up turns carry earlier turns as state; this mock judges the latest message only.
+        let latest = req.state.rsplit("Latest user message: ").next().unwrap_or(&req.state);
+        let pick = if latest.contains("weather") && req.options.iter().any(|(k, _)| k == "out_of_scope_or_gibberish") {
             "out_of_scope_or_gibberish"
-        } else if req.state.contains("weather") && req.options.iter().any(|(k, _)| k == "unsupported_feature_request") {
+        } else if latest.contains("weather") && req.options.iter().any(|(k, _)| k == "unsupported_feature_request") {
             "unsupported_feature_request"
-        } else if req.state.contains("asdf") && req.options.iter().any(|(k, _)| k == "out_of_scope_or_gibberish") {
+        } else if latest.contains("asdf") && req.options.iter().any(|(k, _)| k == "out_of_scope_or_gibberish") {
             "out_of_scope_or_gibberish"
-        } else if req.state.contains("asdf") && req.options.iter().any(|(k, _)| k == "gibberish_or_aborted") {
+        } else if latest.contains("asdf") && req.options.iter().any(|(k, _)| k == "gibberish_or_aborted") {
             "gibberish_or_aborted"
         } else if req.options.iter().any(|(k, _)| k == "final_abort_or_keep_as_is") {
             "final_abort_or_keep_as_is"

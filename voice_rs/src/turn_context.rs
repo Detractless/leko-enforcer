@@ -19,6 +19,8 @@ pub struct TurnContext {
     pub active_draft: Option<BTreeMap<String, String>>,
     pub pending_action: Option<Value>,
     pub last_verification_style: String,
+    /// The open thread's history and block draft; time never clears it.
+    pub dialog: crate::dialog::Dialog,
     expires_at: Option<Instant>,
     ttl: Duration,
 }
@@ -37,6 +39,7 @@ impl TurnContext {
             active_draft: None,
             pending_action: None,
             last_verification_style: String::new(),
+            dialog: crate::dialog::Dialog::default(),
             expires_at: None,
             ttl,
         }

@@ -37,13 +37,72 @@ pub fn detected() -> bool {
     false
 }
 
-/// One 64-K block of 8 channels for `MR` rows: sixteen 4-K groups into i32 sums, then the sums fold
-/// into the f32 accumulators held in `dst` (zero start when `FIRST`, channel order restored when
-/// `LAST`). Rows past the real rows point `dst` at a scratch block, so no branch is needed.
+/// One row of one 4-K group: broadcast the row's 4 activations, madd with both widened weight
+/// vectors (ymm12, ymm13) and fold into sums `$s0`, `$s1`. `$first` writes instead of adding.
+macro_rules! row {
+    ($a:literal, $off:literal, $s0:literal, $s1:literal, add) => {
+        concat!(
+            "vpbroadcastq ymm14, qword ptr [{", $a, "}+", $off, "]\n",
+            "vpmaddwd ymm15, ymm12, ymm14\nvpaddd ymm", $s0, ", ymm", $s0, ", ymm15\n",
+            "vpmaddwd ymm15, ymm13, ymm14\nvpaddd ymm", $s1, ", ymm", $s1, ", ymm15\n"
+        )
+    };
+    ($a:literal, $off:literal, $s0:literal, $s1:literal, set) => {
+        concat!(
+            "vpbroadcastq ymm14, qword ptr [{", $a, "}+", $off, "]\n",
+            "vpmaddwd ymm", $s0, ", ymm12, ymm14\nvpmaddwd ymm", $s1, ", ymm13, ymm14\n"
+        )
+    };
+}
+
+/// One 4-K group for all six rows. `$w` and `$w16` are the weight offsets, `$o` the activation
+/// byte offset, `$mode` is `set` for group 0 and `add` after.
+macro_rules! group {
+    ($w:literal, $w16:literal, $o:literal, $mode:ident) => {
+        concat!(
+            "vpmovsxbw ymm12, xmmword ptr [{w}+", $w, "]\nvpmovsxbw ymm13, xmmword ptr [{w}+", $w16, "]\n",
+            row!("a0", $o, "0", "1", $mode),
+            row!("a1", $o, "2", "3", $mode),
+            row!("a2", $o, "4", "5", $mode),
+            row!("a3", $o, "6", "7", $mode),
+            row!("a4", $o, "8", "9", $mode),
+            row!("a5", $o, "10", "11", $mode)
+        )
+    };
+}
+
+/// The sixteen 4-K groups of one 64-K block and 8 channels for six rows, as straight-line asm so
+/// the 12 i32 sums, 2 weight vectors, the broadcast and one product use exactly the 16 ymm
+/// registers and nothing spills (the compiler regroups unrolled add chains and spills them).
 ///
 /// # Safety
-/// The CPU must support `avx2,fma`; `w` covers the 8-channel block, each `wide[r]` 64 i16 and each
-/// `scales[r]` one f32 at `b`, each `dst[r]` 8 f32.
+/// The CPU must support `avx2`; `w` covers 16 groups of 64 bytes, each `wide[r]` 64 i16.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn sums(w: *const i8, wide: &[*const i16; MR]) -> [[__m256i; 2]; MR] {
+    let (s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11);
+    std::arch::asm!(
+        group!(0, 16, 0, set), group!(64, 80, 8, add), group!(128, 144, 16, add), group!(192, 208, 24, add),
+        group!(256, 272, 32, add), group!(320, 336, 40, add), group!(384, 400, 48, add), group!(448, 464, 56, add),
+        group!(512, 528, 64, add), group!(576, 592, 72, add), group!(640, 656, 80, add), group!(704, 720, 88, add),
+        group!(768, 784, 96, add), group!(832, 848, 104, add), group!(896, 912, 112, add), group!(960, 976, 120, add),
+        w = in(reg) w,
+        a0 = in(reg) wide[0], a1 = in(reg) wide[1], a2 = in(reg) wide[2],
+        a3 = in(reg) wide[3], a4 = in(reg) wide[4], a5 = in(reg) wide[5],
+        out("ymm0") s0, out("ymm1") s1, out("ymm2") s2, out("ymm3") s3, out("ymm4") s4, out("ymm5") s5,
+        out("ymm6") s6, out("ymm7") s7, out("ymm8") s8, out("ymm9") s9, out("ymm10") s10, out("ymm11") s11,
+        out("ymm12") _, out("ymm13") _, out("ymm14") _, out("ymm15") _,
+        options(nostack, pure, readonly, preserves_flags)
+    );
+    [[s0, s1], [s2, s3], [s4, s5], [s6, s7], [s8, s9], [s10, s11]]
+}
+
+/// One 64-K block of 8 channels for `MR` rows: the i32 sums fold into the f32 accumulators held in
+/// `dst` (zero start when `FIRST`, channel order restored when `LAST`). Rows past the real rows
+/// point `dst` at a scratch block, so no branch is needed.
+///
+/// # Safety
+/// As `sums`; each `scales[r]` is one f32, each `dst[r]` 8 f32.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn block<const FIRST: bool, const LAST: bool>(
@@ -54,17 +113,7 @@ unsafe fn block<const FIRST: bool, const LAST: bool>(
     sw: __m256,
     order: __m256i,
 ) {
-    let zero = _mm256_setzero_si256();
-    let mut sum = [[zero; 2]; MR];
-    for g in 0..KBLOCK / 4 {
-        let w0 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64).cast()));
-        let w1 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64 + 16).cast()));
-        for r in 0..MR {
-            let a = _mm256_set1_epi64x(wide[r].add(g * 4).cast::<i64>().read_unaligned());
-            sum[r][0] = _mm256_add_epi32(sum[r][0], _mm256_madd_epi16(w0, a));
-            sum[r][1] = _mm256_add_epi32(sum[r][1], _mm256_madd_epi16(w1, a));
-        }
-    }
+    let sum = sums(w, wide);
     for r in 0..MR {
         let prev = if FIRST { _mm256_setzero_ps() } else { _mm256_loadu_ps(dst[r]) };
         let f = _mm256_cvtepi32_ps(_mm256_hadd_epi32(sum[r][0], sum[r][1]));

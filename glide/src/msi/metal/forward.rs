@@ -99,7 +99,8 @@ impl MetalRunner {
         let dispatch_ln = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
                            x_buf: &ProtocolObject<dyn MTLBuffer>,
                            w_off: usize,
-                           out_buf: &ProtocolObject<dyn MTLBuffer>| {
+                           out_buf: &ProtocolObject<dyn MTLBuffer>,
+                           out_half: bool| {
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
             enc.setComputePipelineState(&self.ctx.pso_layer_norm);
             unsafe {
@@ -109,21 +110,22 @@ impl MetalRunner {
             }
             set_u32(&enc, h as u32, 3);
             set_f32(&enc, eps, 4);
+            set_u32(&enc, u32::from(out_half), 5);
             enc.dispatchThreadgroups_threadsPerThreadgroup(sz(total_tokens, 1, 1), sz(256, 1, 1));
         };
 
         for layer in 0..num_layers {
             let l_i32 = layer as i32;
-            let attn_in: &ProtocolObject<dyn MTLBuffer> = if layer == 0 {
-                hidden_buf
+            // Layer norms inside a layer store half: the GEMM after each stages half anyway.
+            let wqkv_off = weights.tensor_offset(l_i32, TensorKind::Wqkv)?;
+            let qkv = gemm(total_tokens, 3 * h, h);
+            if layer == 0 {
+                encode_gemm(ctx, rec.stage("qkv_gemm")?, hidden_buf, (wb, wqkv_off), qkv_buf, qkv, false);
             } else {
                 let an_off = weights.tensor_offset(l_i32, TensorKind::AttnNorm)?;
-                dispatch_ln(rec.stage("attn_norm")?, hidden_buf, an_off, norm_buf);
-                norm_buf
-            };
-
-            let wqkv_off = weights.tensor_offset(l_i32, TensorKind::Wqkv)?;
-            encode_gemm(ctx, rec.stage("qkv_gemm")?, attn_in, (wb, wqkv_off), qkv_buf, gemm(total_tokens, 3 * h, h), false);
+                dispatch_ln(rec.stage("attn_norm")?, hidden_buf, an_off, norm_buf, true);
+                encode_gemm_half_source(ctx, rec.stage("qkv_gemm")?, norm_buf, (wb, wqkv_off), qkv_buf, qkv, false);
+            }
 
             let enc = rec.stage("rope")?;
             enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
@@ -156,7 +158,7 @@ impl MetalRunner {
             encode_gemm(ctx, rec.stage("wo_gemm")?, attn_buf, (wb, wo_off), hidden_buf, gemm(total_tokens, h, h), true);
 
             let mn_off = weights.tensor_offset(l_i32, TensorKind::MlpNorm)?;
-            dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf);
+            dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf, true);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
             // GeGLU runs in the store of the Wi GEMM: gate and up never reach a buffer, and the
@@ -165,11 +167,11 @@ impl MetalRunner {
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
             let mlp_wo = gemm(total_tokens, h, inter);
-            encode_gemm_half_source(ctx, rec.stage("mlp_wo_gemm")?, act_buf, (wb, mlp_wo_off), hidden_buf, mlp_wo);
+            encode_gemm_half_source(ctx, rec.stage("mlp_wo_gemm")?, act_buf, (wb, mlp_wo_off), hidden_buf, mlp_wo, true);
         }
 
         let fn_off = weights.tensor_offset(-1, TensorKind::FinalNorm)?;
-        dispatch_ln(rec.stage("final_norm")?, hidden_buf, fn_off, norm_buf);
+        dispatch_ln(rec.stage("final_norm")?, hidden_buf, fn_off, norm_buf, false);
 
         let enc = rec.stage("pool")?;
         enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);

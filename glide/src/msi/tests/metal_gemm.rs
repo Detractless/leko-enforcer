@@ -178,16 +178,17 @@ fn geglu_f64(gate: f64, up: f64) -> f64 {
     0.5 * gate * (1.0 + erf) * up
 }
 
-/// The Wi variant: weights hold `2 * n` rows (gate, then up) and the store writes GeGLU as
-/// half, so the bound is half an FP16 step on the largest value plus the f32 bound.
+/// The Wi variant: half activations in, weights of `2 * n` rows (gate, then up), and a store
+/// that writes GeGLU as half, so the bound is an FP16 rounding step plus the f32 bound.
 #[test]
 fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
     let Some((_dir, ctx)) = context() else { return };
-    let kernel: Kernel<'_> = (&ctx.pso_gemm_geglu, VARIANT.with_geglu());
+    let kernel: Kernel<'_> = (&ctx.pso_gemm_geglu, VARIANT.with_geglu().with_half_source());
     for (i, &(m, n, k)) in GEGLU_SHAPES.iter().enumerate() {
         let (s, wide) = (GemmShape { m, n, k }, GemmShape { m, n: 2 * n, k });
         let (a, b, _) = inputs(wide, 104_729 * (i as u64 + 1), false);
-        let (a_buf, b_buf) = (buffer(&ctx, &a), buffer(&ctx, &b));
+        let a_half: Vec<f16> = a.iter().map(|&x| f16::from_f32(x)).collect();
+        let (a_buf, b_buf) = (buffer(&ctx, &a_half), buffer(&ctx, &b));
         let c_buf = buffer(&ctx, &vec![f16::NAN; m * n]);
         gemm_run(kernel, &ctx, [&a_buf, &b_buf, &c_buf], s, false, 1);
         let sums = reference(&round_half(&a), &b, None, wide);

@@ -66,12 +66,14 @@ kernel void embed_and_norm(
     }
 }
 
+// With out_half the result is stored as half, the type a GEMM stages its activations in.
 kernel void layer_norm_no_bias(
     device const float* x       [[buffer(0)]],
     device const half*  weight  [[buffer(1)]],
     device float*       out     [[buffer(2)]],
     constant uint&      hidden  [[buffer(3)]],
     constant float&     eps     [[buffer(4)]],
+    constant uint&      out_half [[buffer(5)]],
     uint                tg_id   [[threadgroup_position_in_grid]],
     uint                tid     [[thread_index_in_threadgroup]],
     uint                simd_lane [[thread_index_in_simdgroup]],
@@ -111,7 +113,12 @@ kernel void layer_norm_no_bias(
 
     for (uint i = 0; i < 4; ++i) {
         uint d = tid + i * 256;
-        out[base + d] = (v[i] - mean) * inv_std * float(weight[d]);
+        float y = (v[i] - mean) * inv_std * float(weight[d]);
+        if (out_half != 0) {
+            ((device half*)out)[base + d] = half(y);
+        } else {
+            out[base + d] = y;
+        }
     }
 }
 

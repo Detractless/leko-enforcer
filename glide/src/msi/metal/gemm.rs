@@ -30,7 +30,7 @@ pub(in crate::msi) struct GemmShape {
 /// and the grid order (row tiles first reuses each weight tile from cache). With `geglu` the
 /// weights hold `2 * n` rows (gate rows, then up rows) and `C = gelu(gate) * up`, so the Wi
 /// GEMM writes the GeGLU result itself, as half; a tile then covers `tn / 2` output columns.
-/// With `a_src_half` the activation buffer holds half (the GeGLU result) instead of f32.
+/// With `a_src_half` the activation buffer holds half (layer norm or GeGLU output), not f32.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::msi) struct GemmVariant {
     pub tm: u16,
@@ -124,7 +124,7 @@ pub(super) fn encode_gemm(
 }
 
 /// Encode the Wi GEMM with GeGLU in its store: `w` holds `2 * s.n` rows of length `s.k` (gate
-/// rows, then up rows) and `c` gets `gelu(gate) * up` as `[s.m, s.n]` halves.
+/// rows, then up rows), `a` holds halves and `c` gets `gelu(gate) * up` as `[s.m, s.n]` halves.
 pub(super) fn encode_gemm_geglu(
     ctx: &MetalContext,
     enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
@@ -133,10 +133,10 @@ pub(super) fn encode_gemm_geglu(
     c: &ProtocolObject<dyn MTLBuffer>,
     s: GemmShape,
 ) {
-    encode_variant(enc, (&ctx.pso_gemm_geglu, VARIANT.with_geglu()), a, w, c, s, false);
+    encode_variant(enc, (&ctx.pso_gemm_geglu, VARIANT.with_geglu().with_half_source()), a, w, c, s, false);
 }
 
-/// Encode `C += A x B^T` for an `a` buffer of halves, as `encode_gemm_geglu` writes it.
+/// As `encode_gemm` for an `a` buffer of halves (layer norm or GeGLU output).
 pub(super) fn encode_gemm_half_source(
     ctx: &MetalContext,
     enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
@@ -144,8 +144,9 @@ pub(super) fn encode_gemm_half_source(
     w: (&ProtocolObject<dyn MTLBuffer>, usize),
     c: &ProtocolObject<dyn MTLBuffer>,
     s: GemmShape,
+    add_residual: bool,
 ) {
-    encode_variant(enc, (&ctx.pso_gemm_half_source, VARIANT.with_half_source()), a, w, c, s, true);
+    encode_variant(enc, (&ctx.pso_gemm_half_source, VARIANT.with_half_source()), a, w, c, s, add_residual);
 }
 
 pub(in crate::msi) fn encode_variant(

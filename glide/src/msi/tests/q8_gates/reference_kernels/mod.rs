@@ -1,13 +1,22 @@
 //! Reference lanes for the speed probe only, so one job times the shipped kernel side by side
 //! with them: the lab base (the shipped tile with the scalar quantizer it had at 0b9e88c) and
 //! the frozen 6-row tile of lab branch d. The lane list is empty off x86_64 or without AVX2.
+//! `vnni_lanes` is the second list: the shipped VNNI tiles and their candidates.
 
 mod row_quantizers;
 #[cfg(target_arch = "x86_64")]
 mod six_row_tile;
 mod tile_driver;
+#[cfg(target_arch = "x86_64")]
+mod vnni_half_tiles;
+#[cfg(target_arch = "x86_64")]
+mod vnni_lanes;
+#[cfg(target_arch = "x86_64")]
+mod vnni_wide_tiles;
 
 pub use row_quantizers::quantize;
+#[cfg(target_arch = "x86_64")]
+pub use vnni_lanes::vnni_lanes;
 pub use tile_driver::{gemm_through, Lane};
 
 #[cfg(target_arch = "x86_64")]
@@ -36,6 +45,11 @@ pub fn lanes() -> Vec<Lane> {
 
 #[cfg(not(target_arch = "x86_64"))]
 pub fn lanes() -> Vec<Lane> {
+    vec![]
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn vnni_lanes() -> Vec<Lane> {
     vec![]
 }
 

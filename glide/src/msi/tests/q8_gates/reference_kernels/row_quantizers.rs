@@ -1,5 +1,6 @@
 //! The activation quantizer of the lab base (0b9e88c), frozen: scalar, one row per rayon task.
-//! Codes, wide rows and scales are the bits of the shipped `quantize_rows`.
+//! Codes, wide rows and scales are the bits of the shipped `quantize_rows`. The VNNI probe lanes
+//! add a finish step that turns the shipped codes into what their tile reads.
 
 use rayon::prelude::*;
 
@@ -14,12 +15,33 @@ pub enum Quant {
     Shipped,
     /// Scalar per row: the lab base.
     Scalar,
+    /// Shipped, then every code flipped to `a + 128` (read as u8).
+    Flipped,
+    /// Shipped, then `-128 * rowsum` per K block as i32 at the head of each wide row.
+    RowSums,
 }
 
 pub fn quantize(q: Quant, src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &mut [i16], scales: &mut [f32]) {
     match q {
         Quant::Shipped => quantize_rows(src, m, k, codes, wide, scales),
         Quant::Scalar => scalar_rows(src, m, k, codes, wide, scales),
+        Quant::Flipped | Quant::RowSums => quantize_rows(src, m, k, codes, &mut [], scales),
+    }
+    finish(q, m, k, codes, wide);
+}
+
+/// Turns shipped codes into what the lane's tile reads; nothing for the plain quantizers.
+pub fn finish(q: Quant, m: usize, k: usize, codes: &mut [i8], wide: &mut [i16]) {
+    match q {
+        Quant::Shipped | Quant::Scalar => {}
+        Quant::Flipped => codes[..m * k].par_chunks_mut(k).for_each(|row| row.iter_mut().for_each(|c| *c ^= i8::MIN)),
+        Quant::RowSums => codes[..m * k].par_chunks(k).zip(wide[..m * k].par_chunks_mut(k)).for_each(|(row, starts)| {
+            for (b, block) in row.chunks_exact(KBLOCK).enumerate() {
+                let start = -128 * block.iter().map(|&c| c as i32).sum::<i32>();
+                // SAFETY: one i32 per K block fits in the first 4 * k / 64 bytes of a 2 * k byte row.
+                unsafe { starts.as_mut_ptr().cast::<i32>().add(b).write_unaligned(start) };
+            }
+        }),
     }
 }
 

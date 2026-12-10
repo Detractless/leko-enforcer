@@ -1,5 +1,6 @@
 //! Model-free speed probe (ignored by default): times the FP16 GEMM, every runnable q8 kernel and
 //! the reference lanes (`reference_kernels`) side by side on the four GLiDE matrix shapes.
+//! On a CPU with a VNNI tile the lanes are the VNNI candidates, else the AVX2 studies.
 //! The lanes take turns inside each round, so drift of a shared runner hits all of them alike.
 //! Run with `cargo test --release -p leko-glide q8_kernel_speed_probe -- --ignored --nocapture`.
 //! Prints one `Q8_PROBE {json}` line per measurement; a q8 lane's time is gemm + quantize.
@@ -8,7 +9,7 @@ use std::time::Instant;
 
 use half::f16;
 
-use super::reference_kernels::{gemm_through, lanes, quantize, Lane};
+use super::reference_kernels::{gemm_through, lanes, quantize, vnni_lanes, Lane};
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
@@ -60,8 +61,8 @@ fn ms(f: impl FnOnce()) -> f64 {
 }
 
 /// Times `vias` on every shape at `m` rows over `rounds` rounds (after one warm-up round) and
-/// checks that all q8 lanes return the same bits. Prints per-shape lines when `per_shape`.
-fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer> {
+/// checks that all q8 lanes return the same bits. Prints one line per shape and lane.
+fn measure(m: usize, vias: &[Via], rounds: usize) -> Vec<Layer> {
     let threads = rayon::current_num_threads();
     let mut layer = vec![Layer::default(); vias.len()];
     for (shape, n, k) in SHAPES {
@@ -111,33 +112,43 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
             let l = &mut layer[i];
             (l.gemm, l.quant, l.both) = (l.gemm + gemm, l.quant + quant, l.both + median(&both));
             l.best += both.iter().cloned().fold(f64::INFINITY, f64::min);
-            if per_shape {
-                println!(
-                    "Q8_PROBE {{\"shape\":\"{shape}\",\"kernel\":\"{}\",\"threads\":{threads},\"gemm_ms\":{gemm:.3},\"quant_ms\":{quant:.3},\"gmacs\":{:.1}}}",
-                    via.name(),
-                    (m * n * k) as f64 / gemm / 1e6
-                );
-            }
+            println!(
+                "Q8_PROBE {{\"shape\":\"{shape}\",\"rows\":{m},\"kernel\":\"{}\",\"threads\":{threads},\"gemm_ms\":{gemm:.3},\"quant_ms\":{quant:.3},\"gmacs\":{:.1}}}",
+                via.name(),
+                (m * n * k) as f64 / gemm / 1e6
+            );
         }
     }
     layer
 }
 
-/// One line per lane: layer time and its ratio to fp16 and to the base lane.
+/// The lane a lane is compared with: the shipped tile of its width (`reference_kernels`).
+fn base_of(name: &str) -> &'static str {
+    match name.split_once('_').map(|parts| parts.0) {
+        Some("z") => "avx512_vnni",
+        Some("y") => "avx_vnni",
+        Some("e") => "e_base",
+        _ => "base",
+    }
+}
+
+/// One line per lane: layer time and its ratio to fp16 and to its base lane (gemm only too).
 fn print_layers(label: &str, vias: &[Via], layer: &[Layer]) {
     let threads = rayon::current_num_threads();
-    let of = |name: &str| vias.iter().position(|v| v.name() == name).map(|i| layer[i].both);
-    let (fp16, base) = (of("fp16").unwrap_or(f64::NAN), of("base").unwrap_or(f64::NAN));
+    let of = |name: &str| vias.iter().position(|v| v.name() == name).map(|i| layer[i]);
+    let fp16 = of("fp16").map_or(f64::NAN, |l| l.both);
     for (via, l) in vias.iter().zip(layer) {
+        let (base, base_gemm) = of(base_of(via.name())).map_or((f64::NAN, f64::NAN), |b| (b.both, b.gemm));
         println!(
-            "Q8_PROBE {{\"shape\":\"{label}\",\"kernel\":\"{}\",\"threads\":{threads},\"ms\":{:.3},\"gemm_ms\":{:.3},\"quant_ms\":{:.3},\"best_ms\":{:.3},\"ratio_vs_fp16\":{:.4},\"vs_base\":{:.4}}}",
+            "Q8_PROBE {{\"shape\":\"{label}\",\"kernel\":\"{}\",\"threads\":{threads},\"ms\":{:.3},\"gemm_ms\":{:.3},\"quant_ms\":{:.3},\"best_ms\":{:.3},\"ratio_vs_fp16\":{:.4},\"vs_base\":{:.4},\"gemm_vs_base\":{:.4}}}",
             via.name(),
             l.both,
             l.gemm,
             l.quant,
             l.best,
             l.both / fp16,
-            l.both / base
+            l.both / base,
+            l.gemm / base_gemm
         );
     }
 }
@@ -149,11 +160,12 @@ fn q8_kernel_speed_probe() {
     // The portable tile is the reference for bits, not for speed.
     let runnable = entries().iter().filter(|e| is_runnable(e) && e.kernel != Q8Kernel::Portable);
     vias.extend(runnable.map(|e| Via::Registry(e.kernel)));
-    vias.extend(lanes().into_iter().map(Via::Reference));
-    print_layers("layer", &vias, &measure(M, &vias, 15, true));
+    let vnni = vnni_lanes();
+    vias.extend(if vnni.is_empty() { lanes() } else { vnni }.into_iter().map(Via::Reference));
+    print_layers("layer", &vias, &measure(M, &vias, 15));
     // The row counts a page prompt can have.
-    for m in [113usize, 160, 264, 400] {
-        print_layers(&format!("rows{m}"), &vias, &measure(m, &vias, 7, false));
+    for m in [113usize, 400] {
+        print_layers(&format!("rows{m}"), &vias, &measure(m, &vias, 9));
     }
     #[cfg(target_arch = "x86_64")]
     if rayon::current_num_threads() > 1 {

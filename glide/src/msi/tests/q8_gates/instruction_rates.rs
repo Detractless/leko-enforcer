@@ -1,5 +1,6 @@
 //! Single-thread throughput of the instructions the plain AVX2 tile is built from (x86_64 only),
-//! printed by the speed probe as `Q8_PROBE` lines with shape `instr`.
+//! printed by the speed probe as `Q8_PROBE` lines with shape `instr`, plus the inner step of the
+//! 512-bit VNNI tile in three forms.
 
 use std::time::Instant;
 
@@ -22,6 +23,18 @@ pub fn instruction_rates() {
     use std::arch::is_x86_feature_detected as has;
     if !(has!("avx2") && has!("fma")) {
         return;
+    }
+    if has!("avx512f") && has!("avx512bw") && has!("avx512vl") && has!("avx512vnni") {
+        // 12 chains like the tile; `per_ns` counts `vpdpbusd` (16 lanes x 4 MACs each).
+        let steps: [(&str, unsafe fn(usize) -> i64); 3] =
+            [("z_bcst_xor_dpbusd", wide_dot::<0>), ("z_bcst_dpbusd", wide_dot::<1>), ("z_dpbusd_m32bcst", wide_dot::<2>)];
+        for (name, f) in steps {
+            // SAFETY: the AVX-512 features are present (checked above).
+            let ns = median_ms(|| {
+                std::hint::black_box(unsafe { f(WIDE_ITERS) });
+            }) * 1e6;
+            println!("Q8_PROBE {{\"shape\":\"instr\",\"kernel\":\"{name}\",\"threads\":1,\"per_ns\":{:.3}}}", (WIDE_ITERS * 12) as f64 / ns);
+        }
     }
     const ITERS: usize = 20_000_000;
     let probes: [(&str, unsafe fn(usize) -> i64); 4] =
@@ -93,4 +106,31 @@ unsafe fn fma_f32(iters: usize) -> i64 {
     }
     let t = s.iter().fold(_mm256_setzero_ps(), |x, y| _mm256_add_ps(x, *y));
     _mm256_cvtss_f32(t) as i64
+}
+
+const WIDE_ITERS: usize = 10_000_000;
+
+/// 12 dot-product chains over L1 data. `STEP` 0: broadcast a 4-byte group, xor, `vpdpbusd` (the
+/// shipped step). 1: broadcast, `vpdpbusd`. 2: `vpdpbusd` with the group as its broadcast operand.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vnni")]
+unsafe fn wide_dot<const STEP: u8>(iters: usize) -> i64 {
+    use std::arch::x86_64::*;
+    let rows = [3u8; 12 * 64];
+    let p = std::hint::black_box(rows.as_ptr());
+    let w = _mm512_set1_epi8(std::hint::black_box(3));
+    let flip = _mm512_set1_epi32(0x8080_8080_u32 as i32);
+    let mut s = [_mm512_setzero_si512(); 12];
+    for i in 0..iters {
+        let at = (i & 15) * 4;
+        for (r, v) in s.iter_mut().enumerate() {
+            let a = _mm512_set1_epi32(p.add(r * 64 + at).cast::<i32>().read_unaligned());
+            *v = match STEP {
+                0 => _mm512_dpbusd_epi32(*v, _mm512_xor_si512(a, flip), w),
+                1 => _mm512_dpbusd_epi32(*v, a, w),
+                _ => _mm512_dpbusd_epi32(*v, w, a),
+            };
+        }
+    }
+    let t = s.iter().fold(_mm512_setzero_si512(), |x, y| _mm512_add_epi32(x, *y));
+    _mm512_reduce_add_epi32(t) as i64
 }

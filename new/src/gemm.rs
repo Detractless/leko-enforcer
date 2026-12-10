@@ -56,13 +56,39 @@ pub trait Source {
     unsafe fn seg(&self, s: usize, i0: usize, rows: &mut [Row]) -> (usize, usize);
 }
 
-// R rows by P panels: acc[r][2p + h] holds columns 8p + 4h .. 8p + 4h + 3
+// R rows by P panels: acc[r][2p + h] holds columns 8p + 4h .. 8p + 4h + 3. On arm64, rows that share one stride (all but the
+// borders of a convolution) go through `steps` with that one stride: the compiler then keeps one offset over k for the four
+// rows, a plain load per row and a multiply by element, where a stride per row costs a load-and-replicate each.
 #[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 #[inline(always)]
 unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; R]) {
+    let (mut p, mut s) = ([rows[0].p; R], [rows[0].s; R]);
+    for r in 0..R {
+        (p[r], s[r]) = (rows[r].p, rows[r].s);
+    }
+    if cfg!(not(target_arch = "aarch64")) {
+        steps::<R, P>(k, p, s, b, acc)
+    } else if s.iter().all(|x| *x == s[0]) {
+        steps::<R, P>(k, p, [s[0]; R], b, acc)
+    } else {
+        mixed::<R, P>(k, p, s, b, acc)
+    }
+}
+
+// rows of several strides (a border of a convolution, where a row of zeros stands in): out of line, so the one loop left in
+// `panels` keeps its sums in their registers from segment to segment
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
+#[inline(never)]
+unsafe fn mixed<const R: usize, const P: usize>(k: usize, rows: [*const f32; R], s: [isize; R], b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; R]) {
+    steps::<R, P>(k, rows, s, b, acc)
+}
+
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
+#[inline(always)]
+unsafe fn steps<const R: usize, const P: usize>(k: usize, rows: [*const f32; R], s: [isize; R], b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; R]) {
     for kk in 0..k {
         if R == 1 {
-            let a = F32x4::splat(*rows[0].p.offset(kk as isize * rows[0].s));
+            let a = F32x4::splat(*rows[0].offset(kk as isize * s[0]));
             for p in 0..P {
                 for h in 0..2 {
                     acc[0][p][h] = a.mul_add(F32x4::load(b[p].add(kk * PANEL + 4 * h)), acc[0][p][h]);
@@ -77,7 +103,7 @@ unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*c
             }
         }
         for r in 0..R {
-            let a = F32x4::splat(*rows[r].p.offset(kk as isize * rows[r].s));
+            let a = F32x4::splat(*rows[r].offset(kk as isize * s[r]));
             for p in 0..P {
                 for h in 0..2 {
                     acc[r][p][h] = a.mul_add(bv[p][h], acc[r][p][h]);
@@ -87,7 +113,7 @@ unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*c
     }
 }
 
-// four rows that are four consecutive elements: one load for the four, then each lane broadcast
+// four rows that are four consecutive elements: one load for the four, then each lane broadcast (not on arm64, see `panels`)
 #[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 #[inline(always)]
 unsafe fn tile4<const P: usize>(k: usize, row: Row, b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; 4]) {
@@ -124,7 +150,8 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
         for (p, x) in bp.iter_mut().enumerate() {
             *x = b.add(((q0 + p) * k + k0) * PANEL);
         }
-        if R == 4 && (1..4).all(|r| rows[r].p == rows[0].p.wrapping_add(r) && rows[r].s == rows[0].s) {
+        // arm64 takes `tile` here too: four plain loads cost it nothing, and a second loop would shuffle the sums between registers
+        if cfg!(not(target_arch = "aarch64")) && R == 4 && (1..4).all(|r| rows[r].p == rows[0].p.wrapping_add(r) && rows[r].s == rows[0].s) {
             tile4::<P>(*len, rows[0], bp, &mut *(&mut acc as *mut [[[F32x4; 2]; P]; R] as *mut [[[F32x4; 2]; P]; 4]));
         } else {
             tile::<R, P>(*len, rows, bp, &mut acc);

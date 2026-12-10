@@ -1,4 +1,5 @@
 mod depthwise;
+mod epilogue;
 mod fbank;
 mod fft;
 mod gru;
@@ -12,6 +13,7 @@ use crate::gemm::{self, Row, Source, NO_ROW};
 use crate::math;
 use crate::ops::{Act, Bin, Conv, Dim, Epilogue, Gather, Mat, Op, Operand, Red, Src, Un, View4};
 use crate::simd::F32x4;
+use epilogue::epilogue_plane;
 
 // Sums run over fixed lanes (index mod 4), then (l0 + l1) + (l2 + l3), then the tail: what F32x4 will compute.
 fn sum4(x: &[f32]) -> f32 {
@@ -237,72 +239,6 @@ unsafe fn conv(a: *mut f32, c: &Conv, t: usize, w: &[Vec<f32>]) {
         }
     }
     epilogue_plane(a, c, ho, wo, w);
-}
-
-// the epilogue over a conv's output in place: along the channels when they are contiguous, else along the positions of one channel
-unsafe fn epilogue_plane(a: *mut f32, c: &Conv, ho: usize, wo: usize, w: &[Vec<f32>]) {
-    let e = &c.epi;
-    if e.bias.is_none() && e.act == Act::None && e.scale.is_none() && e.shift.is_none() && e.res.is_none() {
-        return;
-    }
-    let o = |y: usize, x: usize, ch: usize| a.add(c.out.off + y * c.out.h + x * c.out.w + ch * c.out.c);
-    if c.out.c == 1 {
-        for y in 0..ho {
-            for x in 0..wo {
-                let (p, i) = (o(y, x, 0), y * wo + x);
-                let mut j = 0;
-                while j + 4 <= c.c_out {
-                    finish4(a, F32x4::load(p.add(j)), i, j, e, w).store(p.add(j));
-                    j += 4;
-                }
-                for j in j..c.c_out {
-                    *p.add(j) = finish(a, *p.add(j), i, j, e, w);
-                }
-            }
-        }
-        return;
-    }
-    let lanes = c.out.w == 1 && e.res.is_none_or(|r| r.s0 == 1);
-    for ch in 0..c.c_out {
-        let one = |v: f32| F32x4::splat(v);
-        let wv = |id: Option<usize>| id.map(|i| one(w[i][ch]));
-        let (bias, scale, shift) = (wv(e.bias), wv(e.scale), wv(e.shift));
-        let slope = if let Act::Prelu(s) = e.act { one(w[s][ch]) } else { one(0.0) };
-        for y in 0..ho {
-            let p = o(y, 0, ch);
-            let mut x = 0;
-            while lanes && x + 4 <= wo {
-                let i = y * wo + x;
-                let mut v = F32x4::load(p.add(x));
-                if let Some(b) = bias {
-                    v = v.add(b);
-                }
-                v = match e.act {
-                    Act::None => v,
-                    Act::Gelu => math::x4::gelu(v),
-                    Act::Relu => math::x4::relu(v),
-                    Act::Sigmoid => math::x4::sigmoid(v),
-                    Act::Tanh => math::x4::tanh(v),
-                    Act::Prelu(_) => v.lt(one(0.0)).select(v.mul(slope), v),
-                };
-                if let Some(s) = scale {
-                    v = v.mul(s);
-                }
-                if let Some(s) = shift {
-                    v = v.add(s);
-                }
-                if let Some(r) = e.res {
-                    v = v.add(F32x4::load(a.add(r.off + i * r.s0 + ch * r.s1)));
-                }
-                v.store(p.add(x));
-                x += 4;
-            }
-            for x in x..wo {
-                let q = p.add(x * c.out.w);
-                *q = finish(a, *q, y * wo + x, ch, e, w);
-            }
-        }
-    }
 }
 
 #[inline(always)]

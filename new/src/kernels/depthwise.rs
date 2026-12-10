@@ -66,8 +66,90 @@ fn mirror(c: &Conv) -> Option<(usize, impl Fn(usize) -> usize)> {
     Some((pad, move |kx: usize| if tr { kw - 1 - kx } else { kx } * dw))
 }
 
-// four output positions of one channel at a time, every row read in tiles through copies padded with zeros on both sides
+// 4 C output positions x0 .. of one channel: C sums side by side, each one tap after another in order from 0.0. rows[ky] is
+// (column 0 of the input row under that tap, 1), or (zeros, 0) for a row in the padding; tap kx reads column x + first + kx * step.
+#[inline(always)]
+unsafe fn block<const C: usize>(rows: &[(*const f32, usize)], wt: *const f32, every: usize, [first, step, kw]: [isize; 3], o: *mut f32) {
+    let mut acc = [F32x4::splat(0.0); C];
+    for (ky, (p, real)) in rows.iter().enumerate() {
+        for kx in 0..kw {
+            let (q, wv) = (p.offset((first + kx * step) * *real as isize), F32x4::splat(*wt.add((ky as isize * kw + kx) as usize * every)));
+            for c in 0..C {
+                acc[c] = F32x4::load(q.add(4 * c)).mul_add(wv, acc[c]);
+            }
+        }
+    }
+    for c in 0..C {
+        acc[c].store(o.add(4 * c));
+    }
+}
+
+// The positions whose taps all fall inside the input row read it where it lies, in blocks of up to 32 (a block that would pass the
+// last of them steps back over ones already done: the same sums, and the output is apart from the input); the few beside the padding
+// go one by one. Every sum is the one of `depthwise_padded`: each tap in order from 0.0, a tap in the padding as a product with 0.0.
 unsafe fn depthwise_rows(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w: &[Vec<f32>]) {
+    const ROWS: usize = 8;
+    let (wt, n, kh, kw) = (w[c.w].as_ptr(), c.c_out, c.k[0], c.k[1]);
+    let Some((pw, shift)) = mirror(c) else { return depthwise_slow(a, c, [hi, wi, ho, wo], w) };
+    // outputs lo .. end read the input columns x - pw ..= x - pw + (kw - 1) * dil, all of them in the row
+    let (lo, end) = (pw, (wi + pw).saturating_sub((kw - 1) * c.dil[1]).min(wo));
+    if kh > ROWS || end < lo + 4 {
+        return depthwise_padded(a, c, [hi, wi, ho, wo], w);
+    }
+    let zero = [0f32; 32];
+    // tap kx at shift(kx) = shift(0) + kx * step
+    let step = if kw > 1 { shift(1) as isize - shift(0) as isize } else { 0 };
+    for ch in 0..n {
+        for y in 0..ho {
+            let o = a.add(c.out.off + y * c.out.h + ch * c.out.c);
+            let mut rows = [(zero.as_ptr(), 0usize); ROWS];
+            for (ky, row) in rows.iter_mut().enumerate().take(kh) {
+                if let Some(iy) = tap(y, ky, c.stride[0], c.dil[0], c.pad[0], hi, c.transposed) {
+                    *row = (a.add(c.x.off + iy * c.x.h + ch * c.x.c) as *const f32, 1);
+                }
+            }
+            let (rows, wc) = (&rows[..kh], wt.add(ch));
+            let mut x = lo;
+            while x < end {
+                let (all, rest) = (end - lo, end - x);
+                let wide = if all >= 32 && rest > 16 {
+                    8
+                } else if all >= 16 && rest > 8 {
+                    4
+                } else if all >= 8 && rest > 4 {
+                    2
+                } else {
+                    1
+                };
+                let x0 = x.min(end - 4 * wide);
+                let at = [(x0 + shift(0)) as isize - pw as isize, step, kw as isize];
+                match wide {
+                    8 => block::<8>(rows, wc, n, at, o.add(x0)),
+                    4 => block::<4>(rows, wc, n, at, o.add(x0)),
+                    2 => block::<2>(rows, wc, n, at, o.add(x0)),
+                    _ => block::<1>(rows, wc, n, at, o.add(x0)),
+                }
+                x = x0 + 4 * wide;
+            }
+            for x in (0..lo).chain(end..wo) {
+                let mut acc = 0f32;
+                for (ky, (p, real)) in rows.iter().enumerate() {
+                    for kx in 0..kw {
+                        let col = (x + shift(kx)).wrapping_sub(pw);
+                        let xv = if *real == 1 && col < wi { *p.add(col) } else { 0.0 };
+                        acc = madd(xv, *wc.add((ky * kw + kx) * n), acc);
+                    }
+                }
+                *o.add(x) = acc;
+            }
+        }
+    }
+    epilogue_plane(a, c, ho, wo, w);
+}
+
+// the same sums for a row with fewer than four such positions or a kernel of many taps: every row read in tiles through copies
+// padded with zeros on both sides
+unsafe fn depthwise_padded(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w: &[Vec<f32>]) {
     const ROWS: usize = 8;
     const WIDTH: usize = 96;
     let (wt, n) = (w[c.w].as_ptr(), c.c_out);

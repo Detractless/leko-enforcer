@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::dictation::idle_gate::IdleGate;
-use crate::dictation::oneshot::quantize_sample;
-use crate::dictation::persistent::default_idle_timeout;
+use crate::dictation::worker_main::quantize_sample;
+use crate::dictation::idle_settings::isolation_idle_timeout;
 use crate::dictation::worker_main::MAX_SAMPLES;
 use crate::isolation::alkove_files::{models_dir, models_present};
 use crate::isolation::verdict::to_f32;
@@ -68,7 +68,7 @@ impl Default for IsolationClient {
             pid: AtomicU32::new(0),
             spawns: AtomicU32::new(0),
             last_reply: Mutex::new(String::new()),
-            gate: IdleGate::new(default_idle_timeout()),
+            gate: IdleGate::new(isolation_idle_timeout()),
         }
     }
 }

@@ -14,12 +14,13 @@ name = "leko-voice"
 path = "src/main.rs"
 
 [dependencies]
-alkove-core = { git = "https://github.com/alkove-ai/alkove", rev = "75ea3e1f25fe81ed82a3202529fc458cdea0813a" }
-alkove-engine = { git = "https://github.com/alkove-ai/alkove", rev = "75ea3e1f25fe81ed82a3202529fc458cdea0813a" }
-alkove-native = { git = "https://github.com/alkove-ai/alkove", rev = "75ea3e1f25fe81ed82a3202529fc458cdea0813a" }
+alkove-core = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
+alkove-engine = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137", features = ["fma"] }
+alkove-native = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
 cpal = "0.15"
 leko-core = { path = "../core" }
 leko-glide = { path = "../glide" }
+msi-kroko-stt = { git = "https://github.com/Detractless/msi-kroko-stt", rev = "218e57a48661bc826d8b972b6a22ad61b6024da5" }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

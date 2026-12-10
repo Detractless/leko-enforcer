@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use leko_voice::audio::normalize_quiet_speech;
 use leko_voice::isolation::stream_feed::{self, gain_first_enabled, isolate_streamed};
 use leko_voice::isolation::worker_client::IsolationClient;
-use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
+use leko_voice::workers::{KrokoSttWorker, SttBackend};
 use serde_json::{json, Value};
 
 use crate::stream_fixtures::{batch_result, hold, hold_bytes, raw_reply, raw_stream, turn_result, wait_fed, FakeMic, BACKLOG, BLOCK};
@@ -223,7 +223,7 @@ fn wer(reference: &[String], hypothesis: &[String]) -> f64 {
 
 /// One quiet-turn case on a raw recording: the gain, then verdict and text today (gain, then the
 /// batch request) and gain-first (the raw stream, gain after isolation); text only on MATCH.
-fn gate_case(client: &Arc<IsolationClient>, stt: &Arc<SherpaOnnxSttWorker>, raw: &[f32]) -> (f32, [(String, String); 2]) {
+fn gate_case(client: &Arc<IsolationClient>, stt: &Arc<KrokoSttWorker>, raw: &[f32]) -> (f32, [(String, String); 2]) {
     let mut today = raw.to_vec();
     let gain = normalize_quiet_speech(&mut today);
     let input = today.clone();

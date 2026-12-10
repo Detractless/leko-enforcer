@@ -32,7 +32,6 @@ pub const REPLY_COACHING: &str =
 pub struct VoiceTurnResult {
     pub predicted: String,
     pub speech: Option<String>,
-    pub parakeet_retried: bool,
     pub draft_preserved: bool,
 }
 
@@ -50,7 +49,7 @@ fn is_ack(text: &str) -> bool {
     )
 }
 
-/// Route a voice turn through Pass K, single Parakeet retry, and calm Maeve replies.
+/// Route a voice turn through Pass K, and calm Maeve replies.
 pub fn handle_voice_turn(
     scorer: &dyn Scorer,
     stt: &dyn SttBackend,
@@ -67,7 +66,7 @@ fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
     cancel.is_some_and(|c| c.load(Ordering::Relaxed))
 }
 
-/// Live-wired voice turn: ITN -> Pass K -> Parakeet retry -> TurnContext/Draft/Verification -> leko-core -> decision_log.
+/// Live-wired voice turn: ITN -> Pass K -> TurnContext/Draft/Verification -> leko-core -> decision_log.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_voice_turn_with_paths(
     scorer: &dyn Scorer,
@@ -95,13 +94,14 @@ pub fn handle_voice_turn_with_paths(
 }
 
 /// Cancellable voice turn handler; aborts cleanly before side effects when `cancel` is set.
+/// `_stt` and `_audio_16k` are kept so callers do not change; no second STT pass runs any more.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_voice_turn_cancellable(
     scorer: &dyn Scorer,
-    stt: &dyn SttBackend,
+    _stt: &dyn SttBackend,
     tts: &dyn TtsBackend,
     ctx: &mut TurnContext,
-    audio_16k: &[f32],
+    _audio_16k: &[f32],
     initial_transcript: &str,
     rules_path: &Path,
     pill_config_path: &Path,
@@ -123,7 +123,6 @@ pub fn handle_voice_turn_cancellable(
         return Ok(VoiceTurnResult {
             predicted: "greeting".to_string(),
             speech: Some(REPLY_GREETING.to_string()),
-            parakeet_retried: false,
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
@@ -135,7 +134,6 @@ pub fn handle_voice_turn_cancellable(
         return Ok(VoiceTurnResult {
             predicted: "acknowledgment".to_string(),
             speech: Some(REPLY_ACK.to_string()),
-            parakeet_retried: false,
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
@@ -156,7 +154,6 @@ pub fn handle_voice_turn_cancellable(
             return Ok(VoiceTurnResult {
                 predicted: "change_state".to_string(),
                 speech: Some(reply),
-                parakeet_retried: false,
                 draft_preserved: ctx.active_draft.is_some(),
             });
         }
@@ -167,34 +164,12 @@ pub fn handle_voice_turn_cancellable(
         return Ok(VoiceTurnResult {
             predicted: "inspect_state".to_string(),
             speech: Some(reply),
-            parakeet_retried: false,
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
 
-    let mut active_text = normalized;
-    let mut out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
-    if is_cancelled(cancel) {
-        return Err(DecisionError::Runtime("turn cancelled".to_string()));
-    }
-    let mut retried = false;
-    if out.needs_stt_retry {
-        retried = true;
-        let retry_res = match cancel {
-            Some(c) => stt.transcribe_parakeet_retry_cancellable(audio_16k, c),
-            None => stt.transcribe_parakeet_retry(audio_16k),
-        };
-        if is_cancelled(cancel) {
-            return Err(DecisionError::Runtime("turn cancelled".to_string()));
-        }
-        if let Ok(retry_text) = retry_res {
-            let norm_retry = normalize_written_text(&retry_text);
-            if !norm_retry.trim().is_empty() && norm_retry.trim() != active_text.trim() {
-                active_text = norm_retry;
-                out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
-            }
-        }
-    }
+    let active_text = normalized;
+    let out = route_turn(scorer, &active_text, "tier1_outcome", "")?;
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -207,7 +182,6 @@ pub fn handle_voice_turn_cancellable(
                 "utterance": active_text,
                 "outcome": out.predicted,
                 "path": out.path,
-                "needs_stt_retry": retried,
                 "weak_moment_abort": out.weak_moment_abort,
             }),
         );
@@ -218,7 +192,6 @@ pub fn handle_voice_turn_cancellable(
         return Ok(VoiceTurnResult {
             predicted: out.predicted,
             speech: None,
-            parakeet_retried: retried,
             draft_preserved: ctx.active_draft.is_some(),
         });
     }
@@ -276,7 +249,6 @@ pub fn handle_voice_turn_cancellable(
     Ok(VoiceTurnResult {
         predicted: out.predicted,
         speech,
-        parakeet_retried: retried,
         draft_preserved: ctx.active_draft.is_some(),
     })
 }

@@ -8,14 +8,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use leko_voice::audio::MicSamples;
-use leko_voice::dictation::oneshot::quantize_sample;
+use leko_voice::dictation::worker_main::quantize_sample;
 use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::isolation::worker_client::IsolationClient;
 use leko_voice::isolation::worker_main::{OP_END, OP_PUSH, OP_START};
 use leko_voice::isolation::worker_reply::{read_event, Event};
 use serde_json::{json, Value};
 
-use crate::{as_i16, reference_path, sha_i16, support_dir, verdict_of, worker_bin};
+use crate::{as_i16, native_client, reference_path, sha_i16, support_dir, turn_input, verdict_of, worker_bin};
 
 /// 50 ms at 16 kHz: one feeder tick of new samples during a hold.
 pub const BLOCK: usize = 800;
@@ -25,13 +25,20 @@ pub const BACKLOG: usize = 24_000;
 const MAX_PUSH: usize = 16_000;
 
 /// Verdict and isolated SHA-256 (null unless MATCH) that step 2's batch path gives a clip with
-/// the user's print, from `python_reference.json`.
+/// the user's print. The verdict must equal `python_reference.json`; the samples come from a fresh
+/// batch request, because the fork's `fma` build moves the 16-bit output a little from the Python
+/// hashes (the drift limit is checked in `parity.rs`). A stream must still equal its batch exactly.
 pub fn batch_result(name: &str) -> (String, Value) {
     let doc: Value = serde_json::from_slice(&fs::read(reference_path()).expect("python_reference.json")).unwrap();
     let clips = doc["clips"].as_array().unwrap();
     let c = clips.iter().find(|c| c["name"] == name && c["print"] == "A");
     let c = c.unwrap_or_else(|| panic!("{name} is not in python_reference.json"));
-    (c["verdict"].as_str().unwrap().to_string(), c["isolated_i16_sha256"].clone())
+    let (input, _) = turn_input(name);
+    let mut turn = input.clone();
+    let ok = native_client().isolate(&mut turn, &support_dir(), None);
+    let got = turn_result(ok, &input, &turn);
+    assert_eq!(c["verdict"], got.0.as_str(), "{name}: batch verdict differs from python_reference.json");
+    got
 }
 
 /// Verdict and isolated SHA-256 (null unless MATCH) of one turn after the client changed it.

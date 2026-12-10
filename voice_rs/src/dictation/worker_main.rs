@@ -1,4 +1,6 @@
-//! `leko-voice --stt-worker`: keeps one Kroko recognizer loaded and decodes requests from stdin.
+//! `leko-voice --stt-worker`: keeps one Kroko model loaded (pure Rust `msi-kroko-stt`, memory
+//! mapped from the `.krokom` file) and decodes requests from stdin. The model lives only in this
+//! child, so killing the child gives all of its memory back to the OS.
 //!
 //! Protocol (version 1), one request at a time:
 //! - On start, one stdout line: `{"ready":true,"load_ms":..,"version":..,"protocol":1}`,
@@ -8,35 +10,46 @@
 //! - EOF on stdin ends the worker.
 
 use std::io::{Read, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use serde_json::json;
 
-use crate::dictation::sherpa_ffi::{library_path, Recognizer, RecognizerSettings, SherpaApi};
+use crate::dictation::kroko_model_file::{check_model_file, load_failure};
 
 pub const PROTOCOL: u64 = 1;
 /// About 11 minutes at 16 kHz; anything larger is a broken request.
 pub const MAX_SAMPLES: u32 = 16_000 * 660;
 
-fn parse_settings(args: &[String]) -> Result<RecognizerSettings, String> {
-    let mut s = RecognizerSettings {
-        model_dir: PathBuf::new(),
-        num_threads: 2,
-        decoding_method: "greedy_search".to_string(),
-        max_active_paths: 4,
-        debug: false,
-    };
+/// Quantize one f32 sample to 16-bit PCM exactly as the WAV writer stores it.
+pub fn quantize_sample(s: f32) -> i16 {
+    (s.clamp(-1.0, 1.0) * 32767.0) as i16
+}
+
+/// Below this level (about -80 dBFS) a clip is treated as silence and never decoded.
+pub const SILENCE_LEVEL: f32 = 1e-4;
+
+/// True for an empty clip or one whose every sample is at or below [`SILENCE_LEVEL`]. The model
+/// would turn digital silence into a filler word ("Mm."), which must not reach the user's text.
+pub fn is_silent(samples: &[f32]) -> bool {
+    samples.iter().all(|s| s.abs() <= SILENCE_LEVEL)
+}
+
+struct Settings {
+    model_dir: PathBuf,
+    threads: usize,
+}
+
+fn parse_settings(args: &[String]) -> Result<Settings, String> {
+    let mut s = Settings { model_dir: PathBuf::new(), threads: 2 };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = || it.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--model-dir" => s.model_dir = PathBuf::from(value()?),
-            "--threads" => s.num_threads = value()?.parse().map_err(|_| "bad --threads".to_string())?,
-            "--decoding-method" => s.decoding_method = value()?,
-            "--max-active-paths" => s.max_active_paths = value()?.parse().map_err(|_| "bad --max-active-paths".to_string())?,
-            "--debug" => s.debug = true,
+            "--threads" => s.threads = value()?.parse().map_err(|_| "bad --threads".to_string())?,
             other => return Err(format!("unknown stt-worker argument: {other}")),
         }
     }
@@ -65,8 +78,26 @@ pub fn read_request(input: &mut impl Read) -> Result<Option<Vec<f32>>, String> {
     }
     let mut raw = vec![0u8; n as usize * 2];
     input.read_exact(&mut raw).map_err(|e| format!("read samples: {e}"))?;
-    // Same scale as sherpa's WAV reader, so the one-shot and persistent paths see equal samples.
+    // i16 over 32768, the scale of a 16-bit WAV read, so a file and a request give equal samples.
     Ok(Some(raw.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect()))
+}
+
+/// Open the model read only. A panic inside the loader becomes the same plain error.
+fn open_model(settings: &Settings) -> Result<msi_kroko_stt::KrokoModel, String> {
+    let path = check_model_file(&settings.model_dir)?;
+    match catch_unwind(AssertUnwindSafe(|| msi_kroko_stt::open(&path))) {
+        Ok(Ok(model)) => Ok(model),
+        Ok(Err(e)) => Err(load_failure(&path, &e.to_string())),
+        Err(_) => Err(load_failure(&path, "the loader panicked")),
+    }
+}
+
+fn decode(model: &msi_kroko_stt::KrokoModel, samples: &[f32]) -> serde_json::Value {
+    let t = Instant::now();
+    match catch_unwind(AssertUnwindSafe(|| model.transcribe(samples).text)) {
+        Ok(text) => json!({"text": text, "decode_ms": t.elapsed().as_millis() as u64}),
+        Err(_) => json!({"error": "the Kroko decoder panicked"}),
+    }
 }
 
 /// Entry point for `leko-voice --stt-worker ...`.
@@ -75,25 +106,19 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut out = stdout.lock();
     let t0 = Instant::now();
     let loaded = parse_settings(args).and_then(|s| {
-        let api = SherpaApi::load(&library_path())?;
-        Ok((api, s))
+        // Set before the first parallel call; the worker is still single threaded here.
+        std::env::set_var("RAYON_NUM_THREADS", s.threads.max(1).to_string());
+        open_model(&s)
     });
-    let (api, settings) = match loaded {
-        Ok(v) => v,
-        Err(e) => {
-            say(&mut out, &json!({"ready": false, "error": e}));
-            return ExitCode::from(1);
-        }
-    };
-    let recognizer = match Recognizer::create(&api, &settings) {
-        Ok(r) => r,
+    let model = match loaded {
+        Ok(m) => m,
         Err(e) => {
             say(&mut out, &json!({"ready": false, "error": e}));
             return ExitCode::from(1);
         }
     };
     let load_ms = t0.elapsed().as_millis() as u64;
-    if !say(&mut out, &json!({"ready": true, "load_ms": load_ms, "version": api.version(), "protocol": PROTOCOL})) {
+    if !say(&mut out, &json!({"ready": true, "load_ms": load_ms, "version": "msi-kroko-stt", "protocol": PROTOCOL})) {
         return ExitCode::from(1);
     }
     let stdin = std::io::stdin();
@@ -107,15 +132,7 @@ pub fn run(args: &[String]) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
-        let t = Instant::now();
-        let reply = if samples.is_empty() {
-            json!({"text": "", "decode_ms": 0})
-        } else {
-            match recognizer.decode(&samples) {
-                Ok(text) => json!({"text": text, "decode_ms": t.elapsed().as_millis() as u64}),
-                Err(e) => json!({"error": e}),
-            }
-        };
+        let reply = if is_silent(&samples) { json!({"text": "", "decode_ms": 0}) } else { decode(&model, &samples) };
         if !say(&mut out, &reply) {
             return ExitCode::from(1);
         }

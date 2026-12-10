@@ -4,15 +4,14 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use leko_voice::audio::read_wav_pcm;
-use leko_voice::dictation::oneshot::run_sherpa_offline;
-use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
+use leko_voice::workers::{KrokoSttWorker, SttBackend};
 use serde_json::{json, Value};
 
 const RUNS: usize = 11;
@@ -95,7 +94,7 @@ fn use_built_worker() {
 #[ignore = "speed probe: needs the Kroko model and takes about a minute"]
 fn stt_turn_speed_probe() {
     use_built_worker();
-    let stt = SherpaOnnxSttWorker::default();
+    let stt = KrokoSttWorker::default();
     let baseline = baseline_transcripts();
     let mut rows = Vec::new();
     let mut short_median = f64::NAN;
@@ -154,44 +153,13 @@ fn speed_probe_statistics_match_the_baseline_method() {
     assert_eq!(wer(&r, &words("because you are sleeping a cooing dove")), 1.0 / 7.0);
 }
 
-/// Sherpa prints the config it parsed when `debug=1`. Non-default values make a wrong offset show
-/// up as a default. Bad model paths make sherpa stop before loading anything.
 #[test]
-fn ffi_config_layout_matches_debug_print() {
-    let dir = "/nonexistent/leko-layout-check";
-    let out = Command::new(env!("CARGO_BIN_EXE_leko-voice"))
-        .args(["--stt-worker", "--model-dir", dir, "--threads", "3", "--decoding-method", "modified_beam_search"])
-        .args(["--max-active-paths", "3", "--debug"])
-        .stdin(Stdio::null())
-        .output()
-        .expect("run stt worker");
-    let ready = String::from_utf8_lossy(&out.stdout);
-    let printed = String::from_utf8_lossy(&out.stderr);
-    assert!(ready.contains("\"ready\":false"), "bad model paths must fail the ready line: {ready}");
-    let expected = [
-        "sampling_rate=16000".to_string(),
-        "feature_dim=80".to_string(),
-        format!("encoder_filename=\"{dir}/encoder.onnx\""),
-        format!("decoder_filename=\"{dir}/decoder.onnx\""),
-        format!("joiner_filename=\"{dir}/joiner.onnx\""),
-        format!("tokens=\"{dir}/tokens.txt\""),
-        "num_threads=3".to_string(),
-        "debug=True".to_string(),
-        "provider=\"cpu\"".to_string(),
-        "decoding_method=\"modified_beam_search\"".to_string(),
-        "max_active_paths=3".to_string(),
-    ];
-    for field in &expected {
-        assert!(printed.contains(field.as_str()), "sherpa did not print {field}:\n{printed}");
-    }
-}
-
-#[test]
-fn persistent_worker_matches_oneshot_transcripts() {
+fn persistent_worker_matches_in_process_transcripts() {
     use_built_worker();
-    let stt = SherpaOnnxSttWorker::default();
+    let stt = KrokoSttWorker::default();
+    let model = msi_kroko_stt::open(&stt.kroko_model_dir.join("kroko-asr-xl-en.krokom")).expect("open krokom");
     for clip in clips() {
-        let oneshot = run_sherpa_offline(&stt.kroko_model_dir, &clip.pcm, 7).expect("one-shot decode");
+        let oneshot = model.transcribe(&clip.pcm).text.trim().to_string();
         let persistent = stt.transcribe_primary(&clip.pcm).expect("persistent decode");
         assert!(stt.is_loaded(), "{}: the persistent worker fell back to one-shot", clip.name);
         assert_eq!(persistent, oneshot, "{}: persistent text differs from one-shot", clip.name);
@@ -211,7 +179,7 @@ fn worker_children_are_reaped_after_cancel_and_kill() {
     use_built_worker();
     let all = clips();
     let (short, long) = (&all[0].pcm, &all[3].pcm);
-    let stt = SherpaOnnxSttWorker::default();
+    let stt = KrokoSttWorker::default();
     stt.transcribe_primary(short).expect("first decode");
     let first = stt.worker_pid().expect("worker loaded");
     let cancel = Arc::new(AtomicBool::new(false));
@@ -257,7 +225,7 @@ fn stt_cold_start_and_footprint_probe() {
         for prespawn in [false, true] {
             let mut ms = Vec::new();
             for _ in 0..3 {
-                let stt = Arc::new(SherpaOnnxSttWorker::default().with_idle_timeout(Duration::ZERO));
+                let stt = Arc::new(KrokoSttWorker::default().with_idle_timeout(Duration::ZERO));
                 if prespawn {
                     stt.prespawn_on_ptt_start();
                 }
@@ -273,7 +241,7 @@ fn stt_cold_start_and_footprint_probe() {
             rows.push(json!({"hold_s": hold_s, "prespawn": prespawn, "release_to_text_ms": ms, "median_ms": median}));
         }
     }
-    let stt = SherpaOnnxSttWorker::default().with_idle_timeout(Duration::from_millis(500));
+    let stt = KrokoSttWorker::default().with_idle_timeout(Duration::from_millis(500));
     stt.transcribe_primary(&all[3].pcm).expect("decode 03-long");
     let pid = stt.worker_pid().expect("worker loaded");
     let loaded_mib = footprint_mib(pid).expect("footprint of the loaded worker");

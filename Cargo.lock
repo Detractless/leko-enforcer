@@ -34,7 +34,7 @@ dependencies = [
 [[package]]
 name = "alkove-core"
 version = "0.5.0"
-source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+source = "git+https://github.com/Detractless/alkove?rev=9eeb44b19178733df361af5f0e3f9e052dcc8137#9eeb44b19178733df361af5f0e3f9e052dcc8137"
 dependencies = [
  "alkove-engine",
 ]
@@ -42,12 +42,12 @@ dependencies = [
 [[package]]
 name = "alkove-engine"
 version = "0.5.0"
-source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+source = "git+https://github.com/Detractless/alkove?rev=9eeb44b19178733df361af5f0e3f9e052dcc8137#9eeb44b19178733df361af5f0e3f9e052dcc8137"
 
 [[package]]
 name = "alkove-native"
 version = "0.5.0"
-source = "git+https://github.com/alkove-ai/alkove?rev=75ea3e1f25fe81ed82a3202529fc458cdea0813a#75ea3e1f25fe81ed82a3202529fc458cdea0813a"
+source = "git+https://github.com/Detractless/alkove?rev=9eeb44b19178733df361af5f0e3f9e052dcc8137#9eeb44b19178733df361af5f0e3f9e052dcc8137"
 dependencies = [
  "alkove-core",
  "alkove-engine",
@@ -1352,6 +1352,7 @@ dependencies = [
  "leko-core",
  "leko-glide",
  "leko-pill",
+ "msi-kroko-stt",
  "regex",
  "serde",
  "serde_json",
@@ -1523,6 +1524,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "msi-kroko-stt"
+version = "0.1.0"
+source = "git+https://github.com/Detractless/msi-kroko-stt?rev=218e57a48661bc826d8b972b6a22ad61b6024da5#218e57a48661bc826d8b972b6a22ad61b6024da5"
+dependencies = [
+ "memmap2",
+ "rayon",
 ]
 
 [[package]]

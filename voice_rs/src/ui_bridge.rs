@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::isolation::stream_feed::HoldFeed;
 use crate::replies::{run_turn, TurnResult, TurnSignal};
 use crate::turn_context::TurnContext;
-use crate::workers::{GlideWorker, SherpaOnnxSttWorker};
+use crate::workers::{GlideWorker, KrokoSttWorker};
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -183,7 +183,7 @@ pub struct TurnRequest {
     pub rules_path: PathBuf,
     pub pill_config_path: PathBuf,
     pub decision_log_path: PathBuf,
-    pub stt: Arc<SherpaOnnxSttWorker>,
+    pub stt: Arc<KrokoSttWorker>,
     pub glide: Arc<GlideWorker>,
     pub ctx: TurnContext,
     pub pcm: Vec<f32>,

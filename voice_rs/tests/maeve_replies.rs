@@ -44,7 +44,6 @@ impl Scorer for MockScorer {
 struct MockStt;
 impl SttBackend for MockStt {
     fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> { Ok("asdf".into()) }
-    fn transcribe_parakeet_retry(&self, _: &[f32]) -> Result<String, String> { Ok("asdf".into()) }
     fn is_loaded(&self) -> bool { false }
     fn unload(&self) {}
 }
@@ -60,7 +59,7 @@ impl TtsBackend for MockTts {
 }
 
 #[test]
-fn calm_maeve_non_action_replies_and_parakeet_retry_hold() {
+fn calm_maeve_non_action_replies_hold() {
     let spoken = Arc::new(Mutex::new(Vec::new()));
     let tts = MockTts(Arc::clone(&spoken));
     let mut ctx = TurnContext::default();
@@ -75,7 +74,6 @@ fn calm_maeve_non_action_replies_and_parakeet_retry_hold() {
     assert_eq!(u.speech.as_deref(), Some(REPLY_UNSUPPORTED));
 
     let gib = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[0.1; 1600], "asdf").unwrap();
-    assert!(gib.parakeet_retried);
     assert_eq!(gib.speech.as_deref(), Some(REPLY_GIBBERISH));
 
     let c = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "never mind").unwrap();

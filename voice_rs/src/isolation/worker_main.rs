@@ -30,7 +30,7 @@ use std::time::Instant;
 use alkove_core::value::obj;
 use alkove_core::{fp, process, Models, Part, ProcessOptions, Processor, Value};
 
-use crate::dictation::oneshot::quantize_sample;
+use crate::dictation::worker_main::quantize_sample;
 use crate::dictation::worker_main::MAX_SAMPLES;
 use crate::isolation::alkove_files::{load_models, models_dir, PrintCache};
 use crate::isolation::verdict::{judge, line, quantize};

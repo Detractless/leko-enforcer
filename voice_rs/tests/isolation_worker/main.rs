@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 use leko_voice::isolation::alkove_files::{models_dir, MODEL_FILES};
 use leko_voice::isolation::worker_client::IsolationClient;
 
-const ALKOVE_REV: &str = "75ea3e1f25fe81ed82a3202529fc458cdea0813a";
+const ALKOVE_REV: &str = "9eeb44b19178733df361af5f0e3f9e052dcc8137";
+const ALKOVE_URL: &str = "https://github.com/Detractless/alkove";
 
 /// One turn must go on unisolated (true, audio unchanged) within the 10 s limit.
 fn assert_fails_open(client: &IsolationClient, input: &[f32], dir: &Path, what: &str) {
@@ -249,12 +250,16 @@ fn alkove_dependency_is_pinned_and_minimal() {
     let lines: Vec<&str> = manifest.lines().filter(|l| l.starts_with("alkove-")).collect();
     assert_eq!(lines.len(), 3, "{lines:?}");
     for l in lines {
-        let pinned = l.contains(&format!("rev = \"{ALKOVE_REV}\""));
-        assert!(pinned && !l.contains("branch") && !l.contains("tag") && !l.contains("features"), "{l}");
+        let pinned = l.contains(&format!("git = \"{ALKOVE_URL}\"")) && l.contains(&format!("rev = \"{ALKOVE_REV}\""));
+        assert!(pinned && !l.contains("branch") && !l.contains("tag"), "{l}");
+        // Only the engine takes a feature, and it is exactly fma.
+        assert!(!l.starts_with("alkove-engine") || l.contains("features = [\"fma\"]"), "fma must be on: {l}");
+        assert_eq!(l.matches("features").count(), usize::from(l.starts_with("alkove-engine")), "{l}");
     }
     let lock = fs::read_to_string(repo_root().join("Cargo.lock")).unwrap();
-    let source = format!("source = \"git+https://github.com/alkove-ai/alkove?rev={ALKOVE_REV}#{ALKOVE_REV}\"");
+    let source = format!("source = \"git+{ALKOVE_URL}?rev={ALKOVE_REV}#{ALKOVE_REV}\"");
     assert_eq!(lock.matches(&source).count(), 3, "Cargo.lock must pin all 3 alkove crates");
+    assert!(!lock.contains("alkove-ai/alkove") && !lock.contains("75ea3e1f25fe81ed82a3202529fc458cdea0813a"), "the old alkove rev is still in Cargo.lock");
     let users = cargo_tree(&["-p", "leko-voice", "-e", "normal", "-i", "alkove-engine"]);
     println!("cargo tree -p leko-voice -e normal -i alkove-engine:\n{users}");
     for line in users.lines().filter(|l| !l.is_empty()) {
@@ -266,5 +271,5 @@ fn alkove_dependency_is_pinned_and_minimal() {
         }
     }
     let features = cargo_tree(&["-p", "leko-voice", "-e", "features", "-i", "alkove-engine"]);
-    assert!(!features.contains("\"fma\""), "the fma feature must stay off:\n{features}");
+    assert!(features.contains("feature \"fma\""), "the fma feature must be on:\n{features}");
 }

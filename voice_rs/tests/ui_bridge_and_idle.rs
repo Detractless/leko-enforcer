@@ -11,7 +11,7 @@ use leko_voice::ui_bridge::{
     event_speaking, event_state, event_thinking, handoff_speech, process_phys_footprint_bytes, rms_to_audio_level,
     sample_pcm_rms_levels,
 };
-use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
+use leko_voice::workers::{KrokoSttWorker, SttBackend};
 
 #[test]
 fn ui_bridge_events_handoff_and_idle_footprint_match_contract() {
@@ -136,7 +136,7 @@ fn spawn_count(script: &Path) -> usize {
 fn stt_idle_unload_never_kills_inflight_decode() {
     let tmp = tempfile::tempdir().unwrap();
     let (script, model) = mock_stt(tmp.path(), "0", "0.3");
-    let mut stt = SherpaOnnxSttWorker::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::from_millis(50));
+    let mut stt = KrokoSttWorker::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::from_millis(50));
     stt.kroko_model_dir = model;
     let stt = Arc::new(stt);
     let done = Arc::new(AtomicBool::new(false));

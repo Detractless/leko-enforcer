@@ -40,10 +40,6 @@ impl SttBackend for CountingStt {
         *self.0.lock().unwrap() += 1;
         Ok(String::new())
     }
-    fn transcribe_parakeet_retry(&self, _: &[f32]) -> Result<String, String> {
-        *self.0.lock().unwrap() += 1;
-        Ok(String::new())
-    }
     fn is_loaded(&self) -> bool { false }
     fn unload(&self) {}
 }

@@ -37,17 +37,12 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Swappable STT backend (`sherpa-onnx` Kroko + Parakeet 2nd-pass retry on in-RAM audio).
+/// Swappable STT backend (Kroko on in-RAM audio).
 pub trait SttBackend: Send + Sync {
     fn transcribe_primary(&self, audio_16k: &[f32]) -> Result<String, String>;
-    fn transcribe_parakeet_retry(&self, audio_16k: &[f32]) -> Result<String, String>;
     fn transcribe_primary_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
         if cancel.load(Ordering::Relaxed) { return Err("stt cancelled".to_string()); }
         self.transcribe_primary(audio_16k)
-    }
-    fn transcribe_parakeet_retry_cancellable(&self, audio_16k: &[f32], cancel: &AtomicBool) -> Result<String, String> {
-        if cancel.load(Ordering::Relaxed) { return Err("stt cancelled".to_string()); }
-        self.transcribe_parakeet_retry(audio_16k)
     }
     fn is_loaded(&self) -> bool;
     fn unload(&self);
@@ -57,7 +52,7 @@ pub trait SttBackend: Send + Sync {
     }
 }
 
-pub use crate::dictation::persistent::SherpaOnnxSttWorker;
+pub use crate::dictation::persistent::KrokoSttWorker;
 
 /// Swappable TTS backend (exits-when-idle native/external TTS or OS fallback).
 pub trait TtsBackend: Send + Sync {

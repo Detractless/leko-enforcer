@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use leko_voice::isolation::oneshot::isolate_and_verify_speaker;
 use leko_voice::isolation::stream_feed::{gain_first_enabled, isolate_streamed};
 use leko_voice::isolation::worker_client::IsolationClient;
-use leko_voice::workers::{SherpaOnnxSttWorker, SttBackend};
+use leko_voice::workers::{KrokoSttWorker, SttBackend};
 use serde_json::{json, Value};
 
 use crate::stream_fixtures::hold;
@@ -38,13 +38,13 @@ fn ms_since(t: Instant) -> f64 {
 }
 
 /// The STT worker the app uses, run from the freshly built binary.
-pub fn stt_worker() -> Arc<SherpaOnnxSttWorker> {
+pub fn stt_worker() -> Arc<KrokoSttWorker> {
     std::env::set_var("LEKO_STT_WORKER_CMD", worker_bin());
-    Arc::new(SherpaOnnxSttWorker::default())
+    Arc::new(KrokoSttWorker::default())
 }
 
 /// Text of an isolated turn, or empty on anything but MATCH.
-fn text_of(stt: Option<&Arc<SherpaOnnxSttWorker>>, verdict: &str, pcm: &[f32]) -> String {
+fn text_of(stt: Option<&Arc<KrokoSttWorker>>, verdict: &str, pcm: &[f32]) -> String {
     match stt {
         Some(stt) if verdict == "MATCH" => stt.transcribe_primary(pcm).expect("transcribe_primary"),
         _ => String::new(),
@@ -52,7 +52,7 @@ fn text_of(stt: Option<&Arc<SherpaOnnxSttWorker>>, verdict: &str, pcm: &[f32]) -
 }
 
 /// Today's path: `normalize_quiet_speech`, then the talk-venv Python spawn, then STT if given.
-fn python_turn(name: &str, stt: Option<&Arc<SherpaOnnxSttWorker>>) -> Turn {
+fn python_turn(name: &str, stt: Option<&Arc<KrokoSttWorker>>) -> Turn {
     let (input, _) = turn_input(name);
     let mut pcm = input.clone();
     let t = Instant::now();
@@ -77,7 +77,7 @@ fn batch_turn(client: &IsolationClient, name: &str) -> Turn {
 /// feeder start; the hold streams the raw recording (in real time, or filled at once and given
 /// `DRAIN`); at release the stream's tail, or the batch request when the stream is dropped; then
 /// STT on a MATCH.
-fn native_turn(client: &Arc<IsolationClient>, stt: &Arc<SherpaOnnxSttWorker>, name: &str, real_time: bool) -> Turn {
+fn native_turn(client: &Arc<IsolationClient>, stt: &Arc<KrokoSttWorker>, name: &str, real_time: bool) -> Turn {
     let raw = clip(name);
     let (input, gain) = turn_input(name);
     stt.prespawn_on_ptt_start();
@@ -132,7 +132,7 @@ pub fn python_clip(name: &str) -> Value {
 /// The native paths on one clip: a cold press in real time with the STT prespawn loading at the
 /// same time, the batch request cold and warm, the warm stream, and release-to-text on the
 /// stream against today's Python spawn plus the same STT worker.
-pub fn after_clip(name: &str, stt: &Arc<SherpaOnnxSttWorker>) -> Value {
+pub fn after_clip(name: &str, stt: &Arc<KrokoSttWorker>) -> Value {
     let (input, gain) = turn_input(name);
     let press = {
         let (client, cold_stt) = (Arc::new(native_client()), stt_worker());

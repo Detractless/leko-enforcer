@@ -173,7 +173,28 @@ pub fn normalize_quiet_speech(pcm: &mut [f32]) -> f32 {
     gain
 }
 
-pub use crate::dictation::oneshot::write_wav_16k_mono;
+/// Write 16 kHz mono f32 PCM as a 16-bit signed LE WAV file.
+pub fn write_wav_16k_mono(path: &Path, pcm: &[f32]) -> Result<(), String> {
+    let data_bytes = (pcm.len() * 2) as u32;
+    // One buffer and one write: a write per sample cost about 1 s on a 60 s clip.
+    let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in pcm {
+        wav.extend_from_slice(&crate::dictation::worker_main::quantize_sample(s).to_le_bytes());
+    }
+    std::fs::write(path, &wav).map_err(|e| format!("write wav failed: {e}"))
+}
 
 /// Read a 16-bit signed LE WAV file into normalized f32 samples and sample rate.
 pub fn read_wav_pcm(path: &Path) -> Result<(Vec<f32>, u32), String> {

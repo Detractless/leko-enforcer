@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use leko_glide::scoring::Scorer;
 use leko_glide::ChoiceRequest;
-use leko_voice::workers::{GlideWorker, SherpaOnnxSttWorker, SttBackend};
+use leko_voice::workers::{GlideWorker, KrokoSttWorker, SttBackend};
 
 #[test]
 fn ptt_start_prespawns_glide_and_idle_unloads_with_prewarm() {
@@ -72,7 +72,7 @@ fn spawn_count(script: &Path) -> usize {
 fn ptt_start_prespawns_stt_worker_once() {
     let tmp = tempfile::tempdir().unwrap();
     let (script, model) = mock_stt(tmp.path(), "0.3", "0");
-    let mut stt = SherpaOnnxSttWorker::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::ZERO);
+    let mut stt = KrokoSttWorker::default().with_worker_cmd(script.clone()).with_idle_timeout(Duration::ZERO);
     stt.kroko_model_dir = model;
     let stt = Arc::new(stt);
     assert!(!stt.is_loaded());

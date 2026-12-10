@@ -81,13 +81,16 @@ fn lock_packages(lock: &str) -> Vec<String> {
 
 /// Nothing under the protected folders differs from main, and the lock file has no new package.
 fn assert_protected_paths_and_lock_unchanged(root: &Path) {
-    let protected = ["glide/src/msi", "src/blocker-extension"];
+    // glide/src/msi left this list when gen1-consolidation decision 1a lifted its guard (as in glide/tests/guardrails.rs).
+    let protected = ["src/blocker-extension"];
     let changed = git(root, &[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
     let added = git(root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
     assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
     let before = lock_packages(&git(root, &["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
+    // harvest-kroko-and-alkove adds exactly one package: the pure Rust Kroko decoder.
+    let approved = "name = \"msi-kroko-stt\" version = \"0.1.0\"";
+    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p) && p.as_str() != approved).collect();
     assert!(!before.is_empty() && new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
 }
 

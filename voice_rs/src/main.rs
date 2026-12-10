@@ -17,7 +17,7 @@ use leko_voice::ui_bridge::{
     event_reset, event_speaking, event_state, event_thinking, handoff_speech,
     process_phys_footprint_bytes, TurnRequest, TurnRunner,
 };
-use leko_voice::workers::{GlideWorker, NativeOsTts, SherpaOnnxSttWorker};
+use leko_voice::workers::{GlideWorker, NativeOsTts, KrokoSttWorker};
 use serde_json::Value;
 
 type PillSink = Arc<Mutex<Option<ChildStdin>>>;
@@ -164,7 +164,7 @@ fn run_ui_loop() {
     };
     let sink: PillSink = Arc::new(Mutex::new(pill_stdin));
 
-    let stt = Arc::new(SherpaOnnxSttWorker::default());
+    let stt = Arc::new(KrokoSttWorker::default());
     let isolation = leko_voice::isolation::worker_client::client();
     let tts = Arc::new(NativeOsTts::default());
     let mut runner = TurnRunner::new();

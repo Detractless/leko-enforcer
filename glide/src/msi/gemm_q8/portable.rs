@@ -5,8 +5,8 @@
 //! (|isum| <= 1,032,256 < 2^24, so the f32 conversion is exact), and
 //! `acc = fma(isum_b as f32, sa[r][b] * sw[c][b], acc)` with the scale product rounded to f32 first.
 
-use super::super::kernel_choice::Q8Kernel;
-use super::{PanelRun, RowTile, TileEntry, KBLOCK, NR};
+use super::kernel_choice::{Q8Kernel, TileEntry};
+use super::{PanelRun, RowTile, KBLOCK, NR};
 
 pub const ENTRY: TileEntry = TileEntry { kernel: Q8Kernel::Portable, mr: 4, ready: true, detected, tile: Some(tile) };
 

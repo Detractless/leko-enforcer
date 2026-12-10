@@ -6,8 +6,8 @@ use rayon::ThreadPoolBuilder;
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entry_for, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
-use crate::msi::gemm_q8::quantize::quantize_rows;
-use crate::msi::gemm_q8::tile_kernels::{entries, KBLOCK};
+use crate::msi::gemm_q8::kernel_choice::entries;
+use crate::msi::gemm_q8::{quantize_rows, KBLOCK};
 use crate::msi::gemm_q8::gemm_q8_f32;
 
 #[derive(Clone, Copy, Debug)]

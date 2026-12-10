@@ -1,13 +1,15 @@
 //! W8A8 GEMM with 64-K block scales: `C[m][n] = A[m][k] @ W[n][k]^T`. Each 64-K block is an exact
 //! i32 sum, scaled by `sa * sw` and fused into an f32 accumulator in block order (the contract in
-//! `tile_kernels::portable`), so every kernel returns the same bits. The weights are pre-packed
+//! `portable`), so every kernel returns the same bits. The weights are pre-packed
 //! panels (see `layout`), read in place. Work items are (row block, panel chunk) pairs taken from
 //! one atomic counter, and each item writes only its own block of C.
 
+mod arm_dotprod;
 pub mod kernel_choice;
 pub mod layout;
-pub mod quantize;
-pub mod tile_kernels;
+mod portable;
+mod x86_avx2;
+mod x86_vnni;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -15,9 +17,41 @@ use rayon::prelude::*;
 
 pub use kernel_choice::{active_q8_kernel, entry_for, is_runnable, q8_forced_off, Q8Kernel};
 pub use layout::{q8b_sections, BlockMatrixBuf, Q8Matrix, Q8Rows, Q8bSections};
-pub use quantize::quantize_rows;
+pub use layout::quantize_rows;
 
-use tile_kernels::{PanelRun, RowTile, TileEntry, TileFn, KBLOCK, MR_MAX, NR};
+/// Output channels per weight panel.
+pub const NR: usize = 16;
+/// K values per scale block.
+pub const KBLOCK: usize = 64;
+/// Largest row count one tile call may take.
+pub const MR_MAX: usize = 16;
+
+/// Up to `MR_MAX` activation rows for one tile call. Rows at or past `rows` repeat the last row
+/// and their results are never stored. `wide` is null unless the kernel wants i16 rows.
+#[derive(Clone, Copy)]
+pub struct RowTile {
+    pub rows: usize,
+    pub codes: [*const i8; MR_MAX],
+    pub wide: [*const i16; MR_MAX],
+    pub scales: [*const f32; MR_MAX],
+}
+
+/// A run of consecutive weight panels. Pointers are already offset to the first panel of the run.
+/// Panel `p` of the run: codes at `p * 16 * k`, scales and colsums at `p * 16 * (k / 64)`.
+#[derive(Clone, Copy)]
+pub struct PanelRun {
+    pub codes: *const i8,
+    pub scales: *const f32,
+    pub colsums: *const i32,
+    pub panels: usize,
+    pub k: usize,
+}
+
+/// Writes `out[r * ldc + p * 16 + j]` for `r < rows.rows`, `p < run.panels`, `j < 16`, and
+/// nothing else.
+pub type TileFn = unsafe fn(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize);
+
+use kernel_choice::TileEntry;
 
 /// Activation rows per work item, rounded up to a multiple of the tile height.
 const MC: usize = 72;

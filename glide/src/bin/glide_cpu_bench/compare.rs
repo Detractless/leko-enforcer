@@ -81,9 +81,17 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, PathBuf, Vec<Limit>), String>
     Ok((base, new, limits))
 }
 
-/// The `shapes` object and `cpu.ops` of the `"command": "bench"` summary in a saved bench output
-/// (JSON lines, the summary last), or of a file that holds only that summary.
-fn load_summary(path: &Path) -> Result<(Map<String, Value>, Value), String> {
+/// What a bench summary says about the run: the ops kernel, the weights kind and the q8 GEMM kernel.
+struct Tags {
+    ops: Value,
+    weights: Value,
+    gemm_q8: Value,
+}
+
+/// The `shapes` object and the tags (`cpu.ops`, `weights`, `cpu.gemm_q8`) of the `"command": "bench"`
+/// summary in a saved bench output (JSON lines, the summary last), or of a file that holds only
+/// that summary.
+fn load_summary(path: &Path) -> Result<(Map<String, Value>, Tags), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
     let summary = text
         .lines()
@@ -93,8 +101,9 @@ fn load_summary(path: &Path) -> Result<(Map<String, Value>, Value), String> {
         .find(|v| v.get("command").and_then(Value::as_str) == Some("bench"))
         .ok_or_else(|| format!("{} holds no bench summary", path.display()))?;
     let shapes = summary.get("shapes").and_then(Value::as_object).cloned();
-    let ops = summary.pointer("/cpu/ops").cloned().unwrap_or(Value::Null);
-    Ok((shapes.ok_or_else(|| format!("{} has no shapes in its bench summary", path.display()))?, ops))
+    let tag = |at: &str| summary.pointer(at).cloned().unwrap_or(Value::Null);
+    let tags = Tags { ops: tag("/cpu/ops"), weights: tag("/weights"), gemm_q8: tag("/cpu/gemm_q8") };
+    Ok((shapes.ok_or_else(|| format!("{} has no shapes in its bench summary", path.display()))?, tags))
 }
 
 fn median(shapes: &Map<String, Value>, limit: &Limit, path: &Path) -> Result<f64, String> {
@@ -109,8 +118,8 @@ fn median(shapes: &Map<String, Value>, limit: &Limit, path: &Path) -> Result<f64
 /// Every check, or the reason the arguments or files are unusable (exit 2).
 pub fn evaluate(args: &[String]) -> Result<Vec<Check>, String> {
     let (base_path, new_path, limits) = parse_args(args)?;
-    let (base, base_ops) = load_summary(&base_path)?;
-    let (new, new_ops) = load_summary(&new_path)?;
+    let (base, base_tags) = load_summary(&base_path)?;
+    let (new, new_tags) = load_summary(&new_path)?;
     let mut checks = Vec::with_capacity(limits.len());
     for limit in &limits {
         let (b, n) = (median(&base, limit, &base_path)?, median(&new, limit, &new_path)?);
@@ -124,8 +133,12 @@ pub fn evaluate(args: &[String]) -> Result<Vec<Check>, String> {
             "new_ms": n,
             "ratio": (ratio * 10_000.0).round() / 10_000.0,
             "max_ratio": limit.max,
-            "base_ops": base_ops,
-            "new_ops": new_ops,
+            "base_ops": base_tags.ops,
+            "new_ops": new_tags.ops,
+            "base_weights": base_tags.weights,
+            "new_weights": new_tags.weights,
+            "base_gemm_q8": base_tags.gemm_q8,
+            "new_gemm_q8": new_tags.gemm_q8,
             "pass": !over,
         });
         checks.push(Check { line, over });
@@ -169,7 +182,7 @@ mod tests {
         let entry = json!({ "median_ms": total, "gemm_median_ms": total / 2.0, "attention_median_ms": attention, "other_median_ms": 5.0 });
         let shapes: Map<String, Value> = SHAPE_NAMES.iter().map(|s| (s.to_string(), entry.clone())).collect();
         let pass_line = json!({ "pass": 1, "warmup": false, "shapes": {} });
-        let summary = json!({ "command": "bench", "cpu": { "ops": tag }, "shapes": shapes });
+        let summary = json!({ "command": "bench", "weights": tag, "cpu": { "ops": tag, "gemm_q8": "portable" }, "shapes": shapes });
         std::fs::write(&path, format!("{pass_line}\n{summary}\n")).expect("write a bench file");
         path
     }
@@ -195,6 +208,10 @@ mod tests {
         assert_eq!(checks[0].line["ratio"], json!(0.3));
         assert_eq!(checks[1].line["ratio"], json!(0.8));
         assert_eq!(checks[1].line["new_ops"], json!("fast"));
+        assert_eq!(checks[1].line["base_weights"], json!("scalar"));
+        assert_eq!(checks[1].line["new_weights"], json!("fast"));
+        assert_eq!(checks[1].line["base_gemm_q8"], json!("portable"));
+        assert_eq!(checks[1].line["new_gemm_q8"], json!("portable"));
 
         // A slower run, both ways round, and one limit over among several.
         let swapped = evaluate(&args(&fast, &scalar, &gates));

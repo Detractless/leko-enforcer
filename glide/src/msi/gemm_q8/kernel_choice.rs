@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use super::tile_kernels::{entries, TileEntry};
+use super::TileFn;
 
 /// The environment variable that forces a q8 kernel or turns q8 off.
 pub const Q8_ENV: &str = "LEKO_GLIDE_Q8";
@@ -16,7 +16,6 @@ pub enum Q8Kernel {
     Avx512Vnni,
     AvxVnni,
     Avx2,
-    Sme,
     Dotprod,
     Portable,
 }
@@ -28,14 +27,13 @@ impl Q8Kernel {
             Self::Avx512Vnni => "avx512_vnni",
             Self::AvxVnni => "avx_vnni",
             Self::Avx2 => "avx2",
-            Self::Sme => "sme",
             Self::Dotprod => "dotprod",
             Self::Portable => "portable",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Avx512Vnni, Self::AvxVnni, Self::Avx2, Self::Sme, Self::Dotprod, Self::Portable]
+        [Self::Avx512Vnni, Self::AvxVnni, Self::Avx2, Self::Dotprod, Self::Portable]
             .into_iter()
             .find(|k| k.name() == name)
     }
@@ -46,6 +44,27 @@ impl Q8Kernel {
     }
 }
 
+/// One registered kernel. `ready` says the auto choice may pick it; the tests run every entry
+/// that has a tile and is detected, ready or not.
+pub struct TileEntry {
+    pub kernel: Q8Kernel,
+    pub mr: usize,
+    pub ready: bool,
+    pub detected: fn() -> bool,
+    pub tile: Option<TileFn>,
+}
+
+/// Every kernel for this CPU architecture, in priority order.
+pub fn entries() -> &'static [TileEntry] {
+    #[cfg(target_arch = "aarch64")]
+    static ENTRIES: [TileEntry; 2] = [super::arm_dotprod::ENTRY, super::portable::ENTRY];
+    #[cfg(target_arch = "x86_64")]
+    static ENTRIES: [TileEntry; 4] =
+        [super::x86_vnni::AVX512_VNNI, super::x86_vnni::AVX_VNNI, super::x86_avx2::ENTRY, super::portable::ENTRY];
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    static ENTRIES: [TileEntry; 1] = [super::portable::ENTRY];
+    &ENTRIES
+}
 /// The registry entry of `kernel` on this architecture, if it has one.
 pub fn entry_for(kernel: Q8Kernel) -> Option<&'static TileEntry> {
     entries().iter().find(|e| e.kernel == kernel)

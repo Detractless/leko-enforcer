@@ -9,6 +9,7 @@ use super::calib_observer::observe;
 use super::q8_weights::Q8Weights;
 use super::workspace::{CallSizes, Workspace};
 use crate::msi::engine::{StageClock, ATTENTION, GEMM, OTHER};
+use crate::msi::gemm_q8::layout::wide_len;
 use crate::msi::gemm_q8::{active_q8_kernel, gemm_q8_f32, quantize_rows, Q8Kernel, Q8Matrix, Q8Rows};
 use crate::msi::layers::{
     attention_bidirectional_into, geglu_exact_into, gemm_nt_f16, layer_norm_no_bias_inplace, layer_norm_no_bias_into,
@@ -64,7 +65,7 @@ fn apply(lin: &Linear, m: usize, a: &[f32], rc: &mut RowCodes, scratch_b: &mut V
         Linear::F16 { w, n, k } => gemm_nt_f16(m, *n, *k, a, w, scratch_b, c),
         Linear::Q8(mat) => {
             let (k, nb) = (mat.k, mat.nb());
-            let wide: &mut [i16] = if rc.kernel.wants_wide_rows() { &mut rc.wide[..m * k] } else { &mut [] };
+            let wide: &mut [i16] = if rc.kernel.wants_wide_rows() { &mut rc.wide[..wide_len(m, k)] } else { &mut [] };
             quantize_rows(a, m, k, &mut rc.codes[..m * k], wide, &mut rc.scales[..m * nb]);
             let rows = Q8Rows { m, k, codes: &rc.codes[..m * k], wide, scales: &rc.scales[..m * nb] };
             gemm_q8_f32(rc.kernel, &rows, mat, &mut c[..m * mat.n]);

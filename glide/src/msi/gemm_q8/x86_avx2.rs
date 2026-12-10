@@ -92,6 +92,8 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
 /// `scales.len() * 64` values.
 #[target_feature(enable = "avx2")]
 pub unsafe fn quantize_row(src: &[f32], codes: &mut [i8], scales: &mut [f32], mut wide: Option<&mut [i16]>) {
+    let need = scales.len() * KBLOCK;
+    debug_assert!(src.len() >= need && codes.len() >= need && wide.as_deref().map_or(need, |w| w.len()) >= need);
     let (abs, lo, hi) = (_mm256_castsi256_ps(_mm256_set1_epi32(0x7fff_ffff)), _mm256_set1_ps(-127.5), _mm256_set1_ps(127.5));
     let (half, nhalf) = (_mm256_set1_ps(0.5), _mm256_set1_ps(-0.5));
     let (qlo, qhi) = (_mm256_set1_epi32(-127), _mm256_set1_epi32(127));

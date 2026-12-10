@@ -102,13 +102,32 @@ fn portable_tile_equals_the_naive_contract_loop() {
     }
 }
 
-/// `quantize_rows` (AVX2 on x86) equals the scalar `quantize_block` per block, bit for bit, on
-/// ordinary, tiny, huge, tie, NaN, infinite and zero blocks, with and without wide rows, on the
-/// serial (m < 16) and parallel (m >= 16) paths.
+/// `quantize_rows` (AVX2 on x86) must equal the scalar `quantize_block` per block, bit for bit,
+/// with and without wide rows.
+fn assert_rows_match_blocks(x: &[f32], m: usize, k: usize) {
+    use crate::msi::gemm_q8::layout::quantize_block;
+    let nb = k / 64;
+    for with_wide in [false, true] {
+        let (mut codes, mut scales) = (vec![0i8; m * k], vec![0f32; m * nb]);
+        let mut wide = vec![0i16; if with_wide { m * k } else { 0 }];
+        quantize_rows(x, m, k, &mut codes, &mut wide, &mut scales);
+        for b in 0..m * nb {
+            let mut want = [0i8; 64];
+            let s = quantize_block(&x[b * 64..(b + 1) * 64], &mut want);
+            assert_eq!(scales[b].to_bits(), s.to_bits(), "scale m={m} block {b}");
+            assert_eq!(&codes[b * 64..(b + 1) * 64], &want, "codes m={m} block {b}");
+            if with_wide {
+                assert!(wide[b * 64..(b + 1) * 64].iter().zip(want).all(|(&w, c)| w == c as i16), "wide m={m} block {b}");
+            }
+        }
+    }
+}
+
+/// Ordinary, tiny, huge, half-step, NaN-mixed and infinite blocks on the serial (m < 16) and
+/// parallel (m >= 16) paths.
 #[test]
 fn quantize_rows_matches_the_scalar_block_quantizer() {
-    use crate::msi::gemm_q8::layout::quantize_block;
-    let (k, nb) = (192, 3);
+    let k = 192;
     for m in [1, 5, 15, 16, 37] {
         let mut rng = Rng::new(900 + m as u64);
         let mut x: Vec<f32> = (0..m * k)
@@ -125,19 +144,41 @@ fn quantize_rows_matches_the_scalar_block_quantizer() {
             })
             .collect();
         x[0] = 0.0;
-        for with_wide in [false, true] {
-            let (mut codes, mut scales) = (vec![0i8; m * k], vec![0f32; m * nb]);
-            let mut wide = vec![0i16; if with_wide { m * k } else { 0 }];
-            quantize_rows(&x, m, k, &mut codes, &mut wide, &mut scales);
-            for b in 0..m * nb {
-                let mut want = [0i8; 64];
-                let s = quantize_block(&x[b * 64..(b + 1) * 64], &mut want);
-                assert_eq!(scales[b].to_bits(), s.to_bits(), "scale m={m} block {b}");
-                assert_eq!(&codes[b * 64..(b + 1) * 64], &want, "codes m={m} block {b}");
-                if with_wide {
-                    assert!(wide[b * 64..(b + 1) * 64].iter().zip(want).all(|(&w, c)| w == c as i16), "wide m={m} block {b}");
-                }
+        assert_rows_match_blocks(&x, m, k);
+    }
+}
+
+/// Edge blocks, one kind per block: all zero, all NaN, negative infinity, only negative zero,
+/// every exact tie at inverse scale 1.0, and zeros inside a block so tiny that `127 / amax` is
+/// infinite (`0 * inf` is NaN and must give code 0).
+#[test]
+fn quantize_rows_matches_the_scalar_quantizer_on_edge_blocks() {
+    let k = 64 * 10;
+    let row: Vec<f32> = (0..k)
+        .map(|i| {
+            let (b, j) = (i / 64, i % 64);
+            let u = ((i * 37) % 101) as f32 / 50.0 - 1.0;
+            match b {
+                0 => 0.0,
+                1 => f32::NAN,
+                2 => if j == 9 { f32::NEG_INFINITY } else { u },
+                3 => -0.0,
+                // 127.0 makes the inverse scale exactly 1.0; the rest walk -126.5 ..= 126.5.
+                4..=8 => if j == 0 { 127.0 } else { (((b - 4) * 63 + j - 1) % 254) as f32 - 126.5 },
+                _ => if j % 3 == 0 { 0.0 } else { u * 1e-38 },
             }
-        }
+        })
+        .collect();
+    for m in [1, 16, 21] {
+        let x: Vec<f32> = row.iter().copied().cycle().take(m * k).collect();
+        assert_rows_match_blocks(&x, m, k);
+        let (mut codes, mut scales) = (vec![1i8; m * k], vec![1f32; m * 10]);
+        quantize_rows(&x, m, k, &mut codes, &mut [], &mut scales);
+        let (c, s) = (&codes[(m - 1) * k..], &scales[(m - 1) * 10..]);
+        assert!(s[..4].iter().all(|v| v.to_bits() == 0) && c[..256].iter().all(|&v| v == 0), "zeroed blocks m={m}");
+        assert_eq!(s[4].to_bits(), 1f32.to_bits(), "tie scale m={m}");
+        // Ties round away from zero: -126.5 -> -127, -0.5 -> -1, 0.5 -> 1, 126.5 -> 127.
+        assert_eq!((c[4 * 64 + 1], c[6 * 64 + 1], c[6 * 64 + 2], c[8 * 64 + 2]), (-127, -1, 1, 127), "ties m={m}");
+        assert!(s[9] > 0.0 && (0..64).step_by(3).all(|j| c[9 * 64 + j] == 0), "tiny block zeros m={m}");
     }
 }

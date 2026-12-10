@@ -65,10 +65,10 @@ const MC: usize = 72;
 const PANEL_BUDGET: usize = 256 * 1024;
 /// K blocks per widened slab: one panel slab is 8 KB of i16, so it stays in L1 while every row
 /// tile of the item runs over it.
-const SLAB_BLOCKS: usize = 4;
-const SLAB_ELEMS: usize = SLAB_BLOCKS * KBLOCK * NR;
+const SLAB_BLOCKS_MAX: usize = 16;
+const SLAB_ELEMS: usize = SLAB_BLOCKS_MAX * KBLOCK * NR;
 /// Row tiles one work item may hold on the widened path (tile height 5 or more).
-const MAX_TILES: usize = 16;
+const MAX_TILES: usize = 24;
 
 #[repr(align(64))]
 struct SlabScratch([std::mem::MaybeUninit<i16>; SLAB_ELEMS]);
@@ -81,6 +81,7 @@ struct Job<'a> {
     w: &'a Q8Matrix<'a>,
     wide: bool,
     widen: bool,
+    slab: usize,
     out: *mut f32,
     chunk: usize,
     panels: usize,
@@ -154,8 +155,9 @@ impl Job<'_> {
         }
         let mut scratch = SlabScratch([std::mem::MaybeUninit::uninit(); SLAB_ELEMS]);
         let dst = scratch.0.as_mut_ptr().cast::<i16>();
-        for kb0 in (0..nb).step_by(SLAB_BLOCKS) {
-            let kbn = SLAB_BLOCKS.min(nb - kb0);
+        let slab = self.slab;
+        for kb0 in (0..nb).step_by(slab) {
+            let kbn = slab.min(nb - kb0);
             for p in 0..run.panels {
                 // SAFETY: the avx2 kernel is detected; the slab lies inside panel `p` of the chunk
                 // (`kbn * 1024` bytes) and the scratch holds a full slab.
@@ -209,7 +211,7 @@ pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);
     let items = panels.div_ceil(chunk) * row_blocks;
-    let job = Job { tile, mr, mc, a, w, wide, widen, out: c.as_mut_ptr(), chunk, panels, row_blocks };
+    let job = Job { tile, mr, mc, a, w, wide, widen, slab: kernel.slab_blocks(), out: c.as_mut_ptr(), chunk, panels, row_blocks };
     if items == 1 || workers == 1 {
         (0..items).for_each(|i| job.item(i));
         return;

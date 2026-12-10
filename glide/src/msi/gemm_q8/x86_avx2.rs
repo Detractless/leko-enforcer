@@ -62,31 +62,41 @@ pub unsafe fn widen_codes(_src: *const i8, _dst: *mut i16, _n: usize) {
     unreachable!("avx2 q8 kernel on a non-x86_64 CPU");
 }
 
+#[cfg(target_arch = "x86_64")]
+unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
+    unsafe { tile_rows::<MR>(rows, run, out, ldc) }
+}
+
+#[cfg(target_arch = "x86_64")]
+unsafe fn tile_alt2(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
+    unsafe { tile_rows::<4>(rows, run, out, ldc) }
+}
+
 /// # Safety
 /// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide` and `run.wide` must be
-/// non-null and cover the activation rows and the widened K slab.
+/// non-null and cover the activation rows and the widened K slab; `rows.rows <= M`.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
-unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
+unsafe fn tile_rows<const M: usize>(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     let nb = run.k / KBLOCK;
     let last = run.kb0 + run.kbn == nb;
     // The order hadd leaves; the swap 2 <-> 4, 3 <-> 5 is its own inverse.
     let order = _mm256_setr_epi32(0, 1, 4, 5, 2, 3, 6, 7);
+    let zero = _mm256_setzero_si256();
     for p in 0..run.panels {
         for half in 0..2 {
             let dst = out.add(p * NR + half * 8);
             for b in run.kb0..run.kb0 + run.kbn {
                 let w = run.wide.add((p * run.kbn + b - run.kb0) * KBLOCK * NR + half * 32);
-                let mut ap = [std::ptr::null::<i16>(); MR];
-                for r in 0..MR {
+                let mut ap = [std::ptr::null::<i16>(); M];
+                for r in 0..M {
                     ap[r] = rows.wide[r].add(b * KBLOCK);
                 }
-                let zero = _mm256_setzero_si256();
-                let mut sum = [[zero; 2]; MR];
+                let mut sum = [[zero; 2]; M];
                 for g in 0..KBLOCK / 4 {
                     let w0 = _mm256_loadu_si256(w.add(g * 64).cast());
                     let w1 = _mm256_loadu_si256(w.add(g * 64 + 16).cast());
-                    for r in 0..MR {
+                    for r in 0..M {
                         let a = _mm256_set1_epi64x(ap[r].add(g * 4).cast::<i64>().read_unaligned());
                         sum[r][0] = _mm256_add_epi32(sum[r][0], _mm256_madd_epi16(w0, a));
                         sum[r][1] = _mm256_add_epi32(sum[r][1], _mm256_madd_epi16(w1, a));
@@ -94,11 +104,15 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
                 }
                 let at = (p * nb + b) * NR + half * 8;
                 let sw = _mm256_permutevar8x32_ps(_mm256_loadu_ps(run.scales.add(at)), order);
-                for r in 0..rows.rows {
+                let first = b == 0;
+                for r in 0..M {
+                    if r >= rows.rows {
+                        break;
+                    }
                     let f = _mm256_cvtepi32_ps(_mm256_hadd_epi32(sum[r][0], sum[r][1]));
                     let s = _mm256_mul_ps(_mm256_set1_ps(*rows.scales[r].add(b)), sw);
                     let o = dst.add(r * ldc);
-                    let prev = if b == 0 { _mm256_setzero_ps() } else { _mm256_loadu_ps(o) };
+                    let prev = if first { _mm256_setzero_ps() } else { _mm256_loadu_ps(o) };
                     _mm256_storeu_ps(o, _mm256_fmadd_ps(f, s, prev));
                 }
             }
@@ -111,6 +125,18 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
         }
     }
 }
+
+// LAB ONLY: variants for same-run A/B in the probe.
+#[cfg(target_arch = "x86_64")]
+const ALT_TILE: Option<TileFn> = Some(tile);
+#[cfg(target_arch = "x86_64")]
+const ALT2_TILE: Option<TileFn> = Some(tile_alt2);
+#[cfg(not(target_arch = "x86_64"))]
+const ALT_TILE: Option<TileFn> = None;
+#[cfg(not(target_arch = "x86_64"))]
+const ALT2_TILE: Option<TileFn> = None;
+pub const ALT: TileEntry = TileEntry { kernel: Q8Kernel::Avx2Alt, mr: MR, ready: false, detected, tile: ALT_TILE };
+pub const ALT2: TileEntry = TileEntry { kernel: Q8Kernel::Avx2Alt2, mr: 4, ready: false, detected, tile: ALT2_TILE };
 
 // LAB ONLY (A/B in one probe run): the base tile, registered as `avx2_old`, not ready.
 #[cfg(target_arch = "x86_64")]

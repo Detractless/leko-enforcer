@@ -71,7 +71,7 @@ fn as_the_plain_recurrence() {
 }
 
 // the fused gates against math.rs: a sweep, the edges of the branches and the values that are not numbers
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "fma"))]
 #[test]
 fn fused_gates_near_math() {
     fn ulps(got: f32, want: f32) -> f64 {

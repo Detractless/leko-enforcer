@@ -46,11 +46,12 @@ pub unsafe fn vector_bytes() -> u64 {
     bytes
 }
 
-// Whether some caller up the stack has ZA on (its sums would be ours to lose). Safety: a CPU with SME.
-pub unsafe fn za_on() -> bool {
+// Whether some caller up the stack has ZA on (its sums would be ours to lose) or is in streaming mode. Safety: a CPU with SME.
+pub unsafe fn in_use() -> bool {
     let state: u64;
     asm!(".arch_extension sme", "mrs {x}, SVCR", x = out(reg) state, options(nomem, nostack, preserves_flags));
-    state & 2 != 0
+    // bit 0 streaming mode, bit 1 ZA
+    state & 3 != 0
 }
 
 // The 32 by 32 sums of `count` segments against four panels of 8 columns, written as `to` says.

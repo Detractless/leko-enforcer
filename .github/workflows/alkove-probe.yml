@@ -12,7 +12,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         rep: [1, 2]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
@@ -35,48 +35,72 @@ jobs:
           get alkove-timbre-1 cb87ad720218e582f114d89b5a6936b9fd3f811a fc94dfff533f1a4fb2abea172c1f5ff7a92cc00c6331275ea1a26e38f877b0e8
       - name: build
         run: |
-          # third copy: the new code with the AVX2 check forced off, to time its SSE path (probe only)
+          # new-sse: the new code with the AVX2 check forced off, so its 4-lane path runs here too (probe only)
           cp -r new new-sse
           sed -i 's/^fn detect() -> bool {$/fn detect() -> bool { if true { return false; }/' new-sse/src/gemm/avx2.rs
           grep -c 'if true { return false; }' new-sse/src/gemm/avx2.rs
+          # new-fma: the same code built with the fused paths on
+          cp -r new new-fma
           for d in base prev new new-sse; do (cd $d && cargo build --release --offline --examples 2>&1 | tail -3); done
-      - name: tests and parity
+          (cd new-fma && cargo build --release --offline --examples --features fma 2>&1 | tail -3)
+      - name: parity
         run: |
-          B=base/target/release/examples; N=new/target/release/examples; S=new-sse/target/release/examples
+          # the default build must be the original engine to the byte, with the AVX2 tile (new) and without it (new-sse)
+          fail=0
+          same() { # label, reference dump, dump
+            if cmp -s "$2" "$3"; then echo "ALK_CMP $1: IDENTICAL ($(wc -c < "$3" | tr -d ' ') bytes)"; else echo "ALK_CMP $1: DIFFERS"; fail=1; fi
+          }
+          dump() { # engine dir, model file, out file, extra args
+            local d=$1 f=$2 o=$3; shift 3
+            $d/target/release/examples/parity dump $f $o "$@" > /dev/null
+          }
           for m in focus timbre; do
             f=models/alkove-$m-1.alk
-            $B/parity dump $f ref-$m.bin > /dev/null
-            $N/parity dump $f new-$m.bin > /dev/null
-            $S/parity dump $f sse-$m.bin > /dev/null
-            echo "ALK_PARITY $m new (runtime kernel) vs base, 4 runs with state"; $N/parity compare ref-$m.bin new-$m.bin
-            if cmp -s ref-$m.bin sse-$m.bin; then echo "ALK_PARITY $m new-sse vs base: bit-identical"; else echo "ALK_PARITY $m new-sse vs base: DIFFERS"; exit 1; fi
-            $B/parity dump $f long-ref-$m.bin --runs 3000 --outputs-only > /dev/null
-            $N/parity dump $f long-new-$m.bin --runs 3000 --outputs-only > /dev/null
-            echo "ALK_PARITY $m new vs base, 3000 runs, outputs only"; $N/parity compare long-ref-$m.bin long-new-$m.bin
+            for d in base new new-sse new-fma; do dump $d $f $d-$m.bin; done
+            cp base-$m.bin ref-$m.bin
+            same "$m new vs base, 4 runs with state" base-$m.bin new-$m.bin
+            same "$m new-sse vs base, 4 runs with state" base-$m.bin new-sse-$m.bin
+            echo "ALK_PARITY $m new-fma vs base, 4 runs with state (not gated)"; new/target/release/examples/parity compare base-$m.bin new-fma-$m.bin || true
+            for d in base new new-sse; do dump $d $f long-$d.bin --runs 3000 --outputs-only; done
+            same "$m new vs base, 3000 runs, outputs" long-base.bin long-new.bin
+            same "$m new-sse vs base, 3000 runs, outputs" long-base.bin long-new-sse.bin
+            if [ $m = focus ]; then # timbre keeps no state
+              for d in base new new-sse; do dump $d $f long-$d.bin --runs 3000 --every 300; done
+              same "$m new vs base, 3000 runs, outputs and state every 300" long-base.bin long-new.bin
+              same "$m new-sse vs base, 3000 runs, outputs and state every 300" long-base.bin long-new-sse.bin
+            fi
             rm -f long-*.bin
           done
-          # state drift at the end of long streams (timbre keeps no state)
-          for r in 300 3000 30000; do
-            $B/parity dump models/alkove-focus-1.alk dr-b.bin --runs $r --every $r > /dev/null
-            $N/parity dump models/alkove-focus-1.alk dr-n.bin --runs $r --every $r > /dev/null
-            echo "ALK_DRIFT focus after $r runs, last run only, outputs and state"; $N/parity compare dr-b.bin dr-n.bin
-          done
+          # the end of a long stream (timbre keeps no state)
+          for d in base new; do dump $d models/alkove-focus-1.alk dr-$d.bin --runs 30000 --every 30000; done
+          same "focus new vs base, run 30000 only, outputs and state" dr-base.bin dr-new.bin
           rm -f dr-*.bin
+          for d in base new new-sse new-fma; do
+            for m in focus timbre; do
+              echo "ALK_FINGERPRINT $d $($d/target/release/examples/bench models/alkove-$m-1.alk 20 | grep -o 'fingerprint [0-9a-f]*' | tr '\n' ' ')"
+            done
+          done
+          exit $fail
+      - name: tests
+        run: |
           cd new
-          for m in focus timbre; do
-            ALK_MODEL=$GITHUB_WORKSPACE/models/alkove-$m-1.alk ALK_REF=$GITHUB_WORKSPACE/ref-$m.bin cargo test --release --offline -- --nocapture 2>&1 | grep -E "^test |test result|max abs|warning|error|panicked"
+          for features in "" "--features fma"; do
+            for m in focus timbre; do
+              echo "ALK_TEST new $features $m"
+              ALK_MODEL=$GITHUB_WORKSPACE/models/alkove-$m-1.alk ALK_REF=$GITHUB_WORKSPACE/ref-$m.bin cargo test --release --offline $features -- --nocapture 2>&1 | grep -E "^test |test result|max abs|SKIPPED|warning|error|panicked"
+            done
           done
       - name: bench
         run: |
           for round in 1 2 3 4 5 6 7; do
-            for d in base prev new new-sse; do
+            for d in base prev new new-fma new-sse; do
               for m in focus timbre; do
                 echo "ALK_BENCH $d $($d/target/release/examples/bench models/alkove-$m-1.alk 300 | tr '\n' ';')"
               done
             done
           done
           for round in 1 2 3; do
-            for d in base prev new; do
+            for d in base prev new new-fma; do
               for m in focus timbre; do
                 python bin/peak_memory.py "$d $m" $d/target/release/examples/bench models/alkove-$m-1.alk 300
               done
@@ -89,3 +113,20 @@ jobs:
             echo "ALK_LOAD $(new/target/release/examples/loadtime models/alkove-$m-1.alk 20)"
             echo "ALK_LOAD open $(new/target/release/examples/loadtime models/alkove-$m-1.alk --open 20)"
           done
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: models
+        run: |
+          mkdir models
+          get() { curl -sSfL --retry 3 -o "models/$1.alk" "https://huggingface.co/alkove-ai/$1/resolve/$2/$1.alk"; echo "$3  models/$1.alk" | sha256sum -c -; }
+          get alkove-focus-1 69075e56ca39f9bc09bcf41c3f79288a2d753989 25028c1f9faf765ccab4076716b5e8a8e756cd7662babd2bc078951982df5ce4
+          get alkove-timbre-1 cb87ad720218e582f114d89b5a6936b9fd3f811a fc94dfff533f1a4fb2abea172c1f5ff7a92cc00c6331275ea1a26e38f877b0e8
+      - name: web module fingerprints, base against new
+        run: |
+          echo "ALK_CPU $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2) cores $(nproc)"
+          rustc --version; node --version
+          rustup target add wasm32-unknown-unknown
+          bash bin/wasm-fingerprints.sh "$RUNNER_TEMP/web" "$GITHUB_WORKSPACE/models"

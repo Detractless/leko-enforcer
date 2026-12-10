@@ -1,4 +1,4 @@
-// Sigmoid and tanh for the GRU gates on aarch64: the polynomials and constants of math.rs, with fused steps, the rounding instruction
+// Sigmoid and tanh for the GRU gates in the `fma` build on aarch64: the polynomials and constants of math.rs, with fused steps, the rounding instruction
 // and one power of two, and the input clamped where math.rs selects. About half the instructions of math::x4. Not the same bits:
 // the tests bound the distance to math.rs in ulp.
 use core::arch::aarch64::*;

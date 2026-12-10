@@ -1,16 +1,16 @@
 // ONNX GRU, gates z r h, linear_before_reset = 1: x times W for every step at once, then step by step h times R and the gates.
-// On aarch64 the gates take the fused sigmoid and tanh of gru/fused.rs (a few ulp from math.rs); elsewhere math::x4, bit for bit as
-// before. Elements past the last four of a row take the scalar math.rs everywhere.
+// The gates take math::x4, the bits of the scalar math.rs; in the `fma` build on aarch64 the fused sigmoid and tanh of gru/fused.rs
+// (a few ulp from math.rs). Elements past the last four of a row take the scalar math.rs everywhere.
 use crate::gemm::{self, Row, NO_ROW};
 use crate::math;
 use crate::ops::Gru;
 use crate::simd::F32x4;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "fma"))]
 mod fused;
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "fma"))]
 use fused::{sigmoid, tanh};
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 use math::x4::{sigmoid, tanh};
 
 pub(super) unsafe fn gru(a: *mut f32, g: &Gru, w: &[Vec<f32>]) {

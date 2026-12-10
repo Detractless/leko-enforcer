@@ -1,11 +1,13 @@
-// The same tile loop as gemm.rs on 8-lane AVX2 with fused multiply-add: one ymm per 8-column panel of b, chosen once at first use.
-// Sums keep the k order of the other path; only the fusing (one rounding where there were two) moves bits.
+// The same tile loop as gemm.rs on 8 lanes: one ymm per 8-column panel of b, chosen once at first use. Sums keep the k order of
+// the 4-lane path, one sum per output. The default build multiplies then adds, so every bit is the 4-lane path's; the `fma` build
+// fuses the two (one rounding where there were two), which is all that moves bits there.
 #![allow(clippy::needless_range_loop)]
 
 use core::arch::x86_64::*;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::{Out, Row, Source, NO_ROW, PANEL, SEGS};
+use crate::simd::FUSED;
 
 #[cfg(test)]
 mod tests;
@@ -23,26 +25,32 @@ pub fn available() -> bool {
     }
 }
 
+#[allow(unexpected_cfgs)]
 fn detect() -> bool {
     if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
         return true;
     }
-    // tests only: Rosetta runs AVX2 when asked to, but never sets OSXSAVE, so the std check says no; read the cpuid bits
-    #[cfg(test)]
+    // tests (and lab builds with --cfg alkove_cpuid_avx2) only: Rosetta runs AVX2 when asked to, but never sets OSXSAVE, so the
+    // std check says no; read the cpuid bits
+    #[cfg(any(test, alkove_cpuid_avx2))]
     {
         let leaf1 = __cpuid(1);
         let leaf7 = if __cpuid(0).eax >= 7 { __cpuid_count(7, 0) } else { leaf1 };
         return leaf1.ecx >> 28 & 1 == 1 && leaf1.ecx >> 12 & 1 == 1 && leaf7.ebx >> 5 & 1 == 1;
     }
-    #[cfg(not(test))]
+    #[cfg(not(any(test, alkove_cpuid_avx2)))]
     false
 }
 
-// the one place the fusing happens: swap in `_mm256_add_ps(_mm256_mul_ps(a, b), c)` and every bit equals the 4-lane path
+// the one place the rounding is decided: a product then an add (the bits of the 4-lane path), or the two fused in the `fma` build
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn madd(a: __m256, b: __m256, c: __m256) -> __m256 {
-    _mm256_fmadd_ps(a, b, c)
+    if FUSED {
+        _mm256_fmadd_ps(a, b, c)
+    } else {
+        _mm256_add_ps(_mm256_mul_ps(a, b), c)
+    }
 }
 
 // R rows by P panels, one ymm accumulator each
@@ -95,7 +103,7 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
     }
 }
 
-// one row alone is the matvec of a recurrent step: eight chains, so the fused adds do not wait on each other
+// one row alone is the matvec of a recurrent step: eight chains, so the adds do not wait on each other
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {

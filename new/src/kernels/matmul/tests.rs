@@ -17,8 +17,8 @@ fn plain(x: &[f32], sx: usize, b: &[f32], ldb: usize, sb: usize, k: usize, j: us
 }
 
 fn close(got: f32, want: f32, scale: f32) {
-    // without fused adds the direct kernel is the plain sum to the bit
-    if cfg!(any(target_arch = "aarch64", feature = "fma")) {
+    // the default build is the plain sum to the bit, the direct kernel and the tiles alike
+    if crate::simd::FUSED {
         assert!((got - want).abs() <= 2e-6 * scale.max(1.0), "{got} {want}");
     } else {
         assert_eq!(got.to_bits(), want.to_bits());
@@ -43,6 +43,28 @@ fn one_row_as_the_plain_sum() {
     }
 }
 
+// the direct kernel gives the bits of the 4-lane tile's one-row product on every target, narrow outputs (n < 4) among them
+#[test]
+fn one_row_as_the_tile() {
+    let mut seed = 0x1234_5678_9abc_def1u64;
+    for case in 0..4000 {
+        let (k, n) = (1 + case % 53, 1 + (case * 7) % 67);
+        let (sx, ldb) = (1 + case % 3, n + case % 5);
+        let x: Vec<f32> = (0..k * sx).map(|_| noise(&mut seed)).collect();
+        let b: Vec<f32> = (0..k * ldb).map(|_| noise(&mut seed)).collect();
+        let mut got = vec![0f32; n];
+        let mut want = vec![f32::NAN; n];
+        let rows = gemm::Rows { rows: |_: usize| Row { p: x.as_ptr(), s: sx as isize }, k };
+        unsafe {
+            row(Row { p: x.as_ptr(), s: sx as isize }, b.as_ptr(), ldb, k, n, got.as_mut_ptr());
+            gemm::sse(&rows, 1, &gemm::pack(&b, k, n, ldb, 0), k, n, &mut |_: usize, j: usize, v: f32| want[j] = v);
+        }
+        for j in 0..n {
+            assert_eq!(got[j].to_bits(), want[j].to_bits(), "k {k}, n {n}, column {j}: {} {}", got[j], want[j]);
+        }
+    }
+}
+
 // through `product`: one row goes direct, more rows or a strided b through the packed tile; both agree with the plain sum
 #[test]
 fn batch_element_as_the_plain_sum() {
@@ -54,17 +76,9 @@ fn batch_element_as_the_plain_sum() {
         let mut a: Vec<f32> = (0..scratch + n.div_ceil(gemm::PANEL) * gemm::PANEL * k).map(|_| noise(&mut seed)).collect();
         let before = a.clone();
         unsafe { product(a.as_mut_ptr(), [xo, ldx, 1], [yo, ldb, sb], [oo, n], [m, k, n], scratch) };
-        // AVX2 fuses the packed path at run time
-        let fused = m > 1 || sb > 1;
         for i in 0..m {
             for j in 0..n {
-                let want = plain(&before[xo + i * ldx..], 1, &before[yo..], ldb, sb, k, j);
-                let got = a[oo + i * n + j];
-                if fused && cfg!(target_arch = "x86_64") {
-                    assert!((got - want).abs() <= 2e-6 * k as f32, "{got} {want}");
-                } else {
-                    close(got, want, k as f32);
-                }
+                close(a[oo + i * n + j], plain(&before[xo + i * ldx..], 1, &before[yo..], ldb, sb, k, j), k as f32);
             }
         }
     }

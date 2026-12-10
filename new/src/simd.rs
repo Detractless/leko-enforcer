@@ -473,7 +473,7 @@ mod imp {
 
 pub use imp::{F32x4, I32x4};
 
-// self * b + c: two roundings, or one in the `fma` build (the only place that decides, with `madd`)
+// self * b + c: two roundings, or one in the `fma` build where the target's lanes fuse (aarch64, x86_64 compiled with fma)
 impl F32x4 {
     #[cfg(not(feature = "fma"))]
     #[inline(always)]
@@ -499,14 +499,13 @@ impl F32x4 {
     }
 }
 
-// fused only where the lanes' `fma` is: wasm simd128 and x86 without the fma feature add after rounding
-const FUSED: bool = cfg!(feature = "fma") && !cfg!(all(target_arch = "wasm32", target_feature = "simd128")) && !cfg!(all(target_arch = "x86_64", not(target_feature = "fma")));
+// The one switch between the two builds. Off (the default): every sum is one product then one add, k in order, and the result is
+// the same to the bit on every target. On (`--features fma`): the kernels that say so fuse and split their sums, faster and within
+// rounding of the default.
+pub const FUSED: bool = cfg!(feature = "fma");
 
+// a * b + c one element at a time (the mel sums, the tail of a depthwise row): two roundings in both builds
 #[inline(always)]
 pub fn madd(a: f32, b: f32, c: f32) -> f32 {
-    if FUSED {
-        a.mul_add(b, c)
-    } else {
-        a * b + c
-    }
+    a * b + c
 }

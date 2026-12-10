@@ -1,30 +1,22 @@
-// out[i][j] = sum over k of a(i, k) * b[k][j] from 0.0. On the plain path (x86_64 without AVX2 and FMA, wasm32): one product after
-// another in k order, the same bits for any tile or lane. On aarch64 and on x86_64 with AVX2 and FMA the products are fused and a
-// tile may split the sum over k between accumulators: the bits then differ from the plain path within rounding, and a row's bits
-// depend on the tile it lands in (the same plan gives the same bits on every run).
+// out[i][j] = sum over k of a(i, k) * b[k][j] from 0.0. The default build: one product then one add, k in order, one sum per
+// output, so the same bits for any tile, lane width or target (the 4-lane tile below, the 8-lane AVX2 tile where the processor has
+// it). The `fma` build (`simd::FUSED`): the products are fused and a tile may split the sum over k between accumulators (the NEON
+// and SME tiles on aarch64, the AVX2 tile with FMA on x86_64); the bits then differ from the default within rounding, and a row's
+// bits depend on the tile it lands in (the same plan gives the same bits on every run).
 #![allow(clippy::needless_range_loop)]
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 use crate::simd::F32x4;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "fma"))]
 mod neon;
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", feature = "fma"))]
 use neon::panels;
-#[cfg(target_arch = "aarch64")]
-pub use neon::fma4;
-
-// a * b + c on four lanes: fused where the target has the instruction as its plain path (aarch64), else `mul_add` as before
-#[cfg(not(target_arch = "aarch64"))]
-#[inline(always)]
-pub fn fma4(a: F32x4, b: F32x4, c: F32x4) -> F32x4 {
-    a.mul_add(b, c)
-}
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 mod grid;
 pub use grid::{Grid, Out};
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple", feature = "fma"))]
 mod sme;
 
 pub static ZERO: f32 = 0.0;
@@ -65,7 +57,7 @@ pub trait Source {
 }
 
 // R rows by P panels: acc[r][2p + h] holds columns 8p + 4h .. 8p + 4h + 3
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 #[inline(always)]
 unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; R]) {
     for kk in 0..k {
@@ -96,7 +88,7 @@ unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*c
 }
 
 // four rows that are four consecutive elements: one load for the four, then each lane broadcast
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 #[inline(always)]
 unsafe fn tile4<const P: usize>(k: usize, row: Row, b: [*const f32; P], acc: &mut [[[F32x4; 2]; P]; 4]) {
     for kk in 0..k {
@@ -120,7 +112,7 @@ unsafe fn tile4<const P: usize>(k: usize, row: Row, b: [*const f32; P], acc: &mu
 
 pub const SEGS: usize = 16;
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", feature = "fma")))]
 #[inline(always)]
 unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     let mut acc = [[[F32x4::splat(0.0); 2]; P]; R];
@@ -197,10 +189,10 @@ unsafe fn any<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, to: O
     if avx2::available() {
         return avx2::run(src, m, b, k, n, out);
     }
-    // the SME tile takes the leading rows of a large product where the processor has it
-    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    // the `fma` build: the SME tile takes the leading rows of a large product where the processor has it
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple", feature = "fma"))]
     let from = sme::run(src, m, b, k, n, to, out);
-    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple", feature = "fma")))]
     let (from, _) = (0, to);
     span(src, from, m, b, k, n, out)
 }
@@ -211,7 +203,7 @@ pub(crate) unsafe fn sse<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: u
     span(src, 0, m, b, k, n, out)
 }
 
-// rows from .. m on the 4-lane path, in tiles of four: wasm32 and x86 without AVX2 (unfused), arm64 (fused NEON tile)
+// rows from .. m on the 4-lane path, in tiles of four: the plain tile, or the fused NEON tile in the `fma` build on aarch64
 unsafe fn span<S: Source>(src: &S, from: usize, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl Out) {
     debug_assert_eq!(b.len(), n.div_ceil(PANEL) * k * PANEL);
     let mut i = from;
@@ -280,9 +272,9 @@ mod tests {
                 }
             }
             let s2 = t2.elapsed().as_secs_f64();
-            // fused sums on aarch64 differ from the unfused axpy in the last bits
+            // the default build is the axpy to the bit; fused sums differ from it in the last bits
             for (x, y) in out.iter().zip(&axpy) {
-                assert!((x - y).abs() <= 1e-4 * y.abs().max(1.0), "{x} {y}");
+                assert!(if crate::simd::FUSED { (x - y).abs() <= 1e-4 * y.abs().max(1.0) } else { x.to_bits() == y.to_bits() }, "{x} {y}");
             }
             let g = (m * k * n * reps) as f64;
             println!("{m}x{k}x{n}: tiled {:.1} GMAC/s, axpy {:.1} GMAC/s", g / s / 1e9, g / s2 / 1e9);

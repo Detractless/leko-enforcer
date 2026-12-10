@@ -1,18 +1,11 @@
-// The aarch64 tiles: fused multiply-add (vfmaq), the four rows of a consecutive quad broadcast by lane, and a matvec that keeps two independent sums per column.
-// Sums are fused, so they differ from the unfused path in the last bits (within 1e-5 on the models).
+// The aarch64 tiles of the `fma` build: fused multiply-add (vfmaq), the four rows of a consecutive quad broadcast by lane, and a
+// matvec that keeps two independent sums per column. Not the bits of the default build: close on quiet input, up to 1.8e-4 on loud speech.
 use core::arch::aarch64::*;
 
 use super::{Out, Row, PANEL, SEGS};
 use crate::simd::F32x4;
 
 const _: () = assert!(core::mem::size_of::<F32x4>() == core::mem::size_of::<float32x4_t>());
-
-// a * b + c with one rounding
-#[inline(always)]
-pub fn fma4(a: F32x4, b: F32x4, c: F32x4) -> F32x4 {
-    // F32x4 is one float32x4_t
-    unsafe { core::mem::transmute(vfmaq_f32(core::mem::transmute(c), core::mem::transmute(a), core::mem::transmute(b))) }
-}
 
 type Acc<const R: usize, const P: usize> = [[[float32x4_t; 2]; P]; R];
 

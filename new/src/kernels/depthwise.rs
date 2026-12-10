@@ -1,8 +1,8 @@
-// Depthwise convolution (one channel per group). Sums are fused where the target fuses (aarch64, `gemm::fma4`).
+// Depthwise convolution (one channel per group). Each output is one sum over the taps in order from 0.0: one product then one add
+// in the default build, the two fused on the lanes in the `fma` build on aarch64 (`F32x4::mul_add`).
 use core::slice::{from_raw_parts as view, from_raw_parts_mut as view_mut};
 
 use super::{epilogue_plane, tap};
-use crate::gemm::fma4;
 use crate::ops::Conv;
 use crate::simd::{madd, F32x4};
 
@@ -29,7 +29,7 @@ pub(super) unsafe fn depthwise(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 
                             (Some(iy), Some(ix)) => F32x4::load(a.add(c.x.off + iy * c.x.h + ix * c.x.w + ch)),
                             _ => F32x4::load(zero.as_ptr()),
                         };
-                        acc = fma4(xv, F32x4::load(wt.add((ky * c.k[1] + kx) * n + ch)), acc);
+                        acc = xv.mul_add(F32x4::load(wt.add((ky * c.k[1] + kx) * n + ch)), acc);
                     }
                 }
                 acc.store(o.add(ch));
@@ -101,7 +101,7 @@ unsafe fn depthwise_rows(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w:
                     let mut acc = F32x4::splat(0.0);
                     for (ky, row) in rows.iter().enumerate().take(kh) {
                         for kx in 0..kw {
-                            acc = fma4(F32x4::load(row.as_ptr().add(4 * q + shift(kx))), F32x4::splat(*wt.add((ky * kw + kx) * n + ch)), acc);
+                            acc = F32x4::load(row.as_ptr().add(4 * q + shift(kx))).mul_add(F32x4::splat(*wt.add((ky * kw + kx) * n + ch)), acc);
                         }
                     }
                     acc.store(out.as_mut_ptr().add(4 * q));
@@ -136,7 +136,7 @@ unsafe fn depthwise_slow(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w:
                     let wv = F32x4::splat(*wt.add((ky * kw + kx) * n + ch));
                     let (mut p, mut q, len) = (o.add(lo), row.offset(d + lo as isize), hi - lo);
                     for _ in 0..len / 4 {
-                        fma4(F32x4::load(q), wv, F32x4::load(p)).store(p);
+                        F32x4::load(q).mul_add(wv, F32x4::load(p)).store(p);
                         p = p.add(4);
                         q = q.add(4);
                     }

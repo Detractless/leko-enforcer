@@ -1,14 +1,14 @@
 // Batched matrix product, both operands in the arena. One row (m = 1) times a matrix whose rows are contiguous runs straight over
-// the matrix with nothing packed: each column its own sum over k in order from 0.0, the bits of the tile on the plain path (on
-// aarch64 fused and split in two sums over k, as the tile's matvec there). Any other shape: b packed into panels, then the tile.
+// the matrix with nothing packed: each column its own sum over k in order from 0.0, the bits of the tile's one-row product (in the
+// `fma` build on aarch64 fused and split in two sums over k, as the tile's matvec there). Any other shape: b packed, then the tile.
 use core::slice::from_raw_parts_mut as view_mut;
 
-use crate::gemm::{self, fma4, Row};
+use crate::gemm::{self, Row};
 use crate::ops::Matmul;
-use crate::simd::F32x4;
+use crate::simd::{F32x4, FUSED};
 
-// two sums per column where the adds are fused, so a chain of them does not wait on itself
-const SPLIT: bool = cfg!(target_arch = "aarch64");
+// two sums per column where the adds are fused (the `fma` build on aarch64), so a chain of them does not wait on itself
+const SPLIT: bool = FUSED && cfg!(target_arch = "aarch64");
 
 // columns j0 .. j0 + 4 C of one row times b: out[j] = sum over k of x[k] * b[k][j]
 #[inline(always)]
@@ -20,8 +20,8 @@ unsafe fn columns<const C: usize>(x: Row, b: *const f32, ldb: usize, k: usize, o
         let (x0, x1) = (F32x4::splat(*x.p.offset(kk as isize * x.s)), F32x4::splat(*x.p.offset((kk + 1) as isize * x.s)));
         let (b0, b1) = (b.add(kk * ldb), b.add((kk + 1) * ldb));
         for c in 0..C {
-            acc[c] = fma4(x0, F32x4::load(b0.add(4 * c)), acc[c]);
-            odd[c] = fma4(x1, F32x4::load(b1.add(4 * c)), odd[c]);
+            acc[c] = x0.mul_add(F32x4::load(b0.add(4 * c)), acc[c]);
+            odd[c] = x1.mul_add(F32x4::load(b1.add(4 * c)), odd[c]);
         }
         kk += 2;
     }
@@ -29,7 +29,7 @@ unsafe fn columns<const C: usize>(x: Row, b: *const f32, ldb: usize, k: usize, o
         let x0 = F32x4::splat(*x.p.offset(kk as isize * x.s));
         let b0 = b.add(kk * ldb);
         for c in 0..C {
-            acc[c] = fma4(x0, F32x4::load(b0.add(4 * c)), acc[c]);
+            acc[c] = x0.mul_add(F32x4::load(b0.add(4 * c)), acc[c]);
         }
         kk += 1;
     }
@@ -42,12 +42,20 @@ unsafe fn columns<const C: usize>(x: Row, b: *const f32, ldb: usize, k: usize, o
 // Safety: x readable over k, b over k rows of n at ldb apart, out writable over n and apart from both.
 pub(super) unsafe fn row(x: Row, b: *const f32, ldb: usize, k: usize, n: usize, out: *mut f32) {
     if n < 4 {
-        // lanes past n are zeros
-        let mut acc = F32x4::splat(0.0);
+        // lanes past n are zeros; odd k steps in their own sum where `columns` splits
+        let (mut acc, mut odd) = (F32x4::splat(0.0), F32x4::splat(0.0));
         let mut lanes = [0f32; 4];
         for kk in 0..k {
             core::ptr::copy_nonoverlapping(b.add(kk * ldb), lanes.as_mut_ptr(), n);
-            acc = fma4(F32x4::splat(*x.p.offset(kk as isize * x.s)), F32x4::load(lanes.as_ptr()), acc);
+            let (xv, bv) = (F32x4::splat(*x.p.offset(kk as isize * x.s)), F32x4::load(lanes.as_ptr()));
+            if SPLIT && kk % 2 == 1 {
+                odd = xv.mul_add(bv, odd);
+            } else {
+                acc = xv.mul_add(bv, acc);
+            }
+        }
+        if SPLIT {
+            acc = acc.add(odd);
         }
         acc.store(lanes.as_mut_ptr());
         core::ptr::copy_nonoverlapping(lanes.as_ptr(), out, n);

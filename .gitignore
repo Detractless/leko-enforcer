@@ -2,3 +2,4 @@ target/
 models/
 *.bin
 new-sse/
+new-fma/

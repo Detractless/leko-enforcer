@@ -58,10 +58,18 @@ unsafe fn both<S: Source>(src: &S, m: usize, k: usize, n: usize, packed: &[f32],
     (x, want, done)
 }
 
+// a test that cannot run says so: a pass on a CPU without SME proves nothing about the tile
+fn skipped(test: &str) -> bool {
+    if !available() {
+        eprintln!("SKIPPED {test}: this CPU has no SME with 512-bit vectors, the tile did not run");
+    }
+    !available()
+}
+
 // every shape gives the bits of the NEON path: padding taps, rows that are not consecutive, odd k, ragged n, a last single row
 #[test]
 fn equals_neon_on_12000_random_shapes() {
-    if !available() {
+    if skipped("equals_neon_on_12000_random_shapes") {
         return;
     }
     let mut state = 0x9e3779b97f4a7c15u64;
@@ -93,6 +101,48 @@ fn equals_neon_on_12000_random_shapes() {
     assert!(took * 2 > turned, "the tile took {took} of {turned} frame-major shapes");
 }
 
+// Through the entries the kernels call (`run` and `gemm::run_into`, with the real gate): a product under the gate is left to
+// NEON, one over it goes to the tile, a caller with ZA on keeps it, and each way the grid holds the bits of the NEON path.
+#[test]
+fn gates_as_the_kernels_enter() {
+    if skipped("gates_as_the_kernels_enter") {
+        return;
+    }
+    // (rows, k, columns, rows the tile takes): 48 * 32 * 32 is the gate itself; a block of 8 more rows is under it
+    for (m, k, n, takes) in [(32usize, 48usize, 32usize, 32usize), (32, 47, 32, 0), (40, 64, 40, 32), (33, 96, 70, 32), (8, 64, 32, 0), (64, 48, 31, 0), (64, 50, 32, 64)] {
+        let far = m + 3;
+        let a: Vec<f32> = (0..k * far).map(|i| (i % 13) as f32 * 0.07 - 0.4).collect();
+        let b: Vec<f32> = (0..k * n).map(|i| (i % 11) as f32 * 0.03 - 0.15).collect();
+        let packed = pack(&b, k, n, n, 0);
+        // channel-major: row i is elements i, i + far, ..
+        let src = crate::gemm::Rows { rows: |i: usize| Row { p: unsafe { a.as_ptr().add(i) }, s: far as isize }, k };
+        let mut want = vec![f32::NAN; m * n];
+        let mut got = vec![f32::NAN; m * n];
+        let mut held = vec![f32::NAN; m * n];
+        let grid = |v: &mut Vec<f32>| Grid { p: v.as_mut_ptr(), row: n as isize, col: 1 };
+        unsafe {
+            sse(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| want[i * n + j] = v);
+            let mut probe = grid(&mut got);
+            assert_eq!(run(&src, m, &packed, k, n, Some(probe), &mut probe), takes, "{m}x{k}x{n}");
+            got.fill(f32::NAN);
+            crate::gemm::run_into(&src, m, &packed, k, n, grid(&mut got));
+            // ZA on in the caller: the tile stands back, the sums are NEON's, ZA is still on after
+            core::arch::asm!(".arch_extension sme", "smstart za", options(nomem, nostack));
+            let mut probe = grid(&mut held);
+            let taken = run(&src, m, &packed, k, n, Some(probe), &mut probe);
+            crate::gemm::run_into(&src, m, &packed, k, n, grid(&mut held));
+            let still = tile::in_use();
+            core::arch::asm!(".arch_extension sme", "smstop za", options(nomem, nostack));
+            assert!(taken == 0 && still, "{m}x{k}x{n}: took {taken} rows with ZA on, on after {still}");
+            assert!(!tile::in_use());
+        }
+        for at in 0..m * n {
+            assert_eq!(got[at].to_bits(), want[at].to_bits(), "{m}x{k}x{n} at {at}");
+            assert_eq!(held[at].to_bits(), want[at].to_bits(), "{m}x{k}x{n} at {at}, ZA on");
+        }
+    }
+}
+
 #[repr(C)]
 struct Saved {
     x: [u64; 10],
@@ -117,7 +167,7 @@ extern "C" fn enter(call: *const Call) {
 // x19 to x28 and d8 to d15 belong to the caller: poisoned before the transposer and the tile, read back after them
 #[test]
 fn keeps_the_callers_registers() {
-    if !available() {
+    if skipped("keeps_the_callers_registers") {
         return;
     }
     let (k, apart) = (37usize, 40usize);
@@ -187,7 +237,7 @@ fn keeps_the_callers_registers() {
     }
     assert_eq!(after.x, before.x, "x19 to x28");
     assert_eq!(after.d, before.d, "d8 to d15");
-    assert!(!unsafe { tile::za_on() }, "ZA left on");
+    assert!(!unsafe { tile::in_use() }, "ZA or streaming mode left on");
     // and both did run: the last row, column 0
     let want = (0..k).fold(0f32, |s, kk| a[31 * apart + kk].mul_add(b[kk * 32], s));
     assert_eq!(sums[31 * SIDE].to_bits(), want.to_bits());
@@ -197,7 +247,7 @@ fn keeps_the_callers_registers() {
 #[test]
 #[ignore]
 fn speed() {
-    if !available() {
+    if skipped("speed") {
         return;
     }
     let shapes = [(196usize, 1usize, 768usize, 512usize, false), (196, 1, 256, 256, false), (196, 5, 80, 256, true), (49, 1, 768, 128, false), (33, 1, 96, 48, false), (33, 1, 96, 48, true)];

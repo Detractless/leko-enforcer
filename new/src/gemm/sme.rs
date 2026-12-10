@@ -1,4 +1,4 @@
-// The Apple SME tile: 32 rows by 32 columns in the four ZA tiles, one `fmopa` (a 16 by 16 fused outer product) per tile and k step.
+// The Apple SME tile of the `fma` build: 32 rows by 32 columns in the four ZA tiles, one `fmopa` (a 16 by 16 fused outer product) per tile and k step.
 // Each sum is fused and runs in k order, one sum per output: the same bits as the NEON tiles of two to four rows, so rows that
 // the NEON path would take one at a time (its matvec splits the sum in two) are left to it. Taken only when the rows of a block
 // are consecutive elements (a channel-major convolution input) or lie evenly apart and are contiguous over k (a frame-major one,
@@ -141,7 +141,7 @@ unsafe fn turned(table: &mut [Seg], pitch: isize, scratch: *mut f32) -> Option<T
 // Safety: as `gemm::run`.
 #[inline(always)]
 pub unsafe fn run<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, to: Option<Grid>, out: &mut impl Out) -> usize {
-    if k * m.min(SIDE) * n.min(SIDE) < WORTH || src.segs() > SEGS || !available() || tile::za_on() {
+    if k * m.min(SIDE) * n.min(SIDE) < WORTH || src.segs() > SEGS || !available() || tile::in_use() {
         return 0;
     }
     sweep(src, m, b, k, n, WORTH, to, out)
@@ -152,7 +152,8 @@ pub unsafe fn run<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, t
 const WORTH: usize = 49152;
 
 // Safety: as `gemm::run`, on a CPU where `available()` holds, ZA off.
-#[inline(always)]
+// Out of line: its tables (about 22 KB of stack) are then set up only for a product that passed the gate in `run`.
+#[inline(never)]
 unsafe fn sweep<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, worth: usize, grid: Option<Grid>, out: &mut impl Out) -> usize {
     let total = n.div_ceil(PANEL);
     let mut table = [EMPTY; SEGS];

@@ -1,5 +1,6 @@
-// Run with ROSETTA_ADVERTISE_AVX=1 under Rosetta; on a real AVX2 CPU nothing is needed. Without AVX2 the tests skip.
-// Whole model: ALK_MODEL=model.alk ALK_REF=ref.bin (a `parity dump` of the unfused engine) cargo test --release avx2 -- --nocapture
+// Run with ROSETTA_ADVERTISE_AVX=1 under Rosetta; on a real AVX2 CPU nothing is needed. Without AVX2 the tests print SKIPPED.
+// The default build is held to the bits of the 4-lane path, the `fma` build to a bound on the rounding.
+// Whole model: ALK_MODEL=model.alk ALK_REF=ref.bin (a `parity dump` of the default engine) cargo test --release avx2 -- --nocapture
 use super::*;
 use crate::gemm::{pack, sse, Rows};
 
@@ -41,10 +42,17 @@ impl Source for Segmented<'_> {
     }
 }
 
+fn skipped(test: &str) -> bool {
+    if !available() {
+        eprintln!("SKIPPED {test}: no AVX2 and FMA here, the 8-lane tile did not run");
+    }
+    !available()
+}
+
+// every tile height, panel grouping, segment split and stride: the bits of the 4-lane path in the default build
 #[test]
 fn tile_matches_sse_on_random_shapes() {
-    if !available() {
-        eprintln!("SKIPPED, nothing checked: no AVX2 and FMA here");
+    if skipped("tile_matches_sse_on_random_shapes") {
         return;
     }
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
@@ -70,10 +78,14 @@ fn tile_matches_sse_on_random_shapes() {
         }
         for i in 0..m {
             for j in 0..n {
+                let (g, w) = (got[i * n + j], want[i * n + j]);
+                if !FUSED {
+                    assert_eq!(g.to_bits(), w.to_bits(), "case {case} m{m} k{k} n{n} [{i}][{j}]: {g} vs {w}");
+                    continue;
+                }
                 // the bound is on the size of the terms: fusing moves each add by at most half an ulp of the running sum
                 let mag: f64 = (0..k).map(|kk| (a[i * lda + kk * stride] as f64 * b[kk * n + j] as f64).abs()).sum();
-                let d = (got[i * n + j] as f64 - want[i * n + j] as f64).abs();
-                assert!(d <= 2e-6 * mag + 1e-30, "case {case} m{m} k{k} n{n} [{i}][{j}]: {} vs {} (terms {mag})", got[i * n + j], want[i * n + j]);
+                assert!((g as f64 - w as f64).abs() <= 2e-6 * mag + 1e-30, "case {case} m{m} k{k} n{n} [{i}][{j}]: {g} vs {w} (terms {mag})");
             }
         }
     }
@@ -81,7 +93,7 @@ fn tile_matches_sse_on_random_shapes() {
 
 #[test]
 fn rows_of_every_tile_height_and_odd_edges() {
-    if !available() {
+    if skipped("rows_of_every_tile_height_and_odd_edges") {
         return;
     }
     let mut rng = Rng(77);
@@ -96,7 +108,7 @@ fn rows_of_every_tile_height_and_odd_edges() {
             sse(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| want[i * n + j] = v);
         }
         for (x, y) in got.iter().zip(&want) {
-            assert!((x - y).abs() <= 1e-4 * (1.0 + y.abs()), "{m}x{k}x{n}: {x} vs {y}");
+            assert!(if FUSED { (x - y).abs() <= 1e-4 * (1.0 + y.abs()) } else { x.to_bits() == y.to_bits() }, "{m}x{k}x{n}: {x} vs {y}");
         }
     }
 }
@@ -105,7 +117,7 @@ fn rows_of_every_tile_height_and_odd_edges() {
 #[test]
 fn whole_model_against_reference_dump() {
     let (Ok(model), Ok(reference)) = (std::env::var("ALK_MODEL"), std::env::var("ALK_REF")) else {
-        eprintln!("SKIPPED, nothing checked: ALK_MODEL and ALK_REF not set");
+        eprintln!("SKIPPED whole_model_against_reference_dump: ALK_MODEL and ALK_REF not set, nothing checked");
         return;
     };
     assert!(available(), "ALK_MODEL is set but this CPU has no AVX2 and FMA");
@@ -141,9 +153,9 @@ fn whole_model_against_reference_dump() {
                 for (i, &v) in values.iter().enumerate() {
                     let r = f32::from_bits(u32::from_le_bytes(refd[*at + 4 * i..*at + 4 * i + 4].try_into().unwrap()));
                     let d = (v as f64 - r as f64).abs();
-                    // state holds values up to about 50 (ulp 4e-6) and sums of terms that large: fused rounding moves them by up to 2.1e-5 (measured)
+                    // fused: state holds values up to about 50 (ulp 4e-6) and sums of terms that large, moved by up to 2.1e-5 (measured)
                     let tol = if name == "<state>" { 5e-5 } else { 1e-5 };
-                    if d >= tol {
+                    if if FUSED { d >= tol } else { v.to_bits() != r.to_bits() } {
                         eprintln!("{rp}/{rn} run {run} [{i}]: {v} vs {r}");
                         bad += 1;
                     }
@@ -160,6 +172,6 @@ fn whole_model_against_reference_dump() {
         }
     }
     assert_eq!(at, refd.len());
-    assert_eq!(bad, 0, "values at 1e-5 (outputs) or 5e-5 (state) or more from the reference");
+    assert_eq!(bad, 0, "values off the reference: any bit in the default build, 1e-5 (outputs) or 5e-5 (state) in the fma build");
     eprintln!("max abs diff against the reference: {worst:e}");
 }

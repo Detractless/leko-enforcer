@@ -67,3 +67,60 @@ fn voice_protected_paths_and_structure_limits_hold() {
     scan_dir(&root.join("voice_rs"), &mut failures);
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
 }
+
+/// AC-013 of `bluetooth-reply-audio`: the protected folders are unchanged, the lock file gained
+/// no package, and the new code keeps the size, folder and dash rules.
+#[test]
+fn bluetooth_output_keeps_protected_paths_and_layout_rules() {
+    let root = repo_root();
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(["-C", root.to_str().unwrap()]).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    // Protected folders: no changed, staged or new file compared with main.
+    let protected = ["glide/src/msi", "src/blocker-extension"];
+    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
+    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
+    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+
+    // The lock file has no package that main does not have.
+    let packages = |lock: &str| -> Vec<String> {
+        lock.split("[[package]]").skip(1).map(|p| p.lines().filter(|l| l.starts_with("name = ") || l.starts_with("version = ")).collect::<Vec<_>>().join(" ")).collect()
+    };
+    let before = packages(&git(&["show", "main:Cargo.lock"]));
+    let now = packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
+    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
+    assert!(!before.is_empty() && new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
+
+    // The feature folder holds exactly its five files, and nothing new sits loose in voice_rs/src.
+    let names = |dir: &Path| -> Vec<String> {
+        let mut found: Vec<String> = fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        found.sort();
+        found
+    };
+    let source = root.join("voice_rs/src");
+    assert_eq!(names(&source.join("bluetooth_output")), ["device_lookup.rs", "mic_choice.rs", "mod.rs", "wake_tone.rs", "warm_window.rs"]);
+    assert_eq!(names(&source).len(), 8, "voice_rs/src must stay at 8 files: {:?}", names(&source));
+
+    // Every new or touched code file is under 350 lines and has no long dash.
+    let touched = [
+        "src/audio.rs", "src/main.rs", "src/lib.rs",
+        "src/bluetooth_output/device_lookup.rs", "src/bluetooth_output/mic_choice.rs", "src/bluetooth_output/mod.rs",
+        "src/bluetooth_output/wake_tone.rs", "src/bluetooth_output/warm_window.rs",
+        "tests/guardrails.rs", "tests/bluetooth_output/main.rs", "tests/bluetooth_output/mic_choice.rs",
+        "tests/bluetooth_output/reply_wait.rs", "tests/bluetooth_output/wake_tone.rs",
+    ];
+    for file in touched {
+        let text = fs::read_to_string(root.join("voice_rs").join(file)).unwrap_or_else(|_| panic!("{file} is missing"));
+        assert!(text.lines().count() < 350, "{file} has {} lines", text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
+    }
+
+    // And the whole voice crate still passes the folder scan: 8 files a folder at most.
+    let mut failures = Vec::new();
+    scan_dir(&root.join("voice_rs"), &mut failures);
+    assert!(failures.is_empty(), "guardrail failures: {failures:?}");
+    println!("bluetooth_output_keeps_protected_paths_and_layout_rules: ok");
+}

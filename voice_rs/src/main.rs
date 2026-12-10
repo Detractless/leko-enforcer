@@ -201,6 +201,7 @@ fn run_ui_loop() {
                 "ptt_start" => {
                     runner.cancel();
                     speech_cancel.store(true, Ordering::SeqCst);
+                    leko_voice::bluetooth_output::live().press();
                     if let Some(prev) = mic.take() {
                         let _ = prev.stop();
                     }
@@ -223,6 +224,7 @@ fn run_ui_loop() {
                 "ptt_cancel" | "stop" => {
                     runner.cancel();
                     speech_cancel.store(true, Ordering::SeqCst);
+                    leko_voice::bluetooth_output::live().settle();
                     hold_feed = None;
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
@@ -232,12 +234,14 @@ fn run_ui_loop() {
                     emit_event(&sink, &event_state("idle", None));
                 }
                 "ptt_end" => {
+                    leko_voice::bluetooth_output::live().release();
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
                     let feed = hold_feed.take();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
                     eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
                     if pcm.len() < 2400 {
                         eprintln!("[leko-voice] short tap ({} samples < 2400); ignoring", pcm.len());
+                        leko_voice::bluetooth_output::live().settle();
                         emit_event(&sink, &event_state("idle", None));
                         continue;
                     }

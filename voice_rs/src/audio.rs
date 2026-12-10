@@ -20,15 +20,26 @@ pub struct MicCapture {
 }
 
 impl MicCapture {
-    /// Open the default input device and stream 40 ms RMS `audio_level` events via `on_level`.
+    /// Open the mic and stream 40 ms RMS `audio_level` events via `on_level`. The mic is the
+    /// built-in one when this press picked it (one Bluetooth headset is both mic and speaker),
+    /// and the system default mic in every other case or when the picked mic cannot open.
     pub fn start<F>(on_level: F) -> Result<Self, String>
     where
         F: FnMut(Value) + Send + 'static,
     {
-        let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| "no default input device".to_string())?;
+        let cb = Arc::new(Mutex::new(on_level));
+        let picked = crate::bluetooth_output::live().press_mic().and_then(|name| crate::bluetooth_output::mic_choice::open_named_input(&name));
+        if let Some(capture) = picked.and_then(|device| Self::start_on(device, Arc::clone(&cb)).ok()) {
+            return Ok(capture);
+        }
+        let device = cpal::default_host().default_input_device().ok_or_else(|| "no default input device".to_string())?;
+        Self::start_on(device, cb)
+    }
+
+    fn start_on<F>(device: cpal::Device, cb: Arc<Mutex<F>>) -> Result<Self, String>
+    where
+        F: FnMut(Value) + Send + 'static,
+    {
         let config = device
             .default_input_config()
             .map_err(|e| format!("default input config failed: {e}"))?;
@@ -37,7 +48,6 @@ impl MicCapture {
         let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
         let active = Arc::new(AtomicBool::new(true));
         let acc = Arc::new(Mutex::new(Vec::<f32>::new()));
-        let cb = Arc::new(Mutex::new(on_level));
 
         let samples_c = Arc::clone(&samples);
         let active_c = Arc::clone(&active);
@@ -252,39 +262,43 @@ with wave.open(out, "wb") as w:
 
 /// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`, or macOS `say` fallback) to a temp WAV,
 /// call `on_ready(duration_ms)`, stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV.
+/// On Bluetooth earbuds `bluetooth_output` holds `on_ready` and the sound back until the earbuds are awake.
 #[cfg(target_os = "macos")]
 pub fn speak_macos_with_levels<R, F>(text: &str, stamp: u64, cancel: Option<&AtomicBool>, mut on_ready: R, mut on_level: F) -> Result<u64, String>
 where R: FnMut(u64), F: FnMut(Value) {
     let tmp = std::env::temp_dir().join(format!("leko-tts-{}-{}.wav", std::process::id(), stamp));
-    let ok = synthesize_ptts_zoey_wav(text, &tmp, cancel)
-        || (!cancel.is_some_and(|c| c.load(Ordering::Relaxed))
-            && std::process::Command::new("say")
-                .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
-                .status()
-                .map(|s| s.success() && tmp.is_file())
-                .unwrap_or(false));
-    if !ok || cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Ok(0);
-    }
-    let (pcm, sr) = read_wav_pcm(&tmp).unwrap_or_default();
-    let levels = crate::ui_bridge::sample_pcm_rms_levels(&pcm, sr.max(16_000), 0.15);
-    let duration_ms = ((pcm.len() as u64) * 1000) / (sr.max(16_000) as u64);
-    on_ready(duration_ms);
-    let mut child = std::process::Command::new("afplay")
-        .arg(&tmp)
-        .spawn()
-        .map_err(|e| format!("afplay failed: {e}"))?;
-    for lvl in levels {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            let _ = child.kill();
-            break;
+    let stopped = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    let make = || {
+        let ok = synthesize_ptts_zoey_wav(text, &tmp, cancel)
+            || (!stopped()
+                && std::process::Command::new("say")
+                    .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
+                    .status()
+                    .map(|s| s.success() && tmp.is_file())
+                    .unwrap_or(false));
+        if !ok || stopped() {
+            return None;
         }
-        if child.try_wait().ok().flatten().is_some() { break; }
-        on_level(lvl);
-        std::thread::sleep(std::time::Duration::from_millis(40));
-    }
-    let _ = child.wait();
+        let (pcm, sr) = read_wav_pcm(&tmp).unwrap_or_default();
+        let levels = crate::ui_bridge::sample_pcm_rms_levels(&pcm, sr.max(16_000), 0.15);
+        Some((levels, ((pcm.len() as u64) * 1000) / (sr.max(16_000) as u64)))
+    };
+    let mut duration_ms = 0;
+    let play = |levels: Vec<Value>| -> Result<(), String> {
+        let mut child = std::process::Command::new("afplay").arg(&tmp).spawn().map_err(|e| format!("afplay failed: {e}"))?;
+        for lvl in levels {
+            if stopped() {
+                let _ = child.kill();
+                break;
+            }
+            if child.try_wait().ok().flatten().is_some() { break; }
+            on_level(lvl);
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        let _ = child.wait();
+        Ok(())
+    };
+    let played = crate::bluetooth_output::live().speak(cancel, make, |ms| { duration_ms = ms; on_ready(ms) }, play);
     let _ = std::fs::remove_file(&tmp);
-    Ok(duration_ms)
+    played.unwrap_or(Ok(())).map(|()| duration_ms)
 }

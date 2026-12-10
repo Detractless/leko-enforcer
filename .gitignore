@@ -8,3 +8,10 @@ __pycache__/
 *.pyc
 src/collector-worker/.dev.vars*
 src/collector-worker/.env*
+
+# Model files stay out of git
+*.glidem
+*.glidem-q8
+*.krokom
+*.onnx
+*.alk

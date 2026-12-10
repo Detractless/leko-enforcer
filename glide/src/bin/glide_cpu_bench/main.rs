@@ -18,7 +18,7 @@ use cpu_details::{apply_threads, ThreadChoice};
 const USAGE: &str = "usage: glide-cpu-bench manifest --model-dir DIR
        glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference] [--limit X] [--ep cpu|metal]
        glide-cpu-bench bench [--model-dir DIR] [--runs N] [--threads physical|all|N] [--pages FILE] [--max-ms SHAPE=MS]...
-       glide-cpu-bench pack-q8 --input FP16_PATH --output Q8_PATH [--stats FILE]
+       glide-cpu-bench pack-q8 --input FP16_PATH --output Q8_PATH [--stats FILE] [--self-contained]
        glide-cpu-bench calib-stats --model-dir DIR --output FILE [--calib FILE] [--alpha A] [--threads N] [--expect-json FILE] [--from-json FILE]
        glide-cpu-bench compare --base A.json --new B.json --max-ratio SHAPE.STAGE=R [--max-ratio SHAPE.STAGE=R]...";
 const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");

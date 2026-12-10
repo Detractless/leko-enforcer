@@ -79,6 +79,10 @@ const TOC_ENTRY_BYTES: usize = 24;
 /// Memory-mapped `.glidem` FP16 weight file with 16 KiB-aligned payload.
 pub struct PackedWeights {
     mmap: Mmap,
+    /// Where the `.glidem` image starts and ends in the map: the whole file, or an image
+    /// embedded in a v3 `.glidem-q8` (16 KiB aligned).
+    base: usize,
+    end: usize,
     pub header: MsiHeader,
     tensors: HashMap<(i32, TensorKind), TensorMeta>,
 }
@@ -102,6 +106,16 @@ fn read_f32(buf: &[u8], off: usize) -> f32 {
 impl PackedWeights {
     /// Open and memory-map a `.glidem` file, validating header and TOC bounds.
     pub fn open(path: &Path) -> Result<Self, DecisionError> {
+        Self::open_image(path, None)
+    }
+
+    /// Opens the `.glidem` image that starts at byte `base` of `path` and is `len` bytes long
+    /// (the image a v3 `.glidem-q8` carries). `base` must be 16 KiB aligned.
+    pub fn open_embedded(path: &Path, base: usize, len: usize) -> Result<Self, DecisionError> {
+        Self::open_image(path, Some((base, len)))
+    }
+
+    fn open_image(path: &Path, part: Option<(usize, usize)>) -> Result<Self, DecisionError> {
         if !path.is_file() {
             return Err(DecisionError::MissingModel(format!(
                 "packed weights not found: {}",
@@ -114,28 +128,36 @@ impl PackedWeights {
             Mmap::map(&file)
                 .map_err(|e| DecisionError::Runtime(format!("mmap weights failed: {e}")))?
         };
-        if mmap.len() < PAGE_ALIGN || &mmap[0..8] != MAGIC {
+        let (base, end) = match part {
+            None => (0, mmap.len()),
+            Some((b, l)) => (b, b.checked_add(l).filter(|&e| e <= mmap.len() && b % PAGE_ALIGN == 0).ok_or_else(|| {
+                DecisionError::CorruptModel("embedded weights image is outside the file or misaligned".to_string())
+            })?),
+        };
+        let img: &[u8] = &mmap[base..end];
+        let mmap_len = img.len();
+        if mmap_len < PAGE_ALIGN || &img[0..8] != MAGIC {
             return Err(DecisionError::CorruptModel(
                 "invalid .glidem magic or truncated header".to_string(),
             ));
         }
 
         let header = MsiHeader {
-            format_version: read_u32(&mmap, 8),
-            dtype: read_u32(&mmap, 12),
-            num_layers: read_u32(&mmap, 16),
-            hidden_size: read_u32(&mmap, 20),
-            num_heads: read_u32(&mmap, 24),
-            intermediate_size: read_u32(&mmap, 28),
-            vocab_size: read_u32(&mmap, 32),
-            num_options: read_u32(&mmap, 36),
-            global_attn_every_n: read_u32(&mmap, 40),
-            local_attention: read_u32(&mmap, 44),
-            norm_eps: read_f32(&mmap, 48),
-            rope_theta: read_f32(&mmap, 52),
-            payload_bytes: read_u64(&mmap, 56),
-            total_file_bytes: read_u64(&mmap, 64),
-            num_tensors: read_u32(&mmap, 72),
+            format_version: read_u32(img, 8),
+            dtype: read_u32(img, 12),
+            num_layers: read_u32(img, 16),
+            hidden_size: read_u32(img, 20),
+            num_heads: read_u32(img, 24),
+            intermediate_size: read_u32(img, 28),
+            vocab_size: read_u32(img, 32),
+            num_options: read_u32(img, 36),
+            global_attn_every_n: read_u32(img, 40),
+            local_attention: read_u32(img, 44),
+            norm_eps: read_f32(img, 48),
+            rope_theta: read_f32(img, 52),
+            payload_bytes: read_u64(img, 56),
+            total_file_bytes: read_u64(img, 64),
+            num_tensors: read_u32(img, 72),
         };
         if header.format_version != 1 || header.dtype != 1 {
             return Err(DecisionError::CorruptModel(format!(
@@ -143,7 +165,7 @@ impl PackedWeights {
                 header.format_version, header.dtype
             )));
         }
-        if mmap.len() < header.total_file_bytes as usize {
+        if mmap_len < header.total_file_bytes as usize {
             return Err(DecisionError::CorruptModel(
                 "packed weights file shorter than header total_file_bytes".to_string(),
             ));
@@ -158,17 +180,17 @@ impl PackedWeights {
         let mut tensors = HashMap::with_capacity(header.num_tensors as usize);
         for idx in 0..header.num_tensors as usize {
             let base = TOC_OFFSET + idx * TOC_ENTRY_BYTES;
-            let layer = read_i32(&mmap, base);
-            let kind = TensorKind::from_u32(read_u32(&mmap, base + 4))?;
-            let rows = read_u32(&mmap, base + 8) as usize;
-            let cols = read_u32(&mmap, base + 12) as usize;
-            let rel_offset = read_u64(&mmap, base + 16) as usize;
+            let layer = read_i32(img, base);
+            let kind = TensorKind::from_u32(read_u32(img, base + 4))?;
+            let rows = read_u32(img, base + 8) as usize;
+            let cols = read_u32(img, base + 12) as usize;
+            let rel_offset = read_u64(img, base + 16) as usize;
             let byte_len = rows
                 .checked_mul(cols)
                 .and_then(|n| n.checked_mul(2))
                 .ok_or_else(|| DecisionError::CorruptModel("tensor size overflow".to_string()))?;
             let abs_end = PAGE_ALIGN + rel_offset + byte_len;
-            if abs_end > mmap.len() {
+            if abs_end > mmap_len {
                 return Err(DecisionError::CorruptModel(
                     "tensor extends past end of file".to_string(),
                 ));
@@ -187,6 +209,8 @@ impl PackedWeights {
 
         Ok(Self {
             mmap,
+            base,
+            end,
             header,
             tensors,
         })
@@ -194,14 +218,14 @@ impl PackedWeights {
 
     /// Pointer and 16 KiB-aligned byte length of the payload region (starts at `PAGE_ALIGN`).
     pub fn payload_ptr_and_len(&self) -> (*const u8, usize) {
-        let ptr = unsafe { self.mmap.as_ptr().add(PAGE_ALIGN) };
+        let ptr = unsafe { self.mmap.as_ptr().add(self.base + PAGE_ALIGN) };
         let len = self.header.payload_bytes as usize;
         (ptr, len)
     }
 
     /// The whole mapped file, for hashing and for reading the table of contents in file order.
     pub fn raw_bytes(&self) -> &[u8] {
-        &self.mmap
+        &self.mmap[self.base..self.end]
     }
 
     /// Byte offset of a tensor relative to the start of the payload region (`PAGE_ALIGN`).
@@ -219,7 +243,7 @@ impl PackedWeights {
         })?;
         let start = PAGE_ALIGN + meta.rel_offset;
         let elems = meta.rows * meta.cols;
-        let bytes = &self.mmap[start..start + elems * 2];
+        let bytes = &self.mmap[self.base + start..self.base + start + elems * 2];
         // Safe: 256-byte aligned within PAGE_ALIGN-aligned mmap, f16 is 2-byte aligned.
         let (prefix, slice, suffix) = unsafe { bytes.align_to::<f16>() };
         if !prefix.is_empty() || !suffix.is_empty() || slice.len() != elems {

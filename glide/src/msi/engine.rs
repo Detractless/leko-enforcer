@@ -8,6 +8,7 @@ use crate::msi::metal::{context::archive_path_for, MetalContext, MetalRunner};
 use crate::msi::gemm_q8::q8_forced_off;
 use crate::msi::packed_weights::PackedWeights;
 use crate::msi::q8_cpu::forward_pass::{cpu_forward, fill_pos_ids};
+use crate::msi::q8_cpu::q8_select::{select, Chosen};
 use crate::msi::q8_cpu::{Q8Weights, Workspace};
 use crate::types::DecisionError;
 
@@ -74,22 +75,6 @@ impl StageClock {
     }
 }
 
-/// The `.glidem-q8` next to `weights_path`, used only when it checks out against the FP16
-/// file. Any problem is reported on stderr and the session runs FP16.
-fn load_q8(weights_path: &Path, weights: &PackedWeights) -> Option<Q8Weights> {
-    let path = weights_path.with_extension("glidem-q8");
-    if !path.is_file() {
-        return None;
-    }
-    match Q8Weights::open(&path).and_then(|q| q.check_source(weights_path, weights).map(|()| q)) {
-        Ok(q) => Some(q),
-        Err(e) => {
-            eprintln!("glide: ignoring {}: {e}", path.display());
-            None
-        }
-    }
-}
-
 /// Loaded MSI session (16 KiB-aligned `mmap` weights + optional Apple Silicon Metal runner).
 /// On the CPU it also holds the q8 weights when a matching `.glidem-q8` was found, and one
 /// reusable forward workspace. On Metal the runner holds the q8 weights instead.
@@ -104,25 +89,21 @@ pub struct MsiSession {
 impl MsiSession {
     /// Memory-map `.glidem` weights and initialize Metal runner if `use_metal` is true.
     pub fn open(weights_path: &Path, use_metal: bool) -> Result<Self, DecisionError> {
-        let weights = PackedWeights::open(weights_path)?;
+        // Metal wraps the q8 map by whole 16 KiB pages, which only Apple Silicon has. The CPU
+        // bench switch `LEKO_GLIDE_Q8=off` stays a CPU matter: Metal picks q8 or FP16 by the
+        // files alone. A self-contained v3 file needs no FP16 file next to it (see `q8_select`).
+        let on_metal = cfg!(target_os = "macos") && use_metal;
+        let q8_allowed = if on_metal { cfg!(target_arch = "aarch64") } else { !q8_forced_off() };
+        let Chosen { weights, q8, .. } = select(weights_path, q8_allowed)?;
         #[cfg(target_os = "macos")]
-        let metal = if use_metal {
+        let (metal, q8) = if use_metal {
             let ctx = MetalContext::new(&archive_path_for(weights_path))?;
-            // Metal wraps the q8 map by whole 16 KiB pages, which only Apple Silicon has.
-            let q8 = if cfg!(target_arch = "aarch64") { load_q8(weights_path, &weights) } else { None };
-            Some(MetalRunner::new(ctx, &weights, q8)?)
+            (Some(MetalRunner::new(ctx, &weights, q8)?), None)
         } else {
-            None
+            (None, q8)
         };
         #[cfg(not(target_os = "macos"))]
         let _ = use_metal;
-        #[cfg(target_os = "macos")]
-        let on_cpu = metal.is_none();
-        #[cfg(not(target_os = "macos"))]
-        let on_cpu = true;
-        // The CPU bench switch `LEKO_GLIDE_Q8=off` stays a CPU matter: Metal picks q8 or FP16
-        // by the files alone.
-        let q8 = if on_cpu && !q8_forced_off() { load_q8(weights_path, &weights) } else { None };
         Ok(Self {
             weights,
             q8,

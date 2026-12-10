@@ -13,9 +13,13 @@ use crate::msi::gemm_q8::layout::{q8b_sections, Q8Matrix, SECTION_ALIGN};
 use crate::msi::packed_weights::{PackedWeights, TensorKind, PAGE_ALIGN};
 use crate::types::DecisionError;
 
+use super::q8_container::{read_ext, Ext};
+pub use super::q8_source::{fp16_header_copy, fp16_tensor_sha, fp16_toc, is_small, Fp16Entry};
+
 pub const MAGIC: &[u8; 8] = b"GLIDEQ82";
 pub const MAGIC_V1: &[u8; 8] = b"GLIDEQ81";
 pub const VERSION: u32 = 2;
+pub use super::q8_container::VERSION_SELF_CONTAINED;
 pub const HEADER_BYTES: usize = 256;
 pub const TOC_ENTRY_BYTES: usize = 32;
 pub const DTYPE_Q8_B64: u32 = 3;
@@ -156,7 +160,10 @@ pub fn parse(b: &[u8]) -> Result<(Header, Dims, Vec<TocEntry>, usize), DecisionE
     if &b[0..8] != MAGIC {
         return Err(bad("q8 file has a bad magic"));
     }
-    let fixed = [(8, VERSION, "version"), (12, 16, "nr"), (16, 4, "kgroup"), (144, 64, "kblock")];
+    if ![VERSION, VERSION_SELF_CONTAINED].contains(&u32_at(b, 8)) {
+        return Err(bad(format!("q8 file has format version {} (this build reads 2 and 3); re-run pack-q8", u32_at(b, 8))));
+    }
+    let fixed = [(12, 16, "nr"), (16, 4, "kgroup"), (144, 64, "kblock")];
     for (off, want, what) in fixed {
         if u32_at(b, off) != want {
             return Err(bad(format!("q8 file has {what} {} (want {want}); re-run pack-q8", u32_at(b, off))));
@@ -216,46 +223,6 @@ pub fn parse(b: &[u8]) -> Result<(Header, Dims, Vec<TocEntry>, usize), DecisionE
     Ok((header, dims, toc, payload_off))
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct Fp16Entry {
-    pub kind: TensorKind,
-    pub start: usize,
-    pub len: usize,
-}
-
-/// The FP16 table of contents of a mapped `.glidem` (already validated by `PackedWeights`).
-pub fn fp16_toc(raw: &[u8]) -> Result<Vec<Fp16Entry>, DecisionError> {
-    if raw.len() < PAGE_ALIGN {
-        return Err(bad("FP16 file is shorter than its header"));
-    }
-    let n = u32_at(raw, 72) as usize;
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let o = FP16_TOC_OFFSET + i * FP16_TOC_ENTRY_BYTES;
-        let (rows, cols, rel) = (u32_at(raw, o + 8) as usize, u32_at(raw, o + 12) as usize, u64_at(raw, o + 16) as usize);
-        let (start, len) = (PAGE_ALIGN + rel, rows * cols * 2);
-        if start + len > raw.len() {
-            return Err(bad("FP16 tensor runs past the file"));
-        }
-        out.push(Fp16Entry { kind: TensorKind::from_u32(u32_at(raw, o + 4))?, start, len });
-    }
-    Ok(out)
-}
-
-/// SHA-256 over the raw bytes of the FP16 tensors accepted by `keep`, in FP16 table order.
-pub fn fp16_tensor_sha(raw: &[u8], toc: &[Fp16Entry], keep: impl Fn(TensorKind) -> bool) -> Sha {
-    sha256(toc.iter().filter(|e| keep(e.kind)).map(|e| &raw[e.start..e.start + e.len]))
-}
-
-/// Everything except TokEmb and the four matrices.
-pub fn is_small(kind: TensorKind) -> bool {
-    kind != TensorKind::TokEmb && !is_matrix(kind)
-}
-
-pub fn fp16_header_copy(raw: &[u8]) -> Result<[u8; 72], DecisionError> {
-    raw.get(8..80).and_then(|s| s.try_into().ok()).ok_or_else(|| bad("FP16 file is shorter than its header"))
-}
-
 /// The q8 weights of one model, memory mapped and used in place.
 pub struct Q8Weights {
     map: Mmap,
@@ -263,6 +230,7 @@ pub struct Q8Weights {
     toc: Vec<TocEntry>,
     index: HashMap<(i32, TensorKind), usize>,
     payload_off: usize,
+    ext: Option<Ext>,
 }
 
 fn cast<T>(b: &[u8], count: usize) -> Result<&[T], DecisionError> {
@@ -278,8 +246,9 @@ impl Q8Weights {
         // SAFETY: read-only map of a file this process does not write.
         let map = unsafe { Mmap::map(&file) }.map_err(|e| DecisionError::Runtime(format!("mmap q8 weights failed: {e}")))?;
         let (header, _, toc, payload_off) = parse(&map)?;
+        let ext = read_ext(&map, u32_at(&map, 8), &toc, payload_off)?;
         let index = toc.iter().enumerate().map(|(i, e)| ((e.spec.layer, e.spec.kind), i)).collect();
-        let q = Self { map, header, toc, index, payload_off };
+        let q = Self { map, header, toc, index, payload_off, ext };
         for e in &q.toc {
             if e.spec.dtype == DTYPE_Q8_B64 { q.matrix(e.spec.layer, e.spec.kind)?; } else { q.norm_f32(e.spec.layer, e.spec.kind)?; }
         }
@@ -307,6 +276,16 @@ impl Q8Weights {
     pub fn norm_f32(&self, layer: i32, kind: TensorKind) -> Result<&[f32], DecisionError> {
         let (e, b) = self.entry(layer, kind, DTYPE_F32)?;
         cast(b, e.spec.cols)
+    }
+
+    /// The header fields (the FP16 header copy among them).
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
+    /// The embedded FP16 image of a v3 file; `None` for v2.
+    pub fn ext(&self) -> Option<Ext> {
+        self.ext
     }
 
     pub fn file_bytes(&self) -> usize {

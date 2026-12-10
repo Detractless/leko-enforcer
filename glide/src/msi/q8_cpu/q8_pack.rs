@@ -13,6 +13,7 @@ use super::q8_weights::{
     bad, entry_bytes, expected, fp16_header_copy, fp16_tensor_sha, fp16_toc, hex, is_matrix, is_small, sha256, Dims, Header, TocEntry, DTYPE_Q8_B64,
     FIRST_SMOOTHED_QKV_LAYER, HEADER_BYTES, MAGIC, SMOOTH_MASK, TOC_ENTRY_BYTES, VERSION,
 };
+use super::q8_container::{encode_ext, image_sha, plan_image, write_image, Ext, ImagePlan, VERSION_SELF_CONTAINED};
 use super::{mat_index, SmoothStats};
 use crate::msi::gemm_q8::layout::{align256, pack_panel, q8b_sections, quantize_block, KBLOCK, NR};
 use crate::msi::packed_weights::{PackedWeights, TensorKind, PAGE_ALIGN};
@@ -156,13 +157,20 @@ fn pack_payload(w: &PackedWeights, d: &Dims, st: &SmoothStats, p: &Plan, payload
     Ok(())
 }
 
-fn pack_to(input: &Path, tmp: &Path, stats_path: &Path) -> Result<PackSummary, DecisionError> {
+/// The v3 extras: the image plan and where it starts (the first page after the q8 tensors).
+fn image_at(raw: &[u8], plan: &Plan) -> Result<(ImagePlan, usize), DecisionError> {
+    Ok((plan_image(raw)?, plan.total.next_multiple_of(PAGE_ALIGN)))
+}
+
+fn pack_to(input: &Path, tmp: &Path, stats_path: &Path, self_contained: bool) -> Result<PackSummary, DecisionError> {
     let fp16 = PackedWeights::open(input)?;
     let (raw, hd) = (fp16.raw_bytes(), &fp16.header);
     let d = Dims { layers: hd.num_layers as usize, hidden: hd.hidden_size as usize, inter: hd.intermediate_size as usize };
     let stats_bytes = fs::read(stats_path).map_err(|e| DecisionError::Runtime(format!("read stats {} failed: {e}", stats_path.display())))?;
     let stats_sha = sha256([stats_bytes.as_slice()]);
     let plan = plan(&d)?;
+    let image = self_contained.then(|| image_at(raw, &plan)).transpose()?;
+    let file_len = image.as_ref().map_or(plan.total, |(p, at)| at + p.len);
     let (fp16_sha, packed) = rayon::join(
         || sha256([raw]),
         || -> Result<_, DecisionError> {
@@ -171,7 +179,7 @@ fn pack_to(input: &Path, tmp: &Path, stats_path: &Path) -> Result<PackSummary, D
             let stats = SmoothStats::decode(&stats_bytes, &d, &tensor_sha)?;
             let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(tmp);
             let file = file.map_err(|e| DecisionError::Runtime(format!("create {} failed: {e}", tmp.display())))?;
-            file.set_len(plan.total as u64).map_err(|e| DecisionError::Runtime(format!("size output failed: {e}")))?;
+            file.set_len(file_len as u64).map_err(|e| DecisionError::Runtime(format!("size output failed: {e}")))?;
             // SAFETY: this process created the file and is its only writer.
             let mut map = unsafe { MmapMut::map_mut(&file) }.map_err(|e| DecisionError::Runtime(format!("mmap output failed: {e}")))?;
             pack_payload(&fp16, &d, &stats, &plan, &mut map[plan.payload_off..])?;
@@ -180,23 +188,36 @@ fn pack_to(input: &Path, tmp: &Path, stats_path: &Path) -> Result<PackSummary, D
     );
     let (mut map, alpha, tensor_sha, small_sha) = packed?;
     let header = Header { fp16_header: fp16_header_copy(raw)?, fp16_sha, alpha, stats_sha, small_sha, tensor_sha };
-    map[..HEADER_BYTES].copy_from_slice(&encode_header(&header, plan.toc.len(), plan.payload_off, plan.total));
+    map[..HEADER_BYTES].copy_from_slice(&encode_header(&header, plan.toc.len(), plan.payload_off, file_len));
     let toc = encode_toc(&plan.toc);
     map[HEADER_BYTES..HEADER_BYTES + toc.len()].copy_from_slice(&toc);
+    if let Some((img, at)) = &image {
+        map[8..12].copy_from_slice(&VERSION_SELF_CONTAINED.to_le_bytes());
+        write_image(raw, img, &mut map[*at..*at + img.len]);
+        let ext = Ext { off: *at, len: img.len, sha: image_sha(&map, &Ext { off: *at, len: img.len, sha: [0; 32] }) };
+        let slot = HEADER_BYTES + toc.len();
+        map[slot..slot + 64].copy_from_slice(&encode_ext(&ext));
+    }
     map.flush().map_err(|e| DecisionError::Runtime(format!("flush output failed: {e}")))?;
     let quantized = plan.toc.iter().filter(|e| is_matrix(e.spec.kind)).count();
-    Ok(PackSummary { tensors: plan.toc.len(), quantized, bytes: plan.total as u64, sha256: hex(&sha256([&map[..]])), fp16_sha256: hex(&fp16_sha), stats_sha256: hex(&stats_sha) })
+    Ok(PackSummary { tensors: plan.toc.len(), quantized, bytes: file_len as u64, sha256: hex(&sha256([&map[..]])), fp16_sha256: hex(&fp16_sha), stats_sha256: hex(&stats_sha) })
 }
 
-/// Packs `input` (FP16) to `output` using the statistics file `stats_path`. Writes
-/// `<output>.tmp-<pid>` and renames it; the temp file is removed on any error.
+/// Packs a v2 file: `input` (FP16) to `output` using the statistics file `stats_path`.
 pub fn pack_q8_file(input: &Path, output: &Path, stats_path: &Path) -> Result<PackSummary, DecisionError> {
+    pack_q8_file_with(input, output, stats_path, false)
+}
+
+/// Like `pack_q8_file`; with `self_contained` the file is v3 and also carries the FP16 tensors the
+/// q8 path reads. Writes `<output>.tmp-<pid>` in the same folder and renames it; the temp file is
+/// removed on any error.
+pub fn pack_q8_file_with(input: &Path, output: &Path, stats_path: &Path, self_contained: bool) -> Result<PackSummary, DecisionError> {
     let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
     if same(input, output) {
         return Err(DecisionError::Runtime("pack-q8 input and output are the same file".into()));
     }
     let tmp = PathBuf::from(format!("{}.tmp-{}", output.display(), std::process::id()));
-    let result = pack_to(input, &tmp, stats_path)
+    let result = pack_to(input, &tmp, stats_path, self_contained)
         .and_then(|s| fs::rename(&tmp, output).map(|()| s).map_err(|e| DecisionError::Runtime(format!("rename output failed: {e}"))));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

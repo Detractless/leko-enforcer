@@ -6,7 +6,10 @@
 //! everywhere.
 
 pub mod forward_pass;
+pub mod q8_container;
 pub mod q8_pack;
+pub mod q8_select;
+pub mod q8_source;
 pub mod q8_weights;
 pub mod workspace;
 
@@ -15,7 +18,7 @@ use std::ops::Range;
 use half::f16;
 use rayon::prelude::*;
 
-pub use q8_pack::{pack_q8_file, PackSummary};
+pub use q8_pack::{pack_q8_file, pack_q8_file_with, PackSummary};
 pub use q8_weights::Q8Weights;
 pub use workspace::{CallSizes, Workspace, MLP_CHUNK_ROWS, TRIM_BYTES};
 

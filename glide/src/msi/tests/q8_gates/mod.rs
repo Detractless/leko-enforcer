@@ -4,6 +4,7 @@
 mod kernel_exactness;
 mod q8_file_checks;
 mod quant_math;
+mod self_contained;
 mod workspace_reuse;
 
 use std::alloc::{GlobalAlloc, Layout, System};

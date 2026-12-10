@@ -1,5 +1,6 @@
-//! The q8 file tools. `pack-q8 --input FP16_PATH --output Q8_PATH [--stats FILE]` packs an FP16
-//! `.glidem` into a `.glidem-q8`. `calib-stats --model-dir DIR --output FILE ...` measures the
+//! The q8 file tools. `pack-q8 --input FP16_PATH --output Q8_PATH [--stats FILE] [--self-contained]`
+//! packs an FP16 `.glidem` into a `.glidem-q8` (v3 with `--self-contained`, which also stores the
+//! FP16 tensors the q8 path reads). It refuses to write into the live Leko model folder. `calib-stats --model-dir DIR --output FILE ...` measures the
 //! SmoothQuant statistics file on the FP16 forward. Each prints one JSON line on success; any bad
 //! argument or failure prints a plain message on stderr and exits 2, and never leaves a partial file.
 
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use leko_glide::msi::q8_cpu::q8_weights::{hex, sha256, Dims};
-use leko_glide::msi::q8_cpu::{calib_observer, pack_q8_file, SmoothStats, DEFAULT_ALPHA};
+use leko_glide::msi::q8_cpu::{calib_observer, pack_q8_file_with, SmoothStats, DEFAULT_ALPHA};
 use leko_glide::msi::packed_weights::PackedWeights;
 use serde::Deserialize;
 
@@ -53,16 +54,61 @@ fn finish(command: &str, usage: &str, result: Result<serde_json::Value, String>)
     }
 }
 
+/// The live Leko model folder, as the file system names it.
+fn live_models_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let live = PathBuf::from(home).join("Library/Application Support/Leko/models");
+    Some(live.canonicalize().unwrap_or(live))
+}
+
+/// The folder `output` would be written into, with links resolved as far as the folder exists.
+fn target_folder(output: &Path) -> PathBuf {
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let abs = std::path::absolute(parent).unwrap_or_else(|_| parent.to_path_buf());
+    let mut tail = Vec::new();
+    let mut cur = abs.as_path();
+    loop {
+        if let Ok(real) = cur.canonicalize() {
+            return tail.iter().rev().fold(real, |p, part| p.join(part));
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(up), Some(name)) => {
+                tail.push(name.to_os_string());
+                cur = up;
+            }
+            _ => return abs,
+        }
+    }
+}
+
+/// Refuses an output inside the live model folder (also when `LEKO_GLIDE_MSI_DIR` names it).
+fn refuse_live_folder(output: &Path) -> Result<(), String> {
+    let folder = target_folder(output);
+    let mut live: Vec<PathBuf> = live_models_dir().into_iter().collect();
+    let env_dir = std::env::var_os("LEKO_GLIDE_MSI_DIR").map(PathBuf::from).and_then(|p| p.canonicalize().ok());
+    live.extend(env_dir.filter(|d| live.iter().any(|l| d.starts_with(l))));
+    match live.iter().find(|l| folder.starts_with(l)) {
+        Some(l) => Err(format!("refusing to write {} into the live Leko model folder {}; pack into another folder", output.display(), l.display())),
+        None => Ok(()),
+    }
+}
+
 fn run_pack(args: &[String]) -> Result<serde_json::Value, String> {
-    let a = parse(args, &["--input", "--output", "--stats"]).map_err(|m| format!("bad arguments: {m}"))?;
+    let self_contained = args.iter().any(|a| a == "--self-contained");
+    if args.iter().filter(|a| *a == "--self-contained").count() > 1 {
+        return Err("bad arguments: --self-contained given twice".to_string());
+    }
+    let rest: Vec<String> = args.iter().filter(|a| *a != "--self-contained").cloned().collect();
+    let a = parse(&rest, &["--input", "--output", "--stats"]).map_err(|m| format!("bad arguments: {m}"))?;
     let (Some(input), Some(output)) = (a.get("--input"), a.get("--output")) else {
         return Err("bad arguments: pack-q8 needs --input FP16_PATH and --output Q8_PATH".to_string());
     };
     let stats = a.get("--stats").map_or_else(default_stats, PathBuf::from);
+    refuse_live_folder(Path::new(output))?;
     let started = Instant::now();
-    let s = pack_q8_file(Path::new(input), Path::new(output), &stats).map_err(|e| e.to_string())?;
+    let s = pack_q8_file_with(Path::new(input), Path::new(output), &stats, self_contained).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
-        "command": "pack-q8", "tensors": s.tensors, "quantized": s.quantized, "bytes": s.bytes, "seconds": secs(started),
+        "command": "pack-q8", "path": output, "version": if self_contained { 3 } else { 2 }, "tensors": s.tensors, "quantized": s.quantized, "bytes": s.bytes, "seconds": secs(started),
         "sha256": s.sha256, "fp16_sha256": s.fp16_sha256, "stats_sha256": s.stats_sha256,
     }))
 }

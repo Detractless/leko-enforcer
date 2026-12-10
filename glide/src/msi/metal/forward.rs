@@ -17,8 +17,9 @@ type Buf = Retained<ProtocolObject<dyn MTLBuffer>>;
 
 /// The four big matrices of a layer, in the order of `Q8Layer::mats`.
 const MATS: [TensorKind; 4] = [TensorKind::Wqkv, TensorKind::Wo, TensorKind::Wi, TensorKind::MlpWo];
-/// What a q8 forward still reads from the FP16 file.
-const FP16_KEPT: [TensorKind; 4] = [TensorKind::TokEmb, TensorKind::EmbNorm, TensorKind::FinalNorm, TensorKind::Readout];
+/// What the GPU still reads from the FP16 file in a q8 forward. The token embedding is not
+/// here: the host uploads the rows in use.
+const FP16_KEPT: [TensorKind; 3] = [TensorKind::EmbNorm, TensorKind::FinalNorm, TensorKind::Readout];
 
 /// Byte offsets of one layer's tensors in the q8 buffer: the two f32 norm weights, then the
 /// codes and the scales of each matrix in `MATS` order.
@@ -179,25 +180,23 @@ impl MetalRunner {
         let dims = Dims { h, inter, opts: num_opts };
         // Held until the logits are read back, so two calls never share buffers on the GPU.
         let s = lease(&self.scratch, &self.ctx.device, dims, total_tokens, batch)?;
-        s.upload_inputs(ids, mask, pos_ids);
-        let (ids_buf, mask_buf, pos_buf) = (&*s.ids, &*s.mask, &*s.pos);
+        s.upload_inputs(weights.tensor(-1, TensorKind::TokEmb)?.1, h, ids, mask, pos_ids)?;
+        let (emb_buf, mask_buf, pos_buf) = (&*s.emb, &*s.mask, &*s.pos);
         let (hidden_buf, norm_buf, qkv_buf, attn_buf) = (&*s.hidden, &*s.norm, &*s.qkv, &*s.attn);
         let (act_buf, pooled_buf, logits_buf) = (&*s.act, &*s.pooled, &*s.logits);
 
         let mut rec = StageEncoder::begin(&self.ctx.queue)?;
 
-        let (tok_emb, tok_emb_off) = self.fp16_at(weights, -1, TensorKind::TokEmb)?;
         let (emb_norm, emb_norm_off) = self.fp16_at(weights, -1, TensorKind::EmbNorm)?;
         let enc = rec.stage("embed_norm")?;
         enc.setComputePipelineState(&self.ctx.pso_embed_norm);
         unsafe {
-            enc.setBuffer_offset_atIndex(Some(ids_buf), 0, 0);
-            enc.setBuffer_offset_atIndex(Some(tok_emb), tok_emb_off, 1);
-            enc.setBuffer_offset_atIndex(Some(emb_norm), emb_norm_off, 2);
-            enc.setBuffer_offset_atIndex(Some(hidden_buf), 0, 3);
+            enc.setBuffer_offset_atIndex(Some(emb_buf), 0, 0);
+            enc.setBuffer_offset_atIndex(Some(emb_norm), emb_norm_off, 1);
+            enc.setBuffer_offset_atIndex(Some(hidden_buf), 0, 2);
         }
-        set_u32(&enc, h as u32, 4);
-        set_f32(&enc, eps, 5);
+        set_u32(&enc, h as u32, 3);
+        set_f32(&enc, eps, 4);
         enc.dispatchThreadgroups_threadsPerThreadgroup(sz(total_tokens, 1, 1), sz(256, 1, 1));
 
         let (ctx, q8) = (&self.ctx, self.q8.as_ref());

@@ -12,28 +12,27 @@ inline float erf_approx(float x) {
     return (x >= 0.0f) ? y : -y;
 }
 
+// `rows` holds the embedding row of every token, gathered by the host, so the embedding table
+// itself never has to be visible to the GPU.
 kernel void embed_and_norm(
-    device const int64_t* ids       [[buffer(0)]],
-    device const half*    tok_emb   [[buffer(1)]],
-    device const half*    emb_norm  [[buffer(2)]],
-    device float*         out       [[buffer(3)]],
-    constant uint&        hidden    [[buffer(4)]],
-    constant float&       eps       [[buffer(5)]],
+    device const half*    rows      [[buffer(0)]],
+    device const half*    emb_norm  [[buffer(1)]],
+    device float*         out       [[buffer(2)]],
+    constant uint&        hidden    [[buffer(3)]],
+    constant float&       eps       [[buffer(4)]],
     uint                  tg_id     [[threadgroup_position_in_grid]],
     uint                  tid       [[thread_index_in_threadgroup]],
     uint                  simd_lane [[thread_index_in_simdgroup]],
     uint                  simd_id   [[simdgroup_index_in_threadgroup]]
 ) {
     threadgroup float s_buf[8];
-    int64_t tok = ids[tg_id];
-    uint base_emb = uint(tok) * hidden;
     uint base_out = tg_id * hidden;
 
     float v[4];
     float local_sum = 0.0f;
     for (uint i = 0; i < 4; ++i) {
         uint d = tid + i * 256;
-        v[i] = float(tok_emb[base_emb + d]);
+        v[i] = float(rows[base_out + d]);
         local_sum += v[i];
     }
     float sg_sum = simd_sum(local_sum);

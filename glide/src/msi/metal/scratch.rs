@@ -5,13 +5,14 @@
 use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use half::f16;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLBuffer, MTLDevice, MTLResourceOptions};
 
 use crate::types::DecisionError;
 
-/// Scratch bytes kept between forwards (about 1100 tokens). A bigger forward, such as a large
+/// Scratch bytes kept between forwards (about 1050 tokens). A bigger forward, such as a large
 /// batch, gets one-off buffers that are freed right after, so RAM while loaded stays small.
 const RETAIN_BYTES: usize = 32 << 20;
 
@@ -34,13 +35,14 @@ pub(super) struct Dims {
     pub opts: usize,
 }
 
-/// Upload (ids, mask, pos) and scratch buffers for up to `tokens` tokens and `batch` rows.
+/// Upload (embedding rows, mask, pos) and scratch buffers for up to `tokens` tokens and `batch` rows.
 /// Every kernel fully overwrites the part it uses (masked queries write zeros), so reuse
 /// needs no clearing.
 pub(super) struct Scratch {
     tokens: usize,
     batch: usize,
-    pub ids: Buf,
+    /// The FP16 embedding row of every token, `h` halves each.
+    pub emb: Buf,
     pub mask: Buf,
     pub pos: Buf,
     pub hidden: Buf,
@@ -54,7 +56,7 @@ pub(super) struct Scratch {
 
 impl Scratch {
     fn bytes(d: Dims, tokens: usize, batch: usize) -> usize {
-        tokens * (3 * 8 + 6 * d.h * 4 + d.inter * 2) + batch * (d.h + d.opts) * 4
+        tokens * (2 * 8 + 2 * d.h + 6 * d.h * 4 + d.inter * 2) + batch * (d.h + d.opts) * 4
     }
 
     fn new(dev: &ProtocolObject<dyn MTLDevice>, d: Dims, tokens: usize, batch: usize) -> Result<Self, DecisionError> {
@@ -63,7 +65,7 @@ impl Scratch {
         Ok(Self {
             tokens,
             batch,
-            ids: i64s(tokens)?,
+            emb: shared_buf(dev, tokens * d.h * 2)?,
             mask: i64s(tokens)?,
             pos: i64s(tokens)?,
             hidden: f32s(tokens * d.h)?,
@@ -80,11 +82,19 @@ impl Scratch {
         tokens <= self.tokens && batch <= self.batch
     }
 
-    /// Copy token ids, attention mask and positions into the upload buffers.
-    pub fn upload_inputs(&self, ids: &[i64], mask: &[i64], pos: &[i64]) {
-        upload(&self.ids, ids);
+    /// Copy the embedding row of every token id (`tok_emb` is rows of `h`), the attention mask
+    /// and the positions into the upload buffers. Only the rows in use are read from the table.
+    pub fn upload_inputs(&self, tok_emb: &[f16], h: usize, ids: &[i64], mask: &[i64], pos: &[i64]) -> Result<(), DecisionError> {
+        assert!(self.emb.length() >= ids.len() * h * 2, "Metal upload buffer too small");
+        let dst = self.emb.contents().as_ptr().cast::<f16>();
+        for (t, &id) in ids.iter().enumerate() {
+            let row = usize::try_from(id).ok().and_then(|i| tok_emb.get(i * h..(i + 1) * h));
+            let row = row.ok_or_else(|| DecisionError::Runtime(format!("token id {id} is outside the embedding table")))?;
+            unsafe { std::ptr::copy_nonoverlapping(row.as_ptr(), dst.add(t * h), h) };
+        }
         upload(&self.mask, mask);
         upload(&self.pos, pos);
+        Ok(())
     }
 }
 

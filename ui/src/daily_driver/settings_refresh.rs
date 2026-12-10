@@ -11,6 +11,8 @@ pub struct SettingsUpdate {
     pub quiet_script: Option<String>,
     pub anchor_script: Option<String>,
     pub anchor: Option<String>,
+    /// The new mute choice, when the voice service changed it.
+    pub mute: Option<bool>,
 }
 
 pub fn valid_anchor(value: &str) -> bool {
@@ -50,6 +52,9 @@ pub fn detect_changes(previous: &PillSettings, current: &PillSettings) -> Settin
     }
     if previous.quiet != current.quiet {
         update.quiet_script = Some(quiet_script(current.quiet));
+    }
+    if previous.mute_voice != current.mute_voice {
+        update.mute = Some(current.mute_voice);
     }
     if current.anchor != previous.anchor && valid_anchor(&current.anchor) {
         update.anchor_script = Some(anchor_script(&current.anchor));

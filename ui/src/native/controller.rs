@@ -6,7 +6,10 @@
 
 use super::card_flow::CardFlow;
 use super::palette::BarAnimator;
+use super::thread::Thread;
 use serde_json::Value;
+
+mod thread_actions;
 
 pub const HOLD_CAP_MS: f64 = 300_000.0;
 pub const WATCHDOG_MS: f64 = 250.0;
@@ -30,6 +33,9 @@ pub struct Controller {
     pub card: CardFlow,
     pub posts: Vec<String>,
     pub hold_source: Option<Source>,
+    pub thread: Thread,
+    /// Set by the view while the scroll glides, so frames run until it lands.
+    pub scroll_busy: bool,
     local: Option<(f64, Local)>,
     pressed_at: f64,
     local_pressed: bool,
@@ -60,7 +66,6 @@ impl Controller {
     fn post(&mut self, action: &str) { self.posts.push(action.to_string()); }
 
     pub fn take_posts(&mut self) -> Vec<String> { std::mem::take(&mut self.posts) }
-
     pub fn visual_state(&self) -> &str {
         let resting = self.state == "idle" || self.state == "timer";
         if self.card.hold_spoken && self.card.active && self.card.speech_done && resting { "speaking" } else { &self.state }
@@ -93,7 +98,7 @@ impl Controller {
     /// True while something moves on screen and needs 30 frames per second.
     pub fn animating(&self) -> bool {
         self.reactive() || self.visual_state() == "speaking" || self.state == "thinking"
-            || self.move_mode || (self.card.active && self.card.thinking)
+            || self.move_mode || (self.card.active && self.card.thinking) || self.scroll_busy
     }
 
     fn rest_state(&self) -> &'static str { if self.quiet && !self.timer_text.is_empty() { "timer" } else { "idle" } }
@@ -127,7 +132,10 @@ impl Controller {
         self.stale_until = now + 1200.0;
     }
 
-    fn dismiss_card(&mut self, now: f64) { let mut p = Vec::new(); self.card.dismiss(now, &mut p); self.posts.extend(p); }
+    fn dismiss_card(&mut self, now: f64) {
+        let mut p = Vec::new();
+        (self.card.dismiss(now, &mut p), self.posts.extend(p), self.thread.clear());
+    }
 
     pub fn release_hold(&mut self, force: bool, now: f64) {
         if force && !self.local_pressed && self.state == "listening" { return; }
@@ -138,6 +146,7 @@ impl Controller {
         if self.state != "held" && !(self.state == "listening" && was_pressed) { return; }
         if was_pressed {
             self.post(if held_for <= 200.0 { "ptt_cancel" } else { "ptt_end" });
+            if held_for <= 200.0 && self.card.active { self.dismiss_card(now); self.post("thread_end"); }
             self.local_feedback(held_for, now);
         } else {
             self.rest(now);
@@ -146,10 +155,9 @@ impl Controller {
 
     pub fn pointer_down(&mut self, source: Source, now: f64) {
         if self.move_mode { if source == Source::Mouse { self.post("move_start"); } return; }
-        if self.card.active { self.dismiss_card(now); }
+        let posts = self.hold_plan(now);
         self.hold_source = Some(source);
-        self.interrupted = self.state == "thinking" || self.state == "speaking";
-        if self.interrupted { self.stale_until = now + 1200.0; self.post("stop"); }
+        for action in posts.iter().filter(|a| **a != "ptt_start") { self.post(action); }
         self.local_pressed = true;
         self.pressed_at = now;
         self.set_state("held", now);
@@ -157,14 +165,11 @@ impl Controller {
     }
 
     pub fn pointer_up(&mut self, now: f64) {
-        if self.move_mode { self.post("move_end"); return; }
-        self.release_hold(false, now);
+        if self.move_mode { self.post("move_end") } else { self.release_hold(false, now) }
     }
 
     /// A mouse-up anywhere on screen, or the hotkey release.
-    pub fn global_up(&mut self, now: f64) {
-        if self.hold_active() { self.release_hold(false, now); }
-    }
+    pub fn global_up(&mut self, now: f64) { if self.hold_active() { self.release_hold(false, now); } }
 
     /// Runs every 250 ms during a hold with the real button and key state.
     pub fn watchdog_check(&mut self, mouse_down: bool, hotkey_down: bool, now: f64) {
@@ -174,13 +179,11 @@ impl Controller {
     }
 
     pub fn right_click(&mut self) {
-        if self.keyboard_move || (self.voice_busy() && !self.move_mode) { return; }
-        self.toggle_move(false);
+        if !(self.keyboard_move || (self.voice_busy() && !self.move_mode)) { self.toggle_move(false); }
     }
 
     pub fn keyboard_move_shortcut(&mut self) {
-        if self.move_mode || self.voice_busy() { return; }
-        self.toggle_move(true);
+        if !(self.move_mode || self.voice_busy()) { self.toggle_move(true); }
     }
 
     fn toggle_move(&mut self, keyboard: bool) {
@@ -195,7 +198,7 @@ impl Controller {
             self.post(&format!("move_key_{key}"));
             if key == "commit" || key == "cancel" { self.keyboard_move = false; self.move_mode = false; }
         }
-        if key == "cancel" && self.card.active { self.dismiss_card(now); }
+        if key == "cancel" && self.card.active { self.escape(now); }
     }
 
     pub fn blur(&mut self, now: f64) {
@@ -205,30 +208,21 @@ impl Controller {
             self.post("move_key_interrupt");
         }
         if self.hold_active() { self.release_hold(true, now); }
-        if self.card.can_dismiss_outside() && !self.card.hovered { self.dismiss_card(now); }
+        if self.card.can_dismiss_outside() && !self.card.hovered { self.close_thread(now); }
     }
 
+    /// A click outside the card: the open menu closes first, then the card on the next one.
     pub fn outside_click(&mut self, now: f64) {
         if self.keyboard_move { self.blur(now); return; }
-        if self.card.can_dismiss_outside() { self.dismiss_card(now); }
+        if self.thread.menu.open { self.thread.menu.close(); } else { self.close_thread(now); }
     }
 
-    pub fn close_click(&mut self, now: f64) {
-        let stop = self.state == "speaking" || self.state == "thinking" || self.card.speaking;
-        self.dismiss_card(now);
-        if stop {
-            self.local_pressed = false;
-            self.flash_stopped(now);
-            self.post("stop");
-        }
-    }
+    pub fn close_click(&mut self, now: f64) { self.close_thread(now); }
 
     pub fn set_card_hover(&mut self, on: bool, now: f64) { let mut p = Vec::new(); self.card.set_hover(on, now, &mut p); self.posts.extend(p); }
 
     pub fn set_hover(&mut self, on: bool) {
-        if self.hovered == on { return; }
-        self.hovered = on;
-        self.post(if on { "hover_on" } else { "hover_off" });
+        if self.hovered != on { self.hovered = on; self.post(if on { "hover_on" } else { "hover_off" }); }
     }
 
     /// One JSON message from leko-voice or from the settings watcher.
@@ -244,6 +238,12 @@ impl Controller {
         // A hold begun on or right after a stop is a new turn: late thinking, speaking, reply
         // or stopped messages from the stopped turn must not end it or reopen the card.
         if self.local_pressed && now < self.stale_until && matches!(next, "thinking" | "speaking" | "reply_card" | "stop" | "stopped") { return; }
+        // A dropped follow-up: its late messages go until the voice answers the new press.
+        if self.thread.cancelled {
+            let late = matches!(next, "thinking" | "speaking" | "reply_card");
+            if late && (self.local_pressed || now < self.stale_until) { return; }
+            if late || next == "listening" { self.thread.cancelled = false; }
+        }
         match next {
             "force_release" => self.release_hold(true, now),
             "outside_click" => { if self.card.can_dismiss_outside() { self.dismiss_card(now); } }
@@ -254,6 +254,7 @@ impl Controller {
                 if self.stopped_guard() { return; }
                 self.set_state("thinking", now);
                 if let Some(q) = event.get("query").and_then(Value::as_str).filter(|q| !q.is_empty()) {
+                    self.next_turn();
                     self.card.open_query(q, event.get("label").and_then(Value::as_str));
                 }
             }
@@ -261,7 +262,7 @@ impl Controller {
             "stop" | "stopped" => { self.local_pressed = false; self.dismiss_card(now); self.flash_stopped(now); }
             "blocked" | "error" => {
                 self.local_pressed = false;
-                self.dismiss_card(now);
+                if next == "error" { self.end_after_error(now); } else { self.dismiss_card(now); }
                 self.set_state(next, now);
                 self.local = Some((now + 2200.0, Local::Rest));
             }
@@ -280,7 +281,7 @@ impl Controller {
         if self.stopped_guard() && matches!(next, "idle" | "speaking" | "listening") { return; }
         match next {
             "speaking" => { self.local_pressed = false; self.card.on_speaking(now, event); self.set_state("speaking", now); }
-            "idle" => { self.local_pressed = false; self.card.on_idle(now); self.rest(now); }
+            "idle" => { self.local_pressed = false; self.empty_answer(now); self.card.on_idle(now); self.rest(now); }
             "timer" | "listening" | "held" | "stopped" => {
                 if next == "timer" { if let Some(t) = event.get("timer").and_then(Value::as_str) { self.timer_text = t.to_string(); } }
                 self.set_state(next, now);
@@ -296,7 +297,12 @@ impl Controller {
         let (text, mut columns, mut rows) = crate::card::parse_card_payload(event);
         let (body, md_columns, md_rows) = crate::card::split_markdown_table(&text);
         if rows.is_empty() { columns = md_columns; rows = md_rows; }
-        if body.trim().is_empty() && rows.is_empty() { self.dismiss_card(now); return; }
+        if body.trim().is_empty() && rows.is_empty() {
+            if self.card.thinking && !self.thread.turns.is_empty() { self.drop_followup(false); } else { self.dismiss_card(now); }
+            return;
+        }
+        self.thread.menu.close();
+        if !self.card.thinking { self.next_turn(); }
         if self.move_mode { self.move_mode = false; self.keyboard_move = false; self.post("move_toggle"); }
         let speaking = self.state == "speaking";
         self.card.open(now, event, &body, columns, rows, speaking);
@@ -305,7 +311,7 @@ impl Controller {
     pub fn next_deadline(&self) -> Option<f64> {
         let cap = self.local_pressed.then_some(self.pressed_at + HOLD_CAP_MS);
         let silent = (self.state == "thinking").then(|| self.last_message_at.max(self.state_since) + SILENT_THINKING_MS);
-        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline()].into_iter().flatten().min_by(f64::total_cmp)
+        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline(), self.thread.menu.copied_until].into_iter().flatten().min_by(f64::total_cmp)
     }
 
     /// Fires every timer due by `t`, each at its own time, in order.
@@ -319,17 +325,20 @@ impl Controller {
                     Local::StoppedEnd => { if self.state == "stopped" { self.rest(when); } }
                     Local::Rest => self.rest(when),
                 }
+            } else if self.thread.menu.copied_until == Some(at) {
+                self.copied_over();
             } else if self.local_pressed && self.pressed_at + HOLD_CAP_MS == at {
                 self.release_hold(false, at);
             } else if self.state == "thinking" && self.last_message_at.max(self.state_since) + SILENT_THINKING_MS == at {
                 self.local_pressed = false;
-                self.dismiss_card(at);
+                self.end_after_error(at);
                 self.set_state("error", at);
                 self.local = Some((at + 2200.0, Local::Rest));
             } else {
                 let mut p = Vec::new();
                 self.card.fire_due(at, &mut p);
                 self.posts.extend(p);
+                self.idle_close(at);
             }
         }
     }

@@ -220,13 +220,15 @@ pub fn restore_previous_app(pid: i32) {
 
 /// Mouse events the pill listens to while it is not under the cursor.
 pub const GLOBAL_EVENTS: NSEventMask = NSEventMask(
-    NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseDown.0 | NSEventMask::LeftMouseUp.0
-        | NSEventMask::LeftMouseDragged.0 | NSEventMask::RightMouseDown.0,
+    NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseUp.0 | NSEventMask::LeftMouseDragged.0 | NSEventMask::RightMouseDown.0,
 );
+
+/// The pill's own windows hear every mouse event, including the button going down.
+const OWN_EVENTS: NSEventMask = NSEventMask(GLOBAL_EVENTS.0 | NSEventMask::LeftMouseDown.0);
 
 /// Events delivered to the pill's own window.
 pub const LOCAL_EVENTS: NSEventMask = NSEventMask(
-    GLOBAL_EVENTS.0 | NSEventMask::ScrollWheel.0 | NSEventMask::KeyDown.0,
+    OWN_EVENTS.0 | NSEventMask::ScrollWheel.0 | NSEventMask::KeyDown.0,
 );
 
 /// Installs both monitors. `local` returns true to swallow the event.
@@ -243,3 +245,12 @@ pub fn install_monitors(
     monitors.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(LOCAL_EVENTS, &local_block) });
     monitors
 }
+
+/// Watches button presses in other apps. It exists only while the card or its menu is open,
+/// so a resting pill has no listener for them.
+pub fn add_outside_click_monitor(handler: impl Fn(&NSEvent) + 'static) -> Option<Retained<AnyObject>> {
+    let block = RcBlock::new(move |event: NonNull<NSEvent>| handler(unsafe { event.as_ref() }));
+    NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown, &block)
+}
+
+pub fn remove_monitor(monitor: &AnyObject) { unsafe { NSEvent::removeMonitor(monitor) }; }

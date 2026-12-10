@@ -10,7 +10,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
 const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
 const gray = (name, rest) => new RegExp(`${name}: ${rest},`);
-
 function headless(events, extraArgs = []) {
   const input = events.map((event) => JSON.stringify(event)).join('\n') + '\n';
   const result = spawnSync(PILL, ['--headless', ...extraArgs], { input, encoding: 'utf8' });
@@ -271,21 +270,21 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   // The reveal, table, close X and sizes of the native card.
   const flow = src('native/card_flow.rs');
   assert.match(flow, /fn stream_text/);
-  assert.match(flow, /pub fn tokenize/);
-  assert.match(flow, /pub fn token_weight/);
+  assert.match(src('native/reveal/tokens.rs'), /pub fn tokenize/);
+  assert.match(src('native/reveal/tokens.rs'), /pub fn token_weight/);
   assert.match(flow, /fn start_token_stream/);
   assert.match(flow, /"duration_ms"/);
-  assert.match(flow, /"word_timings_ms"/);
+  assert.match(src('native/reveal/tokens.rs'), /"word_timings_ms"/);
   assert.match(src('native/controller.rs'), /"force_release" => self\.release_hold\(true, now\)/);
   assert.match(src('native/controller.rs'), /"cancel" && self\.card\.active/);
   assert.match(src('native/app.rs'), /CardHit::Close => self\.ctrl\.close_click/);
   assert.match(flow, /pub fn can_dismiss_outside/);
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs, /CARD_W: f64 = 348\.0/);
-  assert.match(cardRs, /close\.setFrame\(rect\(CARD_W - 28\.0, 6\.0, 22\.0, 22\.0\)\)/);
+  assert.match(src('native/thread/corner_menu.rs'), /CAP_X: f64 = CARD_W - 6\.0 - CAP_W/);
   assert.match(src('native/app.rs'), /above\.max\(below\) - CARD_GAP - 8\.0/, 'the card fits the roomier side of the pill, above or below');
-  assert.match(cardRs, /query_bg/);
-  assert.match(cardRs, /close_hover_bg/);
+  assert.match(src('native/thread/bubble_layers.rs'), /user_bubble/);
+  assert.match(src('native/thread/corner_capsule.rs'), /close_hover_bg/);
   const palette = src('native/palette.rs');
   assert.match(palette, /close_hover_bg: tint\(1\.0, 0\.14\)/);
   assert.match(palette, /close_hover_ink: hex\(0xFF\)/);
@@ -313,8 +312,8 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   }
   assert.match(palette, /"stopped" => \(fill, p\.stop_border, p\.stop\)/, 'stopped uses the stop border and bars');
   const ctrl = src('native/controller.rs');
-  assert.match(ctrl, /self\.state == "thinking" \|\| self\.state == "speaking"/);
-  assert.match(ctrl, /self\.post\("stop"\)/);
+  assert.match(src('native/controller/thread_actions.rs'), /self\.state == "thinking" \|\| self\.state == "speaking"/);
+  assert.match(src('native/thread/hold_rule.rs'), /posts: &\["stop", "ptt_start"\]/);
   const press = replay([msg(0, st('speaking')), { t: 100, op: 'down' }, { t: 200, op: 'up' }]);
   assert.deepEqual([press[1].state, press[1].posts], ['held', ['stop', 'ptt_start']], 'a press during speech stops it and listens');
   assert.deepEqual([press[2].state, press[2].posts], ['stopped', ['ptt_cancel']], 'a quick release only stops');

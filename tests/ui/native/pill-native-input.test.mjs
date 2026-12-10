@@ -112,6 +112,7 @@ test('a click or hold on the pill while thinking or speaking stops at once, card
         for (const hold of [0, 700]) {
           const name = `${busy}, card ${where === 'bottom' ? 'above' : 'below'}, ${hold ? 'hold' : 'click'}`;
           await place(pill, where);
+          if ((await snapshot(pill)).card) { await debug(pill, { debug: 'key', name: 'cancel' }); await sleep(300); }
           pill.send(state(busy, { query: 'What is next?' }));
           if (busy === 'speaking') pill.send({ type: 'reply_card', text: reply, query: 'What is next?', duration_ms: 6000 });
           await sleep(400);
@@ -125,14 +126,15 @@ test('a click or hold on the pill while thinking or speaking stops at once, card
           assert.equal(down.through, false, `${name}: the pill takes the click, it does not pass through`);
           if (hold) await sleep(hold);
           await debug(pill, { debug: 'mouse', kind: 'up', ...at });
-          assert.ok(await waitFor(() => outputLines(pill).slice(seen).some((l) => l.action === 'stop'), 1000), `${name}: stop is sent`);
+          const first = busy === 'thinking' ? 'stop' : 'hush';
+          assert.ok(await waitFor(() => outputLines(pill).slice(seen).some((l) => l.action === first), 1000), `${name}: ${first} is sent`);
           await sleep(200);
-          const sent = outputLines(pill).filter((l) => l.action).slice(seen).map((l) => l.action);
-          assert.equal(sent.filter((a) => a === 'stop').length, 1, `${name}: exactly one stop (${sent})`);
-          assert.deepEqual(sent.filter((a) => a.startsWith('ptt')), ['ptt_start', hold ? 'ptt_end' : 'ptt_cancel'], `${name}: only a hold keeps the new recording (${sent})`);
-          assert.ok(sent.indexOf('stop') < sent.indexOf('ptt_start'), `${name}: stop goes out before the new turn starts (${sent})`);
+          const sent = outputLines(pill).filter((l) => l.action).slice(seen).map((l) => l.action).filter((a) => ['stop', 'hush', 'thread_end'].includes(a) || a.startsWith('ptt'));
+          const want = hold ? [first, 'ptt_start', 'ptt_end'] : [first, 'ptt_start', 'ptt_cancel', ...(busy === 'speaking' ? ['thread_end'] : [])];
+          assert.deepEqual(sent, want, `${name}: the press sends ${first} first, then the new turn; a click on a reply also ends the thread`);
           const after = await snapshot(pill);
-          assert.equal(after.card, null, `${name}: the card closes`);
+          const stays = Boolean(hold) && busy === 'speaking';
+          assert.equal(after.card !== null, stays, `${name}: the card ${stays ? 'stays for the follow-up' : 'closes'}`);
           assert.ok(hold ? ['listening', 'thinking'].includes(after.state) : after.state === 'stopped', `${name}: a hold is in the new turn, a click shows stopped (${after.state})`);
           if (hold) pill.send(state('idle'));
           await debug(pill, { debug: 'mouse', kind: 'moved', x: at.x, y: at.y + 200 });

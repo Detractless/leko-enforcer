@@ -3,7 +3,9 @@
 //! thread. Nothing is scheduled at idle: frames run only while something animates,
 //! and the button watchdog runs only while a hold is active.
 
+use super::thread::clipboard;
 use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
+use super::thread::corner_menu::Hot;
 use super::controller::{Controller, Source};
 use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
@@ -27,6 +29,9 @@ use std::time::Duration;
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; }
 
 const KEY_SPACE: u16 = 49;
+
+#[path = "../pill_probes/debug_hooks.rs"]
+mod debug_hooks;
 
 fn with_app(f: impl FnOnce(&mut App)) {
     APP.with(|cell| {
@@ -62,6 +67,8 @@ pub struct App {
     wake: Option<(f64, u64)>,
     wake_gen: u64,
     _monitors: Vec<Retained<AnyObject>>,
+    /// Hears button presses in other apps; installed only while the card or menu is open.
+    outside: Option<Retained<AnyObject>>,
     _hotkeys: Option<move_mode::Hotkeys>,
 }
 
@@ -104,6 +111,7 @@ impl App {
                     self.panel.focus(self.mtm);
                 }
                 a if a.starts_with("move_key_") => self.move_key(&a["move_key_".len()..]),
+                "card_copy" => { clipboard::write(&self.ctrl.last_reply_text().unwrap_or_default()); }
                 a if a.starts_with("card_") || a.starts_with("move_") => {}
                 a => write_action(a),
             }
@@ -129,7 +137,7 @@ impl App {
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
         let (above, below) = move_mode::card_space(self.slot, screen);
-        if self.ctrl.card.active { self.card.layout(&self.ctrl.card, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
+        if self.ctrl.card.active { self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
         let placed = visible.then(|| move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP));
         let (win, card) = placed.map_or((move_mode::panel_window(self.slot), None), |(win, card, _)| (win, Some(card)));
         self.card_win = card;
@@ -143,7 +151,7 @@ impl App {
         let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, COMPACT_W, SLOT_H);
         self.pill.render(&mut self.ctrl, self.palette, local_slot, now);
         match card {
-            Some(c) => self.card.render(&self.ctrl.card, self.palette, c.0 - win.0, c.1 - win.1, local_slot.1, now),
+            Some(c) => self.card.render(&self.ctrl.card, &self.ctrl.thread, self.palette, c.0 - win.0, c.1 - win.1, local_slot.1, now),
             None => self.card.clear(),
         }
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
@@ -153,9 +161,23 @@ impl App {
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
             self.keyboard_start.is_some(), visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
-        panel::point_hand(inside(self.capsule(), p) || (visible && self.card.hit(p.0 - win.0, p.1 - win.1) == CardHit::Close), p, self.primary_h);
+        let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
+        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_)), p, self.primary_h);
+        self.sync_outside_watch();
+        self.ctrl.scroll_busy = self.card.gliding(now);
         self.route_posts();
         self.schedule(now);
+    }
+
+    /// The press watcher for other apps exists only while the card or menu is open, or while
+    /// keyboard move waits for a click elsewhere to end it. At rest there is none.
+    fn sync_outside_watch(&mut self) {
+        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.open || self.ctrl.keyboard_move;
+        if wanted && self.outside.is_none() {
+            self.outside = panel::add_outside_click_monitor(|event| with_app(|app| { app.on_event(event, false); }));
+        } else if !wanted {
+            if let Some(m) = self.outside.take() { panel::remove_monitor(&m); }
+        }
     }
 
     fn schedule(&mut self, now: f64) {
@@ -181,9 +203,9 @@ impl App {
     fn hover(&mut self, p: (f64, f64), now: f64) {
         self.ctrl.set_hover(inside(self.slot, p));
         if self.ctrl.card.visible() {
-            let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1);
+            let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
-            self.ctrl.card.close_hovered = hit == CardHit::Close;
+            self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
         }
     }
 
@@ -208,10 +230,12 @@ impl App {
             if inside(self.capsule(), p) {
                 self.ctrl.pointer_down(Source::Mouse, now);
             } else if self.ctrl.card.visible() {
-                match self.card.hit(lp.0, lp.1) {
+                match self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) {
                     CardHit::Close => self.ctrl.close_click(now),
+                    CardHit::Menu => self.ctrl.menu_toggle(),
+                    CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
-                    CardHit::Card => {}
+                    CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
             }
@@ -251,38 +275,6 @@ impl App {
         self.refresh();
     }
 
-    /// Test commands: real mouse events posted to the panel, slot moves, scrolling and a
-    /// snapshot of the real hosted layer tree. Each prints one JSON line.
-    fn on_debug(&mut self, cmd: &str, v: &Value) {
-        let num = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-        let p = (num("x"), num("y"));
-        let mut out = json!({ "debug": cmd });
-        self.pointer.get_or_insert((-1.0e4, -1.0e4));
-        match cmd {
-            "mouse" => {
-                self.pointer = Some(p);
-                self.refresh();
-                out["through"] = json!(self.ignoring);
-                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("right") => NSEventType::RightMouseDown, _ => NSEventType::MouseMoved };
-                if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
-            }
-            "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
-            "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
-            "snapshot" => {
-                let shot = crate::pill_probes::render_check::draw(&self.panel.root, self.win.2, self.win.3);
-                let (w, h) = shot.as_ref().map(|s| (s.1, s.2)).unwrap_or((0, 0));
-                if let (Some((buf, ..)), Some(path)) = (&shot, v.get("path").and_then(Value::as_str)) { let _ = std::fs::write(path, buf); }
-                let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
-                out = json!({ "debug": cmd, "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
-                    "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
-                    "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
-                    "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h, "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h) });
-            }
-            _ => {}
-        }
-        println!("{out}");
-    }
-
     fn on_signal(&mut self, signal: PollSignal) {
         match signal {
             PollSignal::Event(raw) => { if let Ok(v) = serde_json::from_str::<Value>(&raw) { self.ctrl.handle_message(&v, now_ms()); } }
@@ -293,6 +285,7 @@ impl App {
                 self.palette = palette(&config.theme);
                 eprintln!("[leko-pill] theme {}", config.theme);
                 self.ctrl.quiet = config.quiet;
+                if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; }
                 if let Some(anchor) = update.anchor {
                     self.anchor = anchor;
                     self.reload_screens();
@@ -330,10 +323,10 @@ pub fn run() {
         mtm, panel, pill, card, ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
-        drag: None, keyboard_start: None, wake: None, wake_gen: 0, _monitors: monitors, _hotkeys: hotkeys,
+        drag: None, keyboard_start: None, wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    with_app(|app| { app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
+    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; if app.debug { app.card.trace = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };

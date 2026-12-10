@@ -1,41 +1,19 @@
-//! Reply card flow ported from the web pill: word or letter reveal, collapse timers,
+//! Reply card flow ported from the web pill: word or letter reveal, the 30 s idle close,
 //! hover pause and the dismiss fade. Pure logic on a virtual clock in milliseconds.
 
+use super::reveal::tokens::{timings_of, tokenize};
+pub use super::reveal::tokens::{token_weight, Token};
+use super::thread::turns::Turn;
 use serde_json::Value;
 
 pub const QUERY_PREVIEW_CHARS: usize = 105;
+/// A finished reply card closes itself after this long unused; the pointer on the card pauses it.
+pub const IDLE_CLOSE_MS: f64 = 30_000.0;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Token {
-    pub text: String,
-    pub weight: f64,
-}
-
-pub fn token_weight(token: &str) -> f64 {
-    let t = token.trim();
-    let letters = t.chars().filter(|c| c.is_ascii_alphabetic()).count() as f64;
-    let digits = t.chars().filter(|c| c.is_ascii_digit()).count() as f64;
-    let pause = match t.chars().last() {
-        Some('.' | '!' | '?') => 4.2,
-        Some(',' | ';' | ':') => 2.0,
-        _ => 0.0,
-    };
-    1.6 + letters + digits * 2.2 + pause
-}
-
-/// Splits like the JS regex `/\S+\s*/g`: each word keeps its trailing spaces.
-pub fn tokenize(text: &str) -> Vec<Token> {
-    let mut out: Vec<Token> = Vec::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        let ends_in_space = cur.chars().last().is_some_and(char::is_whitespace);
-        if !ch.is_whitespace() && ends_in_space {
-            out.push(Token { weight: token_weight(&cur), text: std::mem::take(&mut cur) });
-        }
-        if !ch.is_whitespace() || !cur.is_empty() { cur.push(ch); }
-    }
-    if !cur.is_empty() { out.push(Token { weight: token_weight(&cur), text: cur }); }
-    out
+/// The idle close delay. A debug pill may shorten it with `LEKO_PILL_IDLE_MS`, nothing else can.
+fn idle_close_ms() -> f64 {
+    if std::env::var("LEKO_PILL_DEBUG").as_deref() != Ok("1") { return IDLE_CLOSE_MS; }
+    std::env::var("LEKO_PILL_IDLE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(IDLE_CLOSE_MS)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -57,7 +35,8 @@ pub struct CardFlow {
     pub letter_mode: bool,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
-    pub close_hovered: bool,
+    /// Set when the idle close fires; the controller takes it and closes the thread.
+    pub idle_fired: bool,
     pub generation: u64,
     raw_text: String,
     deadlines: Vec<f64>,
@@ -67,11 +46,6 @@ pub struct CardFlow {
     grace_at: Option<f64>,
     collapse_at: Option<f64>,
     fade_at: Option<f64>,
-}
-
-fn timings_of(event: &Value) -> Vec<f64> {
-    event.get("word_timings_ms").and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()
 }
 
 impl CardFlow {
@@ -115,9 +89,13 @@ impl CardFlow {
         (self.collapse_at, self.grace_at, self.stream_at, self.start_at) = (None, None, None, None);
     }
 
-    fn maybe_schedule_collapse(&mut self, now: f64, ms: f64) {
-        if self.can_dismiss_outside() && !self.hovered { self.collapse_at = Some(now + ms); }
+    /// Starts the idle close once the reply is finished and the pointer is off the card.
+    pub fn arm_idle(&mut self, now: f64) {
+        if self.can_dismiss_outside() && !self.hovered { self.collapse_at = Some(now + idle_close_ms()); }
     }
+
+    /// A press or a menu action: the idle close waits until the reply finishes again.
+    pub fn pause_idle(&mut self) { self.collapse_at = None; }
 
     fn resolve_word_starts(&self, rem: &[Token], started: f64, dur: f64, timings: &[f64]) -> Vec<f64> {
         if !timings.is_empty() && self.idx == 0 {
@@ -164,7 +142,7 @@ impl CardFlow {
         self.stream_at = None;
         if self.idx >= self.tokens.len() {
             self.text_done = true;
-            self.maybe_schedule_collapse(now, 3500.0);
+            self.arm_idle(now);
             return;
         }
         let rem = self.tokens[self.idx..].to_vec();
@@ -181,7 +159,7 @@ impl CardFlow {
         }
         if self.idx >= self.tokens.len() {
             self.text_done = true;
-            self.maybe_schedule_collapse(now, 3500.0);
+            self.arm_idle(now);
             return;
         }
         let wait = (self.deadlines[self.idx - self.base_idx] - now).round().max(8.0);
@@ -256,8 +234,9 @@ impl CardFlow {
         self.clear_timers();
         (self.active, self.hovered, self.speaking, self.hold_spoken) = (false, false, false, false);
         (self.text_done, self.speech_done) = (true, true);
-        (self.thinking, self.has_query, self.close_hovered) = (false, false, false);
+        (self.thinking, self.has_query) = (false, false);
         self.query.clear();
+        self.raw_text.clear();
         self.generation += 1;
         if !animate { posts.push("card_dismiss".into()); return; }
         self.fading = true;
@@ -272,8 +251,46 @@ impl CardFlow {
             posts.push("card_hover_on".into());
         } else {
             posts.push("card_hover_off".into());
-            self.maybe_schedule_collapse(now, 2000.0);
+            self.arm_idle(now);
         }
+    }
+
+    /// The reply text as sent, once a reply is on the card (not while it is thinking).
+    pub fn reply_text(&self) -> Option<&str> {
+        (self.active && !self.thinking && !self.raw_text.trim().is_empty()).then_some(self.raw_text.as_str())
+    }
+
+    /// True when the card shows reply text or a table.
+    pub fn has_reply(&self) -> bool { self.active && !self.thinking && (!self.raw_text.trim().is_empty() || !self.rows.is_empty()) }
+
+    /// The turn on the card, to keep it as an earlier turn.
+    pub fn take_turn(&self) -> Turn {
+        Turn { query: self.query.clone(), reply: self.raw_text.clone(), columns: self.columns.clone(), rows: self.rows.clone() }
+    }
+
+    /// Shows an earlier turn again, finished and silent.
+    pub fn restore_turn(&mut self, turn: Turn) {
+        self.clear_timers();
+        (self.active, self.fading, self.speaking, self.hold_spoken, self.thinking) = (true, false, false, false, false);
+        (self.text_done, self.speech_done, self.letter_mode, self.label) = (true, true, false, None);
+        self.has_query = !turn.query.is_empty();
+        self.query_expanded = false;
+        self.query = turn.query;
+        self.tokens = tokenize(&turn.reply);
+        self.idx = self.tokens.len();
+        self.raw_text = turn.reply;
+        (self.columns, self.rows) = (turn.columns, turn.rows);
+        self.generation += 1;
+    }
+
+    /// The voice was silenced: no more speech, and the words still to come finish within 260 ms.
+    pub fn silence(&mut self, now: f64) {
+        self.grace_at = None;
+        self.collapse_at = None;
+        if !self.active { return; }
+        (self.speaking, self.hold_spoken) = (false, false);
+        self.speech_done = true;
+        self.finish_streaming(now);
     }
 
     pub fn on_speaking(&mut self, now: f64, event: &Value) {
@@ -298,7 +315,7 @@ impl CardFlow {
         self.speaking = false;
         self.speech_done = true;
         self.finish_streaming(now);
-        self.maybe_schedule_collapse(now, 3500.0);
+        self.arm_idle(now);
     }
 
     pub fn next_deadline(&self) -> Option<f64> {
@@ -317,10 +334,10 @@ impl CardFlow {
         } else if self.grace_at == Some(at) {
             self.grace_at = None;
             self.speech_done = true;
-            self.maybe_schedule_collapse(at, 6000.0);
+            self.arm_idle(at);
         } else if self.collapse_at == Some(at) {
             self.collapse_at = None;
-            if !self.hovered { self.dismiss(at, posts); }
+            if !self.hovered { self.idle_fired = true; }
         } else if self.fade_at == Some(at) {
             self.fade_at = None;
             self.fading = false;

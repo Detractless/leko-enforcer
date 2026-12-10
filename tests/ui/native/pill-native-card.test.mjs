@@ -36,34 +36,37 @@ test('the reply card reveals, lays out tables and closes like the web card', () 
   assert.equal(empty[0].card.active, false);
   assert.equal(empty[1].card.active, false);
 
-  // The X closes the card and stops speech; Escape and an outside click close a finished card.
+  // The X closes the card and stops speech; Escape and an outside click close it at once.
   const closeX = replay([msg(0, state('speaking')), msg(10, card('Speaking now.')), { t: 100, op: 'close' }]);
   assert.equal(closeX[2].card.active, false);
-  assert.ok(closeX[2].posts.includes('stop') && closeX[2].posts.includes('card_dismiss'), `X posts ${closeX[2].posts}`);
+  assert.deepEqual(closeX[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['stop', 'thread_end'], `X posts ${closeX[2].posts}`);
   const escape = replay([msg(0, card('Done talking.')), { t: 1000, op: 'key', key: 'cancel' }]);
   assert.equal(escape[1].card.active, false, 'Escape closes the card');
-  const outside = replay([msg(0, card('Done talking.')), { t: 100, op: 'outside' }, { t: 1000, op: 'outside' }]);
-  assert.equal(outside[1].card.active, true, 'an outside click waits until the reply is finished');
-  assert.equal(outside[2].card.active, false, 'then an outside click closes it');
+  const outside = replay([msg(0, state('speaking')), msg(10, card('Still talking.')), { t: 100, op: 'outside' }]);
+  assert.equal(outside[2].card.active, false, 'an outside click closes the card even while she speaks');
+  assert.deepEqual(outside[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['stop', 'thread_end']);
 
-  // Hover pauses the collapse timers: 6 s after a silent card, 4 s after speech, 2 s after hover.
-  const silent = replay([msg(0, card('Short note.')), { t: 6300, op: 'query' }, { t: 6500, op: 'query' }]);
-  assert.equal(silent[1].card.active, true, 'a silent card stays about 6 s');
-  assert.equal(silent[2].card.active, false, 'then collapses');
+  // One 30 s idle close after the reply ended. A pointer on the card pauses it. Nothing else collapses it.
+  const silent = replay([msg(0, card('Short note.')), { t: 29_900, op: 'query' }, { t: 30_700, op: 'query' }]);
+  assert.equal(silent[1].card.active, true, 'a silent card stays until 30 s');
+  assert.equal(silent[2].card.active, false, 'then closes');
+  assert.deepEqual(silent[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['thread_end'], 'an idle close ends the thread quietly');
   const spoken = replay([
     msg(0, state('speaking')), msg(10, card('Spoken reply.')), msg(500, state('idle')),
-    { t: 3900, op: 'query' }, { t: 4100, op: 'query' },
+    { t: 20_000, op: 'query' }, { t: 30_400, op: 'query' }, { t: 30_700, op: 'query' },
   ]);
-  assert.equal(spoken[3].card.active, true, 'a spoken card stays about 4 s after speech');
-  assert.equal(spoken[4].card.visible, true, 'it fades out');
-  assert.equal(spoken[4].card.active, false, 'after the collapse time');
+  assert.equal(spoken[3].card.active, true, 'a spoken card is still there long after speech');
+  assert.equal(spoken[4].card.active, true, 'and 29.9 s after the speech ended');
+  assert.equal(spoken[5].card.active, false, 'it closes 30 s after the reply ended');
   const hovered = replay([
     msg(0, state('speaking')), msg(10, card('Hover me.')), { t: 100, op: 'card_hover', on: true }, msg(500, state('idle')),
-    { t: 20000, op: 'query' }, { t: 20010, op: 'card_hover', on: false }, { t: 21900, op: 'query' }, { t: 22100, op: 'query' },
+    { t: 70_000, op: 'query' }, { t: 70_010, op: 'card_hover', on: false }, { t: 99_900, op: 'query' }, { t: 100_300, op: 'query' },
   ]);
   assert.equal(hovered[4].card.active, true, 'hover keeps the card open');
-  assert.equal(hovered[6].card.active, true, 'about 2 s after the hover ends');
-  assert.equal(hovered[7].card.active, false, 'it collapses');
+  assert.equal(hovered[6].card.active, true, 'just under 30 s after the hover ends');
+  assert.equal(hovered[7].card.active, false, 'it closes');
+  const quiet = replay([msg(0, card('Done.')), { t: 100, op: 'close' }, { t: 5000, op: 'query' }]);
+  assert.equal(quiet[2].next_wake, null, 'a closed card leaves nothing to wake for');
 });
 
 test('long cards wrap to the card width and scroll inside the screen', () => {
@@ -86,7 +89,7 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
   const small = out[5].layout;
   assert.ok(small.card_h <= 300, `the card fits a small screen: ${small.card_h}`);
   assert.ok(small.content_h > small.card_h, 'the rest of the text is reachable by scrolling');
-  assert.equal(out[6].layout.scroll, small.content_h - small.card_h, 'scrolling reaches the last line');
+  assert.equal(out[6].layout.scroll, small.content_h - small.card_h + 32, 'scrolling reaches the last line');
   assert.ok(out[7].layout.card_h <= 1300, 'the card fits a large screen too');
   for (const r of out) assert.equal(r.render.non_gray, 0);
 });
@@ -112,7 +115,7 @@ function tableLines(s) {
   return out;
 }
 
-test('the card reads top to bottom with the close button at the top right, above or below the pill', async () => {
+test('the card reads top to bottom with the corner capsule at the top right, above or below the pill', async () => {
   await withDebugPill(async (pill) => {
     for (const where of ['bottom', 'top']) {
       const slot = await place(pill, where);
@@ -142,8 +145,8 @@ test('the card reads top to bottom with the close button at the top right, above
       assert.ok(count(s, firstRow, gray(0xD0, 0xFF)) > 15, 'the band below it holds row text');
 
       const plain = await snapshot(pill);
-      const hover = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + c[2] - 17, y: c[1] + 17 });
-      assert.equal(hover.through, false, 'the close button takes the mouse');
+      const hover = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + c[2] - 19.5, y: c[1] + 18 });
+      assert.equal(hover.through, false, 'the close half takes the mouse');
       await sleep(150);
       const hovered = await snapshot(pill);
       let sx = 0; let sy = 0; let n = 0;
@@ -158,10 +161,12 @@ test('the card reads top to bottom with the close button at the top right, above
       assert.ok(c[0] + c[2] - x.x < 40 && x.y - c[1] < 40, 'and tucked into that corner');
 
       const stops = outputLines(pill).filter((l) => l.action === 'stop').length;
+      const ends = outputLines(pill).filter((l) => l.action === 'thread_end').length;
       await debug(pill, { debug: 'mouse', kind: 'down', x: x.x, y: x.y });
       await debug(pill, { debug: 'mouse', kind: 'up', x: x.x, y: x.y });
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'clicking the close button closes the card');
       assert.equal(outputLines(pill).filter((l) => l.action === 'stop').length, stops + 1, 'and stops the reply once');
+      assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, ends + 1, 'then ends the thread once');
       await sleep(1400);
     }
   });
@@ -171,18 +176,30 @@ test('scrolling a long card moves the text the natural way', async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer that wraps.`).join('\n\n');
-    const s = await openCard(pill, long, 'Tell me everything?');
+    const followed = await openCard(pill, long, 'Tell me everything?');
+    assert.ok(followed.scroll > 0, 'the card follows a long reply down as it appears');
+    await debug(pill, { debug: 'scroll', dy: 100000 });
+    const s = await snapshot(pill);
+    assert.equal(s.scroll, 0, 'a swipe down goes back to the top');
     assert.ok(s.content_h > s.card[3], 'the card is taller than its view');
-    const top = (shot) => {
-      for (let y = shot.card[1] + 1; y < shot.card[1] + 80; y += 0.5) if (count(shot, [shot.card[0], y, shot.card[2], 0.5], gray(34, 38)) > 150) return y;
-      return NaN;
+    // How far the text moved up: the shift that best lines the lower part of the card up again.
+    const shift = (a, b) => {
+      let best = [Infinity, 0];
+      for (let d = 0; d <= 20; d += 0.5) {
+        let sad = 0;
+        for (let y = a.card[1] + 80; y < a.card[1] + 140; y += 0.5) {
+          for (let x = a.card[0] + 20; x < a.card[0] + a.card[2] - 60; x += 3) sad += Math.abs(a.at(x, y)[0] - b.at(x, y - d)[0]);
+        }
+        if (sad < best[0]) best = [sad, d];
+      }
+      return best[1];
     };
-    const before = top(s);
     await debug(pill, { debug: 'scroll', dy: -10 });
     const after = await snapshot(pill);
     assert.equal(after.scroll, 10, 'a 10 point swipe up scrolls 10 points down the text');
-    assert.ok(Math.abs(top(after) - (before - 10)) <= 1, `and the text moves up with the fingers (${before} to ${top(after)})`);
+    const moved = shift(s, after);
+    assert.ok(Math.abs(moved - 10) <= 1, `and the text moves up with the fingers (${moved} points)`);
     await debug(pill, { debug: 'scroll', dy: 10 });
-    assert.equal((await snapshot(pill)).scroll, 0, 'a swipe down goes back to the top');
+    assert.equal((await snapshot(pill)).scroll, 0, 'a swipe down goes back to the top again');
   });
 });

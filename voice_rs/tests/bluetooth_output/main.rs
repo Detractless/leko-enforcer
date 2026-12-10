@@ -3,6 +3,7 @@
 //! runs against this Mac.
 
 mod mic_choice;
+mod muted_reply;
 mod reply_wait;
 mod stop_then_press;
 mod wake_tone;

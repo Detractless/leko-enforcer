@@ -1,0 +1,61 @@
+//! Test commands of the debug pill (`LEKO_PILL_DEBUG=1` only): real mouse events posted to
+//! the panel, slot moves, scrolling, an outside click through the watcher, a key, and a
+//! snapshot of the real hosted layer tree. Each command prints one JSON line.
+//! This file is a child module of `native/app.rs`, so it reaches the app's own state.
+
+use super::*;
+use crate::native::thread::{clipboard, corner_menu::Hot};
+
+impl App {
+    pub(super) fn on_debug(&mut self, cmd: &str, v: &Value) {
+        let num = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let p = (num("x"), num("y"));
+        let mut out = json!({ "debug": cmd });
+        self.pointer.get_or_insert((-1.0e4, -1.0e4));
+        match cmd {
+            "mouse" => {
+                self.pointer = Some(p);
+                self.refresh();
+                out["through"] = json!(self.ignoring);
+                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("right") => NSEventType::RightMouseDown, _ => NSEventType::MouseMoved };
+                if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
+            }
+            "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
+            "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
+            // A button press in another app: it is heard only while the watcher is installed.
+            "outside" => {
+                out["heard"] = json!(self.outside.is_some());
+                if self.outside.is_some() { self.ctrl.outside_click(now_ms()); }
+                self.refresh();
+            }
+            "key" => {
+                self.ctrl.key(v.get("name").and_then(Value::as_str).unwrap_or("cancel"), now_ms());
+                self.refresh();
+            }
+            "trace" => { out["trace"] = json!(self.card.take_trace()); }
+            "snapshot" => out = self.snapshot(v),
+            _ => {}
+        }
+        println!("{out}");
+    }
+
+    fn snapshot(&mut self, v: &Value) -> Value {
+        let shot = crate::pill_probes::render_check::draw(&self.panel.root, self.win.2, self.win.3);
+        let (w, h) = shot.as_ref().map(|s| (s.1, s.2)).unwrap_or((0, 0));
+        if let (Some((buf, ..)), Some(path)) = (&shot, v.get("path").and_then(Value::as_str)) { let _ = std::fs::write(path, buf); }
+        let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
+        let menu = &self.ctrl.thread.menu;
+        let has_reply = self.ctrl.last_reply_text().is_some();
+        let rows: Vec<Value> = menu.rows(has_reply, now_ms()).iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
+        let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Menu => "menu".into(), Hot::Close => "close".into(), Hot::Row(i) => format!("row{i}") };
+        json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
+            "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
+            "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
+            "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
+            "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),
+            "menu": { "open": menu.open, "muted": menu.muted, "hot": hot, "rows": rows },
+            "layers": self.card.report(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
+            "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()),
+            "clipboard": clipboard::read(), "has_reply": has_reply })
+    }
+}

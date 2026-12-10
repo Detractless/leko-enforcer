@@ -5,6 +5,8 @@
 pub mod card_flow;
 pub mod controller;
 pub mod palette;
+pub mod reveal;
+pub mod thread;
 
 #[cfg(target_os = "macos")]
 pub mod app;

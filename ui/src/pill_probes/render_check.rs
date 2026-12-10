@@ -9,6 +9,7 @@ use crate::native::card_layers::{CardLayers, CARD_GAP, CARD_W};
 use crate::native::controller::Controller;
 use crate::native::palette::palette;
 use crate::native::pill_layers::{canvas, rect, PillLayers};
+use crate::native::thread::corner_menu::Hot;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2_app_kit::NSPanel;
 use objc2_core_foundation::{CGPoint, CGRect};
@@ -124,9 +125,11 @@ pub fn run() {
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
             if v.get("move").and_then(Value::as_bool).unwrap_or(false) != ctrl.move_mode { ctrl.right_click(); }
             ctrl.advance(t);
+            if v.get("menu").and_then(Value::as_bool).is_some_and(|open| open != ctrl.thread.menu.open) { ctrl.menu_toggle(); }
+            ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some("menu") => Hot::Menu, Some("close") => Hot::Close, Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             let visible = ctrl.card.visible();
             let max_h = v.get("max_h").and_then(Value::as_f64).unwrap_or(600.0);
-            if ctrl.card.active { card.layout(&ctrl.card, p, max_h); }
+            if ctrl.card.active { card.layout(&ctrl.card, &ctrl.thread, p, max_h); }
             if let Some(dy) = v.get("scroll").and_then(Value::as_f64) { card.scroll_by(dy); }
             // A pill low on a large screen, so the card opens above it.
             let (screen, slot) = ((0.0, 0.0, 1600.0, 1200.0), (720.0, 1000.0, COMPACT_W, SLOT_H));
@@ -141,14 +144,14 @@ pub fn run() {
             root.setPosition(CGPoint::new(w / 2.0, h / 2.0));
             top.setFrame(rect(0.0, 0.0, w, h));
             pill.render(&mut ctrl, p, (slot.0 - win.0, slot.1 - win.1, slot.2, slot.3), t);
-            match at { Some(c) => card.render(&ctrl.card, p, c.0 - win.0, c.1 - win.1, slot.1 - win.1, t), None => card.clear() }
+            match at { Some(c) => card.render(&ctrl.card, &ctrl.thread, p, c.0 - win.0, c.1 - win.1, slot.1 - win.1, t), None => card.clear() }
             CATransaction::commit();
             let _ = ctrl.take_posts();
             let out = match draw(&root, w, h) {
                 Some((buf, pw, ph)) => { let mut s = summarize(&buf); s["width"] = json!(pw); s["height"] = json!(ph); s }
                 None => json!({ "error": "no bitmap" }),
             };
-            let layout = json!({ "card_h": card.card_h, "content_h": card.content_h, "scroll": card.scroll });
+            let layout = json!({ "layers": card.report(), "card_h": card.card_h, "content_h": card.content_h, "scroll": card.scroll });
             println!("{}", json!({ "state": ctrl.visual_state(), "card": visible, "layout": layout, "render": out }));
         });
     }

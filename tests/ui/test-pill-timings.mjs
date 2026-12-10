@@ -32,10 +32,10 @@ test('word_timings_drive_word_reveal_and_pointerdown_dismisses_active_card', () 
   assert.equal(out[1].card.body, '', 'nothing shows before the first word time');
   assert.equal(out[2].card.body, '');
   assert.equal(out[3].card.body, 'Alpha ', 'the first word shows at its time, 160 ms in');
-  assert.equal(out[4].card.active, false, 'a press dismisses the open card');
-  assert.deepEqual(out[4].posts, ['card_dismiss', 'stop', 'ptt_start'], 'the press stops her and opens the mic');
+  assert.equal(out[4].card.active, true, 'a press keeps the open card: the thread goes on');
+  assert.deepEqual(out[4].posts, ['hush', 'ptt_start'], 'the press hushes her and opens the mic');
   assert.equal(out[4].state, 'held');
-  assert.deepEqual(out[5].posts, ['ptt_cancel'], 'a quick release only stops');
+  assert.deepEqual(out[5].posts.filter((a) => a !== 'card_dismiss'), ['ptt_cancel', 'thread_end'], 'a quick release stops and ends the thread');
   assert.ok(!posts(out).includes('ptt_end'), 'no turn starts from the quick press');
   assert.equal(out[5].state, 'stopped', 'stopped shows for 1.2 s after the release');
   assert.equal(out[6].state, 'idle');
@@ -85,12 +85,12 @@ test('card_cursor_updates_close_button_and_card_hover_without_window_focus', () 
   assert.deepEqual(out.map((r) => r.posts), [[], ['card_hover_on'], [], ['card_hover_off']], 'one post per hover change');
   assert.equal(out[1].card.hovered, true);
   assert.equal(out[3].card.hovered, false);
-  // The app hit-tests the close X from the global cursor, so the panel never needs focus.
+  // The app hit-tests the capsule halves from the global cursor, so the panel never needs focus.
   const app = src('native/app.rs');
-  assert.match(app, /self\.ctrl\.card\.close_hovered = hit == CardHit::Close/);
+  assert.match(app, /self\.ctrl\.thread\.menu\.hot = match hit \{ CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close/);
   assert.match(app, /self\.ctrl\.set_card_hover\(hit != CardHit::Outside, now\)/);
   assert.match(src('native/panel.rs'), /KEY_FOCUS: AtomicBool = AtomicBool::new\(false\)/);
-  assert.match(src('native/card_layers.rs'), /let hot = flow\.close_hovered/);
+  assert.match(src('native/thread/corner_capsule.rs'), /Hot::Close/);
 });
 
 test('card_close_click_stops_active_speaking_but_only_dismisses_when_idle', () => {
@@ -100,13 +100,13 @@ test('card_close_click_stops_active_speaking_but_only_dismisses_when_idle', () =
     { t: 100, op: 'close' }, at(1400),
   ]);
   assert.equal(speaking[2].card.active, false);
-  assert.deepEqual(speaking[2].posts, ['card_dismiss', 'stop']);
+  assert.deepEqual(speaking[2].posts, ['card_dismiss', 'stop', 'thread_end']);
   assert.equal(speaking[2].state, 'stopped');
   assert.equal(speaking[3].state, 'idle', 'the stopped flash ends after 1.2 s');
 
   const quiet = replayOps([card(0, 'Quiet note.'), { t: 100, op: 'close' }]);
   assert.equal(quiet[1].card.active, false);
-  assert.deepEqual(quiet[1].posts, ['card_dismiss']);
+  assert.deepEqual(quiet[1].posts, ['card_dismiss', 'thread_end']);
   assert.equal(quiet[1].state, 'idle');
 });
 
@@ -122,7 +122,7 @@ test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
   assert.equal(out[1].card.active, false, 'no card while listening');
   assert.equal(out[2].state, 'thinking');
   assert.deepEqual([out[2].card.active, out[2].card.query, out[2].card.body], [true, 'Pause youtube', 'Thinking...']);
-  assert.deepEqual(out[3].posts, ['card_dismiss', 'stop']);
+  assert.deepEqual(out[3].posts, ['card_dismiss', 'stop', 'thread_end']);
   assert.deepEqual([out[3].card.active, out[3].state], [false, 'stopped']);
   assert.match(src('native/card_layers.rs'), /think_pulse/, 'the thinking card text pulses');
 });
@@ -176,11 +176,11 @@ test('keyboard_move_routes_arrows_and_cancel_without_voice', () => {
 test('spoken_pill_stays_still_until_reply_card_closes', () => {
   const out = replayOps([
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
-    at(3000), at(4100), at(4300),
+    at(30_000), at(30_600), at(30_900),
   ]);
   assert.deepEqual([out[2].size, out[2].bars, out[2].card.active], [[112, 30], 7, true], 'the speaking pill stays after idle');
   assert.ok(out[2].bar_heights.every((h) => h === 2.5), 'with still bars');
-  assert.equal(out[3].card.active, true, 'and the card stays open for 3.5 s');
+  assert.equal(out[3].card.active, true, 'and the card stays open for 30 s');
   assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [54, 16]], 'then the card fades and the pill is idle');
   assert.equal(out[5].card.visible, false, 'the card is gone 300 ms later');
 });

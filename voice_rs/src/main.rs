@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use leko_voice::audio::MicCapture;
 use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
-use leko_voice::turn_context::TurnContext;
+use leko_voice::conversation::pill_actions::{show_muted_reply, silence, Silence};
+use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
     event_reset, event_speaking, event_state, event_thinking, handoff_speech,
@@ -169,9 +170,10 @@ fn run_ui_loop() {
     let mut runner = TurnRunner::new();
     let glide = default_glide_worker();
     glide.trigger_warm();
-    let mut ctx = TurnContext::default();
+    let mut conv = Conversation::from_config(&pill_config_path);
     let mut mic: Option<MicCapture> = None;
     let mut hold_feed: Option<HoldFeed> = None;
+    let mut turn_tag = None;
     let mut speech_cancel = Arc::new(AtomicBool::new(false));
     let mut last_handoff_id = String::new();
     let mut last_handoff_poll = Instant::now();
@@ -222,9 +224,7 @@ fn run_ui_loop() {
                     emit_event(&sink, &event_state("listening", None));
                 }
                 "ptt_cancel" | "stop" => {
-                    runner.cancel();
-                    speech_cancel.store(true, Ordering::SeqCst);
-                    leko_voice::bluetooth_output::live().settle();
+                    silence(Silence::Stop, &mut conv, &mut runner, &speech_cancel, leko_voice::bluetooth_output::live());
                     hold_feed = None;
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
@@ -248,24 +248,46 @@ fn run_ui_loop() {
                     runner.start(TurnRequest {
                         support_dir: support.clone(), rules_path: rules_path.clone(),
                         pill_config_path: pill_config_path.clone(), decision_log_path: decision_log_path.clone(),
-                        stt: Arc::clone(&stt), glide: Arc::clone(&glide), ctx: ctx.clone(), pcm,
+                        stt: Arc::clone(&stt), glide: Arc::clone(&glide), ctx: conv.context().clone(), pcm,
                         isolation_feed: Mutex::new(feed),
                     });
+                    turn_tag = Some(conv.begin_turn(runner.last_started_id()));
+                }
+                "hush" | "thread_end" => {
+                    let kind = if action == "hush" { Silence::Hush } else { Silence::ThreadEnd };
+                    silence(kind, &mut conv, &mut runner, &speech_cancel, leko_voice::bluetooth_output::live());
+                    hold_feed = None;
+                    if let Some(cap) = mic.take() {
+                        let _ = cap.stop();
+                    }
+                }
+                "mute_on" | "mute_off" => {
+                    conv.set_muted(action == "mute_on", &pill_config_path);
+                    if conv.muted() {
+                        speech_cancel.store(true, Ordering::SeqCst);
+                        leko_voice::bluetooth_output::live().settle();
+                    }
                 }
                 _ => {}
             }
         }
 
         while let Some(signal) = runner.poll() {
-            if !runner.is_current(signal.turn_id()) { continue; }
+            if !runner.is_current(signal.turn_id()) || !conv.accepts(signal.turn_id()) { continue; }
             match signal {
                 TurnSignal::Thinking { query, .. } => emit_event(&sink, &event_thinking(Some(&query))),
                 TurnSignal::Done { result, .. } => {
                     glide.set_turn_cancel(None);
+                    let tag = turn_tag.take().filter(|t| conv.accepts_tag(*t));
                     match result {
                         TurnResult::Completed { speech, ctx: fresh } => {
-                            ctx = fresh;
-                            spawn_speech(&tts, &sink, &mut speech_cancel, speech.unwrap_or_default());
+                            if !tag.is_some_and(|t| conv.complete(t, fresh)) { continue; }
+                            let text = speech.unwrap_or_default();
+                            if conv.muted() {
+                                show_muted_reply(&text, &mut |e| emit_event(&sink, &e), leko_voice::bluetooth_output::live());
+                            } else {
+                                spawn_speech(&tts, &sink, &mut speech_cancel, text);
+                            }
                         }
                         TurnResult::Ignored => emit_event(&sink, &event_state("idle", None)),
                         TurnResult::Error(msg) => emit_event(&sink, &event_state("error", Some(&msg))),

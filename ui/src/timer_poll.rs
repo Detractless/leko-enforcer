@@ -14,6 +14,8 @@ pub struct PillSettings {
     pub anchor: String,
     pub quiet: bool,
     pub threshold_minutes: u64,
+    /// The voice service saves this; the pill only reads it.
+    pub mute_voice: bool,
 }
 
 impl Default for PillSettings {
@@ -23,6 +25,7 @@ impl Default for PillSettings {
             anchor: "bottom-center".to_string(),
             quiet: false,
             threshold_minutes: 15,
+            mute_voice: false,
         }
     }
 }
@@ -35,6 +38,7 @@ impl PillSettings {
             anchor: value.get("anchor").and_then(|v| v.as_str()).unwrap_or(&defaults.anchor).to_string(),
             quiet: value.get("quietTimer").and_then(|v| v.as_bool()).unwrap_or(defaults.quiet),
             threshold_minutes: value.get("timerThresholdMinutes").and_then(|v| v.as_u64()).unwrap_or(defaults.threshold_minutes),
+            mute_voice: value.get("muteVoice").and_then(|v| v.as_bool()).unwrap_or(defaults.mute_voice),
         }
     }
 }

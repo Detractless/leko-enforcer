@@ -1,0 +1,245 @@
+//! Core Animation layers for every turn of the thread: user bubble with its Show more
+//! tab, reply bubble and table. All turns are rebuilt together when the thread changes;
+//! only the newest reply's text layer changes per frame while the words appear. The text
+//! is laid out at its full size, so the bubble never reflows while it fills.
+
+use crate::native::palette::{Gray, Palette};
+use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
+use objc2::rc::Retained;
+use objc2::Message;
+use objc2_app_kit::NSFont;
+use objc2_core_graphics::CGMutablePath;
+use objc2_quartz_core::{kCAAlignmentRight, kCALineCapRound, CALayer, CATextLayer};
+
+pub const PAD_LEFT: f64 = 16.0;
+pub const CONTENT_W: f64 = 294.0;
+const BUBBLE_PAD: (f64, f64) = (6.0, 10.0);
+/// The user bubble keeps room under its text for the Show more tab.
+const QUERY_PAD_BOTTOM: f64 = 30.0;
+const TAB_H: f64 = 22.0;
+const TOP_PAD: f64 = 4.0;
+const TURN_GAP: f64 = 14.0;
+const PAD_BOTTOM: f64 = 25.0;
+/// Room kept under the newest words so they clear the bottom fade.
+pub const FOLLOW_ROOM: f64 = 28.0;
+
+/// One turn to draw. `live` marks the newest turn, whose reply text fills in per frame.
+#[derive(Clone, Debug, Default)]
+pub struct Block {
+    pub query: String,
+    pub expanded: bool,
+    pub long: bool,
+    pub reply: String,
+    pub label: bool,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub live: bool,
+}
+
+/// What a build learned: the content height, the Show more tab and where the live text sits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Built {
+    pub content_h: f64,
+    pub tab: Option<(f64, f64, f64, f64)>,
+}
+
+pub struct BubbleLayers {
+    content: Retained<CALayer>,
+    layers: Vec<Retained<CALayer>>,
+    live: Option<Retained<CATextLayer>>,
+    live_font: Option<Retained<NSFont>>,
+    live_at: (f64, f64, f64),
+    last_body: String,
+    pub count: usize,
+}
+
+impl BubbleLayers {
+    pub fn new(content: &CALayer) -> BubbleLayers {
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), count: 0 }
+    }
+
+    /// Frees every bubble layer and its text.
+    pub fn clear(&mut self) {
+        for l in self.layers.drain(..) { l.removeFromSuperlayer(); }
+        (self.live, self.live_font, self.count) = (None, None, 0);
+        self.last_body.clear();
+    }
+
+    fn keep(&mut self, layer: &CALayer) { self.layers.push(layer.retain()); }
+
+    /// Rebuilds every turn, top to bottom, and reports the content height.
+    pub fn build(&mut self, blocks: &[Block], p: &Palette, scale: f64) -> Built {
+        self.clear();
+        self.count = blocks.len();
+        let small = NSFont::systemFontOfSize_weight(12.0, 0.0);
+        let mut built = Built::default();
+        let mut y = TOP_PAD;
+        for b in blocks {
+            if !b.query.is_empty() { y = self.user_bubble(b, p, y, &small, scale, &mut built); }
+            y = self.reply(b, p, y, &small, scale);
+            y += TURN_GAP;
+        }
+        built.content_h = y - TURN_GAP + PAD_BOTTOM;
+        self.last_body = String::from("\u{0}");
+        built
+    }
+
+    fn user_bubble(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64, built: &mut Built) -> f64 {
+        let tab = b.live && b.long;
+        let (tw, th) = measure(&b.query, small, CONTENT_W * 0.9 - 2.0 * BUBBLE_PAD.1 - 2.0);
+        let label = if b.expanded { "Show less" } else { "Show more" };
+        let lw = measure(label, &NSFont::systemFontOfSize_weight(11.0, 0.0), 1.0e4).0;
+        let tab_w = 12.0 + lw + 5.0 + 10.0 + 11.0;
+        let bw = (tw + 2.0 * BUBBLE_PAD.1 + 2.0).max(if tab { tab_w + 8.0 } else { 0.0 });
+        let bh = th + BUBBLE_PAD.0 + if tab { QUERY_PAD_BOTTOM } else { BUBBLE_PAD.0 } + 2.0;
+        let x = PAD_LEFT + CONTENT_W - bw;
+        let bg = shape(&self.content);
+        bg.setPath(Some(as_path(&rounded_path(x + 0.5, y + 0.5, bw - 1.0, bh - 1.0, [10.5, 10.5, 2.5, 10.5]))));
+        bg.setFillColor(Some(&cg(p.user_bubble)));
+        bg.setStrokeColor(Some(&cg(p.user_border)));
+        named(&bg, "user-bubble");
+        self.keep(&bg);
+        let text = text_layer(&self.content, small, scale);
+        set_text(&text, &b.query);
+        text.setFrame(rect(x + 1.0 + BUBBLE_PAD.1, y + 1.0 + BUBBLE_PAD.0, tw, th));
+        text.setForegroundColor(Some(&cg(p.ink)));
+        self.keep(&text);
+        if tab { built.tab = Some(self.tab(p, label, (x, y + bh - TAB_H, tab_w, lw), scale)); }
+        y + bh + 8.0
+    }
+
+    /// The Show more / Show less tab in the bubble's lower-left corner.
+    fn tab(&mut self, p: &Palette, label: &str, (x, y, w, lw): (f64, f64, f64, f64), scale: f64) -> (f64, f64, f64, f64) {
+        let bg = shape(&self.content);
+        bg.setPath(Some(as_path(&rounded_path(x + 1.0, y, w - 1.0, TAB_H - 1.0, [0.0, 12.0, 0.0, 10.0]))));
+        bg.setFillColor(Some(&cg(p.user_bubble)));
+        self.keep(&bg);
+        let edge = CGMutablePath::new();
+        unsafe {
+            CGMutablePath::move_to_point(Some(&edge), std::ptr::null(), x + 1.0, y + 0.5);
+            CGMutablePath::add_arc_to_point(Some(&edge), std::ptr::null(), x + w - 0.5, y + 0.5, x + w - 0.5, y + TAB_H, 12.0);
+            CGMutablePath::add_line_to_point(Some(&edge), std::ptr::null(), x + w - 0.5, y + TAB_H - 1.0);
+        }
+        let line = shape(&self.content);
+        line.setFillColor(None);
+        line.setPath(Some(as_path(&edge)));
+        line.setStrokeColor(Some(&cg(Gray { level: p.glow.level, alpha: 0.2 })));
+        self.keep(&line);
+        let text = text_layer(&self.content, &NSFont::systemFontOfSize_weight(11.0, 0.0), scale);
+        set_text(&text, label);
+        text.setForegroundColor(Some(&cg(p.ink)));
+        text.setFrame(rect(x + 12.0, y + (TAB_H - 14.0) / 2.0, lw, 14.0));
+        self.keep(&text);
+        let (cx, cy, s) = (x + 12.0 + lw + 5.0, y + (TAB_H - 10.0) / 2.0, 10.0 / 12.0);
+        let pts: [(f64, f64); 3] = if label == "Show less" { [(2.0, 8.0), (6.0, 4.0), (10.0, 8.0)] } else { [(2.0, 4.0), (6.0, 8.0), (10.0, 4.0)] };
+        let pts = pts.map(|(a, b)| (cx + a * s, cy + b * s));
+        let chevron = shape(&self.content);
+        chevron.setLineWidth(1.4 * 10.0 / 12.0);
+        chevron.setLineCap(unsafe { kCALineCapRound });
+        chevron.setFillColor(None);
+        chevron.setPath(Some(as_path(&lines(&[&pts]))));
+        chevron.setStrokeColor(Some(&cg(p.ink)));
+        self.keep(&chevron);
+        (x, y, w, TAB_H)
+    }
+
+    fn reply(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64) -> f64 {
+        let bubble = !b.query.is_empty();
+        let font = if bubble { small.retain() } else { NSFont::systemFontOfSize_weight(12.5, 0.0) };
+        let max_w = if bubble { CONTENT_W * 0.88 - 2.0 * BUBBLE_PAD.1 - 2.0 } else { CONTENT_W };
+        let (tw, th) = measure(&b.reply, &font, max_w);
+        let inset = if bubble { (BUBBLE_PAD.0 + 1.0, BUBBLE_PAD.1 + 1.0) } else { (0.0, 0.0) };
+        let (bw, bh) = (tw + 2.0 * inset.1, th + 2.0 * inset.0);
+        if bubble && !b.reply.is_empty() {
+            let bg = shape(&self.content);
+            bg.setPath(Some(as_path(&rounded_path(PAD_LEFT + 0.5, y + 0.5, bw - 1.0, bh - 1.0, [10.5, 10.5, 10.5, 2.5]))));
+            bg.setFillColor(Some(&cg(p.bot_bubble)));
+            bg.setStrokeColor(Some(&cg(p.bot_border)));
+            named(&bg, "reply-bubble");
+            self.keep(&bg);
+        }
+        let text = text_layer(&self.content, &font, scale);
+        let body_w = if bubble { tw } else { CONTENT_W };
+        text.setFrame(rect(PAD_LEFT + inset.1, y + inset.0, body_w, th));
+        text.setForegroundColor(Some(&cg(if b.label { p.muted } else { p.ink })));
+        if b.live {
+            self.live_at = (y + inset.0, body_w, inset.0);
+            self.live_font = Some(font);
+            self.live = Some(text.clone());
+        } else {
+            set_text(&text, &b.reply);
+        }
+        self.keep(&text);
+        let mut bottom = y + bh;
+        if !b.rows.is_empty() { bottom = self.table(b, p, bottom + 10.0, scale); }
+        bottom
+    }
+
+    /// Shows the revealed words of the newest reply. Returns where they end, in content
+    /// coordinates, so the view can keep them in sight.
+    pub fn show_body(&mut self, body: &str, ink: Gray, opacity: f32) -> Option<f64> {
+        let (layer, font) = (self.live.as_ref()?, self.live_font.as_ref()?);
+        if body != self.last_body {
+            set_text(layer, body);
+            self.last_body = body.to_string();
+        }
+        layer.setForegroundColor(Some(&cg(ink)));
+        layer.setOpacity(opacity);
+        let (top, w, inset) = self.live_at;
+        Some(top + measure(body, font, w).1 + inset)
+    }
+
+    fn table(&mut self, b: &Block, p: &Palette, top: f64, scale: f64) -> f64 {
+        let n = b.columns.len().max(b.rows.iter().map(Vec::len).max().unwrap_or(0));
+        if n == 0 { return top; }
+        let head_font = NSFont::systemFontOfSize_weight(10.5, 0.4);
+        let cell_font = NSFont::systemFontOfSize_weight(11.5, 0.0);
+        let mono_font = NSFont::monospacedSystemFontOfSize_weight(11.5, 0.0);
+        let font_of = |row: Option<usize>, c: usize| if row.is_none() { &head_font } else if c + 1 == n { &mono_font } else { &cell_font };
+        let header: Vec<String> = (0..n).map(|c| b.columns.get(c).map(|s| s.to_uppercase()).unwrap_or_default()).collect();
+        let rows: Vec<(Option<usize>, &[String])> = std::iter::once((None, header.as_slice()))
+            .chain(b.rows.iter().enumerate().map(|(i, r)| (Some(i), r.as_slice()))).collect();
+        let mut widths = vec![0.0f64; n];
+        for (row, cells) in &rows {
+            for (c, w) in widths.iter_mut().enumerate() {
+                *w = w.max(measure(cells.get(c).map(String::as_str).unwrap_or(""), font_of(*row, c), 1.0e4).0 + 12.0);
+            }
+        }
+        let total: f64 = widths.iter().sum();
+        if total <= CONTENT_W { widths[0] += CONTENT_W - total; } else {
+            let fixed = widths[n - 1].min(CONTENT_W * 0.4);
+            let rest: f64 = widths[..n - 1].iter().sum();
+            for w in widths[..n - 1].iter_mut() { *w *= (CONTENT_W - fixed) / rest.max(1.0); }
+            widths[n - 1] = if n == 1 { CONTENT_W } else { fixed };
+        }
+        let mut y = top;
+        for (i, (row, cells)) in rows.iter().enumerate() {
+            let (mut x, mut row_h) = (PAD_LEFT, 0.0f64);
+            for (c, w) in widths.iter().enumerate() {
+                let text = cells.get(c).map(String::as_str).unwrap_or("");
+                let font = font_of(*row, c);
+                let (_, th) = measure(text, font, w - 12.0);
+                let layer = text_layer(&self.content, font, scale);
+                set_text(&layer, text);
+                layer.setForegroundColor(Some(&cg(if row.is_none() { p.muted } else { p.ink })));
+                if c + 1 == n && n > 1 { layer.setAlignmentMode(unsafe { kCAAlignmentRight }); }
+                layer.setFrame(rect(x + 6.0, y + 4.0, w - 12.0, th));
+                row_h = row_h.max(th + 8.0);
+                self.keep(&layer);
+                x += w;
+            }
+            y += row_h;
+            if i + 1 == rows.len() { break; }
+            let line = CALayer::new();
+            line.setFrame(rect(PAD_LEFT, y - 1.0, CONTENT_W, 1.0));
+            line.setBackgroundColor(Some(&cg(p.border)));
+            self.content.addSublayer(&line);
+            self.layers.push(line);
+        }
+        y
+    }
+
+    pub fn set_scale(&mut self, scale: f64) {
+        for l in &self.layers { l.setContentsScale(scale); }
+    }
+}

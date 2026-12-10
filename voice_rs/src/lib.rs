@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod bluetooth_output;
 pub mod browser_guard_voice;
+pub mod conversation;
 pub mod custom_rules;
 pub mod dictation;
 pub mod isolation;

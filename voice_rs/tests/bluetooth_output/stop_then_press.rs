@@ -105,7 +105,12 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
 
     // A stop ends the turn, the speech and any open mic, and never waits.
     let stop = cut("\"ptt_cancel\" | \"stop\" =>", "\"ptt_end\" =>");
-    ordered(stop, &["runner.cancel()", "speech_cancel.store(true", "live().settle()", "hold_feed = None", "cap.stop()", "event_state(\"idle\""], "stop");
+    ordered(stop, &["silence(Silence::Stop", "live())", "hold_feed = None", "cap.stop()", "event_state(\"idle\""], "stop");
+    // The silence step itself: turn, speech, then the tone, then the context. It never waits.
+    let conversation = include_str!("../../src/conversation/pill_actions.rs");
+    let silence = &conversation[conversation.find("pub fn silence").expect("silence")..conversation.find("pub fn show_muted_reply").expect("muted")];
+    ordered(silence, &["runner.cancel()", "speech_cancel.store(true", "warmer.settle()", "conv.hush()", "conv.reset()"], "silence");
+    assert!(!silence.contains("sleep") && !silence.contains("join"), "silence must not wait");
     assert!(!stop.contains("sleep") && !stop.contains("join"), "a stop must not wait, the press right behind it opens the mic");
 
     // The press ends the old turn again, checks the devices, then opens the mic before all else.

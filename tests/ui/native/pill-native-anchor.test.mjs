@@ -96,12 +96,12 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
 
     const sent = outputLines(pill).filter((l) => l.action).length;
     await debug(pill, { debug: 'mouse', kind: 'down', ...want });
-    const closed = await watch(pill, want, 'one hold stops the reply and listens, card closes');
+    const closed = await watch(pill, want, 'one hold hushes the reply and listens, the card stays');
     const actions = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action);
-    assert.deepEqual(actions.filter((a) => a === 'stop' || a.startsWith('ptt')).slice(0, 2), ['stop', 'ptt_start'], 'the same press stops her and starts a new turn');
+    assert.deepEqual(actions.filter((a) => a === 'stop' || a === 'hush' || a.startsWith('ptt')).slice(0, 2), ['hush', 'ptt_start'], 'the same press hushes her and starts a new turn');
     assert.equal(closed.first.state, 'held');
-    assert.equal(closed.first.card, null, 'the card closes on the press');
-    for (const s of closed.samples) assert.ok(same(s.anchor.window, small) && !s.card, 'the panel returns to the pill size once; the hold does not resize it or reopen the card');
+    assert.ok(closed.first.card, 'the card stays on the press: the thread goes on');
+    for (const s of closed.samples) assert.ok(same(s.anchor.window, grown.last.anchor.window) && s.card, 'the panel keeps its size; the hold does not resize it or close the card');
 
     pill.send(state('listening'));
     const again = await watch(pill, want, 'listening inside the same hold');
@@ -145,11 +145,11 @@ test('late messages from a stopped turn cannot end a new hold or reopen the card
     { t: 2100, op: 'up' },
     msg(2600, state('thinking', { query: 'A new question' })),
   ]);
-  assert.deepEqual([out[3].state, out[3].posts, out[3].card.visible], ['held', ['card_dismiss', 'stop', 'ptt_start'], false], 'the press stops the reply, closes the card and listens');
-  assert.deepEqual([out[4].state, out[4].posts], ['stopped', ['ptt_cancel']], 'a quick release only stops');
+  assert.deepEqual([out[3].state, out[3].posts, out[3].card.visible], ['held', ['hush', 'ptt_start'], true], 'the press hushes the reply, keeps the card and listens');
+  assert.deepEqual([out[4].state, out[4].posts.filter((a) => a !== 'card_dismiss'), out[4].card.active], ['stopped', ['ptt_cancel', 'thread_end'], false], 'a quick release stops, ends the thread and closes the card');
   assert.deepEqual([out[5].state, out[5].posts], ['held', ['ptt_start']], 'a press during the stopped flash starts a new hold');
   for (const late of out.slice(6, 9)) {
-    assert.deepEqual([late.state, late.hold, late.card.visible, late.posts], ['held', true, false, []], 'a late message from the old turn changes nothing');
+    assert.deepEqual([late.state, late.hold, late.card.active, late.posts.filter((a) => a !== 'card_dismiss')], ['held', true, false, []], 'a late message from the old turn changes nothing');
     assert.deepEqual(late.size, out[5].size, 'and the pill keeps its size');
   }
   assert.deepEqual(out[9].posts, ['ptt_end'], 'the release still ends the new hold');

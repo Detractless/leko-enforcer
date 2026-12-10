@@ -225,7 +225,14 @@ impl TurnRunner {
 
     pub fn is_current(&self, turn_id: u64) -> bool { self.active_id == turn_id }
 
-    pub fn cancel(&mut self) { self.cancel_token.store(true, Ordering::SeqCst); }
+    /// Cancels the running turn. Its late signals are no longer current and are dropped.
+    pub fn cancel(&mut self) {
+        self.cancel_token.store(true, Ordering::SeqCst);
+        self.active_id = u64::MAX;
+    }
+
+    /// The number of the turn started last (valid right after `start`).
+    pub fn last_started_id(&self) -> u64 { self.next_id - 1 }
 
     pub fn start(&mut self, req: TurnRequest) {
         self.cancel();
@@ -262,5 +269,6 @@ mod tests {
         assert!(!token.load(Ordering::Relaxed));
         runner.cancel();
         assert!(token.load(Ordering::Relaxed));
+        assert!(!runner.is_current(5), "a cancelled turn's late signals are dropped");
     }
 }

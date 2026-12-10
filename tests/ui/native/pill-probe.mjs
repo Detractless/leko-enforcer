@@ -166,3 +166,38 @@ export const mid = (r) => ({ x: r[0] + r[2] / 2, y: r[1] + r[3] / 2 });
 
 /** True when rect `a` lies inside rect `b`. */
 export const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3];
+
+/** Actions the pill wrote to the voice since line index `from` of its output. */
+export const actionsFrom = (pill, from = 0) => outputLines(pill).filter((l) => l.action).slice(from).map((l) => l.action);
+export const actionCount = (pill) => outputLines(pill).filter((l) => l.action).length;
+
+/** A real left click at a global point: move, press, release. Returns the press reply. */
+export async function click(pill, p, holdMs = 0) {
+  await debug(pill, { debug: 'mouse', kind: 'moved', ...p });
+  const down = await debug(pill, { debug: 'mouse', kind: 'down', ...p });
+  if (holdMs) await sleep(holdMs);
+  await debug(pill, { debug: 'mouse', kind: 'up', ...p });
+  return down;
+}
+
+/** Hands the live pill one reply card the way leko-voice does, then waits for it to settle. */
+export async function reply(pill, text, query, { duration_ms = 200, settle = 900, thinking = true } = {}) {
+  if (thinking) pill.send(state('thinking', { query }));
+  pill.send(state('speaking', { duration_ms }));
+  pill.send({ type: 'reply_card', text, query, duration_ms });
+  await sleep(settle);
+  pill.send(state('idle'));
+  await sleep(150);
+  return snapshot(pill);
+}
+
+/** Card-local geometry of the corner capsule and its menu, in global points from a snapshot. */
+export function corner(s) {
+  const [cx, cy, cw] = s.card;
+  const cap = { x: cx + cw - 6 - 53, y: cy + 6, w: 53, h: 24 };
+  return {
+    cap, menuPt: { x: cap.x + 13, y: cap.y + 12 }, closePt: { x: cap.x + 53 - 13, y: cap.y + 12 },
+    rowPt: (i) => ({ x: cx + cw - 6 - 53 + 53 - 75, y: cy + 32 + 4 + 24 * i + 12 }),
+    rowRect: (i) => [cx + cw - 6 - 150, cy + 32 + 4 + 24 * i, 150, 24],
+  };
+}

@@ -68,31 +68,35 @@ fn voice_protected_paths_and_structure_limits_hold() {
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
 }
 
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git").args(["-C", root.to_str().unwrap()]).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?} failed");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The name and version of every package in a lock file.
+fn lock_packages(lock: &str) -> Vec<String> {
+    lock.split("[[package]]").skip(1).map(|p| p.lines().filter(|l| l.starts_with("name = ") || l.starts_with("version = ")).collect::<Vec<_>>().join(" ")).collect()
+}
+
+/// Nothing under the protected folders differs from main, and the lock file has no new package.
+fn assert_protected_paths_and_lock_unchanged(root: &Path) {
+    let protected = ["glide/src/msi", "src/blocker-extension"];
+    let changed = git(root, &[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
+    let added = git(root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
+    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    let before = lock_packages(&git(root, &["show", "main:Cargo.lock"]));
+    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
+    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
+    assert!(!before.is_empty() && new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
+}
+
 /// AC-013 of `bluetooth-reply-audio`: the protected folders are unchanged, the lock file gained
 /// no package, and the new code keeps the size, folder and dash rules.
 #[test]
 fn bluetooth_output_keeps_protected_paths_and_layout_rules() {
     let root = repo_root();
-    let git = |args: &[&str]| {
-        let out = Command::new("git").args(["-C", root.to_str().unwrap()]).args(args).output().unwrap();
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    };
-
-    // Protected folders: no changed, staged or new file compared with main.
-    let protected = ["glide/src/msi", "src/blocker-extension"];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
-
-    // The lock file has no package that main does not have.
-    let packages = |lock: &str| -> Vec<String> {
-        lock.split("[[package]]").skip(1).map(|p| p.lines().filter(|l| l.starts_with("name = ") || l.starts_with("version = ")).collect::<Vec<_>>().join(" ")).collect()
-    };
-    let before = packages(&git(&["show", "main:Cargo.lock"]));
-    let now = packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
+    assert_protected_paths_and_lock_unchanged(&root);
 
     // The feature folder holds exactly its five files, and nothing new sits loose in voice_rs/src.
     let names = |dir: &Path| -> Vec<String> {
@@ -123,4 +127,37 @@ fn bluetooth_output_keeps_protected_paths_and_layout_rules() {
     scan_dir(&root.join("voice_rs"), &mut failures);
     assert!(failures.is_empty(), "guardrail failures: {failures:?}");
     println!("bluetooth_output_keeps_protected_paths_and_layout_rules: ok");
+}
+
+/// "the thread and menu feature keeps every size, folder, dash and protected path rule"
+#[test]
+fn the_thread_and_menu_feature_keeps_every_size_folder_dash_and_protected_path_rule() {
+    let root = repo_root();
+    assert_protected_paths_and_lock_unchanged(&root);
+
+    // The folders the feature adds to or changes: each has at most 8 code files, every code file
+    // is under 350 lines and none holds a long dash. A folder that is not there yet is skipped.
+    let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
+    let folders = [
+        "voice_rs/src", "voice_rs/src/conversation", "voice_rs/tests/conversation", "voice_rs/tests/bluetooth_output",
+        "ui/src", "ui/src/native", "ui/src/native/thread", "ui/src/pill_probes",
+    ];
+    let mut checked = Vec::new();
+    for folder in folders {
+        let Ok(entries) = fs::read_dir(root.join(folder)) else { continue };
+        let files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| code(p)).collect();
+        assert!(files.len() <= 8, "{folder} holds {} code files (more than 8)", files.len());
+        checked.extend(files);
+    }
+    let node_tests = root.join("tests/ui/native");
+    checked.extend(fs::read_dir(&node_tests).unwrap().flatten().map(|e| e.path()).filter(|p| {
+        code(p) && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("pill-native-") && n.ends_with(".test.mjs"))
+    }));
+    assert!(checked.iter().any(|p| p.ends_with("voice_rs/src/conversation/mod.rs")), "the voice feature folder was not scanned");
+    for file in &checked {
+        let text = fs::read_to_string(file).unwrap();
+        assert!(text.lines().count() < 350, "{} has {} lines", file.display(), text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{} has an em or en dash", file.display());
+    }
+    println!("the thread and menu feature keeps every size, folder, dash and protected path rule: {} files ok", checked.len());
 }

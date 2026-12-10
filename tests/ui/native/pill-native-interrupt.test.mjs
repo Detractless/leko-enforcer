@@ -65,7 +65,7 @@ test('a quick tap while she thinks or speaks only stops, up to 200 ms', () => {
   assert.deepEqual([edge(201).posts, edge(201).state], [['ptt_end'], 'listening'], '201 ms is a hold');
 });
 
-test('the hold that interrupts closes the open reply card first and ignores late messages from the old turn', () => {
+test('the hold that interrupts keeps the reply card, hushes her and ignores late messages from the old turn', () => {
   const out = replay([
     msg(0, state('thinking', { query: QUERY })), msg(100, state('speaking', { duration_ms: 9000 })), msg(150, REPLY),
     { t: 1000, op: 'down' },
@@ -73,10 +73,10 @@ test('the hold that interrupts closes the open reply card first and ignores late
     { t: 1800, op: 'up' },
   ]);
   assert.equal(out[2].card.visible, true, 'the reply card is open before the press');
-  assert.deepEqual(out[3].posts, ['card_dismiss', 'stop', 'ptt_start']);
+  assert.deepEqual(out[3].posts, ['hush', 'ptt_start']);
+  assert.equal(out[3].card.visible, true, 'the thread stays on screen');
   for (const late of out.slice(4, 8)) {
-    assert.deepEqual([late.state, late.hold, late.card.visible, late.posts], ['held', true, false, []], 'a late message from the stopped turn changes nothing');
-    assert.deepEqual(late.size, out[3].size, 'and the pill keeps its size');
+    assert.deepEqual([late.state, late.hold, late.card.visible, late.posts], ['held', true, true, []], 'a late message from the hushed turn changes nothing');
   }
   assert.deepEqual(out[8].posts, ['ptt_end'], 'the release still ends the new recording');
 });
@@ -96,13 +96,14 @@ test('an interrupting hold can never get stuck: lost mouse-up, lost focus and th
 
   // The close X still only stops: it never starts a recording.
   const close = replay([msg(0, state('speaking')), msg(10, REPLY), { t: 500, op: 'close' }, { t: 1800, op: 'query' }]);
-  assert.deepEqual([close[2].state, close[2].posts.filter((a) => a === 'stop' || a.startsWith('ptt'))], ['stopped', ['stop']]);
+  assert.deepEqual([close[2].state, close[2].posts.filter((a) => a === 'stop' || a === 'thread_end' || a.startsWith('ptt'))], ['stopped', ['stop', 'thread_end']]);
   assert.equal(close[3].state, 'idle');
 
   const ctrl = source('controller.rs');
   assert.ok(!ctrl.includes('stop_press'), 'the old "press only stops" switch is gone');
-  const press = ctrl.slice(ctrl.indexOf('pub fn pointer_down'), ctrl.indexOf('pub fn pointer_up'));
-  assert.ok(press.indexOf('self.post("stop")') > 0 && press.indexOf('self.post("stop")') < press.indexOf('self.post("ptt_start")'), 'stop is posted before ptt_start');
+  const plans = source('thread/hold_rule.rs');
+  assert.ok(plans.includes('posts: &["stop", "ptt_start"]'), 'stop is planned before ptt_start');
+  assert.match(ctrl.slice(ctrl.indexOf('pub fn pointer_down')), /hold_plan/, 'the press follows the hold plan');
 });
 
 test('the pointer is a hand over the pill and the close X, and an arrow everywhere else', { timeout: 60_000 }, async () => {
@@ -119,8 +120,8 @@ test('the pointer is a hand over the pill and the close X, and an arrow everywhe
       const spots = [
         ['the pill', cap, true, false],
         ['the card body', mid(s.card), false, false],
-        ['the close X', { x: s.card[0] + s.card[2] - 17, y: s.card[1] + 17 }, true, false],
-        ['just left of the close X', { x: s.card[0] + s.card[2] - 40, y: s.card[1] + 17 }, false, false],
+        ['the close half', { x: s.card[0] + s.card[2] - 19.5, y: s.card[1] + 18 }, true, false],
+        ['well left of the capsule', { x: s.card[0] + s.card[2] - 80, y: s.card[1] + 18 }, false, false],
         ['the pill again', cap, true, false],
         ['the clear panel area beside the pill', { x: s.win[0] + 4, y: cap.y }, false, true],
         ['far away', { x: cap.x + 300, y: cap.y + (where === 'top' ? 300 : -300) }, false, true],
@@ -154,6 +155,6 @@ test('the hand cursor code cannot stop the pill from starting and only touches t
   assert.match(hand, /let real = mouse_location\(primary_h\);\s+if \(real\.0 - at\.0\)\.abs\(\) > 2\.0 \|\| \(real\.1 - at\.1\)\.abs\(\) > 2\.0 \{ return; \}/, 'the cursor is set only when the real pointer is at that spot');
   assert.ok(!/NSTrackingArea|addCursorRect|resetCursorRects/.test(panel), 'no tracking area or cursor rect: hover stays poll free');
   const app = source('app.rs');
-  assert.match(app, /panel::point_hand\(inside\(self\.capsule\(\), p\) \|\| \(visible && self\.card\.hit\(p\.0 - win\.0, p\.1 - win\.1\) == CardHit::Close\), p, self\.primary_h\);/);
+  assert.match(app, /matches!\(over, CardHit::Menu \| CardHit::Close \| CardHit::Row\(_\)\)/);
   assert.ok(app.indexOf('panel::point_hand(') > app.indexOf('fn refresh'), 'the hand is decided in the one refresh step, with click-through');
 });

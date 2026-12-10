@@ -57,6 +57,9 @@ impl Sim {
             "outside" => c.outside_click(now),
             "close" => c.close_click(now),
             "query" => c.card.toggle_query(),
+            "menu" => c.menu_toggle(),
+            "menu_row" => c.menu_row(v.get("row").and_then(Value::as_u64).unwrap_or(0) as usize, now),
+            "mute_setting" => c.thread.menu.muted = on,
             "hover" => c.set_hover(on),
             "card_hover" => c.set_card_hover(on, now),
             "screens" => {
@@ -116,9 +119,15 @@ impl Sim {
             "move_mode": c.move_mode, "hovered": c.hovered, "posts": posts, "wakes": self.wakes,
             "next_wake": next_wake(c, self.now), "slot": [self.slot.0, self.slot.1, self.slot.2, self.slot.3],
             "click_through": !clicks,
+            "thread": {
+                "earlier": c.thread.turns.iter().map(|t| t.query.clone()).collect::<Vec<_>>(), "serial": c.thread.serial,
+                "menu_open": c.thread.menu.open, "muted": c.thread.menu.muted, "copied_until": c.thread.menu.copied_until,
+                "rows": c.thread.menu.rows(c.last_reply_text().is_some(), self.now).map(|r| json!({ "label": r.0, "dim": r.1 })),
+                "last_reply": c.last_reply_text(), "cancelled": c.thread.cancelled,
+            },
             "card": {
                 "visible": c.card.visible(), "active": c.card.active, "fading": c.card.fading,
-                "hovered": c.card.hovered, "body": c.card.body(), "query": c.card.query_display(),
+                "hovered": c.card.hovered, "thinking": c.card.thinking, "speaking": c.card.speaking, "body": c.card.body(), "query": c.card.query_display(),
                 "columns": c.card.columns, "rows": c.card.rows,
             },
         });

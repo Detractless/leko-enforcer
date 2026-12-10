@@ -90,9 +90,12 @@ impl Default for WorkerConfig {
         let glide_ep = std::env::var("LEKO_GLIDE_EP").unwrap_or_else(|_| ep_def.to_string());
         let glide_bin = std::env::var_os("LEKO_GLIDE_BIN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("glide-eval-cli"));
         let glide_model_dir = std::env::var_os("LEKO_GLIDE_MSI_DIR").or_else(|| std::env::var_os("LEKO_GLIDE_ONNX_DIR")).map(PathBuf::from);
-        let glide_warm_file = glide_model_dir.as_ref().map(|d| d.join("glide-0.4b-fp16.glidem")).or_else(|| {
-            Some(PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-msi/glide-0.4b-fp16.glidem"))
+        // Warm the file the worker's loader will open (the v3 q8 file in a v3-only folder).
+        let ep = leko_glide::ExecutionProvider::parse(&glide_ep).unwrap_or(leko_glide::ExecutionProvider::Cpu);
+        let warm_dir = glide_model_dir.clone().or_else(|| {
+            Some(PathBuf::from(&home).join("Library/Application Support/Leko/models/glide-0.4b-msi"))
         });
+        let glide_warm_file = warm_dir.map(|d| leko_glide::model_file_to_open(&d, ep));
         let idle_secs: u64 = std::env::var("LEKO_WORKER_IDLE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
         Self {
             glide_bin,
@@ -135,6 +138,22 @@ pub struct WorkerPool {
     glide_exits: AtomicU64,
     warm_count: AtomicU64,
     stop: AtomicBool,
+    /// The last lines the GLiDE worker wrote to its error output, also passed on to ours.
+    worker_log: Arc<Mutex<Vec<String>>>,
+}
+
+/// Passes each line the worker writes to its error output on to the daemon's error output,
+/// naming the model folder, and keeps the last 20 lines.
+fn forward_worker_stderr(err: std::process::ChildStderr, folder: &str, log: &Mutex<Vec<String>>) {
+    for line in BufReader::new(err).lines().map_while(Result::ok) {
+        let msg = format!("leko-daemon: glide worker (model folder {folder}): {line}");
+        eprintln!("{msg}");
+        let mut kept = log.lock().unwrap_or_else(|p| p.into_inner());
+        if kept.len() >= 20 {
+            kept.remove(0);
+        }
+        kept.push(msg);
+    }
 }
 
 impl WorkerPool {
@@ -146,6 +165,7 @@ impl WorkerPool {
             glide_exits: AtomicU64::new(0),
             warm_count: AtomicU64::new(0),
             stop: AtomicBool::new(false),
+            worker_log: Arc::new(Mutex::new(Vec::new())),
         });
         pool.warm_all();
         Self::spawn_reaper(Arc::clone(&pool));
@@ -178,6 +198,8 @@ impl WorkerPool {
     pub fn is_glide_running(&self) -> bool { self.glide.lock().unwrap_or_else(|p| p.into_inner()).is_some() }
     pub fn glide_exits(&self) -> u64 { self.glide_exits.load(Ordering::Relaxed) }
     pub fn warm_count(&self) -> u64 { self.warm_count.load(Ordering::Relaxed) }
+    /// The worker error lines passed on to the daemon's error output, oldest first.
+    pub fn glide_worker_log(&self) -> Vec<String> { self.worker_log.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 
     pub fn stop_glide(&self) {
         let mut guard = self.glide.lock().unwrap_or_else(|p| p.into_inner());
@@ -212,11 +234,16 @@ impl WorkerPool {
         cmd.args(["--ep", &self.cfg.glide_ep, "--no-sha"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         if let Some(ref dir) = self.cfg.glide_model_dir {
             cmd.args(["--model-dir", &dir.display().to_string()]);
         }
         let mut child = cmd.spawn().map_err(|e| format!("spawn glide worker: {e}"))?;
+        if let Some(err) = child.stderr.take() {
+            let log = Arc::clone(&self.worker_log);
+            let folder = self.cfg.glide_model_dir.as_ref().map_or_else(|| "default".to_string(), |d| d.display().to_string());
+            std::thread::spawn(move || forward_worker_stderr(err, &folder, &log));
+        }
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().map(BufReader::new);
         *guard = Some(ChildHandle {

@@ -1268,6 +1268,7 @@ dependencies = [
  "chrono-tz",
  "leko-cli",
  "leko-core",
+ "leko-glide",
  "leko-voice",
  "reqwest",
  "serde",

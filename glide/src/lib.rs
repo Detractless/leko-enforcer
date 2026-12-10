@@ -6,18 +6,20 @@ pub mod prompt;
 pub mod scoring;
 pub mod tokenizer;
 pub mod types;
+pub mod v3_asset;
 pub mod website_speed;
 pub mod website_verdict;
 
 pub use lifecycle::GlideEngine;
 pub use model_store::{
     process_phys_footprint_bytes, resolve_model_dir, sha256_file, validate_model_dir,
-    warm_model_file,
+    validate_model_dir_for, warm_model_file,
 };
 pub use pass_k::{route_turn, route_turn_with_state, TurnRouteOutcome};
 pub use prompt::Prompter;
 pub use scoring::{build_choice_result, build_noul_result, softmax_slice, BatchAnswer, BatchQuestion, Scorer};
 pub use tokenizer::GlideTokenizer;
+pub use v3_asset::{choose_model_file, model_file_to_open, q8_allowed_for, q8_file_version, ModelFileChoice};
 pub use types::{
     ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, ExecutionProvider, GlideConfig,
     ModelManifest, ModelVariant, NoulRequest, NoulResult,

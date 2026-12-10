@@ -137,6 +137,22 @@ pub struct GlideWorker {
     last_used_ms: AtomicU64,
     exits: AtomicU64,
     warm_count: AtomicU64,
+    /// The last lines the worker wrote to its error output, also passed on to the voice log.
+    worker_log: Arc<Mutex<Vec<String>>>,
+}
+
+/// Passes each worker error line on to the voice log (our error output) and keeps the last 20.
+fn forward_worker_stderr(err: std::process::ChildStderr, log: &Mutex<Vec<String>>) {
+    let folder = std::env::var("LEKO_GLIDE_MSI_DIR").unwrap_or_else(|_| "default".to_string());
+    for line in BufReader::new(err).lines().map_while(Result::ok) {
+        let msg = format!("leko-voice: glide worker (model folder {folder}): {line}");
+        eprintln!("{msg}");
+        let mut kept = log.lock().unwrap_or_else(|p| p.into_inner());
+        if kept.len() >= 20 {
+            kept.remove(0);
+        }
+        kept.push(msg);
+    }
 }
 
 impl GlideWorker {
@@ -151,6 +167,7 @@ impl GlideWorker {
             last_used_ms: AtomicU64::new(now_ms()),
             exits: AtomicU64::new(0),
             warm_count: AtomicU64::new(0),
+            worker_log: Arc::new(Mutex::new(Vec::new())),
         });
         w.trigger_warm();
         w
@@ -187,9 +204,13 @@ impl GlideWorker {
             .args(["--ep", &self.ep, "--no-sha"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| DecisionError::Runtime(format!("spawn glide worker: {e}")))?;
+        if let Some(err) = child.stderr.take() {
+            let log = Arc::clone(&self.worker_log);
+            std::thread::spawn(move || forward_worker_stderr(err, &log));
+        }
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().map(BufReader::new);
         *guard = Some(ChildHandle { child, stdin, stdout });
@@ -200,6 +221,8 @@ impl GlideWorker {
     pub fn is_running(&self) -> bool { self.handle.lock().unwrap_or_else(|p| p.into_inner()).is_some() }
     pub fn exit_count(&self) -> u64 { self.exits.load(Ordering::Relaxed) }
     pub fn warm_count(&self) -> u64 { self.warm_count.load(Ordering::Relaxed) }
+    /// The worker error lines passed on to the voice log, oldest first.
+    pub fn worker_log(&self) -> Vec<String> { self.worker_log.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 
     pub fn stop(&self) {
         let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
@@ -236,7 +259,7 @@ impl GlideWorker {
         if let Some(ref mut stdin) = h.stdin {
             if let Err(e) = writeln!(stdin, "{line}").and_then(|_| stdin.flush()) {
                 let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
-                return Err(DecisionError::Runtime(format!("glide write: {e}")));
+                return Err(DecisionError::Runtime(format!("glide write: {e}; the worker error is in the voice log")));
             }
         }
         let Some(mut stdout) = h.stdout.take() else {
@@ -255,6 +278,10 @@ impl GlideWorker {
                 return Err(DecisionError::Runtime("glide cancelled".into()));
             }
             match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok((_, Ok(resp))) if resp.is_empty() => {
+                    let _ = h.child.kill(); let _ = h.child.wait(); *guard = None;
+                    return Err(DecisionError::Runtime("glide worker exited before answering; its error is in the voice log".into()));
+                }
                 Ok((stdout_back, Ok(resp))) => {
                     h.stdout = Some(stdout_back);
                     self.last_used_ms.store(now_ms(), Ordering::Release);

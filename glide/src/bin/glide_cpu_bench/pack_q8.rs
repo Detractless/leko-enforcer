@@ -48,7 +48,11 @@ fn finish(command: &str, usage: &str, result: Result<serde_json::Value, String>)
             0
         }
         Err(message) => {
-            eprintln!("glide-cpu-bench: {command} failed: {message}\n{}", if message.starts_with("bad arguments") { usage } else { "" });
+            if message.starts_with("bad arguments") {
+                eprintln!("glide-cpu-bench: {command} failed: {message}\n{usage}");
+            } else {
+                eprintln!("glide-cpu-bench: {command} failed: {message}");
+            }
             2
         }
     }
@@ -93,6 +97,14 @@ fn refuse_live_folder(output: &Path) -> Result<(), String> {
     }
 }
 
+/// The two commands that read FP16 tensors say so in one line when the FP16 file is not there.
+fn need_fp16(path: &Path) -> Result<(), String> {
+    if path.is_file() {
+        return Ok(());
+    }
+    Err(format!("the FP16 file {} is needed for this command and is missing (a v3 q8 file cannot stand in for it)", path.display()))
+}
+
 fn run_pack(args: &[String]) -> Result<serde_json::Value, String> {
     let self_contained = args.iter().any(|a| a == "--self-contained");
     if args.iter().filter(|a| *a == "--self-contained").count() > 1 {
@@ -104,6 +116,7 @@ fn run_pack(args: &[String]) -> Result<serde_json::Value, String> {
         return Err("bad arguments: pack-q8 needs --input FP16_PATH and --output Q8_PATH".to_string());
     };
     let stats = a.get("--stats").map_or_else(default_stats, PathBuf::from);
+    need_fp16(Path::new(input))?;
     refuse_live_folder(Path::new(output))?;
     let started = Instant::now();
     let s = pack_q8_file_with(Path::new(input), Path::new(output), &stats, self_contained).map_err(|e| e.to_string())?;
@@ -172,9 +185,10 @@ fn run_calib(args: &[String]) -> Result<serde_json::Value, String> {
     };
     let alpha = a.get("--alpha").map_or(Ok(DEFAULT_ALPHA), |v| v.parse::<f32>().ok().filter(|x| x.is_finite() && (0.0..=1.0).contains(x)).ok_or(format!("bad arguments: --alpha needs a number from 0 to 1, got {v}")))?;
     let choice = a.get("--threads").map_or(Some(ThreadChoice::All), |v| ThreadChoice::parse(v)).ok_or("bad arguments: --threads is wrong")?;
+    let model_dir = PathBuf::from(dir);
+    need_fp16(&model_dir.join(FP16_FILE))?;
     let started = Instant::now();
     apply_threads(choice)?;
-    let model_dir = PathBuf::from(dir);
     let calib_path = a.get("--calib").map_or_else(|| PathBuf::from(crate::DATA_DIR).join("neutral_calibration.json"), PathBuf::from);
     let calib_bytes = std::fs::read(&calib_path).map_err(|e| format!("could not read {}: {e}", calib_path.display()))?;
     let mut items_count = 0usize;

@@ -15,7 +15,8 @@ use ort::session::Session;
 #[cfg(feature = "ort-fallback")]
 use ort::value::TensorRef;
 
-use crate::model_store::{resolve_model_dir, validate_model_dir, warm_model_file};
+use crate::model_store::{resolve_model_dir, validate_model_dir_for, warm_model_file};
+use crate::v3_asset::model_file_to_open;
 use crate::msi::MsiSession;
 use crate::prompt::Prompter;
 use crate::scoring::{build_choice_result, build_noul_result, BatchAnswer, BatchQuestion, Scorer};
@@ -44,6 +45,7 @@ enum LoadedBackend {
 pub struct GlideEngine {
     config: GlideConfig,
     model_path: PathBuf,
+    warm_path: PathBuf,
     decision_cfg: DecisionConfig,
     prompter: Prompter,
     tokenizer: GlideTokenizer,
@@ -59,17 +61,23 @@ impl GlideEngine {
     /// Initialize metadata, verify SHA-256 manifest, and optionally pre-warm OS page cache.
     pub fn open(config: GlideConfig) -> Result<Arc<Self>, DecisionError> {
         let dir = resolve_model_dir(config.model_dir.as_deref())?;
-        let (_, decision_cfg, tok_path, model_path) = validate_model_dir(
+        let (_, decision_cfg, tok_path, model_path) = validate_model_dir_for(
             &dir,
             config.model_filename.as_deref(),
             config.verify_sha256,
+            config.execution_provider,
         )?;
+        let warm_path = match model_path.parent() {
+            Some(d) if model_path.extension().is_some_and(|e| e == "glidem") => model_file_to_open(d, config.execution_provider),
+            _ => model_path.clone(),
+        };
         let prompter = Prompter::from_config(&decision_cfg)?;
         let tokenizer = GlideTokenizer::from_file(&tok_path, Some(&decision_cfg))?;
 
         let engine = Arc::new(Self {
             config,
             model_path,
+            warm_path,
             decision_cfg,
             prompter,
             tokenizer,
@@ -121,7 +129,7 @@ impl GlideEngine {
 
     pub fn trigger_warm(&self) -> thread::JoinHandle<Result<u64, DecisionError>> {
         self.warm_count.fetch_add(1, Ordering::Relaxed);
-        warm_model_file(self.model_path.clone())
+        warm_model_file(self.warm_path.clone())
     }
 
     pub fn unload(&self) {
@@ -152,6 +160,11 @@ impl GlideEngine {
 
     pub fn model_path(&self) -> &Path {
         &self.model_path
+    }
+
+    /// The file the warm-up reads: the file the loader opens (the v3 q8 file when it is used).
+    pub fn warm_path(&self) -> &Path {
+        &self.warm_path
     }
 
     /// The weights the loaded MSI session runs: `"q8"` when a matching `.glidem-q8` was loaded

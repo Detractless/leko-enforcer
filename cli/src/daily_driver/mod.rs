@@ -94,7 +94,7 @@ impl Paths {
     }
 
     pub fn model_dir(&self) -> PathBuf {
-        self.pill_config_dir.join("models/kroko-asr-xl-en-offline")
+        self.pill_config_dir.join("models")
     }
 }
 

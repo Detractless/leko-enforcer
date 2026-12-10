@@ -5,7 +5,8 @@ use std::thread;
 
 use sha2::{Digest, Sha256};
 
-use crate::types::{DecisionConfig, DecisionError, ModelManifest, ModelVariant};
+use crate::types::{DecisionConfig, DecisionError, ExecutionProvider, ModelManifest, ModelVariant};
+use crate::v3_asset::{choose_model_file, q8_allowed_for, ModelFileChoice, FP16_FILE, Q8_FILE};
 
 const WARM_BUF_BYTES: usize = 1 << 20;
 
@@ -201,17 +202,54 @@ fn select_onnx_filename(
     ))
 }
 
-/// Validate `manifest.json`, `decision_config.json`, `tokenizer.json`, and the ONNX weights.
+/// Validate `manifest.json`, `decision_config.json`, `tokenizer.json`, and the weights, with the
+/// q8 rule of the CPU provider. See `validate_model_dir_for`.
 pub fn validate_model_dir(
     dir: &Path,
     override_name: Option<&str>,
     verify_sha: bool,
+) -> Result<(ModelManifest, DecisionConfig, PathBuf, PathBuf), DecisionError> {
+    validate_model_dir_for(dir, override_name, verify_sha, ExecutionProvider::Cpu)
+}
+
+/// The MSI weights entry: the FP16 entry is checked only when the FP16 file is the one the
+/// loader opens on `ep`; a listed q8 file that is present is always checked. The returned path
+/// is the FP16 path either way, because the session finds the q8 file next to it.
+fn msi_weights_path(
+    dir: &Path,
+    manifest: &ModelManifest,
+    verify_sha: bool,
+    ep: ExecutionProvider,
+) -> Result<PathBuf, DecisionError> {
+    let choice = choose_model_file(dir, q8_allowed_for(ep))?;
+    if manifest.files.contains_key(Q8_FILE) && std::fs::symlink_metadata(dir.join(Q8_FILE)).is_ok() {
+        verify_file_entry(dir, Q8_FILE, manifest, verify_sha)?;
+    }
+    match choice {
+        ModelFileChoice::Q8SelfContained => Ok(dir.join(FP16_FILE)),
+        ModelFileChoice::Fp16 => verify_file_entry(dir, FP16_FILE, manifest, verify_sha),
+    }
+}
+
+/// Validate `manifest.json`, `decision_config.json`, `tokenizer.json`, and the weights the
+/// loader will open on `ep`. A folder with only a usable version 3 q8 file passes.
+pub fn validate_model_dir_for(
+    dir: &Path,
+    override_name: Option<&str>,
+    verify_sha: bool,
+    ep: ExecutionProvider,
 ) -> Result<(ModelManifest, DecisionConfig, PathBuf, PathBuf), DecisionError> {
     if !dir.is_dir() {
         return Err(DecisionError::MissingModel(format!(
             "model directory does not exist: {}",
             dir.display()
         )));
+    }
+    let has_weights = [FP16_FILE, Q8_FILE].iter().any(|n| std::fs::symlink_metadata(dir.join(n)).is_ok())
+        || std::fs::read_dir(dir).is_ok_and(|r| r.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".onnx")));
+    if !has_weights {
+        // With no weights at all, name both accepted model files before any manifest problem.
+        choose_model_file(dir, true)?;
     }
     let manifest_path = dir.join("manifest.json");
     let raw_manifest = std::fs::read_to_string(&manifest_path).map_err(|_| {
@@ -231,7 +269,11 @@ pub fn validate_model_dir(
     let tok_path = verify_file_entry(dir, "tokenizer.json", &manifest, verify_sha)?;
     let cfg_path = verify_file_entry(dir, "decision_config.json", &manifest, verify_sha)?;
     let onnx_name = select_onnx_filename(&manifest, override_name)?;
-    let model_path = verify_file_entry(dir, &onnx_name, &manifest, verify_sha)?;
+    let model_path = if onnx_name == FP16_FILE {
+        msi_weights_path(dir, &manifest, verify_sha, ep)?
+    } else {
+        verify_file_entry(dir, &onnx_name, &manifest, verify_sha)?
+    };
     let ext_data = format!("{onnx_name}.data");
     if manifest.files.contains_key(&ext_data) {
         let _ = verify_file_entry(dir, &ext_data, &manifest, verify_sha)?;

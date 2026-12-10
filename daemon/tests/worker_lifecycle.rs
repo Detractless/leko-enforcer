@@ -252,3 +252,62 @@ async fn custom_rule_block_and_allow_route_through_daemon_service() {
     assert_eq!(sent[2]["rules"][0]["threshold"], serde_json::json!(0.25));
     assert_eq!(sent[0]["text"], "[Lazada Online Shopping | lazada.com.ph] This webpage is Lazada Online Shopping");
 }
+
+/// A v3-only model folder built from `LEKO_GLIDE_Q8_GATES_DIR` in `tmp`, plus the release
+/// `glide-eval-cli` next to this test binary; `None` (with the NOT RUN line) when the variable is unset.
+fn v3_only_lab_folder(tmp: &std::path::Path) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let Some(lab) = std::env::var_os("LEKO_GLIDE_Q8_GATES_DIR").filter(|v| !v.is_empty()) else {
+        println!("NOT RUN: no GLiDE model folder");
+        return None;
+    };
+    let lab = std::path::PathBuf::from(lab).canonicalize().expect("the lab folder exists");
+    let live = std::path::Path::new(&std::env::var("HOME").unwrap()).join("Library/Application Support/Leko/models");
+    assert!(!lab.starts_with(live.canonicalize().unwrap_or(live)), "the lab folder is inside the live model folder; refusing to run");
+    let dir = tmp.join("v3-only");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["tokenizer.json", "decision_config.json", "manifest.json"] {
+        fs::copy(lab.join(name), dir.join(name)).unwrap_or_else(|e| panic!("the lab folder is missing {name}: {e}"));
+    }
+    let q8 = lab.join("self-contained/glide-0.4b-fp16.glidem-q8");
+    assert!(q8.is_file(), "the lab folder is missing {}", q8.display());
+    std::os::unix::fs::symlink(&q8, dir.join("glide-0.4b-fp16.glidem-q8")).unwrap();
+    let bin = std::env::current_exe().unwrap().parent().and_then(|d| d.parent()).unwrap().join("glide-eval-cli");
+    assert!(bin.is_file(), "build glide-eval-cli first: {} is missing", bin.display());
+    Some((dir, bin))
+}
+
+#[test]
+fn the_glide_worker_starts_on_a_v3_only_folder_and_a_failed_start_is_logged_with_its_reason() {
+    println!("the glide worker starts on a v3 only folder and a failed start is logged with its reason");
+    let tmp = tempfile::tempdir().unwrap();
+    let failing = tmp.path().join("failing-glide.sh");
+    fs::write(&failing, "#!/bin/sh\necho 'error: missing model asset: /nowhere/glide-0.4b-fp16.glidem' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&failing, fs::Permissions::from_mode(0o755)).unwrap();
+    let broken_dir = tmp.path().join("broken-folder");
+    let pool = WorkerPool::new(WorkerConfig {
+        glide_bin: failing,
+        glide_ep: "cpu".to_string(),
+        glide_model_dir: Some(broken_dir.clone()),
+        glide_warm_file: None,
+        idle_timeout: Duration::from_secs(30),
+    });
+    assert!(pool.score_glide(&serde_json::json!({"mode":"website","text":"x"})).is_err(), "a worker that cannot open its model fails the call");
+    let want = format!("(model folder {}): error: missing model asset", broken_dir.display());
+    let start = std::time::Instant::now();
+    while !pool.glide_worker_log().iter().any(|l| l.contains(&want)) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(pool.glide_worker_log().iter().any(|l| l.contains(&want)), "the error line is logged with the folder: {:?}", pool.glide_worker_log());
+
+    let Some((dir, bin)) = v3_only_lab_folder(tmp.path()) else { return };
+    std::env::set_var("LEKO_GLIDE_MSI_DIR", &dir);
+    let cfg = WorkerConfig { glide_bin: bin, ..WorkerConfig::default() };
+    std::env::remove_var("LEKO_GLIDE_MSI_DIR");
+    assert_eq!(cfg.glide_model_dir.as_deref(), Some(dir.as_path()));
+    assert_eq!(cfg.glide_warm_file.as_deref(), Some(dir.join("glide-0.4b-fp16.glidem-q8").as_path()), "warm-up reads the v3 file");
+    let pool = WorkerPool::new(cfg);
+    let req = serde_json::json!({"mode":"choice","state":"A recipe page about pasta.","instructions":"Is this page about food?","options":[["yes","About food"],["no","Not about food"]]});
+    let res = pool.score_glide(&req).unwrap_or_else(|e| panic!("the worker answers: {e}; log {:?}", pool.glide_worker_log()));
+    assert!(res.predicted.is_some(), "one evaluation answered");
+    pool.stop_glide();
+}

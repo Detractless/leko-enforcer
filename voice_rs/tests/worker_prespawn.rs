@@ -93,3 +93,59 @@ fn ptt_start_prespawns_stt_worker_once() {
     stt.unload();
     assert!(!stt.is_loaded());
 }
+
+fn food_question() -> ChoiceRequest {
+    ChoiceRequest {
+        state: "A recipe page about pasta.".into(),
+        instructions: "Is this page about food?".into(),
+        options: vec![("yes".into(), "About food".into()), ("no".into(), "Not about food".into())],
+    }
+}
+
+#[test]
+fn the_voice_glide_worker_starts_on_a_v3_only_folder_and_reports_a_failed_start() {
+    println!("the voice glide worker starts on a v3 only folder and reports a failed start");
+    let tmp = tempfile::tempdir().unwrap();
+    let failing = tmp.path().join("failing-glide.sh");
+    fs::write(&failing, "#!/bin/sh\necho 'error: missing model asset: /nowhere/glide-0.4b-fp16.glidem' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&failing, fs::Permissions::from_mode(0o755)).unwrap();
+    let worker = GlideWorker::new(failing, "cpu".into(), None, Duration::from_secs(30));
+    let err = worker.score_choice(&food_question()).expect_err("a worker that cannot open its model fails the call");
+    assert!(err.to_string().contains("voice log"), "the call says where the error went: {err}");
+    let start = Instant::now();
+    while !worker.worker_log().iter().any(|l| l.contains("error: missing model asset")) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(worker.worker_log().iter().any(|l| l.contains("error: missing model asset")), "the error line reaches the voice log: {:?}", worker.worker_log());
+
+    let Some(lab) = std::env::var_os("LEKO_GLIDE_Q8_GATES_DIR").filter(|v| !v.is_empty()) else {
+        println!("NOT RUN: no GLiDE model folder");
+        return;
+    };
+    let lab = PathBuf::from(lab).canonicalize().expect("the lab folder exists");
+    let live = Path::new(&std::env::var("HOME").unwrap()).join("Library/Application Support/Leko/models");
+    assert!(!lab.starts_with(live.canonicalize().unwrap_or(live)), "the lab folder is inside the live model folder; refusing to run");
+    let dir = tmp.path().join("v3-only");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["tokenizer.json", "decision_config.json", "manifest.json"] {
+        fs::copy(lab.join(name), dir.join(name)).unwrap_or_else(|e| panic!("the lab folder is missing {name}: {e}"));
+    }
+    let q8 = lab.join("self-contained/glide-0.4b-fp16.glidem-q8");
+    assert!(q8.is_file(), "the lab folder is missing {}", q8.display());
+    std::os::unix::fs::symlink(&q8, dir.join("glide-0.4b-fp16.glidem-q8")).unwrap();
+    let bin = std::env::current_exe().unwrap().parent().and_then(|d| d.parent()).unwrap().join("glide-eval-cli");
+    assert!(bin.is_file(), "build glide-eval-cli first: {} is missing", bin.display());
+    let ep = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { "metal" } else { "cpu" };
+    let warm = leko_glide::model_file_to_open(&dir, leko_glide::ExecutionProvider::parse(ep).unwrap());
+    assert_eq!(warm, dir.join("glide-0.4b-fp16.glidem-q8"), "warm-up reads the v3 file");
+    // The worker finds its folder through LEKO_GLIDE_MSI_DIR, like the pill LaunchAgent sets it.
+    std::env::set_var("LEKO_GLIDE_MSI_DIR", &dir);
+    let worker = GlideWorker::new(bin, ep.into(), Some(warm), Duration::from_secs(30));
+    let start = Instant::now();
+    let res = worker.score_choice(&food_question());
+    std::env::remove_var("LEKO_GLIDE_MSI_DIR");
+    let res = res.unwrap_or_else(|e| panic!("the worker answers: {e}; log {:?}", worker.worker_log()));
+    assert!(start.elapsed() < Duration::from_secs(12), "started and answered inside the 12 second limit: {:?}", start.elapsed());
+    assert!(!res.predicted.is_empty(), "one choice answered");
+    worker.stop();
+}

@@ -64,6 +64,8 @@ fn default_gate() -> String {
     "tier1_outcome".to_string()
 }
 
+const USAGE: &str = "usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|metal] [--no-sha]";
+
 fn parse_args(args: &[String]) -> Result<GlideConfig, String> {
     let mut cfg = GlideConfig {
         idle_timeout: None,
@@ -75,7 +77,7 @@ fn parse_args(args: &[String]) -> Result<GlideConfig, String> {
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
-            "--help" | "-h" => return Err("usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|metal] [--no-sha]".to_string()),
+            "--help" | "-h" => return Err(USAGE.to_string()),
             "--model-dir" => {
                 i += 1;
                 let val = args.get(i).ok_or("missing value for --model-dir")?;
@@ -182,7 +184,11 @@ fn main() -> ExitCode {
         Ok(c) => c,
         Err(msg) => {
             let mut err = io::stderr().lock();
-            let _ = writeln!(err, "{msg}");
+            if msg == USAGE {
+                let _ = writeln!(err, "{USAGE}");
+            } else {
+                let _ = writeln!(err, "glide-eval-cli: {msg}\n{USAGE}");
+            }
             return ExitCode::from(2);
         }
     };

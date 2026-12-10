@@ -106,9 +106,9 @@ fn default_glide_worker() -> Arc<GlideWorker> {
         }
         .to_string()
     });
-    let msi_warm = app_support_dir().join("models/glide-0.4b-msi/glide-0.4b-fp16.glidem");
-    let onnx_warm = app_support_dir().join("models/glide-0.4b-onnx/model_fp16.onnx");
-    let warm = if msi_warm.is_file() { msi_warm } else { onnx_warm };
+    let ep_kind = leko_glide::ExecutionProvider::parse(&ep).unwrap_or(leko_glide::ExecutionProvider::Cpu);
+    let dir = leko_glide::resolve_model_dir(None).unwrap_or_else(|_| app_support_dir().join("models/glide-0.4b-msi"));
+    let warm = leko_glide::model_file_to_open(&dir, ep_kind);
     let idle_secs: u64 = std::env::var("LEKO_GLIDE_IDLE_UNLOAD_SECONDS")
         .ok()
         .and_then(|s| s.parse().ok())

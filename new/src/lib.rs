@@ -118,7 +118,8 @@ impl Model {
         Ok(Model { name, weights, plans })
     }
 
-    // from a file, mapped read-only for the length of the load: the file's bytes are clean pages that never reach the heap
+    // from a file, mapped read-only for the length of the load: the file's bytes are clean pages that never reach the heap. As with
+    // any mapping, the file must not be cut short by another process while this runs; the matching error is the new `Error::Io`.
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Model, Error> {
         let bytes = weights::mapped_file::open(path.as_ref()).map_err(|e| Error::Io(e.to_string()))?;
         Model::load(&bytes)

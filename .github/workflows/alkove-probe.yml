@@ -55,6 +55,13 @@ jobs:
             echo "ALK_PARITY $m new vs base, 3000 runs, outputs only"; $N/parity compare long-ref-$m.bin long-new-$m.bin
             rm -f long-*.bin
           done
+          # state drift at the end of long streams (timbre keeps no state)
+          for r in 300 3000 30000; do
+            $B/parity dump models/alkove-focus-1.alk dr-b.bin --runs $r --every $r > /dev/null
+            $N/parity dump models/alkove-focus-1.alk dr-n.bin --runs $r --every $r > /dev/null
+            echo "ALK_DRIFT focus after $r runs, last run only, outputs and state"; $N/parity compare dr-b.bin dr-n.bin
+          done
+          rm -f dr-*.bin
           cd new
           for m in focus timbre; do
             ALK_MODEL=$GITHUB_WORKSPACE/models/alkove-$m-1.alk ALK_REF=$GITHUB_WORKSPACE/ref-$m.bin cargo test --release --offline -- --nocapture 2>&1 | grep -E "^test |test result|max abs|warning|error|panicked"
@@ -73,6 +80,9 @@ jobs:
               for m in focus timbre; do
                 python bin/peak_memory.py "$d $m" $d/target/release/examples/bench models/alkove-$m-1.alk 300
               done
+            done
+            for m in focus timbre; do
+              python bin/peak_memory.py "new-load $m" new/target/release/examples/bench models/alkove-$m-1.alk 300 --load
             done
           done
           for m in focus timbre; do

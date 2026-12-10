@@ -1,4 +1,4 @@
-//! cargo run --release --example bench -- model.alk [runs] [--top N] [--only kind] [--range a-b] [--kinds] [--len samples]: for each plan, time per run and per kind of instruction, and a fingerprint of the outputs of 200 runs on fixed inputs (equal on every target).
+//! cargo run --release --example bench -- model.alk [runs] [--top N] [--only kind] [--range a-b] [--kinds] [--len samples] [--load]: for each plan, time per run and per kind of instruction, and a fingerprint of the outputs of 200 runs on fixed inputs (equal on every target).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -7,7 +7,9 @@ use alkove_engine::{Model, Session};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let model = Arc::new(Model::open(&args[1]).expect("open the .alk"));
+    // --load: the caller reads the file and keeps its bytes, as a caller of `Model::load` does
+    let held = args.iter().any(|a| a == "--load").then(|| std::fs::read(&args[1]).expect("read the .alk"));
+    let model = Arc::new(held.as_ref().map_or_else(|| Model::open(&args[1]).expect("open the .alk"), |b| Model::load(b).expect("load")));
     for p in 0..model.plans().len() {
         bench(&model, p, &args);
     }

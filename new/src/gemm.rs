@@ -1,4 +1,7 @@
-// out[i][j] = sum over k of a(i, k) * b[k][j] from 0.0, one product after another in k order: the same bits for any tile, lane or target.
+// out[i][j] = sum over k of a(i, k) * b[k][j] from 0.0. On the plain path (x86_64 without AVX2 and FMA, wasm32): one product after
+// another in k order, the same bits for any tile or lane. On aarch64 and on x86_64 with AVX2 and FMA the products are fused and a
+// tile may split the sum over k between accumulators: the bits then differ from the plain path within rounding, and a row's bits
+// depend on the tile it lands in (the same plan gives the same bits on every run).
 #![allow(clippy::needless_range_loop)]
 
 #[cfg(not(target_arch = "aarch64"))]

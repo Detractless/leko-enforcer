@@ -103,11 +103,33 @@ impl Drop for Bytes {
 pub fn open(path: &Path) -> io::Result<Bytes> {
     let f = File::open(path)?;
     let len = f.metadata()?.len();
-    // a file of 2^31 bytes or more is no .alk file (every offset fits 31 bits); an empty one cannot be mapped
-    if len > 0 && len <= i32::MAX as u64 {
+    // a file of 2^31 bytes or more is no .alk file (every offset fits 31 bits): refused before a byte of it is read
+    if len > i32::MAX as u64 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "2^31 bytes or more: not an .alk file"));
+    }
+    // an empty file cannot be mapped
+    if len > 0 {
         if let Some(b) = map(&f, len as usize) {
             return Ok(b);
         }
     }
     std::fs::read(path).map(Bytes::Heap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open;
+
+    #[test]
+    fn the_mapping_holds_the_bytes_of_the_file() {
+        let path = std::env::temp_dir().join(format!("alkove-mapped-{}.bin", std::process::id()));
+        // more than a few pages, and not a whole number of them
+        let want: Vec<u8> = (0..70_001u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        std::fs::write(&path, &want).unwrap();
+        assert_eq!(&open(&path).unwrap()[..], &want[..]);
+        std::fs::write(&path, b"").unwrap();
+        assert!(open(&path).unwrap().is_empty());
+        std::fs::remove_file(&path).unwrap();
+        assert!(open(&path).is_err());
+    }
 }

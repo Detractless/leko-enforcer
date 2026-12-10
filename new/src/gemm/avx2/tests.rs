@@ -44,7 +44,7 @@ impl Source for Segmented<'_> {
 #[test]
 fn tile_matches_sse_on_random_shapes() {
     if !available() {
-        eprintln!("no AVX2 and FMA here: skipped");
+        eprintln!("SKIPPED, nothing checked: no AVX2 and FMA here");
         return;
     }
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
@@ -105,7 +105,7 @@ fn rows_of_every_tile_height_and_odd_edges() {
 #[test]
 fn whole_model_against_reference_dump() {
     let (Ok(model), Ok(reference)) = (std::env::var("ALK_MODEL"), std::env::var("ALK_REF")) else {
-        eprintln!("ALK_MODEL and ALK_REF not set: skipped");
+        eprintln!("SKIPPED, nothing checked: ALK_MODEL and ALK_REF not set");
         return;
     };
     assert!(available(), "ALK_MODEL is set but this CPU has no AVX2 and FMA");
@@ -160,6 +160,6 @@ fn whole_model_against_reference_dump() {
         }
     }
     assert_eq!(at, refd.len());
-    assert_eq!(bad, 0, "values at 1e-5 or more from the reference");
+    assert_eq!(bad, 0, "values at 1e-5 (outputs) or 5e-5 (state) or more from the reference");
     eprintln!("max abs diff against the reference: {worst:e}");
 }

@@ -230,11 +230,12 @@ fn conv_2d_as_plain_sums() {
 
 // bit for bit where sums are unfused; aarch64 fuses the multiply-adds, which moves the last bits
 fn same(got: f32, want: f32) -> bool {
-    if cfg!(target_arch = "aarch64") {
-        (got - want).abs() <= 1e-5 * want.abs().max(1.0)
-    } else {
-        got.to_bits() == want.to_bits()
-    }
+    // the fused paths (aarch64, and x86_64 where the processor has AVX2 and FMA) round once per product: close, not equal
+    #[cfg(target_arch = "x86_64")]
+    let fused = std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+    #[cfg(not(target_arch = "x86_64"))]
+    let fused = cfg!(target_arch = "aarch64");
+    fused && (got - want).abs() <= 1e-5 * want.abs().max(1.0) || got.to_bits() == want.to_bits()
 }
 
 fn hw(h: usize, w: usize, d: usize) -> usize {

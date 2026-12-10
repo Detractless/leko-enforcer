@@ -14,6 +14,8 @@ fn join(l: F32x4) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn layer_norm(a: *mut f32, x: Mat, out: Mat, m: usize, n: usize, gamma: &[f32], beta: &[f32], eps: f32) {
+    // the lanes below read gamma and beta through pointers
+    assert!(gamma.len() >= n && beta.len() >= n);
     let body = n & !3;
     for i in 0..m {
         let xr = view(a.add(x.off + i * x.rs), n);

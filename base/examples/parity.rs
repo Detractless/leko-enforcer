@@ -1,5 +1,5 @@
 //! Parity harness for the speed work.
-//!   cargo run --release --example parity -- dump model.alk out.bin [--runs N] [--plan name] [--outputs-only]
+//!   cargo run --release --example parity -- dump model.alk out.bin [--runs N] [--every N] [--plan name] [--outputs-only]
 //!   cargo run --release --example parity -- compare ref.bin new.bin [--tol 1e-5] [--state-tol 5e-5]
 //! `dump` runs every plan (or one) N times (default 4, state carried from run to run) on fixed
 //! xorshift inputs, the same ones whatever the engine, and writes the raw f32 bits of every output
@@ -9,7 +9,8 @@
 //! Named outputs (the audio samples) take `--tol` as an absolute bound. `<state>` holds internal
 //! features up to about 50 in size (one float step there is 4e-6), so it has its own absolute bound,
 //! `--state-tol` (default 5e-5), printed on its line.
-//! `--outputs-only` leaves the state out of the dump, for long streams (thousands of runs).
+//! `--outputs-only` leaves the state out of the dump, for long streams (thousands of runs); `--every N` keeps one run in N
+//! (state too), so a stream of 30,000 runs can be checked at its end.
 //! File: "ALKPAR1\0", then records: plan name, output name, run, count, count x f32 (all little-endian,
 //! strings as u32 length + bytes).
 
@@ -25,7 +26,8 @@ fn main() {
     let code = match args.get(1).map(String::as_str) {
         Some("dump") if args.len() >= 4 => {
             let runs = flag("--runs").map_or(4, |n| n.parse().expect("--runs N"));
-            dump(&args[2], &args[3], runs, flag("--plan"), !args.iter().any(|a| a == "--outputs-only"));
+            let every = flag("--every").map_or(1, |n| n.parse().expect("--every N"));
+            dump(&args[2], &args[3], (runs, every), flag("--plan"), !args.iter().any(|a| a == "--outputs-only"));
             0
         }
         Some("compare") if args.len() >= 4 => {
@@ -33,7 +35,7 @@ fn main() {
             compare(&args[2], &args[3], tol("--tol", 1e-5), tol("--state-tol", 5e-5))
         }
         _ => {
-            eprintln!("usage: parity dump model.alk out.bin [--runs N] [--plan name] | parity compare ref.bin new.bin [--tol 1e-5]");
+            eprintln!("usage: parity dump model.alk out.bin [--runs N] [--every N] [--plan name] [--outputs-only] | parity compare ref.bin new.bin [--tol 1e-5] [--state-tol 5e-5]");
             2
         }
     };
@@ -52,7 +54,7 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend(s.as_bytes());
 }
 
-fn dump(model_path: &str, out_path: &str, runs: u32, only: Option<String>, with_state: bool) {
+fn dump(model_path: &str, out_path: &str, (runs, every): (u32, u32), only: Option<String>, with_state: bool) {
     let bytes = std::fs::read(model_path).expect("read the .alk");
     let model = Arc::new(Model::load(&bytes).expect("load"));
     let mut out = MAGIC.to_vec();
@@ -77,6 +79,10 @@ fn dump(model_path: &str, out_path: &str, runs: u32, only: Option<String>, with_
                 }
             }
             s.run();
+            // long streams: keep one run in `every`
+            if (run + 1) % every != 0 {
+                continue;
+            }
             let mut put = |name: &str, values: &[f32]| {
                 put_str(&mut out, &plan.name);
                 put_str(&mut out, name);

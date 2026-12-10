@@ -115,7 +115,8 @@ unsafe fn depthwise_rows(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w:
 }
 
 // the same sums for kernels too tall or too dilated for the stack copies: the output row takes one tap after another over the span of
-// positions where that tap reads the input (the rest of the row is in the padding)
+// positions where that tap reads the input (the rest of the row is in the padding). The row is zeroed first: the decoder keeps a
+// conv's output apart from its input.
 unsafe fn depthwise_slow(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w: &[Vec<f32>]) {
     let (wt, n, kw, dw, pw) = (w[c.w].as_ptr(), c.c_out, c.k[1], c.dil[1] as isize, c.pad[1] as isize);
     for ch in 0..n {
@@ -133,13 +134,13 @@ unsafe fn depthwise_slow(a: *mut f32, c: &Conv, [hi, wi, ho, wo]: [usize; 4], w:
                         continue;
                     }
                     let wv = F32x4::splat(*wt.add((ky * kw + kx) * n + ch));
-                    let (mut p, mut q, end) = (o.add(lo), row.offset(d + lo as isize), o.add(hi));
-                    while p.add(4) <= end {
+                    let (mut p, mut q, len) = (o.add(lo), row.offset(d + lo as isize), hi - lo);
+                    for _ in 0..len / 4 {
                         fma4(F32x4::load(q), wv, F32x4::load(p)).store(p);
                         p = p.add(4);
                         q = q.add(4);
                     }
-                    while p < end {
+                    for _ in 0..len % 4 {
                         *p = madd(*q, *wt.add((ky * kw + kx) * n + ch), *p);
                         p = p.add(1);
                         q = q.add(1);

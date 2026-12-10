@@ -11,7 +11,7 @@ use objc2_metal::{MTLBuffer, MTLDevice, MTLResourceOptions};
 
 use crate::types::DecisionError;
 
-/// Scratch bytes kept between forwards (about 580 tokens). A bigger forward, such as a large
+/// Scratch bytes kept between forwards (about 950 tokens). A bigger forward, such as a large
 /// batch, gets one-off buffers that are freed right after, so RAM while loaded stays small.
 const RETAIN_BYTES: usize = 32 << 20;
 
@@ -47,7 +47,6 @@ pub(super) struct Scratch {
     pub norm: Buf,
     pub qkv: Buf,
     pub attn: Buf,
-    pub wi: Buf,
     pub act: Buf,
     pub pooled: Buf,
     pub logits: Buf,
@@ -55,7 +54,7 @@ pub(super) struct Scratch {
 
 impl Scratch {
     fn bytes(d: Dims, tokens: usize, batch: usize) -> usize {
-        tokens * (3 * 8 + (6 * d.h + 3 * d.inter) * 4) + batch * (d.h + d.opts) * 4
+        tokens * (3 * 8 + (6 * d.h + d.inter) * 4) + batch * (d.h + d.opts) * 4
     }
 
     fn new(dev: &ProtocolObject<dyn MTLDevice>, d: Dims, tokens: usize, batch: usize) -> Result<Self, DecisionError> {
@@ -71,7 +70,6 @@ impl Scratch {
             norm: f32s(tokens * d.h)?,
             qkv: f32s(tokens * 3 * d.h)?,
             attn: f32s(tokens * d.h)?,
-            wi: f32s(tokens * 2 * d.inter)?,
             act: f32s(tokens * d.inter)?,
             pooled: f32s(batch * d.h)?,
             logits: f32s(batch * d.opts)?,

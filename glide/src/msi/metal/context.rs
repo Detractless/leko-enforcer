@@ -20,8 +20,8 @@ use crate::types::DecisionError;
 pub(in crate::msi) const SHADER_SOURCE: &str =
     concat!(include_str!("shaders.metal"), include_str!("attention.metal"), include_str!("gemm_simd.metal"));
 
-/// Kernels built at start-up, in `MetalContext` field order, before the GEMM variant.
-const KERNELS: [&str; 6] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_tiled", "geglu_exact", "pool_last2"];
+/// Kernels built at start-up, in `MetalContext` field order, before the two GEMM variants.
+const KERNELS: [&str; 5] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_tiled", "pool_last2"];
 
 type Pso = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
 type Archive = Retained<ProtocolObject<dyn MTLBinaryArchive>>;
@@ -47,10 +47,11 @@ pub struct MetalContext {
     pub pso_layer_norm: Pso,
     pub pso_rope_qkv: Pso,
     pub pso_attn: Pso,
-    pub pso_geglu: Pso,
     pub pso_pool_last2: Pso,
     /// The `gemm::VARIANT` specialization of `gemm_nt_f32_f16_simd`.
     pub pso_gemm: Pso,
+    /// The same variant with GeGLU in its store, for the Wi GEMM.
+    pub pso_gemm_geglu: Pso,
     pub archive_state: ArchiveState,
 }
 
@@ -169,12 +170,12 @@ impl MetalContext {
             .newLibraryWithSource_options_error(&NSString::from_str(SHADER_SOURCE), None)
             .map_err(|e| DecisionError::Runtime(format!("Metal shader compile failed: {e}")))?;
         let mut pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
-        pipelines.extend(variant_pipelines(&lib, &[VARIANT])?);
+        pipelines.extend(variant_pipelines(&lib, &[VARIANT, VARIANT.with_geglu()])?);
         let (psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
-        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm] =
+        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_pool_last2, pso_gemm, pso_gemm_geglu] =
             <[Pso; 7]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
         Ok(Self {
-            device, queue, pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm,
+            device, queue, pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_pool_last2, pso_gemm, pso_gemm_geglu,
             archive_state,
         })
     }

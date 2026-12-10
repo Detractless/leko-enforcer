@@ -1,5 +1,5 @@
-//! Metal GEMM kernel (`metal/gemm_simd.metal`) against a CPU f64 reference (AC-001). Env flags
-//! print GPU TFLOPS per model shape and run the tile sweep.
+//! Metal GEMM kernel (`metal/gemm_simd.metal`), plain and with the GeGLU store, against a CPU
+//! f64 reference (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
 
 use half::f16;
 use objc2::rc::Retained;
@@ -32,6 +32,10 @@ const EDGE: [(usize, usize, usize, bool); 9] = [
     (1, 1024, 1024, false), (7, 3072, 1024, false), (33, 1024, 2624, false), (113, 33, 1024, false),
     (264, 1024, 40, false), (33, 33, 40, true), (113, 1024, 1024, true), (9, 1024, 1024, true), (294, 1024, 2624, true),
 ];
+
+/// (m, n outputs, k) for the GeGLU store: the model Wi shape, then partial tiles in every dimension.
+const GEGLU_SHAPES: [(usize, usize, usize); 6] =
+    [(264, 2624, 1024), (113, 2624, 1024), (1, 2624, 1024), (33, 40, 1024), (70, 16, 36), (9, 33, 38)];
 
 type Buf = Retained<ProtocolObject<dyn MTLBuffer>>;
 type Bufs<'a> = [&'a ProtocolObject<dyn MTLBuffer>; 3];
@@ -156,6 +160,34 @@ fn gemm_kernel_matches_f64_reference_on_model_and_edge_shapes() {
         }
     }
     println!("gemm: {} shapes, worst rel max-abs {worst:.3e} (bound {TOL:e})", cases.len());
+}
+
+/// `gelu(gate) * up` in f64 with the erf polynomial of `shaders.metal` (Abramowitz and Stegun 7.1.26).
+fn geglu_f64(gate: f64, up: f64) -> f64 {
+    let x = gate * std::f64::consts::FRAC_1_SQRT_2;
+    let t = 1.0 / (1.0 + 0.3275911 * x.abs());
+    let poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let erf = (1.0 - poly * (-x * x).exp()).copysign(x);
+    0.5 * gate * (1.0 + erf) * up
+}
+
+/// The Wi variant: weights hold `2 * n` rows (gate, then up) and the store writes GeGLU.
+#[test]
+fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
+    let Some((_dir, ctx)) = context() else { return };
+    let kernel: Kernel<'_> = (&ctx.pso_gemm_geglu, VARIANT.with_geglu());
+    for (i, &(m, n, k)) in GEGLU_SHAPES.iter().enumerate() {
+        let (s, wide) = (GemmShape { m, n, k }, GemmShape { m, n: 2 * n, k });
+        let (a, b, _) = inputs(wide, 104_729 * (i as u64 + 1), false);
+        let (a_buf, b_buf) = (buffer(&ctx, &a), buffer(&ctx, &b));
+        let c_buf = buffer(&ctx, &vec![f32::NAN; m * n]);
+        gemm_run(kernel, &ctx, [&a_buf, &b_buf, &c_buf], s, false, 1);
+        let sums = reference(&round_half(&a), &b, None, wide);
+        let want: Vec<f64> = sums.chunks(2 * n).flat_map(|r| (0..n).map(|j| geglu_f64(r[j], r[n + j]))).collect();
+        let rel = rel_max_abs(&read_f32(&c_buf, m * n), &want);
+        println!("gemm geglu m {m:>4} n {n:>4} k {k:>4} rel max-abs {rel:.3e} {}", kernel.1.name());
+        assert!(rel <= TOL, "geglu m {m} n {n} k {k}: rel max-abs {rel:e} > {TOL:e}");
+    }
 }
 
 /// Plan step 4 tile sweep: every tile size, grid order and staging type on the model shapes,

@@ -6,7 +6,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState};
 
 use crate::msi::metal::context::{MetalContext, StageEncoder};
-use crate::msi::metal::gemm::{encode_gemm, set_u32, sz, GemmShape};
+use crate::msi::metal::gemm::{encode_gemm, encode_gemm_geglu, set_u32, sz, GemmShape};
 use crate::msi::metal::scratch::{lease, Dims, ScratchSlot};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
@@ -75,7 +75,7 @@ impl MetalRunner {
         s.upload_inputs(ids, mask, pos_ids);
         let (ids_buf, mask_buf, pos_buf) = (&*s.ids, &*s.mask, &*s.pos);
         let (hidden_buf, norm_buf, qkv_buf, attn_buf) = (&*s.hidden, &*s.norm, &*s.qkv, &*s.attn);
-        let (wi_buf, act_buf, pooled_buf, logits_buf) = (&*s.wi, &*s.act, &*s.pooled, &*s.logits);
+        let (act_buf, pooled_buf, logits_buf) = (&*s.act, &*s.pooled, &*s.logits);
 
         let mut rec = StageEncoder::begin(&self.ctx.queue)?;
 
@@ -159,19 +159,8 @@ impl MetalRunner {
             dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
-            encode_gemm(ctx, rec.stage("wi_gemm")?, norm_buf, (wb, wi_off), wi_buf, gemm(total_tokens, 2 * inter, h), false);
-
-            let enc = rec.stage("geglu")?;
-            enc.memoryBarrierWithScope(MTLBarrierScope::Buffers);
-            enc.setComputePipelineState(&self.ctx.pso_geglu);
-            unsafe {
-                enc.setBuffer_offset_atIndex(Some(wi_buf), 0, 0);
-                enc.setBuffer_offset_atIndex(Some(act_buf), 0, 1);
-            }
-            set_u32(&enc, inter as u32, 2);
-            let total_inter = total_tokens * inter;
-            let tg_w = self.ctx.pso_geglu.maxTotalThreadsPerThreadgroup().min(256);
-            enc.dispatchThreads_threadsPerThreadgroup(sz(total_inter, 1, 1), sz(tg_w, 1, 1));
+            // GeGLU runs in the store of the Wi GEMM: gate and up never reach a buffer.
+            encode_gemm_geglu(ctx, rec.stage("wi_gemm")?, norm_buf, (wb, wi_off), act_buf, gemm(total_tokens, inter, h));
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
             let mlp_wo = gemm(total_tokens, h, inter);

@@ -13,7 +13,7 @@ use objc2_metal::{MTLComputePipelineState, MTLDataType, MTLFunctionConstantValue
 use crate::msi::metal::context::{MetalContext, Pipeline};
 use crate::types::DecisionError;
 
-/// Metal function behind every variant; function constants 0 to 3 pick the variant.
+/// Metal function behind every variant; function constants 0 to 4 pick the variant.
 const KERNEL: &str = "gemm_nt_f32_f16_simd";
 const K_STEP: usize = 32;
 const THREADS: usize = 128;
@@ -27,18 +27,25 @@ pub(in crate::msi) struct GemmShape {
 }
 
 /// One tile setup of the kernel: C tile rows and columns, activations staged as half or f32,
-/// and the grid order (row tiles first reuses each weight tile from cache).
+/// and the grid order (row tiles first reuses each weight tile from cache). With `geglu` the
+/// weights hold `2 * n` rows (gate rows, then up rows) and `C = gelu(gate) * up`, so the Wi
+/// GEMM writes the GeGLU result itself; a tile then covers `tn / 2` output columns.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::msi) struct GemmVariant {
     pub tm: u16,
     pub tn: u16,
     pub a_half: bool,
     pub row_first: bool,
+    pub geglu: bool,
 }
 
 impl GemmVariant {
     pub const fn new(tm: u16, tn: u16, a_half: bool, row_first: bool) -> Self {
-        Self { tm, tn, a_half, row_first }
+        Self { tm, tn, a_half, row_first, geglu: false }
+    }
+
+    pub const fn with_geglu(self) -> Self {
+        Self { geglu: true, ..self }
     }
 
     /// A and B tiles with 16 bytes of padding per row, plus one 8x8 edge block per simdgroup.
@@ -49,7 +56,7 @@ impl GemmVariant {
 
     pub fn name(self) -> String {
         let (a, order) = (if self.a_half { "half" } else { "f32" }, if self.row_first { "rows" } else { "cols" });
-        format!("{KERNEL}_{}x{}_{a}_{order}", self.tm, self.tn)
+        format!("{KERNEL}_{}x{}_{a}_{order}{}", self.tm, self.tn, if self.geglu { "_geglu" } else { "" })
     }
 }
 
@@ -71,6 +78,7 @@ pub(in crate::msi) fn variant_pipelines(
             set(NonNull::from(&v.tn).cast(), MTLDataType::UShort, 1);
             set(NonNull::from(&v.a_half).cast(), MTLDataType::Bool, 2);
             set(NonNull::from(&v.row_first).cast(), MTLDataType::Bool, 3);
+            set(NonNull::from(&v.geglu).cast(), MTLDataType::Bool, 4);
             let func = lib
                 .newFunctionWithName_constantValues_error(&NSString::from_str(KERNEL), &values)
                 .map_err(|e| DecisionError::Runtime(format!("Metal function {} failed: {e}", v.name())))?;
@@ -107,6 +115,19 @@ pub(super) fn encode_gemm(
     encode_variant(enc, (&ctx.pso_gemm, VARIANT), a, w, c, s, add_residual);
 }
 
+/// Encode the Wi GEMM with GeGLU in its store: `w` holds `2 * s.n` rows of length `s.k` (gate
+/// rows, then up rows) and `c` gets `gelu(gate) * up` as `[s.m, s.n]`.
+pub(super) fn encode_gemm_geglu(
+    ctx: &MetalContext,
+    enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
+    a: &ProtocolObject<dyn MTLBuffer>,
+    w: (&ProtocolObject<dyn MTLBuffer>, usize),
+    c: &ProtocolObject<dyn MTLBuffer>,
+    s: GemmShape,
+) {
+    encode_variant(enc, (&ctx.pso_gemm_geglu, VARIANT.with_geglu()), a, w, c, s, false);
+}
+
 pub(in crate::msi) fn encode_variant(
     enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
     (pso, v): Kernel<'_>,
@@ -128,7 +149,8 @@ pub(in crate::msi) fn encode_variant(
     set_u32(enc, s.n as u32, 4);
     set_u32(enc, s.k as u32, 5);
     set_u32(enc, u32::from(add_residual), 6);
-    let (rows, cols) = (s.m.div_ceil(usize::from(v.tm)), s.n.div_ceil(usize::from(v.tn)));
+    let tile_cols = usize::from(v.tn) / if v.geglu { 2 } else { 1 };
+    let (rows, cols) = (s.m.div_ceil(usize::from(v.tm)), s.n.div_ceil(tile_cols));
     let grid = if v.row_first { sz(rows, cols, 1) } else { sz(cols, rows, 1) };
     enc.dispatchThreadgroups_threadsPerThreadgroup(grid, sz(THREADS, 1, 1));
 }

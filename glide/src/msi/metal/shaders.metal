@@ -144,20 +144,6 @@ kernel void rope_qkv(
     }
 }
 
-kernel void geglu_exact(
-    device const float* wi_out [[buffer(0)]],
-    device float*       act    [[buffer(1)]],
-    constant uint&      inter  [[buffer(2)]],
-    uint                gid    [[thread_position_in_grid]]
-) {
-    uint tok = gid / inter;
-    uint d = gid % inter;
-    float gate = wi_out[tok * 2 * inter + d];
-    float up = wi_out[tok * 2 * inter + inter + d];
-    float gelu = 0.5f * gate * (1.0f + erf_approx(gate * INV_SQRT_2));
-    act[gid] = gelu * up;
-}
-
 kernel void pool_last2(
     device const float* hidden_buf [[buffer(0)]],
     device float*       pooled     [[buffer(1)]],

@@ -29,6 +29,16 @@ pub const ENTRY: TileEntry =
 #[cfg(target_arch = "x86_64")]
 pub fn detected() -> bool {
     use std::arch::is_x86_feature_detected as has;
+    // Test builds also accept raw cpuid bits (Rosetta runs AVX2 but hides OSXSAVE).
+    #[cfg(test)]
+    {
+        use std::arch::x86_64::{__cpuid, __cpuid_count};
+        // SAFETY: cpuid exists on every x86_64 CPU.
+        let (a, b) = unsafe { (__cpuid(1).ecx, __cpuid_count(7, 0).ebx) };
+        if a & (1 << 28) != 0 && a & (1 << 12) != 0 && b & (1 << 5) != 0 {
+            return true;
+        }
+    }
     has!("avx2") && has!("fma")
 }
 

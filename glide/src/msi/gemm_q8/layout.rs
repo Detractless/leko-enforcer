@@ -203,9 +203,23 @@ fn quantize_row_scalar(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: 
     }
 }
 
+/// Test builds also accept the raw cpuid bits, so Rosetta (which runs AVX2 but hides OSXSAVE) works.
+#[cfg(all(target_arch = "x86_64", test))]
+fn has_avx2() -> bool {
+    use std::arch::x86_64::{__cpuid, __cpuid_count};
+    // SAFETY: cpuid exists on every x86_64 CPU.
+    let (a, b) = unsafe { (__cpuid(1).ecx, __cpuid_count(7, 0).ebx) };
+    std::arch::is_x86_feature_detected!("avx2") || (a & (1 << 28) != 0 && a & (1 << 12) != 0 && b & (1 << 5) != 0)
+}
+
+#[cfg(all(target_arch = "x86_64", not(test)))]
+fn has_avx2() -> bool {
+    std::arch::is_x86_feature_detected!("avx2")
+}
+
 fn quantize_row(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
     #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("avx2") {
+    if has_avx2() {
         // SAFETY: avx2 detected; slices hold `scales.len() * 64` values each (asserted by the caller).
         unsafe { quantize_row_avx2(src, codes, scales, wide) };
         return;

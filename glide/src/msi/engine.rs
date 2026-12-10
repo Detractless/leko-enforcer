@@ -78,7 +78,7 @@ impl StageClock {
 /// file. Any problem is reported on stderr and the session runs FP16.
 fn load_q8(weights_path: &Path, weights: &PackedWeights) -> Option<Q8Weights> {
     let path = weights_path.with_extension("glidem-q8");
-    if q8_forced_off() || !path.is_file() {
+    if !path.is_file() {
         return None;
     }
     match Q8Weights::open(&path).and_then(|q| q.check_source(weights_path, weights).map(|()| q)) {
@@ -92,7 +92,7 @@ fn load_q8(weights_path: &Path, weights: &PackedWeights) -> Option<Q8Weights> {
 
 /// Loaded MSI session (16 KiB-aligned `mmap` weights + optional Apple Silicon Metal runner).
 /// On the CPU it also holds the q8 weights when a matching `.glidem-q8` was found, and one
-/// reusable forward workspace.
+/// reusable forward workspace. On Metal the runner holds the q8 weights instead.
 pub struct MsiSession {
     weights: PackedWeights,
     q8: Option<Q8Weights>,
@@ -108,7 +108,9 @@ impl MsiSession {
         #[cfg(target_os = "macos")]
         let metal = if use_metal {
             let ctx = MetalContext::new(&archive_path_for(weights_path))?;
-            Some(MetalRunner::new(ctx, &weights)?)
+            // Metal wraps the q8 map by whole 16 KiB pages, which only Apple Silicon has.
+            let q8 = if cfg!(target_arch = "aarch64") { load_q8(weights_path, &weights) } else { None };
+            Some(MetalRunner::new(ctx, &weights, q8)?)
         } else {
             None
         };
@@ -118,7 +120,9 @@ impl MsiSession {
         let on_cpu = metal.is_none();
         #[cfg(not(target_os = "macos"))]
         let on_cpu = true;
-        let q8 = if on_cpu { load_q8(weights_path, &weights) } else { None };
+        // The CPU bench switch `LEKO_GLIDE_Q8=off` stays a CPU matter: Metal picks q8 or FP16
+        // by the files alone.
+        let q8 = if on_cpu && !q8_forced_off() { load_q8(weights_path, &weights) } else { None };
         Ok(Self {
             weights,
             q8,
@@ -128,9 +132,13 @@ impl MsiSession {
         })
     }
 
-    /// `"q8"` when the CPU forward runs the q8 weights, `"fp16"` otherwise.
+    /// `"q8"` when the forward (CPU or Metal) runs the q8 weights, `"fp16"` otherwise.
     pub fn weights_kind(&self) -> &'static str {
-        if self.q8.is_some() {
+        #[cfg(target_os = "macos")]
+        let on_metal = self.metal.as_ref().is_some_and(MetalRunner::uses_q8);
+        #[cfg(not(target_os = "macos"))]
+        let on_metal = false;
+        if on_metal || self.q8.is_some() {
             "q8"
         } else {
             "fp16"

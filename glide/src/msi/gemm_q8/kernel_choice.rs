@@ -101,7 +101,7 @@ fn env_choice() -> EnvChoice {
     *CHOICE.get_or_init(|| parse_env(std::env::var(Q8_ENV).ok().as_deref()))
 }
 
-/// True when `LEKO_GLIDE_Q8=off`: the engine does not load a q8 file.
+/// True when `LEKO_GLIDE_Q8=off`: the CPU engine does not load a q8 file.
 pub fn q8_forced_off() -> bool {
     env_choice() == EnvChoice::Off
 }

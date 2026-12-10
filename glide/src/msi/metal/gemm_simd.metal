@@ -1,6 +1,6 @@
 
 // Tiled GEMM: C[m,n] (+)= A[m,k] x B[n,k]^T on simdgroup 8x8 matrices with FP32 accumulate.
-// A holds f32 activations, B the FP16 weights as stored. The tile size, the grid order and the
+// A holds the activations as f32 or half, B the FP16 weights as stored. The tile size, the grid order and the
 // type the activations are staged in are function constants, so one source gives every variant.
 // Layout after ggml-metal kernel_mul_mm and MLX steel GEMM: 128 threads as 2 x 2 simdgroups,
 // a K step of 32, rows padded by 16 bytes in threadgroup memory, loads for the next K step
@@ -10,18 +10,21 @@ constant ushort GS_TM        [[function_constant(0)]]; // C rows (tokens) per th
 constant ushort GS_TN        [[function_constant(1)]]; // C columns (weight rows) per threadgroup: 32 or 64
 constant bool   GS_A_HALF    [[function_constant(2)]]; // stage activations as half, else as f32
 constant bool   GS_ROW_FIRST [[function_constant(3)]]; // grid x walks row tiles, so a weight tile is reused
+constant bool   GS_GEGLU     [[function_constant(4)]]; // Wi GEMM: B holds 2N rows, C (half) = gelu(gate) * up
+constant bool   GS_A_SRC_HALF [[function_constant(5)]]; // the A buffer holds half, else f32
 
 #define GS_BK 32
 #define GS_SB (GS_BK + 8)
 
-inline float4 gs_load_a(device const float* A, uint r, uint k, uint M, uint K, bool edge, bool vec) {
+template <typename TS>
+inline vec<TS, 4> gs_load_a(device const TS* A, uint r, uint k, uint M, uint K, bool edge, bool vec) {
     if (!edge) {
-        return *(device const float4*)(A + r * K + k);
+        return *(device const ::vec<TS, 4>*)(A + r * K + k);
     }
     if (vec) {
-        return (r < M && k < K) ? *(device const float4*)(A + r * K + k) : float4(0.0f);
+        return (r < M && k < K) ? *(device const ::vec<TS, 4>*)(A + r * K + k) : ::vec<TS, 4>(TS(0));
     }
-    float4 v = float4(0.0f);
+    ::vec<TS, 4> v = ::vec<TS, 4>(TS(0));
     for (uint e = 0; e < 4; ++e) {
         if (r < M && k + e < K) {
             v[e] = A[r * K + k + e];
@@ -46,46 +49,58 @@ inline half4 gs_load_b(device const half* B, uint r, uint k, uint N, uint K, boo
     return v;
 }
 
-// One K step of A and B held in registers: TM*32 floats and TN*32 halves over 128 threads.
-template <ushort TM, ushort TN>
+// B row behind staged row t of a column tile. With GeGLU a tile covers TN / 2 outputs: the
+// first half of the staged rows are their gate rows, the second half their up rows (N further).
+inline uint gs_b_row(uint col0, ushort t, ushort TN, uint N) {
+    return col0 + t + ((GS_GEGLU && t >= TN / 2) ? N - TN / 2 : 0);
+}
+
+// One K step of A and B held in registers, A in the type of its buffer: TM*32 activations and
+// TN*32 halves over 128 threads.
+template <ushort TM, ushort TN, typename TS>
 struct GsRegs {
-    float4 a[TM / 16];
+    vec<TS, 4> a[TM / 16];
     half4 b[TN / 16];
 };
 
 // Bounds checks only on edge tiles: a partial row or column tile, the last partial K step, or
 // a K that is not a multiple of 4 (rows not 16-byte aligned).
-template <ushort TM, ushort TN>
-inline void gs_fetch(thread GsRegs<TM, TN>& g, device const float* A, device const half* B,
+template <ushort TM, ushort TN, typename TS>
+inline void gs_fetch(thread GsRegs<TM, TN, TS>& g, device const TS* A, device const half* B,
                      uint row0, uint col0, uint k0, uint M, uint N, uint K, bool vec, ushort tid) {
     const bool edge_k = !vec || k0 + GS_BK > K;
     const bool edge_a = edge_k || row0 + TM > M;
-    const bool edge_b = edge_k || col0 + TN > N;
+    const bool edge_b = edge_k || col0 + (GS_GEGLU ? TN / 2 : TN) > N;
     for (ushort i = 0; i < TM / 16; ++i) {
         ushort idx = tid + i * 128;
         g.a[i] = gs_load_a(A, row0 + idx / 8, k0 + (idx % 8) * 4, M, K, edge_a, vec);
     }
     for (ushort i = 0; i < TN / 16; ++i) {
         ushort idx = tid + i * 128;
-        g.b[i] = gs_load_b(B, col0 + idx / 8, k0 + (idx % 8) * 4, N, K, edge_b, vec);
+        g.b[i] = gs_load_b(B, gs_b_row(col0, idx / 8, TN, N), k0 + (idx % 8) * 4, GS_GEGLU ? 2 * N : N, K, edge_b, vec);
     }
 }
 
-template <ushort TM, ushort TN, typename TA>
-inline void gs_body(device const float* A, device const half* B, device float* C,
-                    uint M, uint N, uint K, bool add, threadgroup char* shmem,
+template <ushort TM, ushort TN, typename TA, typename TS>
+inline void gs_body(device const TS* A, device const half* B, device float* C,
+                    uint M, uint N, uint K, bool add_c, threadgroup char* shmem,
                     uint2 tg_pos, ushort tid, ushort sg, ushort lane) {
     constexpr ushort SA = GS_BK + 16 / sizeof(TA);
     constexpr ushort MR = TM / 16;
     constexpr ushort NR = TN / 16;
+    // GeGLU: accumulators j < NP hold the gate sums, j + NP the up sums of the same outputs,
+    // so a simdgroup owns NP output blocks and a tile TN / 2 output columns.
+    constexpr ushort NP = NR / 2;
+    const bool add = add_c && !GS_GEGLU;
+    const ushort tcols = GS_GEGLU ? TN / 2 : TN;
     threadgroup TA* As = (threadgroup TA*)shmem;
     threadgroup half* Bs = (threadgroup half*)(shmem + TM * SA * sizeof(TA));
     threadgroup float* Cw = (threadgroup float*)(shmem + TM * SA * sizeof(TA) + TN * GS_SB * 2) + sg * 64;
 
     const uint row0 = (GS_ROW_FIRST ? tg_pos.x : tg_pos.y) * TM;
-    const uint col0 = (GS_ROW_FIRST ? tg_pos.y : tg_pos.x) * TN;
+    const uint col0 = (GS_ROW_FIRST ? tg_pos.y : tg_pos.x) * tcols;
     const ushort srl = (sg / 2) * (TM / 2);
-    const ushort scl = (sg % 2) * (TN / 2);
+    const ushort scl = (sg % 2) * (tcols / 2);
 
     // With the residual add every block starts from C, so a row sums in the same order whether
     // it lands in a full block or an edge block. In an edge block each lane reads its own two
@@ -120,8 +135,8 @@ inline void gs_body(device const float* A, device const half* B, device float* C
     }
 
     const bool vec = (K & 3) == 0;
-    GsRegs<TM, TN> g;
-    gs_fetch<TM, TN>(g, A, B, row0, col0, 0, M, N, K, vec, tid);
+    GsRegs<TM, TN, TS> g;
+    gs_fetch<TM, TN, TS>(g, A, B, row0, col0, 0, M, N, K, vec, tid);
     for (uint k0 = 0; k0 < K; k0 += GS_BK) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
         for (ushort i = 0; i < MR; ++i) {
@@ -134,7 +149,7 @@ inline void gs_body(device const float* A, device const half* B, device float* C
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
         if (k0 + GS_BK < K) {
-            gs_fetch<TM, TN>(g, A, B, row0, col0, k0 + GS_BK, M, N, K, vec, tid);
+            gs_fetch<TM, TN, TS>(g, A, B, row0, col0, k0 + GS_BK, M, N, K, vec, tid);
         }
         for (ushort kk = 0; kk < GS_BK; kk += 8) {
             simdgroup_matrix<TA, 8, 8> a[MR];
@@ -143,7 +158,8 @@ inline void gs_body(device const float* A, device const half* B, device float* C
                 simdgroup_load(a[i], As + (srl + i * 8) * SA + kk, SA);
             }
             for (ushort j = 0; j < NR; ++j) {
-                simdgroup_load(b[j], Bs + (scl + j * 8) * GS_SB + kk, GS_SB, ulong2(0, 0), true);
+                const ushort t = GS_GEGLU ? scl + (j % NP) * 8 + (j / NP) * (TN / 2) : scl + j * 8;
+                simdgroup_load(b[j], Bs + t * GS_SB + kk, GS_SB, ulong2(0, 0), true);
             }
             for (ushort i = 0; i < MR; ++i) {
                 for (ushort j = 0; j < NR; ++j) {
@@ -151,6 +167,26 @@ inline void gs_body(device const float* A, device const half* B, device float* C
                 }
             }
         }
+    }
+
+    // GeGLU (gelu(gate) * up, erf as on the CPU path): each lane works on its own two elements
+    // and stores them as half, the type the next GEMM stages them in anyway.
+    if (GS_GEGLU) {
+        device half* Ch = (device half*)C;
+        for (ushort i = 0; i < MR; ++i) {
+            for (ushort j = 0; j < NP; ++j) {
+                const float2 gate = reinterpret_cast<thread float2&>(acc[i][j].thread_elements());
+                const float2 up = reinterpret_cast<thread float2&>(acc[i][j + NP].thread_elements());
+                const uint gr = row0 + srl + i * 8 + fm, gc = col0 + scl + j * 8 + fn;
+                if (gr < M && gc < N) {
+                    Ch[gr * N + gc] = half(0.5f * gate.x * (1.0f + erf_approx(gate.x * INV_SQRT_2)) * up.x);
+                }
+                if (gr < M && gc + 1 < N) {
+                    Ch[gr * N + gc + 1] = half(0.5f * gate.y * (1.0f + erf_approx(gate.y * INV_SQRT_2)) * up.y);
+                }
+            }
+        }
+        return;
     }
 
     // Full blocks store straight to C; edge blocks go through this simdgroup's 8x8 scratch.
@@ -178,18 +214,18 @@ inline void gs_body(device const float* A, device const half* B, device float* C
     }
 }
 
-template <typename TA>
-inline void gs_tiles(device const float* A, device const half* B, device float* C,
+template <typename TA, typename TS>
+inline void gs_tiles(device const TS* A, device const half* B, device float* C,
                      uint M, uint N, uint K, bool add, threadgroup char* shmem,
                      uint2 tg_pos, ushort tid, ushort sg, ushort lane) {
     if (GS_TM == 64 && GS_TN == 64) {
-        gs_body<64, 64, TA>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+        gs_body<64, 64, TA, TS>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     } else if (GS_TM == 64) {
-        gs_body<64, 32, TA>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+        gs_body<64, 32, TA, TS>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     } else if (GS_TN == 64) {
-        gs_body<32, 64, TA>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+        gs_body<32, 64, TA, TS>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     } else {
-        gs_body<32, 32, TA>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+        gs_body<32, 32, TA, TS>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     }
 }
 
@@ -207,9 +243,15 @@ kernel void gemm_nt_f32_f16_simd(
     ushort              sg           [[simdgroup_index_in_threadgroup]],
     ushort              lane         [[thread_index_in_simdgroup]]
 ) {
-    if (GS_A_HALF) {
-        gs_tiles<half>(A, B, C, M, N, K, add_residual != 0, shmem, tg_pos, tid, sg, lane);
+    const bool add = add_residual != 0;
+    device const half* Ah = (device const half*)A;
+    if (GS_A_HALF && GS_A_SRC_HALF) {
+        gs_tiles<half, half>(Ah, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+    } else if (GS_A_HALF) {
+        gs_tiles<half, float>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
+    } else if (GS_A_SRC_HALF) {
+        gs_tiles<float, half>(Ah, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     } else {
-        gs_tiles<float>(A, B, C, M, N, K, add_residual != 0, shmem, tg_pos, tid, sg, lane);
+        gs_tiles<float, float>(A, B, C, M, N, K, add, shmem, tg_pos, tid, sg, lane);
     }
 }

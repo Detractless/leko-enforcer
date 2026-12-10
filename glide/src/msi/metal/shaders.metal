@@ -66,20 +66,13 @@ kernel void embed_and_norm(
     }
 }
 
-// With out_half the result is stored as half, the type a GEMM stages its activations in.
-kernel void layer_norm_no_bias(
-    device const float* x       [[buffer(0)]],
-    device const half*  weight  [[buffer(1)]],
-    device float*       out     [[buffer(2)]],
-    constant uint&      hidden  [[buffer(3)]],
-    constant float&     eps     [[buffer(4)]],
-    constant uint&      out_half [[buffer(5)]],
-    uint                tg_id   [[threadgroup_position_in_grid]],
-    uint                tid     [[thread_index_in_threadgroup]],
-    uint                simd_lane [[thread_index_in_simdgroup]],
-    uint                simd_id [[simdgroup_index_in_threadgroup]]
-) {
-    threadgroup float s_buf[8];
+// One token row per threadgroup. `W` is the stored type of the norm weight: half in the FP16
+// file, float in the q8 file (its norm weights carry the folded smoothing factors). With
+// out_half the result is stored as half, the type a GEMM stages its activations in.
+template <typename W>
+inline void layer_norm_row(device const float* x, device const W* weight, device float* out,
+                           uint hidden, float eps, uint out_half, threadgroup float* s_buf,
+                           uint tg_id, uint tid, uint simd_lane, uint simd_id) {
     uint base = tg_id * hidden;
     float v[4];
     float local_sum = 0.0f;
@@ -120,6 +113,38 @@ kernel void layer_norm_no_bias(
             out[base + d] = y;
         }
     }
+}
+
+kernel void layer_norm_no_bias(
+    device const float* x       [[buffer(0)]],
+    device const half*  weight  [[buffer(1)]],
+    device float*       out     [[buffer(2)]],
+    constant uint&      hidden  [[buffer(3)]],
+    constant float&     eps     [[buffer(4)]],
+    constant uint&      out_half [[buffer(5)]],
+    uint                tg_id   [[threadgroup_position_in_grid]],
+    uint                tid     [[thread_index_in_threadgroup]],
+    uint                simd_lane [[thread_index_in_simdgroup]],
+    uint                simd_id [[simdgroup_index_in_threadgroup]]
+) {
+    threadgroup float s_buf[8];
+    layer_norm_row(x, weight, out, hidden, eps, out_half, s_buf, tg_id, tid, simd_lane, simd_id);
+}
+
+kernel void layer_norm_no_bias_f32(
+    device const float* x       [[buffer(0)]],
+    device const float* weight  [[buffer(1)]],
+    device float*       out     [[buffer(2)]],
+    constant uint&      hidden  [[buffer(3)]],
+    constant float&     eps     [[buffer(4)]],
+    constant uint&      out_half [[buffer(5)]],
+    uint                tg_id   [[threadgroup_position_in_grid]],
+    uint                tid     [[thread_index_in_threadgroup]],
+    uint                simd_lane [[thread_index_in_simdgroup]],
+    uint                simd_id [[simdgroup_index_in_threadgroup]]
+) {
+    threadgroup float s_buf[8];
+    layer_norm_row(x, weight, out, hidden, eps, out_half, s_buf, tg_id, tid, simd_lane, simd_id);
 }
 
 // RoPE on Q and K in place. One thread owns one rotation pair (dims d and d + head_dim / 2) of

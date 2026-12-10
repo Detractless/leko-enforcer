@@ -1,17 +1,19 @@
-//! Metal GEMM kernel (`metal/gemm_simd.metal`), plain, with the GeGLU store and with half
-//! activations in, against a CPU f64 reference (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
+//! Metal GEMM kernels (`metal/gemm_simd.metal` on FP16 weights, `metal/gemm_q8.metal` on q8
+//! codes), plain, with the GeGLU store and with half activations in, against a CPU f64 reference
+//! (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
 
 use half::f16;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
-use objc2_metal::{MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLComputePipelineDescriptor};
-use objc2_metal::{MTLComputePipelineState, MTLDevice, MTLPipelineOption, MTLResourceOptions};
+use objc2_metal::{MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder};
+use objc2_metal::{MTLComputePipelineDescriptor, MTLComputePipelineState, MTLDevice, MTLPipelineOption, MTLResourceOptions};
 use rayon::prelude::*;
 
 use super::seeded;
+use crate::msi::gemm_q8::layout::{quantize_rows, BlockMatrixBuf};
 use crate::msi::metal::context::{MetalContext, SHADER_SOURCE};
-use crate::msi::metal::gemm::{encode_variant, variant_pipelines, GemmShape, GemmVariant, Kernel, VARIANT};
+use crate::msi::metal::gemm::{encode_gemm, encode_variant, variant_pipelines, Flow, GemmShape, GemmVariant, GemmWeights, Kernel};
 
 /// Relative max-abs bound: max |gpu - reference| / max |reference|.
 const TOL: f64 = 1e-5;
@@ -53,17 +55,23 @@ fn context() -> Option<(tempfile::TempDir, MetalContext)> {
     }
 }
 
-/// Run the same GEMM `reps` times on one command buffer, wait, and return the GPU ms per GEMM.
-fn gemm_run(kernel: Kernel<'_>, ctx: &MetalContext, bufs: Bufs<'_>, s: GemmShape, add: bool, reps: usize) -> f64 {
+/// Run what `encode` encodes on its own command buffer, wait, and return the GPU time in ms.
+fn run_once(ctx: &MetalContext, encode: impl FnOnce(&ProtocolObject<dyn MTLComputeCommandEncoder>)) -> f64 {
     let cmd = ctx.queue.commandBuffer().expect("commandBuffer");
     let enc = cmd.computeCommandEncoder().expect("computeCommandEncoder");
-    for _ in 0..reps {
-        encode_variant(&enc, kernel, bufs[0], (bufs[1], 0), bufs[2], s, add);
-    }
+    encode(&enc);
     enc.endEncoding();
     cmd.commit();
     cmd.waitUntilCompleted();
-    (cmd.GPUEndTime() - cmd.GPUStartTime()) * 1000.0 / reps as f64
+    (cmd.GPUEndTime() - cmd.GPUStartTime()) * 1000.0
+}
+
+/// Run the same GEMM `reps` times on one command buffer, wait, and return the GPU ms per GEMM.
+fn gemm_run(kernel: Kernel<'_>, ctx: &MetalContext, bufs: Bufs<'_>, s: GemmShape, add: bool, reps: usize) -> f64 {
+    let encode = |enc: &ProtocolObject<dyn MTLComputeCommandEncoder>| {
+        (0..reps).for_each(|_| encode_variant(enc, kernel, bufs[0], (bufs[1], 0), bufs[2], s, add));
+    };
+    run_once(ctx, encode) / reps as f64
 }
 
 fn buffer<T>(ctx: &MetalContext, data: &[T]) -> Buf {
@@ -150,7 +158,7 @@ fn gemm_kernel_matches_f64_reference_on_model_and_edge_shapes() {
         let (a, b, c0) = inputs(s, 7919 * (i as u64 + 1), add);
         let (a_buf, b_buf) = (buffer(&ctx, &a), buffer(&ctx, &b));
         let c_buf = buffer(&ctx, c0.as_deref().unwrap_or(&vec![0.0_f32; s.m * s.n]));
-        let kernel: Kernel<'_> = (&ctx.pso_gemm, VARIANT);
+        let kernel = ctx.gemm_kernel(Flow::F32, false);
         gemm_run(kernel, &ctx, [&a_buf, &b_buf, &c_buf], s, add, 1);
         let got = read_f32(&c_buf, s.m * s.n);
         let a_in = if kernel.1.a_half { round_half(&a) } else { a.clone() };
@@ -183,7 +191,7 @@ fn geglu_f64(gate: f64, up: f64) -> f64 {
 #[test]
 fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
     let Some((_dir, ctx)) = context() else { return };
-    let kernel: Kernel<'_> = (&ctx.pso_gemm_geglu, VARIANT.with_geglu().with_half_source());
+    let kernel = ctx.gemm_kernel(Flow::Geglu, false);
     for (i, &(m, n, k)) in GEGLU_SHAPES.iter().enumerate() {
         let (s, wide) = (GemmShape { m, n, k }, GemmShape { m, n: 2 * n, k });
         let (a, b, _) = inputs(wide, 104_729 * (i as u64 + 1), false);
@@ -203,7 +211,7 @@ fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
 #[test]
 fn gemm_half_source_matches_f64_reference_on_model_and_edge_shapes() {
     let Some((_dir, ctx)) = context() else { return };
-    let kernel: Kernel<'_> = (&ctx.pso_gemm_half_source, VARIANT.with_half_source());
+    let kernel = ctx.gemm_kernel(Flow::HalfSource, false);
     for (i, &(m, k, n)) in GEGLU_SHAPES.iter().enumerate() {
         let s = GemmShape { m, n, k };
         let (a, b, c0) = inputs(s, 15_485_863 * (i as u64 + 1), true);
@@ -213,6 +221,62 @@ fn gemm_half_source_matches_f64_reference_on_model_and_edge_shapes() {
         let rel = rel_max_abs(&read_f32(&c_buf, m * n), &reference(&round_half(&a), &b, c0.as_deref(), s));
         println!("gemm half source m {m:>4} n {n:>4} k {k:>4} rel max-abs {rel:.3e} {}", kernel.1.name());
         assert!(rel <= TOL, "half source m {m} n {n} k {k}: rel max-abs {rel:e} > {TOL:e}");
+    }
+}
+
+/// (m, n, k, add_residual) for the q8 kernel: the four model matrices with a partial last row
+/// tile, one row, and one full tile. The q8 file has no N or K tails.
+const Q8_CASES: [(usize, usize, usize, bool); 6] = [
+    (113, 3072, 1024, false), (264, 1024, 1024, true), (7, 5248, 1024, false),
+    (33, 1024, 2624, true), (1, 32, 64, false), (64, 32, 128, true),
+];
+
+/// The q8 kernel reads codes and scales as the q8 file stores them (panels of 16 channels, one
+/// scale per 64 K) and must match the f64 reference on the weights it decodes, half(code x scale),
+/// in every flow: f32 activations in, half activations in, and the GeGLU store over `n / 2` outputs.
+#[test]
+fn gemm_q8_kernel_matches_f64_reference_on_decoded_weights() {
+    let Some((_dir, ctx)) = context() else { return };
+    let bench_on = std::env::var(BENCH_ENV).is_ok_and(|v| v == "1");
+    for (i, &(m, n, k, add)) in Q8_CASES.iter().enumerate() {
+        let (s, nb) = (GemmShape { m, n, k }, k / 64);
+        let (a, w, c0) = inputs(s, 104_729 * (i as u64 + 1), add);
+        let w: Vec<f32> = w.iter().map(|x| x.to_f32()).collect();
+        let (mut codes, mut scales) = (vec![0_i8; n * k], vec![0.0_f32; n * nb]);
+        quantize_rows(&w, n, k, &mut codes, &mut [], &mut scales);
+        let decoded: Vec<f16> =
+            codes.iter().enumerate().map(|(at, &c)| f16::from_f32(f32::from(c) * scales[at / k * nb + at % k / 64])).collect();
+        let packed = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
+        let q = packed.view();
+        // One buffer over codes and scales with their file spacing, as the runner wraps them.
+        let (base, scales_at) = (q.codes.as_ptr() as usize, q.scales.as_ptr() as usize);
+        let span = scales_at + std::mem::size_of_val(q.scales) - base;
+        let w_buf = buffer(&ctx, unsafe { std::slice::from_raw_parts(base as *const u8, span) });
+        let weights = GemmWeights { buf: &w_buf, at: 0, q8_scales: Some(scales_at - base) };
+        let a_half: Vec<f16> = a.iter().map(|&x| f16::from_f32(x)).collect();
+        let (a_f32, a_f16) = (buffer(&ctx, &a), buffer(&ctx, &a_half));
+        let sums = reference(&round_half(&a), &decoded, None, s);
+        let want_add = reference(&round_half(&a), &decoded, c0.as_deref(), s);
+        let want_geglu: Vec<f64> = sums.chunks(n).flat_map(|r| (0..n / 2).map(|j| geglu_f64(r[j], r[n / 2 + j]))).collect();
+        for flow in Flow::ALL {
+            let geglu = matches!(flow, Flow::Geglu);
+            let (a_buf, out) = (if matches!(flow, Flow::F32) { &a_f32 } else { &a_f16 }, if geglu { n / 2 } else { n });
+            let c_buf = buffer(&ctx, c0.as_deref().unwrap_or(&vec![f32::NAN; m * n]));
+            let shape = GemmShape { m, n: out, k };
+            let run = || run_once(&ctx, |enc| encode_gemm(&ctx, enc, flow, [a_buf, &c_buf], weights, shape, add && !geglu));
+            run();
+            let (rel, tol) = if geglu {
+                (rel_max_abs(&read_half(&c_buf, m * out), &want_geglu), HALF_TOL)
+            } else {
+                (rel_max_abs(&read_f32(&c_buf, m * n), &want_add), TOL)
+            };
+            println!("gemm q8 {flow:?} m {m:>4} n {n:>4} k {k:>4} add {add:<5} rel max-abs {rel:.3e}");
+            assert!(rel <= tol, "q8 {flow:?} m {m} n {n} k {k}: rel max-abs {rel:e} > {tol:e}");
+            if bench_on && !add {
+                let ms = median((0..BENCH_BUFFERS).map(|_| run()).collect());
+                println!("gemm-bench q8 {flow:?} m {m} n {n} k {k} gpu_ms_median {ms:.3} tflops {:.3}", 2e-9 * (m * n * k) as f64 / ms);
+            }
+        }
     }
 }
 

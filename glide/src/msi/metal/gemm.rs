@@ -1,6 +1,8 @@
 //! Metal GEMM: `C[m,n] (+)= A[m,k] (f32 or half) x B[n,k]^T (FP16 weights)` on the simdgroup kernel in
 //! `gemm_simd.metal`; tile variants, grid and threadgroup sizes live here (MSM-02). The tests
-//! are in `msi/tests/metal_gemm.rs` (CPU f64 reference, AC-001, TFLOPS print, tile sweep).
+//! are in `msi/tests/metal_gemm.rs` (CPU f64 reference, AC-001, TFLOPS print, tile sweep). The
+//! q8 kernel in `gemm_q8.metal` runs the same tile on the int8 codes and block scales of the q8
+//! weight file.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -13,8 +15,10 @@ use objc2_metal::{MTLComputePipelineState, MTLDataType, MTLFunctionConstantValue
 use crate::msi::metal::context::{MetalContext, Pipeline};
 use crate::types::DecisionError;
 
-/// Metal function behind every variant; function constants 0 to 5 pick the variant.
+/// Metal function behind every FP16 variant; function constants 0 to 5 pick the variant.
 const KERNEL: &str = "gemm_nt_f32_f16_simd";
+/// Kernel in `gemm_q8.metal`: the tile of `VARIANT`, fixed; it reads constants 4 and 5 only.
+const Q8_KERNEL: &str = "gemm_q8_nt_simd";
 const K_STEP: usize = 32;
 const THREADS: usize = 128;
 
@@ -31,6 +35,7 @@ pub(in crate::msi) struct GemmShape {
 /// weights hold `2 * n` rows (gate rows, then up rows) and `C = gelu(gate) * up`, so the Wi
 /// GEMM writes the GeGLU result itself, as half; a tile then covers `tn / 2` output columns.
 /// With `a_src_half` the activation buffer holds half (layer norm or GeGLU output), not f32.
+/// With `q8` the weights are the codes and scales of the q8 file (`VARIANT` tile only).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::msi) struct GemmVariant {
     pub tm: u16,
@@ -39,11 +44,16 @@ pub(in crate::msi) struct GemmVariant {
     pub row_first: bool,
     pub geglu: bool,
     pub a_src_half: bool,
+    pub q8: bool,
 }
 
 impl GemmVariant {
     pub const fn new(tm: u16, tn: u16, a_half: bool, row_first: bool) -> Self {
-        Self { tm, tn, a_half, row_first, geglu: false, a_src_half: false }
+        Self { tm, tn, a_half, row_first, geglu: false, a_src_half: false, q8: false }
+    }
+
+    pub const fn with_q8(self) -> Self {
+        Self { q8: true, ..self }
     }
 
     pub const fn with_geglu(self) -> Self {
@@ -60,10 +70,14 @@ impl GemmVariant {
         usize::from(self.tm) * (K_STEP + 16 / a) * a + usize::from(self.tn) * (K_STEP + 8) * 2 + 4 * 64 * 4
     }
 
+    fn kernel(self) -> &'static str {
+        if self.q8 { Q8_KERNEL } else { KERNEL }
+    }
+
     pub fn name(self) -> String {
         let (a, order) = (if self.a_half { "half" } else { "f32" }, if self.row_first { "rows" } else { "cols" });
         let (geglu, src) = (if self.geglu { "_geglu" } else { "" }, if self.a_src_half { "_halfsrc" } else { "" });
-        format!("{KERNEL}_{}x{}_{a}_{order}{geglu}{src}", self.tm, self.tn)
+        format!("{}_{}x{}_{a}_{order}{geglu}{src}", self.kernel(), self.tm, self.tn)
     }
 }
 
@@ -88,7 +102,7 @@ pub(in crate::msi) fn variant_pipelines(
             set(NonNull::from(&v.geglu).cast(), MTLDataType::Bool, 4);
             set(NonNull::from(&v.a_src_half).cast(), MTLDataType::Bool, 5);
             let func = lib
-                .newFunctionWithName_constantValues_error(&NSString::from_str(KERNEL), &values)
+                .newFunctionWithName_constantValues_error(&NSString::from_str(v.kernel()), &values)
                 .map_err(|e| DecisionError::Runtime(format!("Metal function {} failed: {e}", v.name())))?;
             let desc = MTLComputePipelineDescriptor::new();
             desc.setComputeFunction(Some(&func));
@@ -109,44 +123,62 @@ pub(super) fn sz(w: usize, h: usize, d: usize) -> MTLSize {
 /// A compiled variant and the setup it was built with.
 pub(in crate::msi) type Kernel<'a> = (&'a ProtocolObject<dyn MTLComputePipelineState>, GemmVariant);
 
-/// Encode one GEMM after a buffer barrier. `w` is the weights buffer and the byte offset of this
-/// matrix inside it. With `add_residual`, `C += A x B^T`; otherwise `C = A x B^T`.
-pub(super) fn encode_gemm(
+/// How a layer GEMM reads its activations and writes its result.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::msi) enum Flow {
+    /// f32 activations in, f32 out.
+    F32,
+    /// Half activations in (layer norm or GeGLU output), f32 out.
+    HalfSource,
+    /// The Wi GEMM with GeGLU in its store: the weights hold `2 * n` rows of length `k` (gate
+    /// rows, then up rows), `a` holds halves and `c` gets `gelu(gate) * up` as `[m, n]` halves.
+    Geglu,
+}
+
+impl Flow {
+    pub const ALL: [Flow; 3] = [Flow::F32, Flow::HalfSource, Flow::Geglu];
+
+    /// The pipeline variant for this flow on FP16 weights or on q8 codes.
+    pub const fn variant(self, q8: bool) -> GemmVariant {
+        let v = match self {
+            Flow::F32 => VARIANT,
+            Flow::HalfSource => VARIANT.with_half_source(),
+            Flow::Geglu => VARIANT.with_geglu().with_half_source(),
+        };
+        if q8 { v.with_q8() } else { v }
+    }
+}
+
+/// True when the q8 kernel can run an `n` by `k` weight matrix: it has no N or K edge code.
+pub(in crate::msi) fn q8_shape_ok(n: usize, k: usize) -> bool {
+    n > 0 && k > 0 && n % usize::from(VARIANT.tn) == 0 && k % 64 == 0
+}
+
+/// One weight matrix on the GPU: its buffer and byte offset there (FP16 rows, or q8 codes),
+/// and for q8 the byte offset of its block scales in the same buffer.
+#[derive(Clone, Copy)]
+pub(in crate::msi) struct GemmWeights<'a> {
+    pub buf: &'a ProtocolObject<dyn MTLBuffer>,
+    pub at: usize,
+    pub q8_scales: Option<usize>,
+}
+
+/// Encode one GEMM from `a` into `c` (`io`) after a buffer barrier. With `add_residual`,
+/// `C += A x B^T`; otherwise `C = A x B^T` (`Flow::Geglu` never adds). q8 weights must pass
+/// `q8_shape_ok`.
+pub(in crate::msi) fn encode_gemm(
     ctx: &MetalContext,
     enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
-    a: &ProtocolObject<dyn MTLBuffer>,
-    w: (&ProtocolObject<dyn MTLBuffer>, usize),
-    c: &ProtocolObject<dyn MTLBuffer>,
+    flow: Flow,
+    [a, c]: [&ProtocolObject<dyn MTLBuffer>; 2],
+    w: GemmWeights<'_>,
     s: GemmShape,
     add_residual: bool,
 ) {
-    encode_variant(enc, (&ctx.pso_gemm, VARIANT), a, w, c, s, add_residual);
-}
-
-/// Encode the Wi GEMM with GeGLU in its store: `w` holds `2 * s.n` rows of length `s.k` (gate
-/// rows, then up rows), `a` holds halves and `c` gets `gelu(gate) * up` as `[s.m, s.n]` halves.
-pub(super) fn encode_gemm_geglu(
-    ctx: &MetalContext,
-    enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
-    a: &ProtocolObject<dyn MTLBuffer>,
-    w: (&ProtocolObject<dyn MTLBuffer>, usize),
-    c: &ProtocolObject<dyn MTLBuffer>,
-    s: GemmShape,
-) {
-    encode_variant(enc, (&ctx.pso_gemm_geglu, VARIANT.with_geglu().with_half_source()), a, w, c, s, false);
-}
-
-/// As `encode_gemm` for an `a` buffer of halves (layer norm or GeGLU output).
-pub(super) fn encode_gemm_half_source(
-    ctx: &MetalContext,
-    enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
-    a: &ProtocolObject<dyn MTLBuffer>,
-    w: (&ProtocolObject<dyn MTLBuffer>, usize),
-    c: &ProtocolObject<dyn MTLBuffer>,
-    s: GemmShape,
-    add_residual: bool,
-) {
-    encode_variant(enc, (&ctx.pso_gemm_half_source, VARIANT.with_half_source()), a, w, c, s, add_residual);
+    if let Some(scales) = w.q8_scales {
+        unsafe { enc.setBuffer_offset_atIndex(Some(w.buf), scales, 7) };
+    }
+    encode_variant(enc, ctx.gemm_kernel(flow, w.q8_scales.is_some()), a, (w.buf, w.at), c, s, add_residual);
 }
 
 pub(in crate::msi) fn encode_variant(

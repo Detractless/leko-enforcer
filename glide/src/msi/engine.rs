@@ -92,7 +92,7 @@ fn load_q8(weights_path: &Path, weights: &PackedWeights) -> Option<Q8Weights> {
 
 /// Loaded MSI session (16 KiB-aligned `mmap` weights + optional Apple Silicon Metal runner).
 /// On the CPU it also holds the q8 weights when a matching `.glidem-q8` was found, and one
-/// reusable forward workspace.
+/// reusable forward workspace. On Metal the runner holds the q8 weights instead.
 pub struct MsiSession {
     weights: PackedWeights,
     q8: Option<Q8Weights>,
@@ -108,7 +108,9 @@ impl MsiSession {
         #[cfg(target_os = "macos")]
         let metal = if use_metal {
             let ctx = MetalContext::new(&archive_path_for(weights_path))?;
-            Some(MetalRunner::new(ctx, &weights)?)
+            // Metal wraps the q8 map by whole 16 KiB pages, which only Apple Silicon has.
+            let q8 = if cfg!(target_arch = "aarch64") { load_q8(weights_path, &weights) } else { None };
+            Some(MetalRunner::new(ctx, &weights, q8)?)
         } else {
             None
         };
@@ -137,9 +139,13 @@ impl MsiSession {
         Ok(session)
     }
 
-    /// `"q8"` when the CPU forward runs the q8 weights, `"fp16"` otherwise.
+    /// `"q8"` when the forward (CPU or Metal) runs the q8 weights, `"fp16"` otherwise.
     pub fn weights_kind(&self) -> &'static str {
-        if self.q8.is_some() {
+        #[cfg(target_os = "macos")]
+        let on_metal = self.metal.as_ref().is_some_and(MetalRunner::uses_q8);
+        #[cfg(not(target_os = "macos"))]
+        let on_metal = false;
+        if on_metal || self.q8.is_some() {
             "q8"
         } else {
             "fp16"

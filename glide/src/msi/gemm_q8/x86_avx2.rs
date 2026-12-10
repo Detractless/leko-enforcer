@@ -28,7 +28,20 @@ pub const ENTRY: TileEntry =
 #[cfg(target_arch = "x86_64")]
 pub fn detected() -> bool {
     use std::arch::is_x86_feature_detected as has;
-    has!("avx2") && has!("fma")
+    has!("avx2") && has!("fma") || cfg!(test) && raw_cpuid_has_avx2_fma()
+}
+
+/// Test builds only: Rosetta runs AVX2 but leaves OSXSAVE unset, so feature detection says no.
+#[cfg(all(target_arch = "x86_64", test))]
+fn raw_cpuid_has_avx2_fma() -> bool {
+    // SAFETY: cpuid exists on every x86_64 CPU.
+    let (l1, l7) = unsafe { (std::arch::x86_64::__cpuid(1), std::arch::x86_64::__cpuid_count(7, 0)) };
+    l1.ecx & (1 << 28) != 0 && l1.ecx & (1 << 12) != 0 && l7.ebx & (1 << 5) != 0
+}
+
+#[cfg(all(target_arch = "x86_64", not(test)))]
+fn raw_cpuid_has_avx2_fma() -> bool {
+    false
 }
 
 #[cfg(not(target_arch = "x86_64"))]

@@ -60,9 +60,10 @@ const PANEL_BUDGET: usize = 256 * 1024;
 /// Activation rows per work item when the weight panels are widened per item: one widening is
 /// shared by this many rows.
 const MC_WIDE: usize = 132;
-/// i16 values in the per-item widened panel chunk (on the stack, 256 KB); the chunk is sized to
-/// half of it so two SMT threads of one core share an L2.
-const WIDE_PANEL_VALUES: usize = 128 * 1024;
+/// i16 values one item's panel chunk is sized to (64 KB), so two SMT threads of one core fit in
+/// an L2 together; a single panel may be larger, up to `BUF_VALUES` (the stack buffer, 128 KB).
+const WIDE_PANEL_VALUES: usize = 32 * 1024;
+const BUF_VALUES: usize = 2 * WIDE_PANEL_VALUES;
 
 struct Job<'a> {
     tile: TileFn,
@@ -89,9 +90,9 @@ impl Job<'_> {
         let (k, nb) = (self.w.k, self.w.nb());
         let chunk = index / self.row_blocks;
         let (p0, p1) = (chunk * self.chunk, ((chunk + 1) * self.chunk).min(self.panels));
-        let mut buf = MaybeUninit::<[i16; 2 * WIDE_PANEL_VALUES]>::uninit();
+        let mut buf = MaybeUninit::<[i16; BUF_VALUES]>::uninit();
         let values = (p1 - p0) * NR * k;
-        assert!(values <= 2 * WIDE_PANEL_VALUES, "k is too large for the widened panel buffer");
+        assert!(values <= BUF_VALUES, "k is too large for the widened panel buffer");
         let dst = buf.as_mut_ptr().cast::<i16>();
         // SAFETY: the kernel is detected; src and dst cover `values` elements.
         unsafe { x86_avx2::widen_panels(self.w.codes[p0 * NR * k..].as_ptr(), dst, p1 - p0, k) };

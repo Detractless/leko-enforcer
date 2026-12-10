@@ -96,6 +96,7 @@ fn instruction_rates() {
     const ITERS: usize = 20_000_000;
     let probes: [(&str, unsafe fn(usize) -> i64); 4] =
         [("madd_add", madd_add), ("madd_only", madd_only), ("cvt_i8_i16_load", cvt_load), ("fma_f32", fma_f32)];
+    mix_probes();
     for (name, f) in probes {
         // SAFETY: avx2 and fma are present (checked above).
         let ns = median_ms(|| {
@@ -167,4 +168,70 @@ unsafe fn fma_f32(iters: usize) -> i64 {
     }
     let t = s.iter().fold(_mm256_setzero_ps(), |x, y| _mm256_add_ps(x, *y));
     _mm256_cvtss_f32(t) as i64
+}
+
+/// One 64-K block of the 6x16 tile on L1-resident data, in three mixes, as ns per K pair:
+/// `full` (broadcast + madd + add), `no_add` (broadcast + madd, results sunk), `add_only`
+/// (broadcast + add of the raw weight vector, no madd). Shows which op class bounds the tile.
+#[cfg(target_arch = "x86_64")]
+fn mix_probes() {
+    let w = vec![3i16; 32 * 32];
+    let a = vec![5i16; 6 * 64];
+    const REPS: usize = 200_000;
+    let probes: [(&str, unsafe fn(&[i16], &[i16], usize) -> i64); 3] =
+        [("mix_full", mix_full), ("mix_no_add", mix_no_add), ("mix_add_only", mix_add_only)];
+    for (name, f) in probes {
+        // SAFETY: avx2 and fma are present (checked by the caller).
+        let ns = median_ms(|| {
+            std::hint::black_box(unsafe { f(&w, &a, REPS) });
+        }) * 1e6;
+        println!("Q8_PROBE {{\"shape\":\"instr\",\"kernel\":\"{name}\",\"threads\":1,\"ns_per_kpair\":{:.3}}}", ns / (REPS * 32) as f64);
+    }
+}
+
+/// `MODE`: 0 full, 1 no add (sink), 2 add only.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mix_block<const MODE: u8>(w: &[i16], a: &[i16], reps: usize) -> i64 {
+    use std::arch::x86_64::*;
+    let mut s = [[_mm256_setzero_si256(); 2]; 6];
+    for _ in 0..reps {
+        for kp in 0..32 {
+            let w0 = _mm256_loadu_si256(w.as_ptr().add(kp * 32).cast());
+            let w1 = _mm256_loadu_si256(w.as_ptr().add(kp * 32 + 16).cast());
+            for r in 0..6 {
+                let x = _mm256_set1_epi32(a.as_ptr().add(r * 64 + kp * 2).cast::<i32>().read_unaligned());
+                let (m0, m1) = match MODE {
+                    2 => (_mm256_add_epi32(w0, x), _mm256_add_epi32(w1, x)),
+                    _ => (_mm256_madd_epi16(w0, x), _mm256_madd_epi16(w1, x)),
+                };
+                if MODE == 1 {
+                    std::arch::asm!("/* {0} {1} */", in(ymm_reg) m0, in(ymm_reg) m1, options(nomem, nostack));
+                } else {
+                    s[r][0] = _mm256_add_epi32(s[r][0], m0);
+                    s[r][1] = _mm256_add_epi32(s[r][1], m1);
+                }
+            }
+        }
+    }
+    let t = s.iter().flatten().fold(_mm256_setzero_si256(), |x, y| _mm256_add_epi32(x, *y));
+    _mm256_extract_epi64::<0>(t)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mix_full(w: &[i16], a: &[i16], reps: usize) -> i64 {
+    mix_block::<0>(w, a, reps)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mix_no_add(w: &[i16], a: &[i16], reps: usize) -> i64 {
+    mix_block::<1>(w, a, reps)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mix_add_only(w: &[i16], a: &[i16], reps: usize) -> i64 {
+    mix_block::<2>(w, a, reps)
 }

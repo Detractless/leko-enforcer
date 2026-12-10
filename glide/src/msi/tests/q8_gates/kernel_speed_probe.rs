@@ -75,6 +75,8 @@ fn q8_kernel_speed_probe() {
     }
     #[cfg(target_arch = "x86_64")]
     instruction_rates();
+    #[cfg(target_arch = "x86_64")]
+    super::avx2_mix_probe::run_all();
 }
 
 fn add(totals: &mut Vec<(String, f64)>, kernel: &str, ms: f64) {

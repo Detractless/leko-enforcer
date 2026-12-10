@@ -1,6 +1,7 @@
 //! Gates for the q8 path: kernel exactness against the portable tile, quantizer math, file
 //! checks and workspace reuse. Model-free unless a test says otherwise.
 
+mod avx2_mix_probe;
 mod kernel_exactness;
 mod kernel_speed_probe;
 mod q8_file_checks;

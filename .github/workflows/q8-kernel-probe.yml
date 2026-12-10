@@ -38,6 +38,8 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/lab/glide-probe-base' }}
       - name: q8 kernels exact against portable (native CPU)
         run: cargo test --release --locked -p leko-glide --lib q8_gates::kernel_exactness -- --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep "Q8_KERNEL_TESTED" exact.log
       - name: Speed probe, all vCPUs then 1 thread

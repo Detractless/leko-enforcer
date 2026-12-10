@@ -97,6 +97,7 @@ fn instruction_rates() {
     let probes: [(&str, unsafe fn(usize) -> i64); 4] =
         [("madd_add", madd_add), ("madd_only", madd_only), ("cvt_i8_i16_load", cvt_load), ("fma_f32", fma_f32)];
     mix_probes();
+    item_probe();
     for (name, f) in probes {
         // SAFETY: avx2 and fma are present (checked above).
         let ns = median_ms(|| {
@@ -234,4 +235,34 @@ unsafe fn mix_no_add(w: &[i16], a: &[i16], reps: usize) -> i64 {
 #[target_feature(enable = "avx2,fma")]
 unsafe fn mix_add_only(w: &[i16], a: &[i16], reps: usize) -> i64 {
     mix_block::<2>(w, a, reps)
+}
+
+/// One work item on one thread (132 rows x 32 channels x K=1024): the whole `gemm_q8_f32` call, and
+/// the panel widening alone, in ms per call.
+#[cfg(target_arch = "x86_64")]
+fn item_probe() {
+    let (m, n, k) = (132usize, 32usize, 1024usize);
+    let mut rng = Rng::new(5);
+    let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
+    let scales: Vec<f32> = (0..n * k / KBLOCK).map(|_| rng.scale().max(1e-4)).collect();
+    let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
+    let x: Vec<f32> = (0..m * k).map(|_| ((rng.next() >> 40) as f32 / 8.4e6 - 1.0) * 3.0).collect();
+    let (mut ac, mut aw, mut asc) = (vec![0i8; m * k], vec![0i16; m * k], vec![0f32; m * k / KBLOCK]);
+    quantize_rows(&x, m, k, &mut ac, &mut aw, &mut asc);
+    let rows = Q8Rows { m, k, codes: &ac, wide: &aw, scales: &asc };
+    let mut c = vec![0f32; m * n];
+    let view = w.view();
+    let item = median_ms(|| {
+        for _ in 0..20 {
+            gemm_q8_f32(Q8Kernel::Avx2, &rows, &view, &mut c);
+        }
+    }) / 20.0;
+    let mut dst = vec![0i16; n * k];
+    let widen = median_ms(|| {
+        for _ in 0..20 {
+            // SAFETY: avx2 is present (checked by the caller); sizes match.
+            unsafe { crate::msi::gemm_q8::x86_avx2::widen_panels(view.codes.as_ptr(), dst.as_mut_ptr(), n / 16, k) };
+        }
+    }) / 20.0;
+    println!("Q8_PROBE {{\"shape\":\"item\",\"kernel\":\"avx2\",\"threads\":1,\"item_ms\":{item:.4},\"widen_ms\":{widen:.4},\"gmacs\":{:.1}}}", (m * n * k) as f64 / item / 1e6);
 }

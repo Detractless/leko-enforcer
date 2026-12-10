@@ -8,7 +8,7 @@ mod arm_dotprod;
 pub mod kernel_choice;
 pub mod layout;
 mod portable;
-mod x86_avx2;
+pub(crate) mod x86_avx2;
 mod x86_vnni;
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,0 +1,81 @@
+name: alkove engine probe
+on:
+  push:
+    branches: ["lab/alkove-probe*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        rep: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: cpu
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "ALK_CPU $(powershell -Command "(Get-CimInstance Win32_Processor).Name") cores $NUMBER_OF_PROCESSORS"
+          else
+            echo "ALK_CPU $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2) cores $(nproc)"
+            grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|fma|avx512f|avx_vnni|avx512_vnni)$' | tr '\n' ' '; echo
+          fi
+          rustc --version
+      - name: models
+        run: |
+          mkdir models
+          get() { curl -sSfL --retry 3 -o "models/$1.alk" "https://huggingface.co/alkove-ai/$1/resolve/$2/$1.alk"; echo "$3  models/$1.alk" | sha256sum -c -; }
+          get alkove-focus-1 69075e56ca39f9bc09bcf41c3f79288a2d753989 25028c1f9faf765ccab4076716b5e8a8e756cd7662babd2bc078951982df5ce4
+          get alkove-timbre-1 cb87ad720218e582f114d89b5a6936b9fd3f811a fc94dfff533f1a4fb2abea172c1f5ff7a92cc00c6331275ea1a26e38f877b0e8
+      - name: build
+        run: |
+          # third copy: the new code with the AVX2 check forced off, to time its SSE path (probe only)
+          cp -r new new-sse
+          sed -i 's/^fn detect() -> bool {$/fn detect() -> bool { if true { return false; }/' new-sse/src/gemm/avx2.rs
+          grep -c 'if true { return false; }' new-sse/src/gemm/avx2.rs
+          for d in base new new-sse; do (cd $d && cargo build --release --offline --examples 2>&1 | tail -3); done
+      - name: tests and parity
+        run: |
+          B=base/target/release/examples; N=new/target/release/examples; S=new-sse/target/release/examples
+          for m in focus timbre; do
+            f=models/alkove-$m-1.alk
+            $B/parity dump $f ref-$m.bin > /dev/null
+            $N/parity dump $f new-$m.bin > /dev/null
+            $S/parity dump $f sse-$m.bin > /dev/null
+            echo "ALK_PARITY $m new (runtime kernel) vs base, 4 runs with state"; $N/parity compare ref-$m.bin new-$m.bin
+            if cmp -s ref-$m.bin sse-$m.bin; then echo "ALK_PARITY $m new-sse vs base: bit-identical"; else echo "ALK_PARITY $m new-sse vs base: DIFFERS"; exit 1; fi
+            $B/parity dump $f long-ref-$m.bin --runs 3000 --outputs-only > /dev/null
+            $N/parity dump $f long-new-$m.bin --runs 3000 --outputs-only > /dev/null
+            echo "ALK_PARITY $m new vs base, 3000 runs, outputs only"; $N/parity compare long-ref-$m.bin long-new-$m.bin
+            rm -f long-*.bin
+          done
+          cd new
+          for m in focus timbre; do
+            ALK_MODEL=$GITHUB_WORKSPACE/models/alkove-$m-1.alk ALK_REF=$GITHUB_WORKSPACE/ref-$m.bin cargo test --release --offline -- --nocapture 2>&1 | grep -E "^test |test result|max abs|warning|error|panicked"
+          done
+      - name: bench
+        run: |
+          for round in 1 2 3 4 5 6 7; do
+            for d in base new new-sse; do
+              for m in focus timbre; do
+                echo "ALK_BENCH $d $($d/target/release/examples/bench models/alkove-$m-1.alk 300 | tr '\n' ';')"
+              done
+            done
+          done
+          for round in 1 2 3; do
+            for d in base new; do
+              for m in focus timbre; do
+                python bin/peak_memory.py "$d $m" $d/target/release/examples/bench models/alkove-$m-1.alk 300
+              done
+            done
+          done
+          for m in focus timbre; do
+            echo "ALK_LOAD $(new/target/release/examples/loadtime models/alkove-$m-1.alk 20)"
+            echo "ALK_LOAD open $(new/target/release/examples/loadtime models/alkove-$m-1.alk --open 20)"
+          done

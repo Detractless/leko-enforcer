@@ -1,0 +1,979 @@
+{
+  "stage": "speed-lab-2D",
+  "workflow": "x86-parity-and-bench.yml",
+  "run_id": 48489629147,
+  "head_sha": "fc77fa3",
+  "branch": "lab/glide-supersonic",
+  "conclusion": "failure",
+  "gates": {
+    "accuracy": "12/12 verdicts, max_abs_diff <= 0.015",
+    "vnni": "pages12 gemm <= 0.45, total <= 0.70",
+    "avx2": "pages12 gemm <= 0.60, total <= 0.78"
+  },
+  "failed_steps": {
+    "linux": [],
+    "windows": [
+      "Unit tests, leko-daemon (build failed, exit 101, outside leko-glide, step continues)",
+      "Compare, q8 against FP16 (plain avx2 on AMD EPYC 7763: pages12 gemm 0.716 over 0.60, total 0.7589 under 0.78)"
+    ]
+  },
+  "gate_summary": {
+    "accuracy": "pass on both runners (12/12, max_abs_diff 0.00658 linux, 0.00498 windows)",
+    "vnni": "pass (linux AMD EPYC 9V74, avx512_vnni: gemm 0.2858, total 0.3779)",
+    "avx2": "gemm miss (windows AMD EPYC 7763: gemm 0.716, total 0.7589 pass)"
+  },
+  "linux": {
+    "runner": "ubuntu-latest",
+    "parity_fp16_all": {
+      "command": "parity",
+      "pages": 12,
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 1.1806721075258153e-06,
+      "limit": 0.001,
+      "reference": "Apple M4 ep=cpu gemm=accelerate",
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx512_vnni"
+      },
+      "pass": true
+    },
+    "parity_q8_all": {
+      "command": "parity",
+      "pages": 12,
+      "weights": "q8",
+      "gemm_q8": "avx512_vnni",
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 0.006582836410544468,
+      "limit": 0.015,
+      "reference": "Apple M4 ep=cpu gemm=accelerate",
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx512_vnni"
+      },
+      "pass": true
+    },
+    "bench_fp16_all": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 0.097,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx512_vnni"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 441.46,
+          "p95_ms": 443.015,
+          "min_ms": 437.547,
+          "gemm_median_ms": 396.207,
+          "attention_median_ms": 25.022,
+          "other_median_ms": 19.007,
+          "forward_median_ms": 441.119
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1018.679,
+          "p95_ms": 1019.578,
+          "min_ms": 1014.63,
+          "gemm_median_ms": 881.78,
+          "attention_median_ms": 94.119,
+          "other_median_ms": 41.935,
+          "forward_median_ms": 1018.078
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 5866.475,
+          "p95_ms": 5873.734,
+          "min_ms": 5855.954,
+          "gemm_median_ms": 5045.293,
+          "attention_median_ms": 555.171,
+          "other_median_ms": 261.547,
+          "forward_median_ms": 5864.928
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 19996.795,
+          "p95_ms": 20044.449,
+          "min_ms": 19962.032,
+          "gemm_median_ms": 16662.575,
+          "attention_median_ms": 2458.255,
+          "other_median_ms": 851.068,
+          "forward_median_ms": 19988.974
+        }
+      },
+      "max_ms": {
+        "short": 1000.0
+      },
+      "pass": true
+    },
+    "bench_q8_all": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "q8",
+      "gemm_q8": "avx512_vnni",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 0.843,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx512_vnni"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 149.636,
+          "p95_ms": 149.663,
+          "min_ms": 149.557,
+          "gemm_median_ms": 114.278,
+          "attention_median_ms": 19.941,
+          "other_median_ms": 14.977,
+          "forward_median_ms": 149.358
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 355.993,
+          "p95_ms": 356.158,
+          "min_ms": 354.203,
+          "gemm_median_ms": 248.741,
+          "attention_median_ms": 73.389,
+          "other_median_ms": 32.555,
+          "forward_median_ms": 355.493
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 2136.959,
+          "p95_ms": 2143.216,
+          "min_ms": 2123.949,
+          "gemm_median_ms": 1414.196,
+          "attention_median_ms": 520.826,
+          "other_median_ms": 186.685,
+          "forward_median_ms": 2135.417
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 7557.697,
+          "p95_ms": 7597.76,
+          "min_ms": 7529.607,
+          "gemm_median_ms": 4761.332,
+          "attention_median_ms": 2172.672,
+          "other_median_ms": 619.723,
+          "forward_median_ms": 7549.786
+        }
+      },
+      "max_ms": {},
+      "pass": true
+    },
+    "bench_fp16_physical": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 0.1,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 9V74 80-Core Processor",
+        "arch": "x86_64",
+        "os": "linux",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": true,
+        "avx512_vnni": true,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx512_vnni"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 486.699,
+          "p95_ms": 494.218,
+          "min_ms": 482.461,
+          "gemm_median_ms": 437.687,
+          "attention_median_ms": 24.526,
+          "other_median_ms": 24.172,
+          "forward_median_ms": 486.389
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1085.593,
+          "p95_ms": 1123.068,
+          "min_ms": 1081.053,
+          "gemm_median_ms": 942.714,
+          "attention_median_ms": 89.471,
+          "other_median_ms": 53.033,
+          "forward_median_ms": 1085.048
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 6118.776,
+          "p95_ms": 6173.274,
+          "min_ms": 6099.24,
+          "gemm_median_ms": 5251.671,
+          "attention_median_ms": 539.72,
+          "other_median_ms": 319.131,
+          "forward_median_ms": 6117.249
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 21007.784,
+          "p95_ms": 21017.683,
+          "min_ms": 21007.194,
+          "gemm_median_ms": 17413.92,
+          "attention_median_ms": 2528.775,
+          "other_median_ms": 1048.586,
+          "forward_median_ms": 20999.978
+        }
+      },
+      "max_ms": {},
+      "pass": true
+    },
+    "compare_q8_vs_fp16": [
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "gemm",
+        "base_ms": 16662.575,
+        "new_ms": 4761.332,
+        "ratio": 0.2858,
+        "max_ratio": 0.45,
+        "base_ops": "avx2_fma",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "q8",
+        "base_gemm_q8": "avx512_vnni",
+        "new_gemm_q8": "avx512_vnni",
+        "pass": true
+      },
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "total",
+        "base_ms": 19996.795,
+        "new_ms": 7557.697,
+        "ratio": 0.3779,
+        "max_ratio": 0.7,
+        "base_ops": "avx2_fma",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "q8",
+        "base_gemm_q8": "avx512_vnni",
+        "new_gemm_q8": "avx512_vnni",
+        "pass": true
+      }
+    ],
+    "compare_simd_ops_vs_scalar_ops": [
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "attention",
+        "base_ms": 11071.656,
+        "new_ms": 2458.255,
+        "ratio": 0.222,
+        "max_ratio": 0.4,
+        "base_ops": "scalar",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "fp16",
+        "base_gemm_q8": "avx512_vnni",
+        "new_gemm_q8": "avx512_vnni",
+        "pass": true
+      },
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "total",
+        "base_ms": 28692.111,
+        "new_ms": 19996.795,
+        "ratio": 0.6969,
+        "max_ratio": 0.85,
+        "base_ops": "scalar",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "fp16",
+        "base_gemm_q8": "avx512_vnni",
+        "new_gemm_q8": "avx512_vnni",
+        "pass": true
+      }
+    ]
+  },
+  "windows": {
+    "runner": "windows-latest",
+    "parity_fp16_all": {
+      "command": "parity",
+      "pages": 12,
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 1.0902022561376512e-06,
+      "limit": 0.001,
+      "reference": "Apple M4 ep=cpu gemm=accelerate",
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 7763 64-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": false,
+        "avx512_vnni": false,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx2"
+      },
+      "pass": true
+    },
+    "parity_q8_all": {
+      "command": "parity",
+      "pages": 12,
+      "weights": "q8",
+      "gemm_q8": "avx2",
+      "verdicts_matched": 12,
+      "within_limit": 12,
+      "max_abs_diff": 0.004978877783517133,
+      "limit": 0.015,
+      "reference": "Apple M4 ep=cpu gemm=accelerate",
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 7763 64-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": false,
+        "avx512_vnni": false,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx2"
+      },
+      "pass": true
+    },
+    "bench_fp16_all": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 0.372,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 7763 64-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": false,
+        "avx512_vnni": false,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx2"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 540.056,
+          "p95_ms": 545.13,
+          "min_ms": 539.304,
+          "gemm_median_ms": 469.028,
+          "attention_median_ms": 47.374,
+          "other_median_ms": 25.521,
+          "forward_median_ms": 539.605
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1265.722,
+          "p95_ms": 1425.481,
+          "min_ms": 1253.636,
+          "gemm_median_ms": 1055.785,
+          "attention_median_ms": 158.475,
+          "other_median_ms": 53.364,
+          "forward_median_ms": 1265.002
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 6921.227,
+          "p95_ms": 7025.276,
+          "min_ms": 6904.706,
+          "gemm_median_ms": 5857.675,
+          "attention_median_ms": 764.788,
+          "other_median_ms": 294.029,
+          "forward_median_ms": 6918.603
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 24191.309,
+          "p95_ms": 24222.871,
+          "min_ms": 24155.038,
+          "gemm_median_ms": 19426.292,
+          "attention_median_ms": 3738.609,
+          "other_median_ms": 1003.639,
+          "forward_median_ms": 24179.6
+        }
+      },
+      "max_ms": {
+        "short": 1500.0
+      },
+      "pass": true
+    },
+    "bench_q8_all": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "q8",
+      "gemm_q8": "avx2",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 1.261,
+      "threads": {
+        "requested": "4",
+        "used": 4,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 7763 64-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": false,
+        "avx512_vnni": false,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx2"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 398.988,
+          "p95_ms": 404.796,
+          "min_ms": 389.441,
+          "gemm_median_ms": 335.631,
+          "attention_median_ms": 41.363,
+          "other_median_ms": 21.658,
+          "forward_median_ms": 398.659
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 933.154,
+          "p95_ms": 933.731,
+          "min_ms": 925.115,
+          "gemm_median_ms": 740.397,
+          "attention_median_ms": 147.612,
+          "other_median_ms": 43.053,
+          "forward_median_ms": 932.219
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 5180.729,
+          "p95_ms": 5182.608,
+          "min_ms": 5164.455,
+          "gemm_median_ms": 4222.172,
+          "attention_median_ms": 715.478,
+          "other_median_ms": 238.332,
+          "forward_median_ms": 5178.129
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 18359.264,
+          "p95_ms": 18375.977,
+          "min_ms": 18310.865,
+          "gemm_median_ms": 13910.077,
+          "attention_median_ms": 3626.112,
+          "other_median_ms": 797.049,
+          "forward_median_ms": 18347.848
+        }
+      },
+      "max_ms": {},
+      "pass": true
+    },
+    "bench_fp16_physical": {
+      "command": "bench",
+      "ep": "cpu",
+      "weights": "fp16",
+      "gemm_q8": "none",
+      "runs": 3,
+      "warmups": 1,
+      "load_ms": 0.329,
+      "threads": {
+        "requested": "2",
+        "used": 2,
+        "logical_cpus": 4,
+        "physical_cores": 2
+      },
+      "cpu": {
+        "name": "AMD EPYC 7763 64-Core Processor",
+        "arch": "x86_64",
+        "os": "windows",
+        "avx2": true,
+        "avx_vnni": false,
+        "avx512": false,
+        "avx512_vnni": false,
+        "fma": true,
+        "f16c": true,
+        "gemm": "avx2_fma_f16c",
+        "ops": "avx2_fma",
+        "gemm_q8": "avx2"
+      },
+      "shapes": {
+        "short": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 113,
+          "total_tokens": 113,
+          "median_ms": 740.037,
+          "p95_ms": 756.257,
+          "min_ms": 725.716,
+          "gemm_median_ms": 642.658,
+          "attention_median_ms": 65.285,
+          "other_median_ms": 34.699,
+          "forward_median_ms": 739.717
+        },
+        "long": {
+          "items": 1,
+          "batched": false,
+          "max_tokens": 264,
+          "total_tokens": 264,
+          "median_ms": 1612.699,
+          "p95_ms": 1621.613,
+          "min_ms": 1553.1,
+          "gemm_median_ms": 1323.199,
+          "attention_median_ms": 218.212,
+          "other_median_ms": 70.644,
+          "forward_median_ms": 1612.063
+        },
+        "batch8": {
+          "items": 8,
+          "batched": true,
+          "max_tokens": 264,
+          "total_tokens": 1512,
+          "median_ms": 7949.021,
+          "p95_ms": 7981.243,
+          "min_ms": 7929.816,
+          "gemm_median_ms": 6613.913,
+          "attention_median_ms": 940.454,
+          "other_median_ms": 387.003,
+          "forward_median_ms": 7946.464
+        },
+        "pages12": {
+          "items": 12,
+          "batched": false,
+          "max_tokens": 558,
+          "total_tokens": 4944,
+          "median_ms": 29100.574,
+          "p95_ms": 29128.245,
+          "min_ms": 29067.052,
+          "gemm_median_ms": 22771.025,
+          "attention_median_ms": 5021.316,
+          "other_median_ms": 1320.053,
+          "forward_median_ms": 29089.388
+        }
+      },
+      "max_ms": {},
+      "pass": true
+    },
+    "compare_q8_vs_fp16": [
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "gemm",
+        "base_ms": 19426.292,
+        "new_ms": 13910.077,
+        "ratio": 0.716,
+        "max_ratio": 0.6,
+        "base_ops": "avx2_fma",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "q8",
+        "base_gemm_q8": "avx2",
+        "new_gemm_q8": "avx2",
+        "pass": false
+      },
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "total",
+        "base_ms": 24191.309,
+        "new_ms": 18359.264,
+        "ratio": 0.7589,
+        "max_ratio": 0.78,
+        "base_ops": "avx2_fma",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "q8",
+        "base_gemm_q8": "avx2",
+        "new_gemm_q8": "avx2",
+        "pass": true
+      }
+    ],
+    "compare_simd_ops_vs_scalar_ops": [
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "attention",
+        "base_ms": 14244.521,
+        "new_ms": 3738.609,
+        "ratio": 0.2625,
+        "max_ratio": 0.4,
+        "base_ops": "scalar",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "fp16",
+        "base_gemm_q8": "avx2",
+        "new_gemm_q8": "avx2",
+        "pass": true
+      },
+      {
+        "command": "compare",
+        "shape": "pages12",
+        "stage": "total",
+        "base_ms": 35145.934,
+        "new_ms": 24191.309,
+        "ratio": 0.6883,
+        "max_ratio": 0.85,
+        "base_ops": "scalar",
+        "new_ops": "avx2_fma",
+        "base_weights": "fp16",
+        "new_weights": "fp16",
+        "base_gemm_q8": "avx2",
+        "new_gemm_q8": "avx2",
+        "pass": true
+      }
+    ]
+  },
+  "confirm_run": {
+    "run_id": 48494362231,
+    "head_sha": "0a53e9f",
+    "conclusion": "failure",
+    "failed_steps": {
+      "linux": [],
+      "windows": [
+        "Unit tests, leko-daemon (build failed, outside leko-glide, step continues)"
+      ]
+    },
+    "gate_summary": "every leko-glide gate passes on both runners (both drew AMD EPYC 9V74 with avx512_vnni)",
+    "linux": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "gemm_q8": "avx512_vnni",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.006582836410544468,
+      "median_ms_fp16": {
+        "short": 439.819,
+        "long": 1011.061,
+        "batch8": 5789.693,
+        "pages12": 19936.081
+      },
+      "median_ms_q8": {
+        "short": 151.005,
+        "long": 354.484,
+        "batch8": 2136.971,
+        "pages12": 7563.987
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 16677.032,
+          "new_ms": 4747.367,
+          "ratio": 0.2847,
+          "max_ratio": 0.45,
+          "pass": true
+        },
+        {
+          "stage": "total",
+          "base_ms": 19936.081,
+          "new_ms": 7563.987,
+          "ratio": 0.3794,
+          "max_ratio": 0.7,
+          "pass": true
+        }
+      ]
+    },
+    "windows": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "gemm_q8": "avx512_vnni",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.004978877783517133,
+      "median_ms_fp16": {
+        "short": 444.86,
+        "long": 1011.186,
+        "batch8": 5698.551,
+        "pages12": 19675.497
+      },
+      "median_ms_q8": {
+        "short": 157.109,
+        "long": 380.666,
+        "batch8": 2137.679,
+        "pages12": 7717.571
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 16737.644,
+          "new_ms": 4830.759,
+          "ratio": 0.2886,
+          "max_ratio": 0.45,
+          "pass": true
+        },
+        {
+          "stage": "total",
+          "base_ms": 19675.497,
+          "new_ms": 7717.571,
+          "ratio": 0.3922,
+          "max_ratio": 0.7,
+          "pass": true
+        }
+      ]
+    }
+  },
+  "earlier_run": {
+    "run_id": 48474561846,
+    "head_sha": "5f6a358",
+    "conclusion": "failure",
+    "failed_steps": {
+      "linux": [
+        "Compare, q8 against FP16"
+      ],
+      "windows": [
+        "Unit tests, leko-daemon (outside leko-glide)",
+        "Compare, q8 against FP16"
+      ]
+    },
+    "linux": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "gemm_q8": "avx2",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.006582836410544468,
+      "median_ms_fp16": {
+        "short": 554.718,
+        "long": 1283.111,
+        "batch8": 7340.32,
+        "pages12": 25212.708
+      },
+      "median_ms_q8": {
+        "short": 426.324,
+        "long": 1004.065,
+        "batch8": 5729.514,
+        "pages12": 19726.964
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 21232.35,
+          "new_ms": 15878.042,
+          "ratio": 0.7478,
+          "max_ratio": 0.6,
+          "pass": false
+        },
+        {
+          "stage": "total",
+          "base_ms": 25212.708,
+          "new_ms": 19726.964,
+          "ratio": 0.7824,
+          "max_ratio": 0.78,
+          "pass": false
+        }
+      ]
+    },
+    "windows": {
+      "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+      "gemm_q8": "avx512_vnni",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.004978877783517133,
+      "median_ms_fp16": {
+        "short": 545.642,
+        "long": 1291.049,
+        "batch8": 7298.095,
+        "pages12": 25412.817
+      },
+      "median_ms_q8": {
+        "short": 289.302,
+        "long": 699.33,
+        "batch8": 3908.01,
+        "pages12": 14761.385
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 19719.622,
+          "new_ms": 9150.551,
+          "ratio": 0.464,
+          "max_ratio": 0.45,
+          "pass": false
+        },
+        {
+          "stage": "total",
+          "base_ms": 25412.817,
+          "new_ms": 14761.385,
+          "ratio": 0.5809,
+          "max_ratio": 0.7,
+          "pass": true
+        }
+      ]
+    }
+  }
+}

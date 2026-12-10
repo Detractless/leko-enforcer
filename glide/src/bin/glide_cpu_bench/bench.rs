@@ -168,6 +168,8 @@ pub fn run(
     emit(&json!({
         "command": "bench",
         "ep": "cpu",
+        "weights": engine.msi_weights_kind(),
+        "gemm_q8": if engine.msi_weights_kind() == Some("q8") { leko_glide::msi::gemm_q8::active_q8_kernel().name() } else { "none" },
         "runs": runs,
         "warmups": 1,
         "load_ms": round3(load_ms),

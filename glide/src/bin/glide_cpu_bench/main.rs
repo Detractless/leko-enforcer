@@ -1,11 +1,13 @@
 //! `glide-cpu-bench`: small commands for the x86 baseline, all on the CPU path only.
 //! Results go to stdout as JSON lines, errors go to stderr. Exit 0 on success, 1 when a run,
-//! a parity check, a `--limit` / `--max-ms` limit or a `compare` ratio fails, 2 on bad arguments.
+//! a parity check, a `--limit` / `--max-ms` limit or a `compare` ratio fails, 2 on bad arguments
+//! or any `pack-q8` failure.
 
 mod bench;
 mod compare;
 mod cpu_details;
 mod manifest;
+mod pack_q8;
 mod parity;
 
 use std::path::PathBuf;
@@ -14,8 +16,10 @@ use std::process::ExitCode;
 use cpu_details::{apply_threads, ThreadChoice};
 
 const USAGE: &str = "usage: glide-cpu-bench manifest --model-dir DIR
-       glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference] [--limit X]
+       glide-cpu-bench parity [--model-dir DIR] [--threads physical|all|N] [--pages FILE] [--reference FILE] [--write-reference] [--limit X] [--ep cpu|metal]
        glide-cpu-bench bench [--model-dir DIR] [--runs N] [--threads physical|all|N] [--pages FILE] [--max-ms SHAPE=MS]...
+       glide-cpu-bench pack-q8 --input FP16_PATH --output Q8_PATH [--stats FILE]
+       glide-cpu-bench calib-stats --model-dir DIR --output FILE [--calib FILE] [--alpha A] [--threads N] [--expect-json FILE] [--from-json FILE]
        glide-cpu-bench compare --base A.json --new B.json --max-ratio SHAPE.STAGE=R [--max-ratio SHAPE.STAGE=R]...";
 const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 
@@ -28,6 +32,8 @@ struct Options {
     write_reference: bool,
     /// Largest allowed score difference for `parity`.
     limit: f64,
+    /// Execution provider for `parity`: cpu (default) or metal.
+    ep: leko_glide::ExecutionProvider,
     /// Median limits for `bench`, one per shape.
     max_ms: Vec<(String, f64)>,
 }
@@ -44,11 +50,12 @@ fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
         reference: PathBuf::from(DATA_DIR).join("facts_blob_m4_cpu_reference.json"),
         write_reference: false,
         limit: parity::PARITY_LIMIT,
+        ep: leko_glide::ExecutionProvider::Cpu,
         max_ms: Vec::new(),
     };
     let allowed: &[&str] = match command {
         "manifest" => &["--model-dir"],
-        "parity" => &["--model-dir", "--threads", "--pages", "--reference", "--write-reference", "--limit"],
+        "parity" => &["--model-dir", "--threads", "--pages", "--reference", "--write-reference", "--limit", "--ep"],
         "bench" => &["--model-dir", "--runs", "--threads", "--pages", "--max-ms"],
         other => return Err(format!("unknown command: {other}")),
     };
@@ -65,6 +72,7 @@ fn parse_options(command: &str, args: &[String]) -> Result<Options, String> {
         match flag.as_str() {
             "--model-dir" => opts.model_dir = Some(PathBuf::from(value)),
             "--pages" => opts.pages = PathBuf::from(value),
+            "--ep" => opts.ep = leko_glide::ExecutionProvider::parse(value).map_err(|e| e.to_string())?,
             "--reference" => opts.reference = PathBuf::from(value),
             "--limit" => {
                 opts.limit = value
@@ -126,7 +134,7 @@ fn run_command(command: &str, opts: &Options) -> Result<bool, String> {
         _ if opts.write_reference => {
             parity::write_reference(model_dir, &opts.pages, &opts.reference, &threads).map(|_| true)
         }
-        _ => parity::run(model_dir, &opts.pages, &opts.reference, &threads, opts.limit),
+        _ => parity::run(model_dir, &opts.pages, &opts.reference, &threads, opts.limit, opts.ep),
     }
 }
 
@@ -138,6 +146,12 @@ fn main() -> ExitCode {
     };
     if command == "compare" {
         return ExitCode::from(compare::run(rest, USAGE));
+    }
+    if command == "calib-stats" {
+        return ExitCode::from(pack_q8::run_calib_stats(rest, USAGE));
+    }
+    if command == "pack-q8" {
+        return ExitCode::from(pack_q8::run(rest, USAGE));
     }
     let opts = match parse_options(command, rest) {
         Ok(opts) => opts,

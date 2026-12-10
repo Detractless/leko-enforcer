@@ -13,14 +13,20 @@ use objc2_metal::{
     MTLPipelineOption, MTLResourceOptions,
 };
 
-use crate::msi::metal::gemm::{variant_pipelines, VARIANT};
+use crate::msi::metal::gemm::{variant_pipelines, Flow, GemmVariant, Kernel};
 use crate::types::DecisionError;
 
 /// Every kernel; the GEMM lives in its own file. The archive name hashes this whole source.
-pub(super) const SHADER_SOURCE: &str = concat!(include_str!("shaders.metal"), include_str!("gemm_simd.metal"));
+pub(in crate::msi) const SHADER_SOURCE: &str = concat!(
+    include_str!("msl/shaders.metal"),
+    include_str!("msl/attention.metal"),
+    include_str!("msl/gemm_simd.metal"),
+    include_str!("msl/gemm_q8.metal")
+);
 
-/// Kernels built at start-up, in `MetalContext` field order, before the GEMM variant.
-const KERNELS: [&str; 6] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_bidirectional", "geglu_exact", "pool_last2"];
+/// Kernels built at start-up, in `MetalContext` field order, before the GEMM variants.
+const KERNELS: [&str; 6] =
+    ["embed_and_norm", "layer_norm_no_bias", "layer_norm_no_bias_f32", "rope_qkv", "attn_tiled", "pool_last2"];
 
 type Pso = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
 type Archive = Retained<ProtocolObject<dyn MTLBinaryArchive>>;
@@ -44,17 +50,18 @@ pub struct MetalContext {
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     pub pso_embed_norm: Pso,
     pub pso_layer_norm: Pso,
+    /// Layer norm with f32 weights, as the q8 weight file stores them.
+    pub pso_layer_norm_f32: Pso,
     pub pso_rope_qkv: Pso,
     pub pso_attn: Pso,
-    pub pso_geglu: Pso,
     pub pso_pool_last2: Pso,
-    /// The `gemm::VARIANT` specialization of `gemm_nt_f32_f16_simd`.
-    pub pso_gemm: Pso,
+    /// The GEMM kernels: `Flow::ALL` on FP16 weights, then `Flow::ALL` on q8 codes.
+    gemm: Vec<Pso>,
     pub archive_state: ArchiveState,
 }
 
 /// FNV-1a 64-bit: the archive key only has to change when the shader source changes.
-fn fnv1a64(bytes: &[u8]) -> u64 {
+pub(in crate::msi) fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -69,7 +76,7 @@ pub fn archive_path_for(weights_path: &Path) -> PathBuf {
     keyed_archive_path(weights_path, shader_hash())
 }
 
-fn keyed_archive_path(weights_path: &Path, hash: u64) -> PathBuf {
+pub(in crate::msi) fn keyed_archive_path(weights_path: &Path, hash: u64) -> PathBuf {
     weights_path.with_extension(format!("{hash:016x}.metallib_archive"))
 }
 
@@ -168,14 +175,21 @@ impl MetalContext {
             .newLibraryWithSource_options_error(&NSString::from_str(SHADER_SOURCE), None)
             .map_err(|e| DecisionError::Runtime(format!("Metal shader compile failed: {e}")))?;
         let mut pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
-        pipelines.extend(variant_pipelines(&lib, &[VARIANT])?);
-        let (psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
-        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm] =
-            <[Pso; 7]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
+        let variants: Vec<GemmVariant> = [false, true].iter().flat_map(|&q8| Flow::ALL.map(|f| f.variant(q8))).collect();
+        pipelines.extend(variant_pipelines(&lib, &variants)?);
+        let (mut psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
+        let gemm = psos.split_off(KERNELS.len());
+        let [pso_embed_norm, pso_layer_norm, pso_layer_norm_f32, pso_rope_qkv, pso_attn, pso_pool_last2] =
+            <[Pso; 6]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
         Ok(Self {
-            device, queue, pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_geglu, pso_pool_last2, pso_gemm,
-            archive_state,
+            device, queue, pso_embed_norm, pso_layer_norm, pso_layer_norm_f32, pso_rope_qkv, pso_attn, pso_pool_last2,
+            gemm, archive_state,
         })
+    }
+
+    /// The compiled GEMM for `flow`, on FP16 weights or on q8 codes.
+    pub(in crate::msi) fn gemm_kernel(&self, flow: Flow, q8: bool) -> Kernel<'_> {
+        (&self.gemm[flow as usize + if q8 { Flow::ALL.len() } else { 0 }], flow.variant(q8))
     }
 
     /// Wrap a 16 KiB-aligned `mmap` payload pointer in a zero-copy `MTLBuffer`.
@@ -294,44 +308,4 @@ fn report_stages(done: &[(&'static str, CmdBuf)], batch: usize, seq_len: usize) 
         "stages_ms": stages,
     });
     eprintln!("glide-gpu-stages {line}");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Contract AC-004 with DATA-1 to DATA-3: the archive name follows the shader source, and a
-    /// missing, empty, corrupt or truncated archive is rebuilt through a temp file and then loads.
-    #[test]
-    fn archive_is_keyed_by_shader_and_survives_corrupt_file() {
-        assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
-        let dir = tempfile::tempdir().expect("temp dir");
-        let weights = dir.path().join("glide-test.glidem");
-        let path = archive_path_for(&weights);
-        let name = path.file_name().and_then(|n| n.to_str()).expect("archive name");
-        assert_eq!(name, format!("glide-test.{:016x}.metallib_archive", shader_hash()));
-        let changed = keyed_archive_path(&weights, fnv1a64(b"a changed shader"));
-        assert_ne!(path, changed, "a changed shader must get a new archive name");
-        let open = || match MetalContext::new(&path) {
-            Ok(ctx) => Some(ctx.archive_state),
-            Err(e) if e.to_string().contains("no Metal GPU device") => {
-                eprintln!("archive: SKIP, Metal unavailable: {e}");
-                None
-            }
-            Err(e) => panic!("Metal context failed: {e}"),
-        };
-        let Some(first) = open() else { return };
-        assert_eq!(first, ArchiveState::Built, "a missing archive is compiled and written");
-        assert_eq!(open(), Some(ArchiveState::Loaded), "the next start loads it");
-        let good = std::fs::read(&path).expect("archive bytes");
-        let bad: [(&str, &[u8]); 3] = [("empty", b""), ("corrupt", b"not a metal archive"), ("truncated", &good[..good.len() / 2])];
-        for (what, bytes) in bad {
-            std::fs::write(&path, bytes).expect("write bad archive");
-            assert_eq!(open(), Some(ArchiveState::Built), "{what} archive: start-up continues and rebuilds it");
-            assert_eq!(open(), Some(ArchiveState::Loaded), "{what} archive: the rebuilt one loads");
-        }
-        let left: Vec<_> = std::fs::read_dir(dir.path()).expect("dir").map(|e| e.expect("entry").file_name()).collect();
-        assert_eq!(left.len(), 1, "only the archive is left, no temp files: {left:?}");
-    }
 }

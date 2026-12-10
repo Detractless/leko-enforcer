@@ -1,0 +1,242 @@
+[
+ {
+  "domain": "hamiltonpubliclibrary.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Hamilton Public Library | Books, Events and Study Rooms | hamiltonpubliclibrary.org] Domain: hamiltonpubliclibrary.org\nName: Hamilton Public Library\nLanguage: English (en)\nHome page title: Hamilton Public Library | Books, Events and Study Rooms\nHome page description: Search the catalog, renew loans, reserve a study room and join story time for children at any of our five branches.\nNavigation: Catalog · My Account · Events · Study Rooms · Hours"
+ },
+ {
+  "domain": "weather.example-met.org",
+  "rule": "Block social networking sites.",
+  "text": "[Seven Day Forecast and Radar | Metro Weather Service | weather.example-met.org] Domain: weather.example-met.org\nName: Metro Weather Service\nLanguage: English (en)\nHome page title: Seven Day Forecast and Radar | Metro Weather Service\nHome page description: Hourly forecast, rain radar, wind and temperature maps for the metro area, updated every ten minutes.\nNavigation: Forecast · Radar · Maps · Alerts · Climate"
+ },
+ {
+  "domain": "simplebakedbread.net",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Easy No Knead Sourdough Loaf | Simple Baked Bread | simplebakedbread.net] Page type: article\nTitle: Easy No Knead Sourdough Loaf | Simple Baked Bread\nDescription: A beginner friendly sourdough with a long cold rise. Flour, water, salt and starter, with photos of every step.\nHeadings: Recipes; Baking Basics; Starter Guide; About\nText: A beginner friendly sourdough with a long cold rise. Flour, water, salt and starter, with photos of every step. Read the full guide for details."
+ },
+ {
+  "domain": "docs.pythonbytes-lab.dev",
+  "rule": "Block gambling pages.",
+  "text": "[Getting Started with the Parser Library | docs.pythonbytes-lab.dev] Domain: docs.pythonbytes-lab.dev\nName: Pythonbytes Lab Docs\nLanguage: English (en)\nHome page title: Getting Started with the Parser Library\nHome page description: Install the parser library, read your first file and learn how tokens, nodes and errors are reported.\nNavigation: Install · Tutorial · API Reference · Changelog"
+ },
+ {
+  "domain": "riverbendmuseum.org",
+  "rule": "Block adult dating services.",
+  "text": "[Visit | Riverbend Museum of Natural History | riverbendmuseum.org] Page type: article\nTitle: Visit | Riverbend Museum of Natural History\nDescription: Plan your visit, see current exhibits on fossils, birds and river ecology, and book a school group tour.\nHeadings: Visit; Exhibits; Collections; Learn; Support\nText: Plan your visit, see current exhibits on fossils, birds and river ecology, and book a school group tour. Read the full guide for details."
+ },
+ {
+  "domain": "transitline12.city",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Route 12 Timetable and Service Changes | transitline12.city] Domain: transitline12.city\nName: City Transit Authority\nLanguage: English (en)\nHome page title: Route 12 Timetable and Service Changes\nHome page description: Weekday and weekend timetables for Route 12, stop maps, accessibility information and planned detours.\nNavigation: Plan a Trip · Timetables · Fares · Service Alerts"
+ },
+ {
+  "domain": "gardenersnotebook.com",
+  "rule": "Block social networking sites.",
+  "text": "[How to Start Tomato Seeds Indoors | gardenersnotebook.com] Domain: gardenersnotebook.com\nName: The Gardener's Notebook\nLanguage: English (en)\nHome page title: How to Start Tomato Seeds Indoors\nHome page description: Choosing seed trays, soil, light and timing for strong tomato seedlings before the last frost.\nNavigation: Vegetables · Flowers · Soil · Tools · Calendar"
+ },
+ {
+  "domain": "openmaplayers.org",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[OpenMapLayers Documentation: Tile Sources | openmaplayers.org] Page type: article\nTitle: OpenMapLayers Documentation: Tile Sources\nDescription: Reference for tile sources, projections and styling rules in the open source mapping toolkit.\nHeadings: Docs; Examples; Download; Community\nText: Reference for tile sources, projections and styling rules in the open source mapping toolkit. Read the full guide for details."
+ },
+ {
+  "domain": "lakeshorehistory.org",
+  "rule": "Block gambling pages.",
+  "text": "[Local History Archive | Lakeshore Historical Society | lakeshorehistory.org] Domain: lakeshorehistory.org\nName: Lakeshore Historical Society\nLanguage: English (en)\nHome page title: Local History Archive | Lakeshore Historical Society\nHome page description: Digitized photographs, maps and oral histories from the lakeshore towns, free to browse and search.\nNavigation: Archive · Photographs · Maps · Volunteer"
+ },
+ {
+  "domain": "birdwatchersguide.info",
+  "rule": "Block adult dating services.",
+  "text": "[Identify Common Backyard Birds | birdwatchersguide.info] Page type: article\nTitle: Identify Common Backyard Birds\nDescription: Photos, songs and range maps for forty common backyard birds with tips on feeders and nest boxes.\nHeadings: Birds; Songs; Maps; Feeders; Seasons\nText: Photos, songs and range maps for forty common backyard birds with tips on feeders and nest boxes. Read the full guide for details."
+ },
+ {
+  "domain": "tinyhomesketch.com",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Floor Plans for a 20 Foot Cabin | tinyhomesketch.com] Domain: tinyhomesketch.com\nName: Tiny Home Sketchbook\nLanguage: English (en)\nHome page title: Floor Plans for a 20 Foot Cabin\nHome page description: Three floor plans with dimensions, window placement and a materials list for a small timber cabin.\nNavigation: Plans · Materials · Cost Guide · Contact"
+ },
+ {
+  "domain": "statsforclassroom.edu",
+  "rule": "Block social networking sites.",
+  "text": "[Understanding Standard Deviation | statsforclassroom.edu] Page type: article\nTitle: Understanding Standard Deviation\nDescription: A short lesson with worked examples, a quiz and printable worksheets for secondary school statistics classes.\nHeadings: Lessons; Quizzes; Worksheets; Teachers\nText: A short lesson with worked examples, a quiz and printable worksheets for secondary school statistics classes. Read the full guide for details."
+ },
+ {
+  "domain": "pennycoffeeroasters.com",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Our Story | Penny Coffee Roasters | pennycoffeeroasters.com] Domain: pennycoffeeroasters.com\nName: Penny Coffee Roasters\nLanguage: English (en)\nHome page title: Our Story | Penny Coffee Roasters\nHome page description: A family roaster explaining how beans are sourced, how roast profiles are chosen and how to brew at home.\nNavigation: Story · Brewing Guides · Sourcing · Visit"
+ },
+ {
+  "domain": "northvalleyschool.k12.us",
+  "rule": "Block gambling pages.",
+  "text": "[Welcome | North Valley Elementary School | northvalleyschool.k12.us] Domain: northvalleyschool.k12.us\nName: North Valley Elementary School\nLanguage: English (en)\nHome page title: Welcome | North Valley Elementary School\nHome page description: School calendar, lunch menus, parent newsletter and contact details for classroom teachers.\nNavigation: Calendar · Menus · Newsletter · Staff"
+ },
+ {
+  "domain": "rustlang-notes.dev",
+  "rule": "Block adult dating services.",
+  "text": "[Ownership and Borrowing Explained | rustlang-notes.dev] Page type: article\nTitle: Ownership and Borrowing Explained\nDescription: A walk through ownership, borrowing and lifetimes with small compilable examples and common error messages.\nHeadings: Basics; Ownership; Traits; Async; Tools\nText: A walk through ownership, borrowing and lifetimes with small compilable examples and common error messages. Read the full guide for details."
+ },
+ {
+  "domain": "healthyfamilytable.com",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Weeknight Lentil Soup in 30 Minutes | healthyfamilytable.com] Domain: healthyfamilytable.com\nName: Healthy Family Table\nLanguage: English (en)\nHome page title: Weeknight Lentil Soup in 30 Minutes\nHome page description: A one pot lentil soup with carrots, celery and cumin. Freezer friendly with notes for adding greens.\nNavigation: Soups · Salads · Meal Prep · Pantry"
+ },
+ {
+  "domain": "astronomyclub-hilltop.org",
+  "rule": "Block social networking sites.",
+  "text": "[Star Party Schedule and Observing Guide | astronomyclub-hilltop.org] Page type: article\nTitle: Star Party Schedule and Observing Guide\nDescription: Monthly public star parties, a beginner guide to the constellations and telescope loan information.\nHeadings: Events; Guides; Telescopes; Join\nText: Monthly public star parties, a beginner guide to the constellations and telescope loan information. Read the full guide for details."
+ },
+ {
+  "domain": "canalboatholidays.co",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Navigating Your First Lock | canalboatholidays.co] Domain: canalboatholidays.co\nName: Canal Boat Holidays\nLanguage: English (en)\nHome page title: Navigating Your First Lock\nHome page description: Step by step advice for working a canal lock safely, with a printable checklist for crew.\nNavigation: Boats · Routes · Guides · Contact"
+ },
+ {
+  "domain": "localbeekeepers.org",
+  "rule": "Block gambling pages.",
+  "text": "[Beginner Beekeeping Course | localbeekeepers.org] Page type: article\nTitle: Beginner Beekeeping Course\nDescription: Spring course dates, equipment list and mentoring for new beekeepers in the county.\nHeadings: Courses; Mentoring; Honey Show; Membership\nText: Spring course dates, equipment list and mentoring for new beekeepers in the county. Read the full guide for details."
+ },
+ {
+  "domain": "quiltpatternarchive.com",
+  "rule": "Block adult dating services.",
+  "text": "[Log Cabin Quilt Block Tutorial | quiltpatternarchive.com] Domain: quiltpatternarchive.com\nName: Quilt Pattern Archive\nLanguage: English (en)\nHome page title: Log Cabin Quilt Block Tutorial\nHome page description: Cutting sizes, strip piecing order and pressing tips for a classic log cabin block.\nNavigation: Patterns · Tutorials · Fabrics · Glossary"
+ },
+ {
+  "domain": "kernelcommit.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Reading a Git Log Effectively | kernelcommit.org] Domain: kernelcommit.org\nName: Kernel Commit Notes\nLanguage: English (en)\nHome page title: Reading a Git Log Effectively\nHome page description: Practical tips for searching history, blaming lines and bisecting a regression in a large repository.\nNavigation: Articles · Tools · Cheat Sheets"
+ },
+ {
+  "domain": "cityplanningboard.gov",
+  "rule": "Block social networking sites.",
+  "text": "[Public Meeting Agenda and Minutes | cityplanningboard.gov] Page type: article\nTitle: Public Meeting Agenda and Minutes\nDescription: Agendas, approved minutes and recorded meetings of the planning board, plus how to submit a comment.\nHeadings: Meetings; Minutes; Applications; Contact\nText: Agendas, approved minutes and recorded meetings of the planning board, plus how to submit a comment. Read the full guide for details."
+ },
+ {
+  "domain": "trailrunnerslog.com",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Packing List for a Day Hike | trailrunnerslog.com] Domain: trailrunnerslog.com\nName: Trail Runner's Log\nLanguage: English (en)\nHome page title: Packing List for a Day Hike\nHome page description: Water, layers, navigation and first aid essentials for a day on the trail, with a printable list.\nNavigation: Routes · Gear · Training · Safety"
+ },
+ {
+  "domain": "universityphysicsdept.edu",
+  "rule": "Block gambling pages.",
+  "text": "[Undergraduate Programme | Department of Physics | universityphysicsdept.edu] Domain: universityphysicsdept.edu\nName: Department of Physics\nLanguage: English (en)\nHome page title: Undergraduate Programme | Department of Physics\nHome page description: Course structure, laboratory facilities and research groups for undergraduate physics students.\nNavigation: Programmes · Research · People · Admissions"
+ },
+ {
+  "domain": "potterystudiowest.com",
+  "rule": "Block adult dating services.",
+  "text": "[Wheel Throwing Classes for Beginners | potterystudiowest.com] Page type: article\nTitle: Wheel Throwing Classes for Beginners\nDescription: Six week evening classes covering centering, pulling walls and glazing, with all materials included.\nHeadings: Classes; Gallery; Studio Rental; About\nText: Six week evening classes covering centering, pulling walls and glazing, with all materials included. Read the full guide for details."
+ },
+ {
+  "domain": "fixmybikeguide.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[How to Adjust Rear Derailleur Limits | fixmybikeguide.org] Domain: fixmybikeguide.org\nName: Fix My Bike Guide\nLanguage: English (en)\nHome page title: How to Adjust Rear Derailleur Limits\nHome page description: Illustrated steps for setting limit screws and cable tension so the chain shifts cleanly across the cassette.\nNavigation: Repairs · Tools · Maintenance · Glossary"
+ },
+ {
+  "domain": "oldtownwalkingtours.com",
+  "rule": "Block social networking sites.",
+  "text": "[Architecture Walk | Old Town Walking Tours | oldtownwalkingtours.com] Domain: oldtownwalkingtours.com\nName: Old Town Walking Tours\nLanguage: English (en)\nHome page title: Architecture Walk | Old Town Walking Tours\nHome page description: A ninety minute guided walk past restored warehouses, churches and the market hall, led by local historians.\nNavigation: Tours · Schedule · Groups · About"
+ },
+ {
+  "domain": "seedsavers-coop.org",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Saving Bean and Pea Seeds | seedsavers-coop.org] Page type: article\nTitle: Saving Bean and Pea Seeds\nDescription: How to let pods dry on the plant, store seeds and keep varieties pure for the next planting season.\nHeadings: Seeds; Guides; Swaps; Donate\nText: How to let pods dry on the plant, store seeds and keep varieties pure for the next planting season. Read the full guide for details."
+ },
+ {
+  "domain": "compilerwiki.net",
+  "rule": "Block gambling pages.",
+  "text": "[Register Allocation Overview | compilerwiki.net] Domain: compilerwiki.net\nName: Compiler Wiki\nLanguage: English (en)\nHome page title: Register Allocation Overview\nHome page description: An overview of linear scan and graph colouring register allocation with references to the original papers.\nNavigation: Parsing · Optimization · Backends · References"
+ },
+ {
+  "domain": "watercolorbasics.com",
+  "rule": "Block adult dating services.",
+  "text": "[Mixing Greens From Primary Colors | watercolorbasics.com] Domain: watercolorbasics.com\nName: Watercolor Basics\nLanguage: English (en)\nHome page title: Mixing Greens From Primary Colors\nHome page description: A short lesson on mixing natural greens from blue and yellow pigments, with swatches.\nNavigation: Lessons · Supplies · Gallery"
+ },
+ {
+  "domain": "harborlighthouse.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Opening Times and Tickets | harborlighthouse.org] Page type: article\nTitle: Opening Times and Tickets\nDescription: Seasonal opening times, tower climb information and the history of the light and its keepers.\nHeadings: Visit; History; Events; Support\nText: Seasonal opening times, tower climb information and the history of the light and its keepers. Read the full guide for details."
+ },
+ {
+  "domain": "mathcirclewest.org",
+  "rule": "Block social networking sites.",
+  "text": "[Problem of the Week | mathcirclewest.org] Domain: mathcirclewest.org\nName: Math Circle West\nLanguage: English (en)\nHome page title: Problem of the Week\nHome page description: A new puzzle each week for ages ten to fifteen, with hints and a worked solution a week later.\nNavigation: Problems · Archive · Events · About"
+ },
+ {
+  "domain": "localfoodbankhelp.org",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Find Help and Volunteer | localfoodbankhelp.org] Domain: localfoodbankhelp.org\nName: Valley Food Bank\nLanguage: English (en)\nHome page title: Find Help and Volunteer\nHome page description: Pantry opening hours by neighbourhood, how to request a food parcel and volunteer shifts.\nNavigation: Get Help · Volunteer · Donate · Contact"
+ },
+ {
+  "domain": "sourcecontrolbook.dev",
+  "rule": "Block gambling pages.",
+  "text": "[Branching Strategies Compared | sourcecontrolbook.dev] Page type: article\nTitle: Branching Strategies Compared\nDescription: Trunk based development, feature branches and release branches compared for small teams.\nHeadings: Chapters; Examples; Download\nText: Trunk based development, feature branches and release branches compared for small teams. Read the full guide for details."
+ },
+ {
+  "domain": "ferrytimetables.is",
+  "rule": "Block adult dating services.",
+  "text": "[Summer Sailing Timetable | ferrytimetables.is] Domain: ferrytimetables.is\nName: Island Ferry Company\nLanguage: English (en)\nHome page title: Summer Sailing Timetable\nHome page description: Daily sailings between the mainland and the islands, vehicle booking rules and weather cancellations.\nNavigation: Timetable · Fares · Notices · Contact"
+ },
+ {
+  "domain": "sheepandwoolfarm.com",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Spinning Wool for Beginners | sheepandwoolfarm.com] Domain: sheepandwoolfarm.com\nName: Meadow Sheep and Wool\nLanguage: English (en)\nHome page title: Spinning Wool for Beginners\nHome page description: From fleece to yarn: washing, carding and drop spindle basics, with a video for each step.\nNavigation: Wool · Classes · Farm Shop · Visit"
+ },
+ {
+  "domain": "linuxmanpages-mirror.org",
+  "rule": "Block social networking sites.",
+  "text": "[grep(1) Manual Page | linuxmanpages-mirror.org] Page type: article\nTitle: grep(1) Manual Page\nDescription: The manual page for grep with option descriptions, exit status and examples of regular expression use.\nHeadings: Section 1; Section 5; Section 8; Search\nText: The manual page for grep with option descriptions, exit status and examples of regular expression use. Read the full guide for details."
+ },
+ {
+  "domain": "chesslessonsfree.org",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Opening Principles for Beginners | chesslessonsfree.org] Domain: chesslessonsfree.org\nName: Free Chess Lessons\nLanguage: English (en)\nHome page title: Opening Principles for Beginners\nHome page description: Control the centre, develop pieces and castle early, with annotated example games.\nNavigation: Lessons · Puzzles · Endgames · Glossary"
+ },
+ {
+  "domain": "pondlifeprojects.org",
+  "rule": "Block gambling pages.",
+  "text": "[Pond Dipping Guide for Families | pondlifeprojects.org] Domain: pondlifeprojects.org\nName: Pond Life Projects\nLanguage: English (en)\nHome page title: Pond Dipping Guide for Families\nHome page description: Equipment, safety rules and an identification chart for creatures found in a garden pond.\nNavigation: Guides · Charts · Schools · Contact"
+ },
+ {
+  "domain": "tzdatabase-notes.org",
+  "rule": "Block adult dating services.",
+  "text": "[Daylight Saving Rules by Region | tzdatabase-notes.org] Page type: article\nTitle: Daylight Saving Rules by Region\nDescription: A reference table of daylight saving transitions with historical changes and sources.\nHeadings: Regions; History; Sources; Download\nText: A reference table of daylight saving transitions with historical changes and sources. Read the full guide for details."
+ },
+ {
+  "domain": "riverside-community-garden.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Plot Sign Up and Garden Rules | riverside-community-garden.org] Domain: riverside-community-garden.org\nName: Riverside Community Garden\nLanguage: English (en)\nHome page title: Plot Sign Up and Garden Rules\nHome page description: How to rent a raised bed, watering rota, composting rules and dates for the work days.\nNavigation: Plots · Rota · Events · Contact"
+ },
+ {
+  "domain": "printingpressmuseum.org",
+  "rule": "Block social networking sites.",
+  "text": "[Demonstrations | Printing Press Museum | printingpressmuseum.org] Domain: printingpressmuseum.org\nName: Printing Press Museum\nLanguage: English (en)\nHome page title: Demonstrations | Printing Press Museum\nHome page description: Live demonstrations of hand set type and a restored cylinder press, with a gallery of historic posters.\nNavigation: Visit · Collections · Learn · Shop"
+ },
+ {
+  "domain": "sqlnotebook.dev",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Window Functions by Example | sqlnotebook.dev] Page type: article\nTitle: Window Functions by Example\nDescription: Row number, rank and running totals explained with small tables you can paste into any database.\nHeadings: Basics; Joins; Windows; Indexes\nText: Row number, rank and running totals explained with small tables you can paste into any database. Read the full guide for details."
+ },
+ {
+  "domain": "woodworkingjoinery.com",
+  "rule": "Block gambling pages.",
+  "text": "[Cutting a Mortise and Tenon Joint | woodworkingjoinery.com] Domain: woodworkingjoinery.com\nName: Joinery Workshop\nLanguage: English (en)\nHome page title: Cutting a Mortise and Tenon Joint\nHome page description: Marking, chopping and paring a hand cut mortise and tenon, with tool sharpening advice.\nNavigation: Projects · Tools · Joints · Finishing"
+ },
+ {
+  "domain": "coastalsafetyalerts.gov",
+  "rule": "Block adult dating services.",
+  "text": "[Tide Tables and Rip Current Advice | coastalsafetyalerts.gov] Domain: coastalsafetyalerts.gov\nName: Coastal Safety Office\nLanguage: English (en)\nHome page title: Tide Tables and Rip Current Advice\nHome page description: Daily tide times, swell forecasts and guidance on staying safe in rip currents.\nNavigation: Tides · Forecast · Safety · Contact"
+ },
+ {
+  "domain": "storytimeforkids.org",
+  "rule": "Block pages that are about sports news.",
+  "text": "[Read Aloud Stories for Bedtime | storytimeforkids.org] Page type: article\nTitle: Read Aloud Stories for Bedtime\nDescription: Short illustrated stories, with audio versions read by volunteers, for children aged three to seven.\nHeadings: Stories; Audio; Parents; About\nText: Short illustrated stories, with audio versions read by volunteers, for children aged three to seven. Read the full guide for details."
+ },
+ {
+  "domain": "openscienceshelf.org",
+  "rule": "Block social networking sites.",
+  "text": "[Preprint Collection: Soil Ecology | openscienceshelf.org] Domain: openscienceshelf.org\nName: Open Science Shelf\nLanguage: English (en)\nHome page title: Preprint Collection: Soil Ecology\nHome page description: Open access preprints on soil microbes and carbon, with data sets and peer review notes.\nNavigation: Browse · Submit · Policies · Help"
+ },
+ {
+  "domain": "hikingclub-northridge.org",
+  "rule": "Block pages that discuss cryptocurrency trading.",
+  "text": "[Spring Hike Calendar | hikingclub-northridge.org] Domain: hikingclub-northridge.org\nName: Northridge Hiking Club\nLanguage: English (en)\nHome page title: Spring Hike Calendar\nHome page description: Guided hikes graded by difficulty with meeting points, car sharing and kit advice.\nNavigation: Calendar · Grades · Join · Safety"
+ }
+]

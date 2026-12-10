@@ -11,24 +11,42 @@ use super::exp_erf_poly::{exp_shift_sum, LANES};
 use super::HeadView;
 
 /// Query rows per block; the block's queries sit side by side, one row per vector lane.
-const ROWS: usize = 4;
+pub(super) const ROWS: usize = 4;
+/// Largest head size whose query block fits the stack buffer (head_dim / LANES groups).
+const MAX_GROUPS: usize = 32;
 /// Output columns per pass of the weighted V sum: 4 rows of 16 sums stay in registers.
 const COLS: usize = 2 * LANES;
 
-/// `scores` is unused: a block needs `ROWS` rows of weights, allocated here once per pair.
-pub(super) fn attend_head(view: &HeadView, out: &mut [f32], _scores: &mut [f32]) {
+/// A block needs `ROWS` rows of weights. They live in `scores` when it holds `ROWS * seq_len`
+/// values (see `head_scratch_len`), so nothing is allocated; otherwise once per pair. Only
+/// entries the block writes first are ever read, so stale values in `scores` never matter.
+pub(super) fn attend_head(view: &HeadView, out: &mut [f32], scores: &mut [f32]) {
     let n = view.seq_len();
-    let mut weights = vec![0.0_f32; ROWS * n];
-    let mut q_block = vec![[[0.0_f32; ROWS]; LANES]; view.head_dim / LANES];
+    let mut owned = Vec::new();
+    let weights = if scores.len() >= ROWS * n {
+        &mut scores[..ROWS * n]
+    } else {
+        owned.resize(ROWS * n, 0.0_f32);
+        &mut owned[..]
+    };
+    let groups = view.head_dim / LANES;
+    let mut stack_block = [[[0.0_f32; ROWS]; LANES]; MAX_GROUPS];
+    let mut heap_block = Vec::new();
+    let q_block = if groups <= MAX_GROUPS {
+        &mut stack_block[..groups]
+    } else {
+        heap_block.resize(groups, [[0.0_f32; ROWS]; LANES]);
+        &mut heap_block[..]
+    };
     for i0 in (0..n).step_by(ROWS) {
         let rows = ROWS.min(n - i0);
         let lo = view.key_range(i0).0;
         let hi = view.key_range(i0 + rows - 1).1;
-        score_block(view, i0, rows, lo, hi, &mut q_block, &mut weights);
+        score_block(view, i0, rows, lo, hi, q_block, weights);
         for (r, w) in weights.chunks_exact_mut(n).take(rows).enumerate() {
             softmax_row(view, i0 + r, lo, hi, w);
         }
-        weighted_sum_block(view, i0, rows, lo, hi, &weights, out);
+        weighted_sum_block(view, i0, rows, lo, hi, weights, out);
     }
 }
 

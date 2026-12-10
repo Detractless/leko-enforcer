@@ -52,12 +52,17 @@ pub fn load_pages(path: &Path) -> Result<Vec<Page>, String> {
     Ok(pages)
 }
 
-/// The engine every command uses: the CPU path only, never Metal, sha256 check on, no unload.
+/// The engine every command but `parity --ep metal` uses: the CPU path only, sha256 check on, no unload.
 pub fn open_cpu_engine(model_dir: Option<&Path>) -> Result<Arc<GlideEngine>, String> {
+    open_engine(model_dir, ExecutionProvider::Cpu)
+}
+
+/// Same settings on the given execution provider (`parity --ep metal` checks the GPU path).
+pub fn open_engine(model_dir: Option<&Path>, execution_provider: ExecutionProvider) -> Result<Arc<GlideEngine>, String> {
     GlideEngine::open(GlideConfig {
         model_dir: model_dir.map(Path::to_path_buf),
         model_filename: None,
-        execution_provider: ExecutionProvider::Cpu,
+        execution_provider,
         idle_timeout: None,
         keep_model_warm: true,
         verify_sha256: true,
@@ -134,6 +139,7 @@ pub fn run(
     reference_path: &Path,
     threads: &Threads,
     limit: f64,
+    ep: ExecutionProvider,
 ) -> Result<bool, String> {
     let pages = load_pages(pages_path)?;
     let raw = std::fs::read_to_string(reference_path)
@@ -166,7 +172,7 @@ pub fn run(
         pairs.push((page, entry));
     }
 
-    let engine = open_cpu_engine(model_dir)?;
+    let engine = open_engine(model_dir, ep)?;
     let stdout = std::io::stdout();
     let (mut matched, mut within, mut max_diff) = (0usize, 0usize, 0.0_f64);
     for (n, (page, entry)) in pairs.iter().enumerate() {
@@ -200,6 +206,8 @@ pub fn run(
         serde_json::json!({
             "command": "parity",
             "pages": pairs.len(),
+            "weights": engine.msi_weights_kind(),
+            "gemm_q8": if engine.msi_weights_kind() == Some("q8") { leko_glide::msi::gemm_q8::active_q8_kernel().name() } else { "none" },
             "verdicts_matched": matched,
             "within_limit": within,
             "max_abs_diff": if max_diff.is_finite() { serde_json::json!(max_diff) } else { serde_json::json!("not a number") },

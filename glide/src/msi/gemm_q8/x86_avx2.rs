@@ -113,7 +113,7 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     let zero = _mm256_setzero_si256();
     for p in 0..run.panels {
         let wp = run.codes.cast::<i16>().add(p * NR * run.k);
-        for b in run.first_block..run.first_block + run.blocks {
+        for b in 0..nb {
             let w = wp.add(b * KBLOCK * NR);
             let mut a = [std::ptr::null::<i32>(); MR];
             for r in 0..MR {

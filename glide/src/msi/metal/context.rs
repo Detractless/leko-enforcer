@@ -18,10 +18,10 @@ use crate::types::DecisionError;
 
 /// Every kernel; the GEMM lives in its own file. The archive name hashes this whole source.
 pub(in crate::msi) const SHADER_SOURCE: &str = concat!(
-    include_str!("shaders.metal"),
-    include_str!("attention.metal"),
-    include_str!("gemm_simd.metal"),
-    include_str!("gemm_q8.metal")
+    include_str!("msl/shaders.metal"),
+    include_str!("msl/attention.metal"),
+    include_str!("msl/gemm_simd.metal"),
+    include_str!("msl/gemm_q8.metal")
 );
 
 /// Kernels built at start-up, in `MetalContext` field order, before the GEMM variants.

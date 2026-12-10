@@ -1,4 +1,4 @@
-//! Metal GEMM kernels (`metal/gemm_simd.metal` on FP16 weights, `metal/gemm_q8.metal` on q8
+//! Metal GEMM kernels (`metal/msl/gemm_simd.metal` on FP16 weights, `metal/msl/gemm_q8.metal` on q8
 //! codes), plain, with the GeGLU store and with half activations in, against a CPU f64 reference
 //! (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
 

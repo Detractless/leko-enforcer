@@ -806,6 +806,90 @@
       }
     ]
   },
+  "confirm_run": {
+    "run_id": 48494362231,
+    "head_sha": "0a53e9f",
+    "conclusion": "failure",
+    "failed_steps": {
+      "linux": [],
+      "windows": [
+        "Unit tests, leko-daemon (build failed, outside leko-glide, step continues)"
+      ]
+    },
+    "gate_summary": "every leko-glide gate passes on both runners (both drew AMD EPYC 9V74 with avx512_vnni)",
+    "linux": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "gemm_q8": "avx512_vnni",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.006582836410544468,
+      "median_ms_fp16": {
+        "short": 439.819,
+        "long": 1011.061,
+        "batch8": 5789.693,
+        "pages12": 19936.081
+      },
+      "median_ms_q8": {
+        "short": 151.005,
+        "long": 354.484,
+        "batch8": 2136.971,
+        "pages12": 7563.987
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 16677.032,
+          "new_ms": 4747.367,
+          "ratio": 0.2847,
+          "max_ratio": 0.45,
+          "pass": true
+        },
+        {
+          "stage": "total",
+          "base_ms": 19936.081,
+          "new_ms": 7563.987,
+          "ratio": 0.3794,
+          "max_ratio": 0.7,
+          "pass": true
+        }
+      ]
+    },
+    "windows": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "gemm_q8": "avx512_vnni",
+      "q8_verdicts_matched": 12,
+      "q8_max_abs_diff": 0.004978877783517133,
+      "median_ms_fp16": {
+        "short": 444.86,
+        "long": 1011.186,
+        "batch8": 5698.551,
+        "pages12": 19675.497
+      },
+      "median_ms_q8": {
+        "short": 157.109,
+        "long": 380.666,
+        "batch8": 2137.679,
+        "pages12": 7717.571
+      },
+      "compare_q8_vs_fp16": [
+        {
+          "stage": "gemm",
+          "base_ms": 16737.644,
+          "new_ms": 4830.759,
+          "ratio": 0.2886,
+          "max_ratio": 0.45,
+          "pass": true
+        },
+        {
+          "stage": "total",
+          "base_ms": 19675.497,
+          "new_ms": 7717.571,
+          "ratio": 0.3922,
+          "max_ratio": 0.7,
+          "pass": true
+        }
+      ]
+    }
+  },
   "earlier_run": {
     "run_id": 48474561846,
     "head_sha": "5f6a358",

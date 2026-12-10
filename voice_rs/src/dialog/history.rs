@@ -1,4 +1,5 @@
-//! The last turns of the open pill thread, kept in memory and shown to the router as state.
+//! The last turns of the open pill thread, kept in memory for the pill and for Maeve's last
+//! words in the frame summary. The turns themselves are never sent to the router.
 
 use std::collections::VecDeque;
 
@@ -44,22 +45,5 @@ impl TurnHistory {
         while self.turns.len() > MAX_TURNS {
             self.turns.pop_front();
         }
-    }
-
-    /// The GLiDE state for `text`. Empty history gives `text` itself, so the first turn of a
-    /// thread is routed byte for byte as `route_turn` does.
-    pub fn state_for(&self, text: &str) -> String {
-        if self.turns.is_empty() {
-            return text.to_string();
-        }
-        let mut state = String::from("Earlier in this conversation:\n");
-        for turn in &self.turns {
-            state.push_str(&format!("User: {}\n", turn.user));
-            if !turn.maeve.is_empty() {
-                state.push_str(&format!("Maeve: {}\n", turn.maeve));
-            }
-        }
-        state.push_str(&format!("\nLatest user message: {text}"));
-        state
     }
 }

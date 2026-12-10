@@ -39,7 +39,7 @@ fn route(text: &str, wanted: &[&'static str]) -> serde_json::Value {
     serde_json::to_value(route_turn(&s, text, "tier1_outcome", "").expect("route")).expect("json")
 }
 
-/// AC-007.
+/// AC-007: "the tier 2 sub label is kept in the route outcome"
 pub fn check_sub_label() {
     let cases: [(&str, &[&'static str], &str, &str); 4] = [
         ("What rules do I have?", &["in_scope_blocker_or_habits", "inspect_state", "list_rules"], "inspect_state", "list_rules"),

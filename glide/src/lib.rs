@@ -15,7 +15,7 @@ pub use model_store::{
     process_phys_footprint_bytes, resolve_model_dir, sha256_file, validate_model_dir,
     validate_model_dir_for, warm_model_file,
 };
-pub use pass_k::{route_turn, route_turn_with_state, TurnRouteOutcome};
+pub use pass_k::{route_turn, route_turn_in_frame, route_turn_with_state, TurnRouteOutcome};
 pub use prompt::Prompter;
 pub use scoring::{build_choice_result, build_noul_result, softmax_slice, BatchAnswer, BatchQuestion, Scorer};
 pub use tokenizer::GlideTokenizer;

@@ -27,6 +27,21 @@ pub const REPLY_CAPABILITY: &str =
     "I can help you create, edit, or check blocking rules, schedules, timers, and passes.";
 pub const REPLY_COACHING: &str =
     "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.";
+pub const REPLY_TERM: &str = "A sealed rule prevents early bypass until its timer or schedule ends.";
+pub const REPLY_FOCUS_HELP: &str =
+    "Pick one small task and give it 25 minutes. I can block your distracting sites while you work.";
+const UI_WORDS: [&str; 7] = ["light mode", "light theme", "light pill", "dark mode", "dark theme", "dark pill", "quiet timer"];
+
+/// The reply for one kind of help: each Tier 2 help label has its own branch.
+pub fn help_reply(sub_label: &str) -> String {
+    match sub_label {
+        "ask_capability" => REPLY_CAPABILITY,
+        "explain_term" => REPLY_TERM,
+        "practical_focus_help" => REPLY_FOCUS_HELP,
+        _ => REPLY_COACHING,
+    }
+    .to_string()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceTurnResult {
@@ -136,37 +151,22 @@ fn turn_body(
         ctx.dialog = thread;
     }
     let normalized = normalize_written_text(initial_transcript);
-    if is_greeting(&normalized) {
+    let canned = if is_greeting(&normalized) {
+        Some(("greeting", REPLY_GREETING))
+    } else if is_ack(&normalized) {
+        Some(("acknowledgment", REPLY_ACK))
+    } else {
+        None
+    };
+    if let Some((predicted, reply)) = canned {
         if is_cancelled(cancel) {
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }
-        let _ = tts.speak(REPLY_GREETING);
-        return Ok(VoiceTurnResult {
-            predicted: "greeting".to_string(),
-            speech: Some(REPLY_GREETING.to_string()),
-            draft_preserved: ctx.active_draft.is_some(),
-        });
-    }
-    if is_ack(&normalized) {
-        if is_cancelled(cancel) {
-            return Err(DecisionError::Runtime("turn cancelled".to_string()));
-        }
-        let _ = tts.speak(REPLY_ACK);
-        return Ok(VoiceTurnResult {
-            predicted: "acknowledgment".to_string(),
-            speech: Some(REPLY_ACK.to_string()),
-            draft_preserved: ctx.active_draft.is_some(),
-        });
+        let _ = tts.speak(reply);
+        return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply.to_string()), draft_preserved: ctx.active_draft.is_some() });
     }
     let lower_norm = normalized.to_lowercase();
-    if lower_norm.contains("light mode")
-        || lower_norm.contains("light theme")
-        || lower_norm.contains("light pill")
-        || lower_norm.contains("dark mode")
-        || lower_norm.contains("dark theme")
-        || lower_norm.contains("dark pill")
-        || lower_norm.contains("quiet timer")
-    {
+    if UI_WORDS.iter().any(|w| lower_norm.contains(w)) {
         if is_cancelled(cancel) {
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }
@@ -182,11 +182,7 @@ fn turn_body(
 
     if let Some(reply) = crate::browser_guard_voice::answer(&normalized) {
         let _ = tts.speak(&reply);
-        return Ok(VoiceTurnResult {
-            predicted: "inspect_state".to_string(),
-            speech: Some(reply),
-            draft_preserved: ctx.active_draft.is_some(),
-        });
+        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(reply), draft_preserved: ctx.active_draft.is_some() });
     }
 
     if let Some(reply) = block_step::answer_pending(&mut ctx.dialog.block, &normalized, rules_path) {
@@ -195,7 +191,8 @@ fn turn_body(
     }
 
     let active_text = normalized;
-    let out = ctx.dialog.route(scorer, &active_text)?;
+    let pending = ctx.pending_action.as_ref().and_then(|p| p.as_str()).map(str::to_string);
+    let mut out = ctx.dialog.route_in(scorer, &active_text, pending.as_deref())?;
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -208,6 +205,8 @@ fn turn_body(
                 "utterance": active_text,
                 "outcome": out.predicted,
                 "path": out.path,
+                "sub_label": out.sub_label,
+                "stage0": out.stage0,
                 "weak_moment_abort": out.weak_moment_abort,
             }),
         );
@@ -215,14 +214,22 @@ fn turn_body(
 
     if out.weak_moment_abort {
         ctx.pending_action = None;
-        return Ok(VoiceTurnResult {
-            predicted: out.predicted,
-            speech: None,
-            draft_preserved: ctx.active_draft.is_some(),
-        });
+        return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.active_draft.is_some() });
     }
 
+    // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.
+    if out.predicted == "follow_up" {
+        out.predicted = "change_state".to_string();
+    }
     let block_reply = match out.predicted.as_str() {
+        "change_state" if out.stage0 == "new_topic" => {
+            let mut scratch = None;
+            let reply = block_step::follow_up(&mut scratch, &active_text, rules_path);
+            if scratch.is_some() && ctx.dialog.block.as_ref().is_none_or(|b| b.is_applied()) {
+                ctx.dialog.block = scratch;
+            }
+            reply
+        }
         "change_state" => block_step::follow_up(&mut ctx.dialog.block, &active_text, rules_path),
         _ => None,
     };
@@ -264,9 +271,8 @@ fn turn_body(
                 Some(REPLY_GIBBERISH.to_string())
             }
         }
-        "ask_capability" => Some(REPLY_CAPABILITY.to_string()),
-        "explain_term" => Some("A sealed rule prevents early bypass until its timer or schedule ends.".to_string()),
-        "coaching_or_venting" | "conversation_or_help" => Some(REPLY_COACHING.to_string()),
+        "ask_capability" | "explain_term" | "coaching_or_venting" => Some(help_reply(&out.predicted)),
+        "conversation_or_help" => Some(help_reply(&out.sub_label)),
         _ => None,
     };
 
@@ -277,11 +283,7 @@ fn turn_body(
         let _ = tts.speak(s);
     }
 
-    Ok(VoiceTurnResult {
-        predicted: out.predicted,
-        speech,
-        draft_preserved: ctx.active_draft.is_some(),
-    })
+    Ok(VoiceTurnResult { predicted: out.predicted, speech, draft_preserved: ctx.active_draft.is_some() })
 }
 
 #[derive(Debug)]

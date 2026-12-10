@@ -29,6 +29,14 @@ pub struct TurnRouteOutcome {
     pub latency_ms: f64,
     #[serde(default)]
     pub final_payload: Option<String>,
+    /// The winning Tier 2 label (such as `create_rule` or `explain_term`), empty when no Tier 2
+    /// probe picked one.
+    #[serde(default)]
+    pub sub_label: String,
+    /// The Stage 0 label when a frame was open (`answers_question`, `changes_current` or
+    /// `new_topic`), empty on a first turn.
+    #[serde(default)]
+    pub stage0: String,
 }
 
 pub(crate) fn outcome(
@@ -48,6 +56,8 @@ pub(crate) fn outcome(
         calls,
         latency_ms,
         final_payload: None,
+        sub_label: String::new(),
+        stage0: String::new(),
     }
 }
 
@@ -210,8 +220,10 @@ pub fn verified_tier1(
     } else {
         "tier1_tier2_verified"
     };
+    let sub_label = probes.get(&final_label).map(|p| p.predicted.clone()).filter(|l| l != "none_of_these");
     let mut out = outcome(final_label, path, calls, latency);
     out.loopback = probes.len() > 1;
+    out.sub_label = sub_label.unwrap_or_default();
     Ok(out)
 }
 
@@ -285,7 +297,9 @@ pub fn route_turn_with_state(
         }
         "tier2a_change_state" | "tier2b_inspect_state" | "tier2c_conversation_or_help" => {
             let res = probe_branch(scorer, gate, state)?;
-            Ok(outcome(res.predicted, gate, 1, res.latency_ms))
+            let mut out = outcome(res.predicted.clone(), gate, 1, res.latency_ms);
+            out.sub_label = res.predicted;
+            Ok(out)
         }
         _ => {
             let label = if is_question_phrased(utterance) { "yes" } else { "no" };

@@ -28,7 +28,7 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn unit_minutes(token: &str) -> Option<f64> {
+pub(super) fn unit_minutes(token: &str) -> Option<f64> {
     match token {
         "hour" | "hours" | "hr" | "hrs" => Some(60.0),
         "minute" | "minutes" | "min" | "mins" => Some(1.0),
@@ -36,7 +36,7 @@ fn unit_minutes(token: &str) -> Option<f64> {
     }
 }
 
-fn small_number(token: &str) -> Option<f64> {
+pub(super) fn small_number(token: &str) -> Option<f64> {
     const ONES: [&str; 20] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",

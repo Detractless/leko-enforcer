@@ -8,8 +8,36 @@ use crate::pass_k::prompts::{
     SEAL_GUARD_OPTIONS, SEAL_GUARD_QUESTION, SEAL_METHOD_OPTIONS, SEAL_POLARITY_GUARD,
     SEAL_POLARITY_OPTIONS,
 };
+use crate::pass_k::prompts::{FRAME_SUMMARY_CHARS, STAGE0_OPTIONS, STAGE0_QUESTION};
+use crate::pass_k::stages::{outcome, route_turn, TurnRouteOutcome};
 use crate::scoring::Scorer;
 use crate::types::{ChoiceRequest, ChoiceResult, DecisionError};
+
+/// A Stage 0 follow-up label must lead its runner-up by this much; less counts as a new topic.
+pub const STAGE0_LEAD: f64 = 0.20;
+
+/// Routes one turn with an optional open frame. No frame (or an empty one) routes exactly as
+/// `route_turn` does. With a frame, Stage 0 asks whether the words answer or change the open
+/// item; a sure answer returns `follow_up`, and a new topic or an unsure answer goes through
+/// the first-turn router with the words alone.
+pub fn route_turn_in_frame(scorer: &dyn Scorer, frame: Option<&str>, text: &str) -> Result<TurnRouteOutcome, DecisionError> {
+    let Some(summary) = frame.map(str::trim).filter(|s| !s.is_empty()) else {
+        return route_turn(scorer, text, "tier1_outcome", "");
+    };
+    let summary: String = summary.chars().take(FRAME_SUMMARY_CHARS).collect();
+    let state = format!("Open: {summary}\nLatest words: {}", text.trim());
+    let s0 = score_gate(scorer, &state, STAGE0_QUESTION, STAGE0_OPTIONS)?;
+    if s0.predicted != "new_topic" && s0.margin >= STAGE0_LEAD {
+        let mut out = outcome("follow_up", "stage0_follow_up", 1, s0.latency_ms);
+        out.stage0 = s0.predicted;
+        return Ok(out);
+    }
+    let mut out = route_turn(scorer, text, "tier1_outcome", "")?;
+    out.calls += 1;
+    out.latency_ms += s0.latency_ms;
+    out.stage0 = "new_topic".to_string();
+    Ok(out)
+}
 
 fn question_start_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();

@@ -4,6 +4,7 @@
 mod duration;
 mod scripted_router;
 mod seals;
+mod topic_switch;
 
 use leko_glide::{route_turn, Prompter};
 use leko_voice::conversation::Conversation;
@@ -32,9 +33,12 @@ fn a_follow_up_fills_the_site_and_length_of_the_pending_block() {
     assert_eq!(draft.sites, vec!["youtube.com/shorts"], "the section stays whole");
     assert_eq!(draft.minutes, Some(120));
     assert_eq!(reply, "Block YouTube Shorts for 2 hours? Say yes to confirm.");
+    // Rewritten by glide-layer-bench-and-routing: the router sees a summary of the open block,
+    // never the earlier turns themselves.
     let seen = thread.router.seen.lock().unwrap();
-    assert!(seen.last().unwrap().state.contains("I want to block something"), "the router saw the earlier turn");
-    assert!(seen.last().unwrap().state.ends_with("Latest user message: YouTube Shorts for 2 hours"));
+    let state = &seen.last().unwrap().state;
+    assert!(state.starts_with("Open: A new block is being built."), "the router saw the open block: {state}");
+    assert!(state.ends_with("Latest words: YouTube Shorts for 2 hours") && !state.contains("I want to block something"), "{state}");
 
     // Alone, the same words are not understood.
     let mut alone = Thread::open();
@@ -129,11 +133,12 @@ fn history_keeps_only_the_last_twelve_turns() {
     let kept: Vec<String> = thread.ctx.dialog.history.turns().map(|t| t.user.clone()).collect();
     assert_eq!(kept.len(), 12);
     assert_eq!((kept[0].as_str(), kept[11].as_str()), ("weather number 3", "weather number 14"), "the oldest is dropped first");
+    // Rewritten by glide-layer-bench-and-routing: the kept turns are never sent to the router.
     thread.say("weather number 15");
     let seen = thread.router.seen.lock().unwrap();
     let state = &seen.last().unwrap().state;
-    assert!(state.contains("User: weather number 3\n") && state.contains("User: weather number 14\n"));
-    assert!(!state.contains("User: weather number 2\n") && state.len() < 12 * 400, "the prompt stays bounded");
+    assert_eq!(state, "weather number 15", "with nothing open the router sees only the words just said");
+    assert_eq!(thread.ctx.dialog.history.len(), 12, "the history is still kept for the pill");
     println!("history keeps only the last twelve turns: ok");
 }
 

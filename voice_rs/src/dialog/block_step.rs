@@ -12,13 +12,14 @@ use leko_core::{Clock, Moment, TechnologyManagementRule};
 use super::applied_edit::{plus_minutes, run};
 use super::block_draft::{BlockDraft, Said, ASK_ANYTHING, ASK_START};
 use super::block_sites::say_sites;
-use super::spoken_length::say_minutes;
+use super::spoken_length::{say_minutes, small_number, unit_minutes, Length};
 use crate::replies::REPLY_CANCEL;
 use crate::seal_gate::unlock_start::proof_now;
 use crate::seal_gate::{load_rules, UNSAVED};
 
 const YES: &[&str] = &["yes", "yes please", "yep", "yeah", "confirm", "go ahead", "do it", "sounds good", "yes confirm"];
 const NO: &[&str] = &["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forget it", "scratch that"];
+const LENGTH_FILLER: &[&str] = &["for", "about", "make", "it", "just", "only", "a", "an", "half", "and", "maybe", "um", "uh"];
 const VAGUE: &[&str] = &["something", "a site", "a website", "some sites", "some websites", "some stuff"];
 
 fn plain(text: &str) -> String {
@@ -73,8 +74,14 @@ fn apply(draft: &mut BlockDraft, rules_path: &Path, now: &Moment) -> String {
     format!("Done. Blocking {} for {}.", say_sites(&draft.sites), say_minutes(minutes))
 }
 
-/// Before routing: a yes or a no while a complete draft waits. Returns Maeve's reply when it
-/// answers the turn.
+/// True when every word is part of a spoken length, such as "for two hours" or "90 minutes".
+fn only_a_length(said: &str) -> bool {
+    let number = |w: &str| w.chars().all(|c| c.is_ascii_digit()) || small_number(w).is_some();
+    said.split(' ').all(|w| LENGTH_FILLER.contains(&w) || unit_minutes(w).is_some() || number(w))
+}
+
+/// Before routing: a yes, a no or a plain length while a draft waits. These never need the
+/// model. Returns Maeve's reply when it answers the turn.
 pub fn answer_pending(block: &mut Option<BlockDraft>, text: &str, rules_path: &Path) -> Option<String> {
     let draft = block.as_mut().filter(|d| !d.is_applied())?;
     let said = plain(text);
@@ -82,9 +89,17 @@ pub fn answer_pending(block: &mut Option<BlockDraft>, text: &str, rules_path: &P
         *block = None;
         return Some(REPLY_CANCEL.to_string());
     }
-    if draft.is_complete() && YES.contains(&said.as_str()) {
+    if YES.contains(&said.as_str()) {
+        if !draft.is_complete() {
+            return Some(draft.reply(&Said::read("")));
+        }
         let now = real_time()?.moment;
         return Some(apply(draft, rules_path, &now));
+    }
+    let words = Said::read(text);
+    if matches!(words.length, Length::Minutes(_)) && only_a_length(&said) {
+        draft.edit(&words);
+        return Some(draft.reply(&words));
     }
     None
 }

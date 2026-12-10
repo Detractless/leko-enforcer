@@ -1,4 +1,5 @@
 //! What Maeve remembers inside one open pill thread: the last 12 turns and the block being built.
+//! Only a short summary of the open frame reaches the router, never the turns themselves.
 //! It lives in the `TurnContext`, so `stop`, `ptt_cancel` and `thread_end` empty it with the rest
 //! of the context, a `hush` keeps it, and no timer clears it.
 
@@ -10,7 +11,13 @@ pub mod history;
 pub mod spoken_length;
 
 use leko_glide::scoring::Scorer;
-use leko_glide::{route_turn, route_turn_with_state, DecisionError, TurnRouteOutcome};
+use leko_glide::{route_turn_in_frame, DecisionError, TurnRouteOutcome};
+
+use block_sites::say_sites;
+use spoken_length::say_minutes;
+
+/// The longest frame summary Stage 0 sees.
+pub const FRAME_CHARS: usize = 160;
 
 pub use block_draft::BlockDraft;
 pub use history::TurnHistory;
@@ -26,13 +33,41 @@ impl Dialog {
         self.history.is_empty() && self.block.is_none()
     }
 
-    /// Routes a turn. Empty history is exactly `route_turn`; otherwise the earlier turns are the
-    /// GLiDE state and the utterance stays the words just said.
+    /// Routes a turn with only the block draft as the open frame.
     pub fn route(&self, scorer: &dyn Scorer, text: &str) -> Result<TurnRouteOutcome, DecisionError> {
-        if self.history.is_empty() {
-            return route_turn(scorer, text, "tier1_outcome", "");
-        }
-        route_turn_with_state(scorer, &self.history.state_for(text), text, "tier1_outcome", "")
+        self.route_in(scorer, text, None)
+    }
+
+    /// Routes a turn. With no open frame this is exactly `route_turn`; with one, Stage 0 first
+    /// sees a short summary of it. The raw chat log never reaches the router.
+    pub fn route_in(&self, scorer: &dyn Scorer, text: &str, pending: Option<&str>) -> Result<TurnRouteOutcome, DecisionError> {
+        route_turn_in_frame(scorer, self.frame_summary(pending).as_deref(), text)
+    }
+
+    /// The open frame in at most `FRAME_CHARS` characters: the block being built or applied,
+    /// or a change waiting for a yes, plus Maeve's last words. None when nothing is open.
+    pub fn frame_summary(&self, pending: Option<&str>) -> Option<String> {
+        let what = match (&self.block, pending.filter(|p| !p.trim().is_empty())) {
+            (Some(draft), _) => {
+                let mut what = match draft.sites.is_empty() {
+                    true => "A new block".to_string(),
+                    false => format!("A block of {}", say_sites(&draft.sites)),
+                };
+                if let (false, Some(minutes)) = (draft.sites.is_empty(), draft.minutes) {
+                    what.push_str(&format!(" for {}", say_minutes(minutes)));
+                }
+                let state = if draft.is_applied() { "was applied earlier in this thread" } else { "is being built" };
+                format!("{what} {state}.")
+            }
+            (None, Some(change)) => format!("A change is waiting for a yes: {}.", change.trim()),
+            (None, None) => return None,
+        };
+        let last = self.history.turns().last().map(|t| t.maeve.clone()).filter(|m| !m.is_empty());
+        let text = match last {
+            Some(maeve) => format!("{what} Maeve just said: {maeve}"),
+            None => what,
+        };
+        Some(text.chars().take(FRAME_CHARS).collect())
     }
 
     /// A finished turn joins the thread's history.

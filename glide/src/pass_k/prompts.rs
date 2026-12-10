@@ -28,7 +28,7 @@ pub const STAGE_CANCELS: &[&str] = &["never mind", "forget it"];
 pub const SCOPE_QUESTION: &str = "Is the user talking about a computer website/app blocking tool or their screen-time and focus habits, OR is the message gibberish, unrelated real-world speech, or a request for an unsupported general-assistant feature?";
 
 pub const SCOPE_OPTIONS: &[(&str, &str)] = &[
-    ("in_scope_blocker_or_habits", "The user is talking about website/app blocking rules, block schedules, block countdown timers, temporary unblock passes, the app's own floating pill UI (theme/corner/quiet timer), app voice or spoken-response settings, brief polite acknowledgments to the assistant, OR expressing anger, frustration, hyperbole, or venting about screens, laptops, scrolling, or self-control habits."),
+    ("in_scope_blocker_or_habits", "The user is talking about website/app blocking rules, block schedules, block countdown timers, temporary unblock passes, the app's own floating pill UI (theme/corner/quiet timer), app voice or spoken-response settings, brief polite acknowledgments to the assistant, questions about what the assistant or this app can do, questions about what this app's words mean (target, schedule, seal, pass, policy pack, custom rule, Pomodoro), requests for help focusing, concentrating, or not getting distracted, urges or cravings to use a site or app (such as wanting one more video), OR expressing anger, frustration, hyperbole, or venting about screens, laptops, scrolling, or self-control habits."),
     ("out_of_scope_or_gibberish", "The message is gibberish, a standalone swear with no topic, a cancelled thought ('never mind'), a real-world physical/phone remark (front door, stove, charger, envelope, pasta, road speed, blocking a phone number/contact), OR a general computer/assistant request this blocker does not support (alarms, current time of day, music, weather, reminders, email, math, laptop volume/brightness)."),
 ];
 
@@ -43,20 +43,20 @@ pub const SPLIT_OPTIONS: &[(&str, &str)] = &[
 pub const TIER1_QUESTION: &str = "Which broad outcome best matches the user's request?";
 
 pub const TIER1_OPTIONS: &[(&str, &str)] = &[
-    ("change_state", "The user is asking to make, alter, remove, or temporarily bypass a blocking setting."),
+    ("change_state", "The user is asking to make, alter, turn off, remove, or temporarily bypass a blocking setting."),
     ("inspect_state", "The user is asking to view or check current rules, limits, blocks, or passes. Asking why a specific website or app is currently blocked counts as checking live block status."),
-    ("conversation_or_help", "The user wants an explanation, capability information, coaching, or general conversation rather than a setting change or status lookup."),
+    ("conversation_or_help", "The user wants an explanation of a term, capability information, help focusing, coaching about an urge or a feeling, or general conversation rather than a setting change or status lookup."),
 ];
 
 pub const GATE_QUESTION_TIER2: &str = "Which specific request type best matches the user?";
 
 pub const TIER2A_OPTIONS: &[(&str, &str)] = &[
     ("create_rule", "Create a new blocking rule, schedule, or usage limit."),
-    ("edit_rule", "Change an existing rule, including moving or adjusting its start time, end time, or active days."),
-    ("delete_rule", "Remove an existing blocking rule or limit."),
+    ("edit_rule", "Change an existing rule: turn off, switch off, or pause a block, rule, or schedule (such as 'turn off YouTube', 'turn off blocking for Twitter', or 'turn my Instagram block off'), extend it, or move its start time, end time, or active days."),
+    ("delete_rule", "Delete or remove an existing blocking rule or limit for good, using words like delete or remove."),
     ("request_pass", "Temporarily bypass a block or request a short pass."),
     ("change_ui_setting", "Change the app's own floating pill settings, including theme, corner, quiet timer, or spoken responses. Do not select for laptop system volume, brightness, or operating-system settings."),
-    ("none_of_these", "The request does not fit any of the listed change actions, so route back to the broader choice."),
+    ("none_of_these", "The user is not asking this app to make a change (such as a wish, advice someone gave, or what someone else did), or the request does not fit any of the listed change actions, so route back to the broader choice."),
 ];
 
 pub const TIER2B_OPTIONS: &[(&str, &str)] = &[
@@ -68,11 +68,25 @@ pub const TIER2B_OPTIONS: &[(&str, &str)] = &[
 ];
 
 pub const TIER2C_OPTIONS: &[(&str, &str)] = &[
-    ("explain_term", "Explain the meaning of a term or feature."),
+    ("explain_term", "Explain what a word or feature of this app means, such as target, schedule, seal, pass, policy pack, custom rule, or Pomodoro."),
     ("ask_capability", "Answer whether a feature is supported, such as a question starting 'Can you' or 'Are ... supported', without asking to perform the action now."),
-    ("coaching_or_venting", "Respond to difficulty, frustration, or a request for practical encouragement."),
+    ("practical_focus_help", "Give practical help to focus, concentrate, stay on task, or stop getting distracted or procrastinating."),
+    ("coaching_or_venting", "Respond to an urge or craving to use a site or app, or to venting, complaining, frustration, guilt, or wishes about screen time and apps."),
     ("none_of_these", "The user is not asking for one of these kinds of help, so route back to the broader choice."),
 ];
+
+/// Stage 0 runs only when a frame is open. Its state is the frame summary and the latest words,
+/// never the chat log.
+pub const STAGE0_QUESTION: &str = "Maeve and the user have something open, described after 'Open:'. How do the user's latest words relate to that open item?";
+
+pub const STAGE0_OPTIONS: &[(&str, &str)] = &[
+    ("answers_question", "The latest words give what Maeve just asked for about the open item, such as a site name, a length of time (like 'ninety minutes' or 'until lunch'), or a yes."),
+    ("changes_current", "The latest words ask to change the open item itself, such as adding or removing a site, making it longer or shorter, or changing when it ends, often with words like it, that, too, or instead."),
+    ("new_topic", "The latest words do not answer or change the open item: a question about rules, passes, when a block ends, time left, terms, or what Maeve can do, a request for focus help, a feeling or urge, or a different request."),
+];
+
+/// The longest frame summary Stage 0 is given.
+pub const FRAME_SUMMARY_CHARS: usize = 160;
 
 pub const CAPABILITY_QUESTION: &str = "The user phrased this as a question. Are they asking in general what the app is capable of or supports (with no specific target or change to execute right now), OR are they politely asking the app to perform a specific change right now?";
 
@@ -85,7 +99,7 @@ pub const LITERAL_GUARD_QUESTION: &str = "Is the user giving a serious, literal 
 
 pub const LITERAL_GUARD_OPTIONS: &[(&str, &str)] = &[
     ("literal_specific_command", "The user is seriously and literally asking for a specific blocking rule, pass, or app setting change now."),
-    ("hyperbole_venting_or_bargaining", "The user is exaggerating, venting frustration, or pleading/bargaining without a concrete rule command."),
+    ("hyperbole_venting_or_bargaining", "The user is exaggerating, venting frustration, pleading/bargaining, or telling what someone else did or said, without a concrete rule command for this app now."),
 ];
 
 pub const REVERSAL_QUESTION: &str = "Ignore earlier requests the speaker took back. Judge only the clean final request after the last self-correction. Is the final intent to cancel/keep things unchanged, make a change, or ask for read-only information/talk?";

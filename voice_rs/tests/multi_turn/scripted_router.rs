@@ -90,6 +90,13 @@ impl Thread {
         result.unwrap()
     }
 
+    /// One turn routed by another scorer, with the same context, rules file and voice.
+    pub fn turn_with(&mut self, router: &dyn Scorer, text: &str) -> VoiceTurnResult {
+        let tts = Said(Arc::clone(&self.said));
+        let none = Path::new("");
+        handle_voice_turn_with_paths(router, &NoStt, &tts, &mut self.ctx, &[], text, &self.rules, none, none).unwrap()
+    }
+
     pub fn say(&mut self, text: &str) -> String {
         self.turn(text).speech.unwrap_or_default()
     }

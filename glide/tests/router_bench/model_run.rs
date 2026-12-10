@@ -109,8 +109,7 @@ pub fn bench() -> Option<&'static Bench> {
 
 /// The router on this branch, given the open frame's summary.
 pub fn route_final(scorer: &dyn Scorer, text: &str, frame: Option<&Frame>) -> Result<TurnRouteOutcome, DecisionError> {
-    let _ = (scorer, text, frame);
-    panic!("the final router is not built yet")
+    leko_glide::route_turn_in_frame(scorer, frame.map(|f| f.summary.as_str()), text)
 }
 
 fn final_score() -> Option<&'static Score> {
@@ -118,7 +117,7 @@ fn final_score() -> Option<&'static Score> {
     S.get_or_init(|| bench().map(|b| score_all(b.engine.as_ref(), &load_cases(), Mode::Final))).as_ref()
 }
 
-/// AC-002.
+/// AC-002: "the bench runs on the real q8 model whenever one is found"
 pub fn check_model_found() {
     let Some(b) = bench() else { return };
     let r = run(b.engine.as_ref(), "Block YouTube for an hour.", None, Mode::Baseline);
@@ -131,7 +130,7 @@ fn baseline() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(baseline_path()).expect("baseline.json")).expect("baseline json")
 }
 
-/// AC-004.
+/// AC-004: "the router meets the overall slice and holdout limits on real q8"
 pub fn check_limits() {
     let Some(s) = final_score() else { return };
     let base = baseline();
@@ -159,7 +158,7 @@ pub fn check_limits() {
     assert!(low.is_empty(), "slice limits: {low:?}");
 }
 
-/// AC-005.
+/// AC-005: "no false positive guard case ends as a change"
 pub fn check_guards() {
     let Some(s) = final_score() else { return };
     let changes: Vec<String> = load_cases()
@@ -171,7 +170,7 @@ pub fn check_guards() {
     assert!(changes.is_empty(), "guard cases that end as a change:\n{}", changes.join("\n"));
 }
 
-/// AC-006.
+/// AC-006: "the twelve anchor phrases route with healthy margins"
 pub fn check_anchors() {
     let Some(b) = bench() else { return };
     let anchors: [(&str, &str, &str); 11] = [

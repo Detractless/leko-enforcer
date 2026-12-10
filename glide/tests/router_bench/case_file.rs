@@ -76,7 +76,7 @@ pub fn load_cases() -> Vec<Case> {
     cases
 }
 
-/// AC-001.
+/// AC-001: "the case files hold at least 120 well formed cases in eight slices"
 pub fn check_cases() {
     let cases = load_cases();
     assert!(cases.len() >= 120, "only {} cases", cases.len());
@@ -115,7 +115,7 @@ pub fn check_cases() {
     println!("ROUTER BENCH CASES total={} holdout={holdout} slices={per:?}", cases.len());
 }
 
-/// AC-003.
+/// AC-003: "the baseline was measured on the unchanged router"
 pub fn check_baseline() {
     let text = std::fs::read_to_string(baseline_path()).expect("baseline.json is tracked next to the cases");
     let b: serde_json::Value = serde_json::from_str(&text).expect("baseline.json is JSON");
@@ -142,7 +142,7 @@ pub fn check_baseline() {
     println!("ROUTER BENCH BASELINE commit={commit} overall={} holdout={}", b["overall"], b["holdout"]);
 }
 
-/// AC-013.
+/// AC-013: "no router test reads case data from outside the repo"
 pub fn check_no_outside_data() {
     assert!(!repo().join("glide/tests/pass_k_parity.rs").exists(), "glide/tests/pass_k_parity.rs must be gone");
     let mut stack = vec![repo().join("glide/tests")];
@@ -162,7 +162,7 @@ pub fn check_no_outside_data() {
     }
 }
 
-/// AC-014: the runner prints times and has no time limit.
+/// AC-014: "no speed limit is set and the layout rules hold"; the runner prints times only.
 pub fn check_no_speed_limit() {
     for f in ["bench_runner.rs", "model_run.rs"] {
         let text = std::fs::read_to_string(bench_dir().join(f)).expect("read runner");

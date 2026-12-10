@@ -4,6 +4,7 @@
 //! calls. A workspace over `TRIM_BYTES` after a call is dropped, so one huge batch does not
 //! keep its memory.
 
+use crate::msi::gemm_q8::layout::wide_len;
 use crate::msi::layers::RopeTable;
 use crate::msi::speed_ops::head_scratch_len;
 
@@ -48,6 +49,14 @@ impl CallSizes {
             return 0;
         }
         (self.tokens() * self.hidden).max(self.mlp_rows() * self.inter)
+    }
+
+    /// Wide (interleaved i16) activation values needed: whole groups of 8 rows.
+    pub fn wide_slots(&self) -> usize {
+        if !self.q8 {
+            return 0;
+        }
+        (wide_len(self.tokens(), self.hidden)).max(wide_len(self.mlp_rows(), self.inter))
     }
 }
 
@@ -96,7 +105,7 @@ impl Workspace {
         fit(&mut self.mlp_up, s.mlp_rows() * 2 * s.inter);
         fit(&mut self.mlp_act, s.mlp_rows() * s.inter);
         fit(&mut self.codes, s.code_slots());
-        fit(&mut self.wide, if s.wide { s.code_slots() } else { 0 });
+        fit(&mut self.wide, if s.wide { s.wide_slots() } else { 0 });
         fit(&mut self.row_scales, s.code_slots() / 64);
         fit(&mut self.pooled, s.batch * h);
         fit(&mut self.logits, s.batch * s.options);

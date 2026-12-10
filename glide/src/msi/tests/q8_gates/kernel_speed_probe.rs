@@ -11,7 +11,7 @@ use half::f16;
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
-use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, KBLOCK};
+use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, wide_len, KBLOCK};
 use crate::msi::layers::gemm_nt_f16;
 
 /// (name, n, k) per layer matrix; MACs per row add up to the 12.26 M of one layer.
@@ -52,7 +52,7 @@ fn q8_kernel_speed_probe() {
         let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
         let scales: Vec<f32> = (0..n * nb).map(|_| rng.scale().max(1e-4)).collect();
         let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
-        let (mut ac, mut aw, mut asc) = (vec![0i8; M * k], vec![0i16; M * k], vec![0f32; M * nb]);
+        let (mut ac, mut aw, mut asc) = (vec![0i8; M * k], vec![0i16; wide_len(M, k)], vec![0f32; M * nb]);
         for e in entries().iter().filter(|e| is_runnable(e)) {
             let kernel: Q8Kernel = e.kernel;
             let wide: &mut [i16] = if kernel.wants_wide_rows() { &mut aw } else { &mut [] };

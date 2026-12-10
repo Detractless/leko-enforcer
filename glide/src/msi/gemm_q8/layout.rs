@@ -153,13 +153,43 @@ impl BlockMatrixBuf {
 }
 
 /// Activation buffers for one GEMM call: `m` rows of `k` codes, `k / 64` scales per row
-/// (row-major), and, for the plain AVX2 kernel only, the same codes widened to i16.
+/// (row-major), and, for the plain AVX2 kernel only, the codes in the interleaved i16 layout of
+/// `widen_rows` (`wide_len(m, k)` values).
 pub struct Q8Rows<'a> {
     pub m: usize,
     pub k: usize,
     pub codes: &'a [i8],
     pub wide: &'a [i16],
     pub scales: &'a [f32],
+}
+
+/// Rows per interleaved group of the wide layout.
+pub const WIDE_ROWS: usize = 8;
+
+/// Length of the wide buffer for `m` rows: whole groups of 8 rows.
+pub fn wide_len(m: usize, k: usize) -> usize {
+    m.next_multiple_of(WIDE_ROWS) * k
+}
+
+/// Widens up to 8 rows of `k` codes (`codes[rows][k]`) into one group: `[k / 2][8 rows][2]` i16,
+/// so element `(q * 8 + i) * 2 + e` is code `2 * q + e` of row `i`. Missing rows are zero.
+pub fn widen_group(codes: &[i8], rows: usize, k: usize, wide: &mut [i16]) {
+    debug_assert!(rows <= WIDE_ROWS && k % 2 == 0 && codes.len() >= rows * k && wide.len() >= WIDE_ROWS * k);
+    for i in 0..WIDE_ROWS {
+        for (q, d) in wide[..WIDE_ROWS * k].chunks_exact_mut(2 * WIDE_ROWS).enumerate() {
+            let (c0, c1) = if i < rows { (codes[i * k + 2 * q], codes[i * k + 2 * q + 1]) } else { (0, 0) };
+            d[2 * i] = c0 as i16;
+            d[2 * i + 1] = c1 as i16;
+        }
+    }
+}
+
+/// The wide layout of `m` rows of `codes[m][k]`, group by group (`wide_len(m, k)` values).
+pub fn widen_rows(codes: &[i8], m: usize, k: usize, wide: &mut [i16]) {
+    for (g, w) in wide[..wide_len(m, k)].chunks_exact_mut(WIDE_ROWS * k).enumerate() {
+        let rows = (m - g * WIDE_ROWS).min(WIDE_ROWS);
+        widen_group(&codes[g * WIDE_ROWS * k..], rows, k, w);
+    }
 }
 
 // Activation quantizer: one implementation for every CPU, so the codes are the same bits
@@ -190,40 +220,48 @@ pub fn quantize_block(x: &[f32], out: &mut [i8]) -> f32 {
     amax / QMAX
 }
 
-/// Quantizes `m` rows of `src[m][k]` into `codes[m][k]` and `scales[m][k / 64]`; fills
-/// `wide[m][k]` with the same codes as i16 when `wide` is not empty.
+/// Quantizes `m` rows of `src[m][k]` into `codes[m][k]` and `scales[m][k / 64]`; fills `wide`
+/// (`wide_len(m, k)` values, see `widen_rows`) with the same codes when `wide` is not empty.
 pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &mut [i16], scales: &mut [f32]) {
     assert!(k % KBLOCK == 0, "quantize_rows needs k % 64 == 0");
     let nb = k / KBLOCK;
     assert!(src.len() >= m * k && codes.len() >= m * k && scales.len() >= m * nb, "quantize_rows shape");
-    assert!(wide.is_empty() || wide.len() >= m * k, "quantize_rows wide shape");
+    assert!(wide.is_empty() || wide.len() >= wide_len(m, k), "quantize_rows wide shape");
     if m == 0 || k == 0 {
         return;
     }
     let with_wide = !wide.is_empty();
-    let row = |r: usize, row_codes: &mut [i8], row_scales: &mut [f32], row_wide: Option<&mut [i16]>| {
-        for b in 0..nb {
-            let span = b * KBLOCK..(b + 1) * KBLOCK;
-            row_scales[b] = quantize_block(&src[r * k + span.start..r * k + span.end], &mut row_codes[span]);
-        }
-        if let Some(w) = row_wide {
-            for (d, &c) in w.iter_mut().zip(row_codes.iter()) {
-                *d = c as i16;
+    // One group of up to 8 rows: quantize, then interleave while the codes are hot in cache.
+    let group = |g: usize, group_codes: &mut [i8], group_scales: &mut [f32], group_wide: Option<&mut [i16]>| {
+        let rows = group_codes.len() / k;
+        for i in 0..rows {
+            let r = g * WIDE_ROWS + i;
+            for b in 0..nb {
+                let span = b * KBLOCK..(b + 1) * KBLOCK;
+                let from = r * k + span.start..r * k + span.end;
+                group_scales[i * nb + b] = quantize_block(&src[from], &mut group_codes[i * k + span.start..i * k + span.end]);
             }
+        }
+        if let Some(w) = group_wide {
+            widen_group(group_codes, rows, k, w);
         }
     };
     let (codes, scales) = (&mut codes[..m * k], &mut scales[..m * nb]);
+    let groups = m.div_ceil(WIDE_ROWS);
     if m < 16 {
-        for r in 0..m {
-            let w = if with_wide { Some(&mut wide[r * k..(r + 1) * k]) } else { None };
-            row(r, &mut codes[r * k..(r + 1) * k], &mut scales[r * nb..(r + 1) * nb], w);
+        for g in 0..groups {
+            let (r0, r1) = (g * WIDE_ROWS, ((g + 1) * WIDE_ROWS).min(m));
+            let w = if with_wide { Some(&mut wide[g * WIDE_ROWS * k..(g + 1) * WIDE_ROWS * k]) } else { None };
+            group(g, &mut codes[r0 * k..r1 * k], &mut scales[r0 * nb..r1 * nb], w);
         }
         return;
     }
-    let rows = codes.par_chunks_mut(k).zip(scales.par_chunks_mut(nb)).enumerate();
+    let items = codes.par_chunks_mut(WIDE_ROWS * k).zip(scales.par_chunks_mut(WIDE_ROWS * nb)).enumerate();
     if with_wide {
-        rows.zip(wide[..m * k].par_chunks_mut(k)).for_each(|((r, (c, s)), w)| row(r, c, s, Some(w)));
+        items
+            .zip(wide[..groups * WIDE_ROWS * k].par_chunks_mut(WIDE_ROWS * k))
+            .for_each(|((g, (c, s)), w)| group(g, c, s, Some(w)));
     } else {
-        rows.for_each(|(r, (c, s))| row(r, c, s, None));
+        items.for_each(|(g, (c, s))| group(g, c, s, None));
     }
 }

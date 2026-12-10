@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 use super::Rng;
 use crate::msi::gemm_q8::layout::{code_of, BlockMatrixBuf, Q8Rows};
-use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, Q8Kernel, KBLOCK};
+use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, wide_len, Q8Kernel, KBLOCK};
 
 fn reference_code(v: f32) -> i8 {
     v.round().clamp(-127.0, 127.0) as i8
@@ -44,13 +44,38 @@ fn zero_and_non_finite_blocks_give_zero_codes_and_scale() {
     x[128 + 3] = f32::NAN;
     x[128 + 4] = 2.0;
     x[192 + 7] = f32::NEG_INFINITY;
-    let (mut codes, mut wide, mut scales) = (vec![1i8; x.len()], vec![1i16; x.len()], vec![9f32; 4]);
+    let (mut codes, mut wide, mut scales) = (vec![1i8; x.len()], vec![1i16; wide_len(4, 64)], vec![9f32; 4]);
     quantize_rows(&x, 4, 64, &mut codes, &mut wide, &mut scales);
     assert!(codes[..64].iter().all(|&c| c == 0) && scales[0] == 0.0, "zero block");
     assert!(codes[64..128].iter().all(|&c| c == 0) && scales[1] == 0.0, "inf block");
     assert_eq!((codes[128 + 3], codes[128 + 4], scales[2]), (0, 127, 2.0 / 127.0), "NaN element is code 0");
     assert!(codes[192..].iter().all(|&c| c == 0) && scales[3] == 0.0, "-inf block");
-    assert!(wide.iter().zip(&codes).all(|(&w, &c)| w == c as i16), "wide copy equals the codes");
+    assert_wide_layout(&codes, &wide, 4, 64);
+}
+
+/// Group `g = row / 8`, element `g * 8 * k + (q * 8 + row % 8) * 2 + e` is code `2q + e` of the
+/// row; rows past `m` are zero.
+fn assert_wide_layout(codes: &[i8], wide: &[i16], m: usize, k: usize) {
+    assert_eq!(wide.len(), wide_len(m, k));
+    for row in 0..m.next_multiple_of(8) {
+        for kk in 0..k {
+            let at = (row / 8) * 8 * k + ((kk / 2) * 8 + row % 8) * 2 + kk % 2;
+            let want = if row < m { codes[row * k + kk] as i16 } else { 0 };
+            assert_eq!(wide[at], want, "wide layout row {row} k {kk}");
+        }
+    }
+}
+
+#[test]
+fn wide_rows_are_the_interleaved_codes_on_the_serial_and_parallel_paths() {
+    let mut rng = Rng::new(8);
+    for m in [1, 7, 8, 9, 15, 16, 20, 33] {
+        let k = 128;
+        let x: Vec<f32> = (0..m * k).map(|_| (rng.next() >> 40) as f32 / 1e5 - 80.0).collect();
+        let (mut codes, mut wide, mut scales) = (vec![0i8; m * k], vec![5i16; wide_len(m, k)], vec![0f32; m * 2]);
+        quantize_rows(&x, m, k, &mut codes, &mut wide, &mut scales);
+        assert_wide_layout(&codes, &wide, m, k);
+    }
 }
 
 /// Panel bytes at `(kk / 4) * 64 + j * 4 + kk % 4`, scales and column sums at `[(p * nb + b) * 16 + j]`.

@@ -110,7 +110,13 @@ fn exercise(kernel: Q8Kernel) {
             }
         }
     }
-    for k in [64, 1024, 2624] {
+    // K above the 64 blocks a VNNI tile flips at a time: two and three segments, the last one short.
+    for (m, k) in [(13, 4160), (72, 4160), (5, 8256)] {
+        for (wp, ap) in [(Pattern::Random, Pattern::Random), (Pattern::Minus, Pattern::Plus)] {
+            assert_same(&case(m, 32, k, wp, ap, next_seed()), kernel, &format!("m={m} n=32 k={k} {wp:?}/{ap:?}"));
+        }
+    }
+    for k in [64, 1024, 2624, 4160] {
         one_hot_case(kernel, k);
     }
     // The model-sized case on 1 and 4 threads, with quantized activations from the real quantizer.

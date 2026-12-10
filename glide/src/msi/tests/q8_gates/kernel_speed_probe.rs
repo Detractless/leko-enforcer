@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use half::f16;
 
-use super::reference_kernels::{gemm_through, lanes, quantize, Lane};
+use super::reference_kernels::{gemm_through, lanes, quantize, skewed, Lane, SKEW_ROOM};
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
@@ -75,7 +75,7 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
         let mut scratch = vec![];
         // Per lane: codes, wide rows, scales and its own output.
         let mut bufs: Vec<_> =
-            vias.iter().map(|_| (vec![0i8; m * k], vec![0i16; wide_len(m, k)], vec![0f32; m * nb], vec![0f32; m * n])).collect();
+            vias.iter().map(|_| (vec![0i8; m * k], vec![0i16; wide_len(m, k) + SKEW_ROOM], vec![0f32; m * nb], vec![0f32; m * n])).collect();
         let mut times = vec![(vec![], vec![]); vias.len()];
         for round in 0..=rounds {
             for (i, via) in vias.iter().enumerate() {
@@ -83,12 +83,13 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
                 let (quant, gemm) = match via {
                     Via::Fp16 => (0.0, ms(|| gemm_nt_f16(m, n, k, &x, &w16, &mut scratch, c))),
                     Via::Registry(kernel) => {
-                        let wide: &mut [i16] = if kernel.wants_wide_rows() { aw } else { &mut [] };
+                        let wide: &mut [i16] = if kernel.wants_wide_rows() { &mut aw[..wide_len(m, k)] } else { &mut [] };
                         let quant = ms(|| quantize_rows(&x, m, k, ac, wide, asc));
                         let rows = Q8Rows { m, k, codes: ac, wide, scales: asc };
                         (quant, ms(|| gemm_q8_f32(*kernel, &rows, &w.view(), c)))
                     }
                     Via::Reference(lane) => {
+                        let aw = skewed(aw, wide_len(m, k), lane.skew);
                         let quant = ms(|| quantize(lane.quant, &x, m, k, ac, aw, asc));
                         let rows = Q8Rows { m, k, codes: ac, wide: aw, scales: asc };
                         (quant, ms(|| gemm_through(lane, &rows, &w.view(), c)))
@@ -99,6 +100,17 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
                     times[i].1.push(quant);
                 }
             }
+        }
+        if per_shape {
+            // Where the allocator put the buffers of the first q8 lane, within a cache line.
+            let at = |p: usize| p % 64;
+            let b = &bufs[1.min(bufs.len() - 1)];
+            println!(
+                "Q8_PROBE {{\"shape\":\"{shape}\",\"kernel\":\"buffers\",\"threads\":{threads},\"wide_mod64\":{},\"out_mod64\":{},\"wcodes_mod64\":{}}}",
+                at(b.1.as_ptr() as usize),
+                at(b.3.as_ptr() as usize),
+                at(w.view().codes.as_ptr() as usize)
+            );
         }
         let q8: Vec<usize> = (0..vias.len()).filter(|&i| !matches!(vias[i], Via::Fp16)).collect();
         for &i in q8.iter().skip(1) {

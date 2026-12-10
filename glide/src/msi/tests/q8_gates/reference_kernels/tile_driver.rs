@@ -24,6 +24,23 @@ pub struct Lane {
     pub widen: Option<WidenFn>,
     /// `Quant::Shipped` rows are interleaved 8-row groups, the others plain rows.
     pub quant: Quant,
+    /// `Some(s)`: the wide rows and the widened panels start `s` i16 past a 64-byte boundary
+    /// (0 is cache-line aligned, 8 splits every second 32-byte load). `None`: as allocated.
+    pub skew: Option<usize>,
+}
+
+/// Stack room for one work item's widened panels, cache-line aligned, with room to skew.
+#[repr(C, align(64))]
+struct PanelScratch([i16; NR * WIDE_K_MAX + SKEW_ROOM]);
+
+/// Spare i16 a skewed buffer needs: one cache line.
+pub const SKEW_ROOM: usize = 32;
+
+/// The `len` long part of `buf` that starts `skew` i16 past a 64-byte boundary (`None`: its start).
+pub fn skewed(buf: &mut [i16], len: usize, skew: Option<usize>) -> &mut [i16] {
+    let Some(skew) = skew else { return &mut buf[..len] };
+    let at = (buf.as_ptr().align_offset(64) + skew) % SKEW_ROOM;
+    &mut buf[at..at + len]
 }
 
 struct Job<'a> {
@@ -62,9 +79,10 @@ impl Job<'_> {
 
     #[inline(never)]
     fn item_widened(&self, widen: WidenFn, mut run: PanelRun, p0: usize, r0: usize, r1: usize) {
-        let mut buf = std::mem::MaybeUninit::<[i16; NR * WIDE_K_MAX]>::uninit();
-        let dst = buf.as_mut_ptr().cast::<i16>();
-        // SAFETY: `gemm_through` sized the chunk to fit `buf`; the CPU runs the lane.
+        let mut buf = std::mem::MaybeUninit::<PanelScratch>::uninit();
+        // SAFETY: the skew is under `SKEW_ROOM` and `gemm_through` sized the chunk to fit the
+        // rest of `buf`; the CPU runs the lane.
+        let dst = unsafe { buf.as_mut_ptr().cast::<i16>().add(self.lane.skew.unwrap_or(0)) };
         unsafe { widen(run.codes, run.k, run.panels, dst) };
         run.wpairs = dst;
         self.rows(&run, p0, r0, r1);
@@ -103,7 +121,7 @@ impl Job<'_> {
 /// `C = A @ W^T` through `lane`. The caller checks the CPU runs the lane's tile.
 pub fn gemm_through(lane: &Lane, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     assert!(w.sizes_match() && a.k == w.k && c.len() >= a.m * w.n, "lane {} shape", lane.name);
-    assert!(lane.mr >= 1 && lane.mr <= MR_MAX && a.m > 0);
+    assert!(lane.mr >= 1 && lane.mr <= MR_MAX && a.m > 0 && lane.skew.is_none_or(|s| s < SKEW_ROOM));
     let grouped = lane.quant == Quant::Shipped;
     assert!(!grouped || lane.mr % WIDE_ROWS == 0, "grouped rows need whole 8-row groups");
     let mc = lane.mr * lane.mc.div_ceil(lane.mr);

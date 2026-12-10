@@ -10,7 +10,7 @@ mod six_row_tile;
 mod tile_driver;
 
 pub use row_quantizers::quantize;
-pub use tile_driver::{gemm_through, Lane};
+pub use tile_driver::{gemm_through, skewed, Lane, SKEW_ROOM};
 
 #[cfg(target_arch = "x86_64")]
 pub fn lanes() -> Vec<Lane> {
@@ -20,20 +20,20 @@ pub fn lanes() -> Vec<Lane> {
         return vec![];
     };
     let (tile, widen) = (shipped.tile.expect("runnable"), shipped.widen);
-    let ship = |name, mr, mc, chunk_codes| Lane { name, tile, mr, mc, chunk_codes, widen, quant: Quant::Shipped };
-    let base = Lane { name: "base", tile: base_tile::tile, mr: base_tile::MR, mc: 72, chunk_codes: 256 << 10, widen: None, quant: Quant::PlainScalar };
+    let base = Lane { name: "base", tile: base_tile::tile, mr: base_tile::MR, mc: 72, chunk_codes: 256 << 10, widen: None, quant: Quant::PlainScalar, skew: None };
+    // Lab branch d with its driver knobs and the AVX2 quantizer.
+    let six = Lane { name: "d6x16_a", tile: six_row_tile::tile, mr: six_row_tile::MR, mc: 132, chunk_codes: 32 << 10, widen: Some(six_row_tile::widen_panels), quant: Quant::PlainAvx2, skew: Some(0) };
+    // The shipped tile through this driver with the shipped knobs.
+    let ship = Lane { name: "avx2_a", tile, mr: 16, mc: 72, chunk_codes: 128 << 10, widen, quant: Quant::Shipped, skew: Some(0) };
     vec![
         base,
         // Candidate 1: the base tile with the AVX2 quantizer.
         Lane { name: "base_fastq", quant: Quant::PlainAvx2, ..base },
-        // Lab branch d with its driver knobs and the AVX2 quantizer.
-        Lane { name: "d6x16", tile: six_row_tile::tile, mr: six_row_tile::MR, mc: 132, chunk_codes: 32 << 10, widen: Some(six_row_tile::widen_panels), quant: Quant::PlainAvx2 },
-        // The shipped tile through this driver with the shipped knobs, then one knob changed.
-        ship("avx2_ref", 16, 72, 128 << 10),
-        ship("avx2_c64k", 16, 72, 64 << 10),
-        ship("avx2_c32k", 16, 72, 32 << 10),
-        ship("avx2_mc32", 16, 32, 128 << 10),
-        ship("avx2_mr8", 8, 72, 128 << 10),
+        // Each wide tile with its 32-byte loads cache-line aligned (`_a`) and split (`_m`).
+        six,
+        Lane { name: "d6x16_m", skew: Some(8), ..six },
+        ship,
+        Lane { name: "avx2_m", skew: Some(8), ..ship },
     ]
 }
 
@@ -60,13 +60,14 @@ fn every_reference_lane_equals_portable() {
         quantize_rows(&x, m, k, &mut ac, &mut [], &mut asc);
         gemm_q8_f32(Q8Kernel::Portable, &Q8Rows { m, k, codes: &ac, wide: &[], scales: &asc }, &w.view(), &mut want);
         for lane in lanes() {
-            let (mut lc, mut lw, mut ls) = (vec![1i8; m * k], vec![1i16; wide_len(m, k)], vec![1f32; m * nb]);
-            quantize(lane.quant, &x, m, k, &mut lc, &mut lw, &mut ls);
+            let (mut lc, mut lw, mut ls) = (vec![1i8; m * k], vec![1i16; wide_len(m, k) + SKEW_ROOM], vec![1f32; m * nb]);
+            let lw = skewed(&mut lw, wide_len(m, k), lane.skew);
+            quantize(lane.quant, &x, m, k, &mut lc, lw, &mut ls);
             assert!(lc == ac && ls.iter().zip(&asc).all(|(a, b)| a.to_bits() == b.to_bits()), "{} quantizer m={m}", lane.name);
             for threads in [1, 4] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
                 let mut got = vec![f32::NAN; m * n];
-                pool.install(|| gemm_through(&lane, &Q8Rows { m, k, codes: &lc, wide: &lw, scales: &ls }, &w.view(), &mut got));
+                pool.install(|| gemm_through(&lane, &Q8Rows { m, k, codes: &lc, wide: lw, scales: &ls }, &w.view(), &mut got));
                 let bad = want.iter().zip(&got).position(|(a, b)| a.to_bits() != b.to_bits());
                 assert!(bad.is_none(), "lane {} m={m} threads={threads} differs at {bad:?}", lane.name);
             }

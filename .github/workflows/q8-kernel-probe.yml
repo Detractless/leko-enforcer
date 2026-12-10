@@ -1,0 +1,47 @@
+name: q8 kernel probe
+
+# Lab-only quick loop for the x86 q8 tiles: on a push to a lab/glide-probe-* branch, checks every
+# runnable q8 kernel against the portable bits and prints the model-free speed probe (q8 vs FP16
+# GEMM on the four GLiDE shapes at 264 rows, plus raw instruction rates). No model download.
+on:
+  push:
+    branches: ["lab/glide-probe-**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: q8-kernel-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner CPU
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then lscpu | grep -E "Model name|^CPU\(s\)|Thread|Flags" | cut -c1-400; else powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors"; fi
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: q8 kernels exact against portable (native CPU)
+        run: cargo test --release --locked -p leko-glide --lib q8_gates::kernel_exactness -- --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep "Q8_KERNEL_TESTED" exact.log
+      - name: Speed probe, all vCPUs then 1 thread
+        run: |
+          cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | tee probe.txt
+          RAYON_NUM_THREADS=1 cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | grep -v '"instr"' | tee -a probe.txt
+          { echo '```'; cat probe.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

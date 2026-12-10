@@ -2,6 +2,7 @@
 //! checks and workspace reuse. Model-free unless a test says otherwise.
 
 mod kernel_exactness;
+mod kernel_speed_probe;
 mod q8_file_checks;
 mod quant_math;
 mod workspace_reuse;

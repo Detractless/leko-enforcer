@@ -1,11 +1,14 @@
-//! Exact AVX2 + FMA block tile. Weights are widened with `_mm256_cvtepi8_epi16` and multiplied by
-//! the pre-widened i16 activation rows with `_mm256_madd_epi16`: every product pair sum stays far
-//! inside i32, and no `maddubs` form (which saturates) is used anywhere.
+//! Exact AVX2 + FMA block tile on pre-widened weights. The work item widens its chunk of i8 weight
+//! codes to i16 once (`widen_codes`, same layout), so the hot loop has no `cvtepi8_epi16`: it loads
+//! two weight vectors per 4-K group, broadcasts each row's four i16 activations and runs
+//! `_mm256_madd_epi16` + `add`. Pair sums stay far inside i32, and no `maddubs` form (which
+//! saturates) is used anywhere.
 //!
-//! Per 64-K block and 8 channels, two `madd` accumulators hold pair sums (ch0 k01, ch0 k23, ch1
-//! k01, ...). `hadd` adds the pairs and leaves channels in the order [0 1 4 5 | 2 3 6 7]; that
-//! order is kept for the f32 accumulators (the weight scales are permuted once per block) and
-//! undone once per row at the store. Same accumulation contract as `portable`.
+//! One pass covers 8 channels of one 64-K block for `MR` rows: two madd accumulators per row (ch0
+//! k01, ch0 k23, ch1 k01, ...). `hadd` adds the pairs and leaves channels in the order
+//! [0 1 4 5 | 2 3 6 7]. The f32 block accumulators live in the output rows (freeing registers for
+//! the taller tile), in that order; the weight scales are permuted once per block and the order is
+//! undone in place after the last block. Same accumulation contract as `portable`.
 
 use super::kernel_choice::{Q8Kernel, TileEntry};
 use super::TileFn;
@@ -14,9 +17,9 @@ use super::{PanelRun, RowTile, KBLOCK, NR};
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
-/// Rows per tile: per row 2 madd sums + 1 f32 accumulator, plus 2 weight vectors and the
-/// broadcast activation, make 15 of the 16 ymm registers at 4 rows.
-const MR: usize = 4;
+/// Rows per tile: 2 madd sums per row make 12 of the 16 ymm registers at 6 rows, plus 2 weight
+/// vectors and the broadcast activation.
+const MR: usize = 6;
 
 #[cfg(target_arch = "x86_64")]
 const TILE: Option<TileFn> = Some(tile);
@@ -37,8 +40,31 @@ pub fn detected() -> bool {
     false
 }
 
+/// Widens `n` i8 codes to i16, in place order.
+///
 /// # Safety
-/// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide` must be non-null.
+/// The CPU must support `avx2`; `src` covers `n` bytes, `dst` has room for `n` values, `n % 16 == 0`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+pub unsafe fn widen_codes(src: *const i8, dst: *mut i16, n: usize) {
+    for i in (0..n).step_by(16) {
+        let v = _mm256_cvtepi8_epi16(_mm_loadu_si128(src.add(i).cast()));
+        _mm256_storeu_si256(dst.add(i).cast(), v);
+    }
+}
+
+/// Never called: the avx2 kernel cannot be detected off x86_64.
+///
+/// # Safety
+/// Unreachable off x86_64.
+#[cfg(not(target_arch = "x86_64"))]
+pub unsafe fn widen_codes(_src: *const i8, _dst: *mut i16, _n: usize) {
+    unreachable!("avx2 q8 kernel on a non-x86_64 CPU");
+}
+
+/// # Safety
+/// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide` and `run.wide` must be
+/// non-null and cover the activation rows and the widened panels.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
@@ -47,32 +73,37 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     let order = _mm256_setr_epi32(0, 1, 4, 5, 2, 3, 6, 7);
     for p in 0..run.panels {
         for half in 0..2 {
-            let mut acc = [_mm256_setzero_ps(); MR];
+            let dst = out.add(p * NR + half * 8);
             for b in 0..nb {
-                let at = (p * nb + b) * NR + half * 8;
-                let w = run.codes.add(p * NR * run.k + b * KBLOCK * NR + half * 32);
+                let w = run.wide.add(p * NR * run.k + b * KBLOCK * NR + half * 32);
+                let mut ap = [std::ptr::null::<i16>(); MR];
+                for r in 0..MR {
+                    ap[r] = rows.wide[r].add(b * KBLOCK);
+                }
                 let zero = _mm256_setzero_si256();
                 let mut sum = [[zero; 2]; MR];
                 for g in 0..KBLOCK / 4 {
-                    let w0 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64).cast()));
-                    let w1 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64 + 16).cast()));
+                    let w0 = _mm256_loadu_si256(w.add(g * 64).cast());
+                    let w1 = _mm256_loadu_si256(w.add(g * 64 + 16).cast());
                     for r in 0..MR {
-                        let a4 = rows.wide[r].add(b * KBLOCK + g * 4).cast::<i64>().read_unaligned();
-                        let a = _mm256_set1_epi64x(a4);
+                        let a = _mm256_set1_epi64x(ap[r].add(g * 4).cast::<i64>().read_unaligned());
                         sum[r][0] = _mm256_add_epi32(sum[r][0], _mm256_madd_epi16(w0, a));
                         sum[r][1] = _mm256_add_epi32(sum[r][1], _mm256_madd_epi16(w1, a));
                     }
                 }
+                let at = (p * nb + b) * NR + half * 8;
                 let sw = _mm256_permutevar8x32_ps(_mm256_loadu_ps(run.scales.add(at)), order);
-                for r in 0..MR {
+                for r in 0..rows.rows {
                     let f = _mm256_cvtepi32_ps(_mm256_hadd_epi32(sum[r][0], sum[r][1]));
                     let s = _mm256_mul_ps(_mm256_set1_ps(*rows.scales[r].add(b)), sw);
-                    acc[r] = _mm256_fmadd_ps(f, s, acc[r]);
+                    let o = dst.add(r * ldc);
+                    let prev = if b == 0 { _mm256_setzero_ps() } else { _mm256_loadu_ps(o) };
+                    _mm256_storeu_ps(o, _mm256_fmadd_ps(f, s, prev));
                 }
             }
             for r in 0..rows.rows {
-                let v = _mm256_permutevar8x32_ps(acc[r], order);
-                _mm256_storeu_ps(out.add(r * ldc + p * NR + half * 8), v);
+                let o = dst.add(r * ldc);
+                _mm256_storeu_ps(o, _mm256_permutevar8x32_ps(_mm256_loadu_ps(o), order));
             }
         }
     }

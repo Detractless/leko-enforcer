@@ -42,6 +42,11 @@ impl Q8Kernel {
     pub fn wants_wide_rows(self) -> bool {
         self == Self::Avx2
     }
+
+    /// True when the work item widens its weight chunk to i16 scratch before the tile runs.
+    pub fn widens_weights(self) -> bool {
+        self == Self::Avx2
+    }
 }
 
 /// One registered kernel. `ready` says the auto choice may pick it; the tests run every entry

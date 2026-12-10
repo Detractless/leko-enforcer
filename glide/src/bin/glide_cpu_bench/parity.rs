@@ -201,6 +201,7 @@ pub fn run(
             "command": "parity",
             "pages": pairs.len(),
             "weights": engine.msi_weights_kind(),
+            "gemm_q8": if engine.msi_weights_kind() == Some("q8") { leko_glide::msi::gemm_q8::active_q8_kernel().name() } else { "none" },
             "verdicts_matched": matched,
             "within_limit": within,
             "max_abs_diff": if max_diff.is_finite() { serde_json::json!(max_diff) } else { serde_json::json!("not a number") },

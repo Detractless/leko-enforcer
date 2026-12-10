@@ -2,6 +2,57 @@
 //! checks and workspace reuse. Model-free unless a test says otherwise.
 
 mod kernel_exactness;
+mod q8_file_checks;
+mod quant_math;
+mod workspace_reuse;
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+thread_local! {
+    /// Set by the start handler of the gate pools: only their threads are ever counted.
+    pub(super) static IN_GATE_POOL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Pool threads that are inside a layer loop right now (set through `LAYER_LOOP_HOOK`).
+pub(super) static LOOP_DEPTH: AtomicUsize = AtomicUsize::new(0);
+/// Allocations made by gate pool threads while a layer loop runs.
+pub(super) static LOOP_ALLOCS: AtomicUsize = AtomicUsize::new(0);
+
+struct CountingAlloc;
+
+fn counting() -> bool {
+    LOOP_DEPTH.load(Ordering::Relaxed) > 0 && IN_GATE_POOL.try_with(Cell::get).unwrap_or(false)
+}
+
+// SAFETY: forwards every call to `System` unchanged and only bumps a counter.
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if counting() {
+            LOOP_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.alloc(l)
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        System.dealloc(p, l)
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if counting() {
+            LOOP_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.alloc_zeroed(l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        if counting() {
+            LOOP_ALLOCS.fetch_add(1, Ordering::Relaxed);
+        }
+        System.realloc(p, l, n)
+    }
+}
+
+#[global_allocator]
+static COUNTING: CountingAlloc = CountingAlloc;
 
 /// Deterministic xorshift64* stream for the exactness inputs.
 pub(super) struct Rng(u64);

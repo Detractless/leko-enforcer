@@ -5,13 +5,14 @@
 
 use half::f16;
 
+use super::calib_observer::observe;
 use super::q8_weights::Q8Weights;
 use super::workspace::{CallSizes, Workspace};
 use crate::msi::engine::{StageClock, ATTENTION, GEMM, OTHER};
 use crate::msi::gemm_q8::{active_q8_kernel, gemm_q8_f32, quantize_rows, Q8Kernel, Q8Matrix, Q8Rows};
 use crate::msi::layers::{
-    attention_bidirectional_into, geglu_exact_into, gemm_nt_f16, layer_norm_no_bias_inplace, rope_qkv_with_table,
-    AttnShape, RopeTable,
+    attention_bidirectional_into, geglu_exact_into, gemm_nt_f16, layer_norm_no_bias_inplace, layer_norm_no_bias_into,
+    rope_qkv_with_table, AttnShape, RopeTable,
 };
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::msi::speed_ops::active_ops_kernel;
@@ -69,6 +70,25 @@ fn apply(lin: &Linear, m: usize, a: &[f32], rc: &mut RowCodes, scratch_b: &mut V
             gemm_q8_f32(rc.kernel, &rows, mat, &mut c[..m * mat.n]);
         }
     }
+}
+
+/// `dst = LN(src) * weight`, with the norm weight from the q8 file (folded f32) or the FP16 file.
+#[allow(clippy::too_many_arguments)]
+fn norm_into(
+    w: &PackedWeights,
+    q8: Option<&Q8Weights>,
+    layer: i32,
+    kind: TensorKind,
+    src: &[f32],
+    dst: &mut [f32],
+    h: usize,
+    eps: f32,
+) -> Result<(), DecisionError> {
+    match q8 {
+        Some(q) => layer_norm_no_bias_into(src, dst, q.norm_f32(layer, kind)?, h, eps),
+        None => layer_norm_no_bias_into(src, dst, w.tensor(layer, kind)?.1, h, eps),
+    }
+    Ok(())
 }
 
 fn add_into(dst: &mut [f32], src: &[f32]) {
@@ -161,10 +181,10 @@ pub(crate) fn cpu_forward(
         let attn_in: &[f32] = if layer == 0 {
             hidden
         } else {
-            norm.copy_from_slice(hidden);
-            layer_norm_no_bias_inplace(norm, w.tensor(l, TensorKind::AttnNorm)?.1, h, eps);
+            norm_into(w, q8, l, TensorKind::AttnNorm, hidden, norm, h, eps)?;
             norm
         };
+        observe(layer, 0, attn_in, h);
         let wqkv = linear(w, q8, l, TensorKind::Wqkv)?;
         clock.lap(OTHER);
         apply(&wqkv, t, attn_in, &mut rc, scratch_b, qkv);
@@ -173,22 +193,24 @@ pub(crate) fn cpu_forward(
         let win = if layer % global_every == 0 { None } else { Some(window_half) };
         let shape = AttnShape { batch, seq_len, num_heads: heads, head_dim, window_half: win };
         attention_bidirectional_into(ops, qkv, mask, shape, staged, scores, attn_ctx);
+        observe(layer, 1, attn_ctx, h);
         clock.lap(ATTENTION);
 
         // The Wo output lands in `norm`, which is rebuilt from `hidden` right after.
         apply(&linear(w, q8, l, TensorKind::Wo)?, t, attn_ctx, &mut rc, scratch_b, norm);
         clock.lap(GEMM);
         add_into(hidden, norm);
-        norm.copy_from_slice(hidden);
-        layer_norm_no_bias_inplace(norm, w.tensor(l, TensorKind::MlpNorm)?.1, h, eps);
+        norm_into(w, q8, l, TensorKind::MlpNorm, hidden, norm, h, eps)?;
         let (wi, mlp_wo) = (linear(w, q8, l, TensorKind::Wi)?, linear(w, q8, l, TensorKind::MlpWo)?);
         clock.lap(OTHER);
         for r0 in (0..t).step_by(chunk) {
             let rows = chunk.min(t - r0);
             let (up, act) = (&mut mlp_up[..rows * 2 * inter], &mut mlp_act[..rows * inter]);
+            observe(layer, 2, &norm[r0 * h..(r0 + rows) * h], h);
             apply(&wi, rows, &norm[r0 * h..(r0 + rows) * h], &mut rc, scratch_b, up);
             clock.lap(GEMM);
             geglu_exact_into(up, inter, act);
+            observe(layer, 3, act, inter);
             clock.lap(OTHER);
             // The MLP output for these rows lands in `attn_ctx`, free until the next layer.
             let out = &mut attn_ctx[r0 * h..(r0 + rows) * h];

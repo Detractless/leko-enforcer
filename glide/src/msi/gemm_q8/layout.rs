@@ -177,7 +177,7 @@ pub fn code_of(v: f32, inv: f32) -> i8 {
     (t + (f >= 0.5) as i32 - (f <= -0.5) as i32).clamp(-127, 127) as i8
 }
 
-fn quantize_block(x: &[f32], out: &mut [i8]) -> f32 {
+pub fn quantize_block(x: &[f32], out: &mut [i8]) -> f32 {
     let amax = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     if amax == 0.0 || !amax.is_finite() {
         out.fill(0);

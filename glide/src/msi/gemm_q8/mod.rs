@@ -45,6 +45,10 @@ pub struct PanelRun {
     pub colsums: *const i32,
     pub panels: usize,
     pub k: usize,
+    /// Only the plain AVX2 tile reads these: it runs the `blocks` 64-K blocks from `first_block`
+    /// (the driver then calls it once per K slab and the output is accumulated in place).
+    pub first_block: usize,
+    pub blocks: usize,
 }
 
 /// Writes `out[r * ldc + p * 16 + j]` for `r < rows.rows`, `p < run.panels`, `j < 16`, and
@@ -64,6 +68,9 @@ const MC_WIDE: usize = 132;
 /// an L2 together; a single panel may be larger, up to `BUF_VALUES` (the stack buffer, 128 KB).
 const WIDE_PANEL_VALUES: usize = 32 * 1024;
 const BUF_VALUES: usize = 2 * WIDE_PANEL_VALUES;
+/// 64-K blocks per K slab of a widened item, and the most row tiles one such item holds.
+const SLAB_BLOCKS: usize = 4;
+const MAX_TILES: usize = 24;
 
 struct Job<'a> {
     tile: TileFn,
@@ -102,8 +109,10 @@ impl Job<'_> {
             colsums: self.w.colsums[p0 * NR * nb..].as_ptr(),
             panels: p1 - p0,
             k,
+            first_block: 0,
+            blocks: nb,
         };
-        self.tiles(index, &run, p0);
+        self.slabbed(index, run, p0);
     }
 
     fn item(&self, index: usize) {
@@ -119,31 +128,63 @@ impl Job<'_> {
             colsums: self.w.colsums[p0 * NR * nb..].as_ptr(),
             panels: p1 - p0,
             k,
+            first_block: 0,
+            blocks: nb,
         };
         self.tiles(index, &run, p0);
     }
 
+    /// Row tiles of the item, built once.
+    fn row_tile(&self, r: usize, rows: usize) -> RowTile {
+        let (k, nb) = (self.w.k, self.w.nb());
+        let mut tile = RowTile {
+            rows,
+            codes: [std::ptr::null(); MR_MAX],
+            wide: [std::ptr::null(); MR_MAX],
+            scales: [std::ptr::null(); MR_MAX],
+        };
+        for i in 0..MR_MAX {
+            // Missing rows repeat the last real row; their results are never stored.
+            let row = r + i.min(rows - 1);
+            tile.codes[i] = self.a.codes[row * k..].as_ptr();
+            tile.scales[i] = self.a.scales[row * nb..].as_ptr();
+            if self.wide {
+                tile.wide[i] = self.a.wide[row * k..].as_ptr();
+            }
+        }
+        tile
+    }
+
+    /// K is cut into slabs so the widened weights of a slab stay in L1 while every row tile of
+    /// the item runs over them; the first slab starts each output at +0.0 and later ones add.
+    fn slabbed(&self, index: usize, mut run: PanelRun, p0: usize) {
+        let (nb, n) = (self.w.nb(), self.w.n);
+        let block = index % self.row_blocks;
+        let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
+        let count = (r1 - r0).div_ceil(self.mr);
+        assert!(count <= MAX_TILES, "too many row tiles in one item");
+        let mut tiles = [self.row_tile(r0, 1); MAX_TILES];
+        for (t, tile) in tiles.iter_mut().enumerate().take(count) {
+            let r = r0 + t * self.mr;
+            *tile = self.row_tile(r, self.mr.min(r1 - r));
+        }
+        for first in (0..nb).step_by(SLAB_BLOCKS) {
+            run.first_block = first;
+            run.blocks = SLAB_BLOCKS.min(nb - first);
+            for (t, tile) in tiles.iter().enumerate().take(count) {
+                let r = r0 + t * self.mr;
+                // SAFETY: as in `tiles`.
+                unsafe { (self.tile)(tile, &run, self.out.add(r * n + p0 * NR), n) };
+            }
+        }
+    }
+
     fn tiles(&self, index: usize, run: &PanelRun, p0: usize) {
-        let (k, nb, n) = (self.w.k, self.w.nb(), self.w.n);
+        let n = self.w.n;
         let block = index % self.row_blocks;
         let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
         for r in (r0..r1).step_by(self.mr) {
-            let rows = self.mr.min(r1 - r);
-            let mut tile = RowTile {
-                rows,
-                codes: [std::ptr::null(); MR_MAX],
-                wide: [std::ptr::null(); MR_MAX],
-                scales: [std::ptr::null(); MR_MAX],
-            };
-            for i in 0..MR_MAX {
-                // Missing rows repeat the last real row; their results are never stored.
-                let row = r + i.min(rows - 1);
-                tile.codes[i] = self.a.codes[row * k..].as_ptr();
-                tile.scales[i] = self.a.scales[row * nb..].as_ptr();
-                if self.wide {
-                    tile.wide[i] = self.a.wide[row * k..].as_ptr();
-                }
-            }
+            let tile = self.row_tile(r, self.mr.min(r1 - r));
             // SAFETY: the kernel is detected (checked in `run`); every pointer covers the row,
             // panel run and output extents asserted in `run`; items write disjoint regions.
             unsafe { (self.tile)(&tile, run, self.out.add(r * n + p0 * NR), n) };

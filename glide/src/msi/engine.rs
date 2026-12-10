@@ -128,15 +128,6 @@ impl MsiSession {
         })
     }
 
-    /// A CPU session on `weights_path` with exactly the given q8 weights (or none), so the
-    /// tests can run FP16 and q8 on one model.
-    #[cfg(test)]
-    pub(crate) fn open_cpu_with(weights_path: &Path, q8: Option<Q8Weights>) -> Result<Self, DecisionError> {
-        let mut session = Self::open(weights_path, false)?;
-        session.q8 = q8;
-        Ok(session)
-    }
-
     /// `"q8"` when the CPU forward runs the q8 weights, `"fp16"` otherwise.
     pub fn weights_kind(&self) -> &'static str {
         if self.q8.is_some() {

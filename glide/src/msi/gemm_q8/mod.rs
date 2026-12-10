@@ -4,11 +4,14 @@
 //! panels (see `layout`), read in place. Work items are (row block, panel chunk) pairs taken from
 //! one atomic counter, and each item writes only its own block of C.
 
+#[cfg(target_arch = "aarch64")]
 mod arm_dotprod;
 pub mod kernel_choice;
 pub mod layout;
 mod portable;
+#[cfg(target_arch = "x86_64")]
 mod x86_avx2;
+#[cfg(target_arch = "x86_64")]
 mod x86_vnni;
 
 use std::sync::atomic::{AtomicUsize, Ordering};

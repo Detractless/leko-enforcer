@@ -190,6 +190,29 @@ pub fn quantize_block(x: &[f32], out: &mut [i8]) -> f32 {
     amax / QMAX
 }
 
+/// One row, scalar: the reference for the bits, used off x86 or without AVX2.
+fn quantize_row_scalar(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
+    for (b, s) in scales.iter_mut().enumerate() {
+        let span = b * KBLOCK..(b + 1) * KBLOCK;
+        *s = quantize_block(&src[span.clone()], &mut codes[span]);
+    }
+    if let Some(w) = wide {
+        for (d, &c) in w.iter_mut().zip(codes.iter()) {
+            *d = c as i16;
+        }
+    }
+}
+
+fn quantize_row(src: &[f32], codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
+    #[cfg(target_arch = "x86_64")]
+    if super::x86_avx2::detected() {
+        // SAFETY: avx2 detected; the caller sized every slice to `scales.len() * 64` values.
+        unsafe { super::x86_avx2::quantize_row(src, codes, scales, wide) };
+        return;
+    }
+    quantize_row_scalar(src, codes, scales, wide)
+}
+
 /// Quantizes `m` rows of `src[m][k]` into `codes[m][k]` and `scales[m][k / 64]`; fills
 /// `wide[m][k]` with the same codes as i16 when `wide` is not empty.
 pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &mut [i16], scales: &mut [f32]) {
@@ -201,29 +224,26 @@ pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &m
         return;
     }
     let with_wide = !wide.is_empty();
-    let row = |r: usize, row_codes: &mut [i8], row_scales: &mut [f32], row_wide: Option<&mut [i16]>| {
-        for b in 0..nb {
-            let span = b * KBLOCK..(b + 1) * KBLOCK;
-            row_scales[b] = quantize_block(&src[r * k + span.start..r * k + span.end], &mut row_codes[span]);
-        }
-        if let Some(w) = row_wide {
-            for (d, &c) in w.iter_mut().zip(row_codes.iter()) {
-                *d = c as i16;
-            }
-        }
-    };
-    let (codes, scales) = (&mut codes[..m * k], &mut scales[..m * nb]);
+    let (src, codes, scales) = (&src[..m * k], &mut codes[..m * k], &mut scales[..m * nb]);
     if m < 16 {
         for r in 0..m {
             let w = if with_wide { Some(&mut wide[r * k..(r + 1) * k]) } else { None };
-            row(r, &mut codes[r * k..(r + 1) * k], &mut scales[r * nb..(r + 1) * nb], w);
+            quantize_row(&src[r * k..(r + 1) * k], &mut codes[r * k..(r + 1) * k], &mut scales[r * nb..(r + 1) * nb], w);
         }
         return;
     }
-    let rows = codes.par_chunks_mut(k).zip(scales.par_chunks_mut(nb)).enumerate();
+    // Four rows per rayon task keeps the split overhead small next to the work.
+    const TASK: usize = 4;
+    let rows = src.par_chunks(k * TASK).zip(codes.par_chunks_mut(k * TASK)).zip(scales.par_chunks_mut(nb * TASK));
+    let run = |((s, c), sc): ((&[f32], &mut [i8]), &mut [f32]), mut w: Option<&mut [i16]>| {
+        for i in 0..sc.len() / nb {
+            let wi = w.as_deref_mut().map(|w| &mut w[i * k..(i + 1) * k]);
+            quantize_row(&s[i * k..(i + 1) * k], &mut c[i * k..(i + 1) * k], &mut sc[i * nb..(i + 1) * nb], wi);
+        }
+    };
     if with_wide {
-        rows.zip(wide[..m * k].par_chunks_mut(k)).for_each(|((r, (c, s)), w)| row(r, c, s, Some(w)));
+        rows.zip(wide[..m * k].par_chunks_mut(k * TASK)).for_each(|(r, w)| run(r, Some(w)));
     } else {
-        rows.for_each(|(r, (c, s))| row(r, c, s, None));
+        rows.for_each(|r| run(r, None));
     }
 }

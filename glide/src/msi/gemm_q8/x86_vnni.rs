@@ -38,6 +38,7 @@ pub const AVX512_VNNI: TileEntry = TileEntry {
     ready: true,
     detected: detected_avx512,
     tile: TILE_512,
+    widen: None,
 };
 
 pub const AVX_VNNI: TileEntry = TileEntry {
@@ -46,6 +47,7 @@ pub const AVX_VNNI: TileEntry = TileEntry {
     ready: true,
     detected: detected_avx,
     tile: TILE_256,
+    widen: None,
 };
 
 #[cfg(target_arch = "x86_64")]

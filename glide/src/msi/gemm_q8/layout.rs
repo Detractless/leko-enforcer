@@ -231,15 +231,19 @@ pub fn quantize_rows(src: &[f32], m: usize, k: usize, codes: &mut [i8], wide: &m
         return;
     }
     let with_wide = !wide.is_empty();
+    let fast = super::x86_avx2::group_quantizer();
     // One group of up to 8 rows: quantize, then interleave while the codes are hot in cache.
     let group = |g: usize, group_codes: &mut [i8], group_scales: &mut [f32], group_wide: Option<&mut [i16]>| {
         let rows = group_codes.len() / k;
-        for i in 0..rows {
-            let r = g * WIDE_ROWS + i;
+        let from = &src[g * WIDE_ROWS * k..(g * WIDE_ROWS + rows) * k];
+        if let Some(quantize) = fast {
+            // SAFETY: the CPU runs it (`group_quantizer`); the group slices hold `rows` rows.
+            return unsafe { quantize(from, k, group_codes, group_scales, group_wide) };
+        }
+        for (i, row) in from.chunks_exact(k).enumerate() {
             for b in 0..nb {
                 let span = b * KBLOCK..(b + 1) * KBLOCK;
-                let from = r * k + span.start..r * k + span.end;
-                group_scales[i * nb + b] = quantize_block(&src[from], &mut group_codes[i * k + span.start..i * k + span.end]);
+                group_scales[i * nb + b] = quantize_block(&row[span.clone()], &mut group_codes[i * k + span.start..i * k + span.end]);
             }
         }
         if let Some(w) = group_wide {

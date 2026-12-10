@@ -3,6 +3,9 @@ name: q8 kernel probe
 # Lab-only quick loop for the x86 q8 tiles: on a push to a lab/glide-probe-* branch, checks every
 # runnable q8 kernel against the portable bits and prints the model-free speed probe (q8 vs FP16
 # GEMM on the four GLiDE shapes at 264 rows, plus raw instruction rates). No model download.
+# Only the gate CPU (AMD EPYC 7763) is measured: a job that lands on any other CPU skips every
+# later step and stays green, so a wrong-CPU job ends in seconds. Each push rolls three runners
+# per OS to raise the odds of a 7763.
 on:
   push:
     branches: ["lab/glide-probe-**"]
@@ -20,30 +23,49 @@ env:
 
 jobs:
   probe:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} roll ${{ matrix.roll }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        roll: [1, 2, 3]
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - name: Runner CPU
+      - name: Runner CPU (only the 7763 is measured)
+        id: cpu
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then lscpu | grep -E "Model name|^CPU\(s\)|Thread|Flags" | cut -c1-400; else powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors"; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            model=$(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2-)
+          else
+            model=$(powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name")
+          fi
+          model=$(echo "$model" | tr -d '\r' | xargs)
+          echo "Q8_PROBE_CPU $model"
+          case "$model" in
+            *7763*) echo "ok=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::Q8_PROBE_SKIP wrong cpu $model" ;;
+          esac
+      - uses: actions/checkout@v4
+        if: steps.cpu.outputs.ok == 'true'
       - name: Update Rust
+        if: steps.cpu.outputs.ok == 'true'
         run: rustup update stable --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        if: steps.cpu.outputs.ok == 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/lab/glide-probe-base' }}
-      - name: q8 kernels exact against portable (native CPU)
-        run: cargo test --release --locked -p leko-glide --lib q8_gates::kernel_exactness -- --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep "Q8_KERNEL_TESTED" exact.log
-      - name: Speed probe, all vCPUs then 1 thread
+      - name: q8 gates, every kernel and reference lane exact against portable (native CPU)
+        if: steps.cpu.outputs.ok == 'true'
+        run: cargo test --release --locked -p leko-glide --lib q8_gates -- --skip rounding_identity --nocapture 2>&1 | tee exact.log; test "${PIPESTATUS[0]}" = 0; grep -E "Q8_KERNEL_TESTED|Q8_LANES_TESTED" exact.log
+      - name: Speed probe, all vCPUs, then 2 threads, then 1 thread
+        if: steps.cpu.outputs.ok == 'true'
         run: |
           cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | tee probe.txt
-          RAYON_NUM_THREADS=1 cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | grep -v '"instr"' | tee -a probe.txt
-          { echo '```'; cat probe.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          for threads in 2 1; do
+            RAYON_NUM_THREADS=$threads cargo test --release --locked -p leko-glide --lib q8_kernel_speed_probe -- --ignored --nocapture 2>&1 | grep Q8_PROBE | grep -v '"instr"' | tee -a probe.txt
+          done
+          { echo '```'; grep -E '"(layer|rows[0-9]+)"|instr' probe.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

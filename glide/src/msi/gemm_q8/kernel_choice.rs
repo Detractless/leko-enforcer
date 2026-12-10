@@ -5,7 +5,7 @@
 
 use std::sync::OnceLock;
 
-use super::TileFn;
+use super::{TileFn, WidenFn};
 
 /// The environment variable that forces a q8 kernel or turns q8 off.
 pub const Q8_ENV: &str = "LEKO_GLIDE_Q8";
@@ -45,13 +45,15 @@ impl Q8Kernel {
 }
 
 /// One registered kernel. `ready` says the auto choice may pick it; the tests run every entry
-/// that has a tile and is detected, ready or not.
+/// that has a tile and is detected, ready or not. `widen` is set when the tile reads weight
+/// panels widened to i16 pairs: the driver then runs it once per work item.
 pub struct TileEntry {
     pub kernel: Q8Kernel,
     pub mr: usize,
     pub ready: bool,
     pub detected: fn() -> bool,
     pub tile: Option<TileFn>,
+    pub widen: Option<WidenFn>,
 }
 
 /// Every kernel for this CPU architecture, in priority order.

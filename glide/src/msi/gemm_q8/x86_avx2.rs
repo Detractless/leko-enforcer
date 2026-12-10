@@ -11,6 +11,8 @@
 //! the panel and are transposed into C at its end.
 
 use super::kernel_choice::{Q8Kernel, TileEntry};
+#[cfg(target_arch = "x86_64")]
+use super::layout::QMAX;
 use super::TileFn;
 #[cfg(target_arch = "x86_64")]
 use super::{PanelRun, RowTile, KBLOCK, NR, WIDE_K_MAX};
@@ -25,24 +27,133 @@ const TILE: Option<TileFn> = Some(tile);
 #[cfg(not(target_arch = "x86_64"))]
 const TILE: Option<TileFn> = None;
 
-/// Widens weight panels to i16 pairs; run once per work item before its row tiles.
-#[cfg(target_arch = "x86_64")]
-pub const WIDEN: Option<unsafe fn(*const i8, usize, usize, *mut i16)> = Some(widen_panels);
-#[cfg(not(target_arch = "x86_64"))]
-pub const WIDEN: Option<unsafe fn(*const i8, usize, usize, *mut i16)> = None;
+pub const ENTRY: TileEntry = TileEntry {
+    kernel: Q8Kernel::Avx2,
+    mr: MR,
+    ready: true,
+    detected,
+    tile: TILE,
+    // Widens weight panels to i16 pairs; the driver runs it once per work item.
+    #[cfg(target_arch = "x86_64")]
+    widen: Some(widen_panels),
+    #[cfg(not(target_arch = "x86_64"))]
+    widen: None,
+};
 
-pub const ENTRY: TileEntry =
-    TileEntry { kernel: Q8Kernel::Avx2, mr: MR, ready: true, detected, tile: TILE };
+/// Quantizes one group of up to 8 activation rows (see `quantize_group`).
+pub type GroupQuantFn = unsafe fn(src: &[f32], k: usize, codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>);
+
+/// The AVX2 group quantizer when this CPU runs it. Its codes and scales are the bits of the
+/// scalar `layout::quantize_block`, so every kernel may read them.
+pub fn group_quantizer() -> Option<GroupQuantFn> {
+    #[cfg(target_arch = "x86_64")]
+    if detected() {
+        return Some(quantize_group);
+    }
+    None
+}
 
 #[cfg(target_arch = "x86_64")]
 pub fn detected() -> bool {
     use std::arch::is_x86_feature_detected as has;
-    has!("avx2") && has!("fma")
+    has!("avx2") && has!("fma") || cfg!(test) && raw_cpuid_has_avx2_fma()
+}
+
+/// Test builds also accept the raw cpuid bits: Rosetta runs AVX2 and FMA but hides OSXSAVE.
+#[cfg(target_arch = "x86_64")]
+fn raw_cpuid_has_avx2_fma() -> bool {
+    let (l1, l7) = (__cpuid(1), __cpuid_count(7, 0));
+    l1.ecx & (1 << 28) != 0 && l1.ecx & (1 << 12) != 0 && l7.ebx & (1 << 5) != 0
 }
 
 #[cfg(not(target_arch = "x86_64"))]
 pub fn detected() -> bool {
     false
+}
+
+/// Quantizes `codes.len() / k` rows (at most 8) of `src` per 64-K block with the arithmetic of
+/// `layout::quantize_block` and `code_of`, 8 lanes at a time, so the bits are equal. NaN lanes
+/// are zeroed before the clamp (scalar: NaN gives code 0); `max_ps(x, acc)` keeps `acc` when `x`
+/// is NaN, like `f32::max`. With `wide`, also writes the group in the interleaved layout of
+/// `layout::widen_group` (missing rows zero): an 8 x 8 transpose of the rows' K pairs.
+///
+/// # Safety
+/// The CPU must support `avx2`; `src` holds the rows, `scales` `k / 64` values per row and
+/// `wide` `8 * k` values.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn quantize_group(src: &[f32], k: usize, codes: &mut [i8], scales: &mut [f32], wide: Option<&mut [i16]>) {
+    let (nb, rows) = (k / KBLOCK, codes.len() / k);
+    debug_assert!(rows <= 8 && src.len() >= rows * k && scales.len() >= rows * nb);
+    debug_assert!(wide.as_ref().is_none_or(|w| w.len() >= 8 * k));
+    let (abs, lo, hi) = (_mm256_castsi256_ps(_mm256_set1_epi32(0x7fff_ffff)), _mm256_set1_ps(-127.5), _mm256_set1_ps(127.5));
+    let (half, nhalf) = (_mm256_set1_ps(0.5), _mm256_set1_ps(-0.5));
+    let (qlo, qhi) = (_mm256_set1_epi32(-127), _mm256_set1_epi32(127));
+    let wide = wide.map_or(std::ptr::null_mut(), |w| w.as_mut_ptr());
+    for b in 0..nb {
+        // Per row, the block's 64 codes as i16: 4 vectors of 8 K pairs.
+        let mut w16 = [[_mm256_setzero_si256(); 4]; 8];
+        for i in 0..rows {
+            let x = src.as_ptr().add(i * k + b * KBLOCK);
+            let mut v = [_mm256_setzero_ps(); 8];
+            let mut m = _mm256_setzero_ps();
+            for (j, vj) in v.iter_mut().enumerate() {
+                *vj = _mm256_loadu_ps(x.add(j * 8));
+                m = _mm256_max_ps(_mm256_and_ps(*vj, abs), m);
+            }
+            let m = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps::<1>(m));
+            let m = _mm_max_ps(m, _mm_movehl_ps(m, m));
+            let amax = _mm_cvtss_f32(_mm_max_ss(m, _mm_shuffle_ps::<1>(m, m)));
+            let dst = codes.as_mut_ptr().add(i * k + b * KBLOCK);
+            if amax == 0.0 || !amax.is_finite() {
+                _mm256_storeu_si256(dst.cast(), _mm256_setzero_si256());
+                _mm256_storeu_si256(dst.add(32).cast(), _mm256_setzero_si256());
+                scales[i * nb + b] = 0.0;
+                continue;
+            }
+            let inv = _mm256_set1_ps(QMAX / amax);
+            let mut q = [_mm256_setzero_si256(); 8];
+            for (qj, vj) in q.iter_mut().zip(&v) {
+                let y = _mm256_mul_ps(*vj, inv);
+                let y = _mm256_and_ps(y, _mm256_cmp_ps::<_CMP_ORD_Q>(y, y));
+                let y = _mm256_min_ps(_mm256_max_ps(y, lo), hi);
+                let t = _mm256_cvttps_epi32(y);
+                let f = _mm256_sub_ps(y, _mm256_cvtepi32_ps(t));
+                let up = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_GE_OQ>(f, half));
+                let down = _mm256_castps_si256(_mm256_cmp_ps::<_CMP_LE_OQ>(f, nhalf));
+                let r = _mm256_add_epi32(_mm256_sub_epi32(t, up), down);
+                *qj = _mm256_max_epi32(_mm256_min_epi32(r, qhi), qlo);
+            }
+            // packs works per 128-bit lane; permute4x64 with 0xD8 restores element order.
+            w16[i] = [0, 2, 4, 6].map(|j| _mm256_permute4x64_epi64::<0xD8>(_mm256_packs_epi32(q[j], q[j + 1])));
+            for (j, pair) in [(0, 1), (2, 3)].into_iter().enumerate() {
+                let c8 = _mm256_packs_epi16(w16[i][pair.0], w16[i][pair.1]);
+                _mm256_storeu_si256(dst.add(j * 32).cast(), _mm256_permute4x64_epi64::<0xD8>(c8));
+            }
+            scales[i * nb + b] = amax / QMAX;
+        }
+        if wide.is_null() {
+            continue;
+        }
+        for (g, out) in (0..4).map(|g| (g, wide.add((b * KBLOCK + g * 16) * 8))) {
+            // Lane `e` of row vector `i` is K pair `e` of row `i`; transpose to [pair][row].
+            let r = |i: usize| w16[i][g];
+            let t = [0, 2, 4, 6].map(|i| (_mm256_unpacklo_epi32(r(i), r(i + 1)), _mm256_unpackhi_epi32(r(i), r(i + 1))));
+            let u = [(0, 1), (2, 3)].map(|(a, c)| {
+                [
+                    _mm256_unpacklo_epi64(t[a].0, t[c].0),
+                    _mm256_unpackhi_epi64(t[a].0, t[c].0),
+                    _mm256_unpacklo_epi64(t[a].1, t[c].1),
+                    _mm256_unpackhi_epi64(t[a].1, t[c].1),
+                ]
+            });
+            for e in 0..4 {
+                let (low, high) = (_mm256_permute2x128_si256::<0x20>(u[0][e], u[1][e]), _mm256_permute2x128_si256::<0x31>(u[0][e], u[1][e]));
+                _mm256_storeu_si256(out.add(e * 16).cast(), low);
+                _mm256_storeu_si256(out.add((e + 4) * 16).cast(), high);
+            }
+        }
+    }
 }
 
 /// Widens `panels` packed panels (`k` codes x 16 channels each) into `dst`: per panel `[k / 2]

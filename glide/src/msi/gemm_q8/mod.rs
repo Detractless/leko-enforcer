@@ -65,8 +65,9 @@ const MC: usize = 72;
 /// Weight panel bytes per work item, sized to stay in L2 while the row tiles reuse them.
 const PANEL_BUDGET: usize = 256 * 1024;
 
-/// Widens a run of weight panels into i16 pairs (the plain AVX2 kernel).
-type WidenFn = unsafe fn(codes: *const i8, k: usize, panels: usize, dst: *mut i16);
+/// Widens a run of weight panels into i16 pairs (the plain AVX2 kernel): `panels * 16 * k` codes
+/// in, as many i16 values out.
+pub type WidenFn = unsafe fn(codes: *const i8, k: usize, panels: usize, dst: *mut i16);
 
 struct Job<'a> {
     tile: TileFn,
@@ -173,8 +174,8 @@ pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);
     let items = panels.div_ceil(chunk) * row_blocks;
-    let widen = if wide { x86_avx2::WIDEN } else { None };
-    let job = Job { tile, mr, mc, a, w, wide, widen, out: c.as_mut_ptr(), chunk, panels, row_blocks };
+    assert!(wide || entry.widen.is_none(), "widened panels need the wide row layout");
+    let job = Job { tile, mr, mc, a, w, wide, widen: entry.widen, out: c.as_mut_ptr(), chunk, panels, row_blocks };
     if items == 1 || workers == 1 {
         (0..items).for_each(|i| job.item(i));
         return;

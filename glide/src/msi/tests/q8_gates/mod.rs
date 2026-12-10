@@ -1,10 +1,13 @@
 //! Gates for the q8 path: kernel exactness against the portable tile, quantizer math, file
 //! checks and workspace reuse. Model-free unless a test says otherwise.
 
+#[cfg(target_arch = "x86_64")]
+mod instruction_rates;
 mod kernel_exactness;
 mod kernel_speed_probe;
 mod q8_file_checks;
 mod quant_math;
+mod reference_kernels;
 mod workspace_reuse;
 
 use std::alloc::{GlobalAlloc, Layout, System};

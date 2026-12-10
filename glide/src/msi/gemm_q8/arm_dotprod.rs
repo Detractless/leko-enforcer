@@ -13,7 +13,7 @@ use std::arch::aarch64::*;
 pub const DOTPROD_MR: usize = 4;
 
 pub const ENTRY: TileEntry =
-    TileEntry { kernel: Q8Kernel::Dotprod, mr: DOTPROD_MR, ready: true, detected, tile: tile_fn() };
+    TileEntry { kernel: Q8Kernel::Dotprod, mr: DOTPROD_MR, ready: true, detected, tile: tile_fn(), widen: None };
 
 #[cfg(target_arch = "aarch64")]
 const fn tile_fn() -> Option<super::TileFn> {

@@ -8,7 +8,7 @@
 use super::kernel_choice::{Q8Kernel, TileEntry};
 use super::{PanelRun, RowTile, KBLOCK, NR};
 
-pub const ENTRY: TileEntry = TileEntry { kernel: Q8Kernel::Portable, mr: 4, ready: true, detected, tile: Some(tile) };
+pub const ENTRY: TileEntry = TileEntry { kernel: Q8Kernel::Portable, mr: 4, ready: true, detected, tile: Some(tile), widen: None };
 
 pub fn detected() -> bool {
     true

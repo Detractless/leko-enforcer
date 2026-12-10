@@ -1,13 +1,14 @@
-//! Model-free speed probe (ignored by default): times every runnable q8 kernel against the FP16
-//! GEMM on the four GLiDE matrix shapes at 264 rows, and on x86_64 measures the raw throughput of
-//! the instructions the plain AVX2 tile is built from. Run with
-//! `cargo test --release -p leko-glide q8_kernel_speed_probe -- --ignored --nocapture`.
-//! Prints one `Q8_PROBE {json}` line per measurement.
+//! Model-free speed probe (ignored by default): times the FP16 GEMM, every runnable q8 kernel and
+//! the frozen reference lanes (`reference_kernels`) side by side on the four GLiDE matrix shapes.
+//! The lanes take turns inside each round, so drift of a shared runner hits all of them alike.
+//! Run with `cargo test --release -p leko-glide q8_kernel_speed_probe -- --ignored --nocapture`.
+//! Prints one `Q8_PROBE {json}` line per measurement; a q8 lane's time is gemm + quantize.
 
 use std::time::Instant;
 
 use half::f16;
 
+use super::reference_kernels::{gemm_through, lanes, quantize, Lane};
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
@@ -18,153 +19,145 @@ use crate::msi::layers::gemm_nt_f16;
 const SHAPES: [(&str, usize, usize); 4] =
     [("wqkv", 3072, 1024), ("wo", 1024, 1024), ("wi", 5248, 1024), ("mlp_wo", 1024, 2624)];
 const M: usize = 264;
-const RUNS: usize = 7;
 
-fn median_ms(mut f: impl FnMut()) -> f64 {
-    f();
-    let mut t: Vec<f64> = (0..RUNS)
-        .map(|_| {
-            let s = Instant::now();
-            f();
-            s.elapsed().as_secs_f64() * 1e3
-        })
-        .collect();
+#[derive(Clone, Copy)]
+enum Via {
+    Fp16,
+    Registry(Q8Kernel),
+    Reference(Lane),
+}
+
+impl Via {
+    fn name(&self) -> &'static str {
+        match self {
+            Via::Fp16 => "fp16",
+            Via::Registry(k) => k.name(),
+            Via::Reference(l) => l.name,
+        }
+    }
+}
+
+/// One lane's layer sums over the four shapes, in ms: median gemm, median quantize, median of
+/// (gemm + quantize) and the fastest (gemm + quantize).
+#[derive(Clone, Copy, Default)]
+struct Layer {
+    gemm: f64,
+    quant: f64,
+    both: f64,
+    best: f64,
+}
+
+fn median(v: &[f64]) -> f64 {
+    let mut t = v.to_vec();
     t.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    t[RUNS / 2]
+    t[t.len() / 2]
+}
+
+fn ms(f: impl FnOnce()) -> f64 {
+    let s = Instant::now();
+    f();
+    s.elapsed().as_secs_f64() * 1e3
+}
+
+/// Times `vias` on every shape at `m` rows over `rounds` rounds (after one warm-up round) and
+/// checks that all q8 lanes return the same bits. Prints per-shape lines when `per_shape`.
+fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer> {
+    let threads = rayon::current_num_threads();
+    let mut layer = vec![Layer::default(); vias.len()];
+    for (shape, n, k) in SHAPES {
+        let nb = k / KBLOCK;
+        let mut rng = Rng::new(n as u64 * 31 + k as u64 + m as u64);
+        let x: Vec<f32> = (0..m * k).map(|_| ((rng.next() >> 40) as f32 / 8.4e6 - 1.0) * 3.0).collect();
+        let w16: Vec<f16> = (0..n * k).map(|_| f16::from_f32((rng.next() >> 40) as f32 / 8.4e7 - 0.1)).collect();
+        let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
+        let scales: Vec<f32> = (0..n * nb).map(|_| rng.scale().max(1e-4)).collect();
+        let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
+        let mut scratch = vec![];
+        // Per lane: codes, wide rows, scales and its own output.
+        let mut bufs: Vec<_> =
+            vias.iter().map(|_| (vec![0i8; m * k], vec![0i16; wide_len(m, k)], vec![0f32; m * nb], vec![0f32; m * n])).collect();
+        let mut times = vec![(vec![], vec![]); vias.len()];
+        for round in 0..=rounds {
+            for (i, via) in vias.iter().enumerate() {
+                let (ac, aw, asc, c) = &mut bufs[i];
+                let (quant, gemm) = match via {
+                    Via::Fp16 => (0.0, ms(|| gemm_nt_f16(m, n, k, &x, &w16, &mut scratch, c))),
+                    Via::Registry(kernel) => {
+                        let wide: &mut [i16] = if kernel.wants_wide_rows() { aw } else { &mut [] };
+                        let quant = ms(|| quantize_rows(&x, m, k, ac, wide, asc));
+                        let rows = Q8Rows { m, k, codes: ac, wide, scales: asc };
+                        (quant, ms(|| gemm_q8_f32(*kernel, &rows, &w.view(), c)))
+                    }
+                    Via::Reference(lane) => {
+                        let quant = ms(|| quantize(lane.quant, &x, m, k, ac, aw, asc));
+                        let rows = Q8Rows { m, k, codes: ac, wide: aw, scales: asc };
+                        (quant, ms(|| gemm_through(lane, &rows, &w.view(), c)))
+                    }
+                };
+                if round > 0 {
+                    times[i].0.push(gemm);
+                    times[i].1.push(quant);
+                }
+            }
+        }
+        let q8: Vec<usize> = (0..vias.len()).filter(|&i| !matches!(vias[i], Via::Fp16)).collect();
+        for &i in q8.iter().skip(1) {
+            let same = bufs[q8[0]].3.iter().zip(&bufs[i].3).all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "{} and {} differ on {shape} at {m} rows", vias[q8[0]].name(), vias[i].name());
+        }
+        for (i, via) in vias.iter().enumerate() {
+            let (gemm, quant) = (median(&times[i].0), median(&times[i].1));
+            let both: Vec<f64> = times[i].0.iter().zip(&times[i].1).map(|(g, q)| g + q).collect();
+            let l = &mut layer[i];
+            (l.gemm, l.quant, l.both) = (l.gemm + gemm, l.quant + quant, l.both + median(&both));
+            l.best += both.iter().cloned().fold(f64::INFINITY, f64::min);
+            if per_shape {
+                println!(
+                    "Q8_PROBE {{\"shape\":\"{shape}\",\"kernel\":\"{}\",\"threads\":{threads},\"gemm_ms\":{gemm:.3},\"quant_ms\":{quant:.3},\"gmacs\":{:.1}}}",
+                    via.name(),
+                    (m * n * k) as f64 / gemm / 1e6
+                );
+            }
+        }
+    }
+    layer
+}
+
+/// One line per lane: layer time and its ratio to fp16 and to the frozen base lane.
+fn print_layers(label: &str, vias: &[Via], layer: &[Layer]) {
+    let threads = rayon::current_num_threads();
+    let of = |name: &str| vias.iter().position(|v| v.name() == name).map(|i| layer[i].both);
+    let (fp16, base) = (of("fp16").unwrap_or(f64::NAN), of("base").unwrap_or(f64::NAN));
+    for (via, l) in vias.iter().zip(layer) {
+        println!(
+            "Q8_PROBE {{\"shape\":\"{label}\",\"kernel\":\"{}\",\"threads\":{threads},\"ms\":{:.3},\"gemm_ms\":{:.3},\"quant_ms\":{:.3},\"best_ms\":{:.3},\"ratio_vs_fp16\":{:.4},\"vs_base\":{:.4}}}",
+            via.name(),
+            l.both,
+            l.gemm,
+            l.quant,
+            l.best,
+            l.both / fp16,
+            l.both / base
+        );
+    }
 }
 
 #[test]
 #[ignore = "speed probe, run by hand or by the probe workflow"]
 fn q8_kernel_speed_probe() {
-    let threads = rayon::current_num_threads();
-    let mut totals: Vec<(String, f64)> = vec![];
-    for (name, n, k) in SHAPES {
-        let mut rng = Rng::new(n as u64 * 31 + k as u64);
-        let x: Vec<f32> = (0..M * k).map(|_| ((rng.next() >> 40) as f32 / 8.4e6 - 1.0) * 3.0).collect();
-        let w16: Vec<f16> = (0..n * k).map(|_| f16::from_f32((rng.next() >> 40) as f32 / 8.4e7 - 0.1)).collect();
-        let mut scratch = vec![];
-        let mut c = vec![0f32; M * n];
-        let fp16 = median_ms(|| gemm_nt_f16(M, n, k, &x, &w16, &mut scratch, &mut c));
-        let gmacs = |ms: f64| (M * n * k) as f64 / ms / 1e6;
-        println!("Q8_PROBE {{\"shape\":\"{name}\",\"kernel\":\"fp16\",\"threads\":{threads},\"ms\":{fp16:.3},\"gmacs\":{:.1}}}", gmacs(fp16));
-        add(&mut totals, "fp16", fp16);
-        let nb = k / KBLOCK;
-        let codes: Vec<i8> = (0..n * k).map(|_| rng.code()).collect();
-        let scales: Vec<f32> = (0..n * nb).map(|_| rng.scale().max(1e-4)).collect();
-        let w = BlockMatrixBuf::from_codes(n, k, &codes, &scales);
-        let (mut ac, mut aw, mut asc) = (vec![0i8; M * k], vec![0i16; wide_len(M, k)], vec![0f32; M * nb]);
-        for e in entries().iter().filter(|e| is_runnable(e)) {
-            let kernel: Q8Kernel = e.kernel;
-            let wide: &mut [i16] = if kernel.wants_wide_rows() { &mut aw } else { &mut [] };
-            let quant = median_ms(|| quantize_rows(&x, M, k, &mut ac, wide, &mut asc));
-            let wide: &[i16] = if kernel.wants_wide_rows() { &aw } else { &[] };
-            let rows = Q8Rows { m: M, k, codes: &ac, wide, scales: &asc };
-            let gemm = median_ms(|| gemm_q8_f32(kernel, &rows, &w.view(), &mut c));
-            let ratio = (gemm + quant) / fp16;
-            println!(
-                "Q8_PROBE {{\"shape\":\"{name}\",\"kernel\":\"{}\",\"threads\":{threads},\"gemm_ms\":{gemm:.3},\"quant_ms\":{quant:.3},\"gmacs\":{:.1},\"ratio_vs_fp16\":{ratio:.4}}}",
-                kernel.name(),
-                gmacs(gemm)
-            );
-            add(&mut totals, kernel.name(), gemm + quant);
-        }
-    }
-    let base = totals.iter().find(|t| t.0 == "fp16").map(|t| t.1).unwrap_or(1.0);
-    for (kernel, ms) in &totals {
-        println!("Q8_PROBE {{\"shape\":\"layer\",\"kernel\":\"{kernel}\",\"threads\":{threads},\"ms\":{ms:.3},\"ratio_vs_fp16\":{:.4}}}", ms / base);
+    let mut vias = vec![Via::Fp16];
+    // The portable tile is the reference for bits, not for speed.
+    let runnable = entries().iter().filter(|e| is_runnable(e) && e.kernel != Q8Kernel::Portable);
+    vias.extend(runnable.map(|e| Via::Registry(e.kernel)));
+    vias.extend(lanes().into_iter().map(Via::Reference));
+    print_layers("layer", &vias, &measure(M, &vias, 15, true));
+    // The row counts a page prompt can have: fp16, the shipped kernels and the two base lanes.
+    let few: Vec<Via> = vias.iter().copied().filter(|v| !matches!(v, Via::Reference(l) if !l.name.starts_with("base"))).collect();
+    for m in [113usize, 160, 264, 400] {
+        print_layers(&format!("rows{m}"), &few, &measure(m, &few, 7, false));
     }
     #[cfg(target_arch = "x86_64")]
-    instruction_rates();
-}
-
-fn add(totals: &mut Vec<(String, f64)>, kernel: &str, ms: f64) {
-    match totals.iter_mut().find(|t| t.0 == kernel) {
-        Some(t) => t.1 += ms,
-        None => totals.push((kernel.to_string(), ms)),
+    if rayon::current_num_threads() > 1 {
+        super::instruction_rates::instruction_rates();
     }
-}
-
-/// Single-thread instruction throughput, in instructions per nanosecond, from 8 independent chains
-/// (enough to hide latency). Compare `madd_add` with `fma`: one madd + add is 16 int MACs, one FMA
-/// is 8 f32 MACs.
-#[cfg(target_arch = "x86_64")]
-fn instruction_rates() {
-    use std::arch::is_x86_feature_detected as has;
-    if !(has!("avx2") && has!("fma")) {
-        return;
-    }
-    const ITERS: usize = 20_000_000;
-    let probes: [(&str, unsafe fn(usize) -> i64); 4] =
-        [("madd_add", madd_add), ("madd_only", madd_only), ("cvt_i8_i16_load", cvt_load), ("fma_f32", fma_f32)];
-    for (name, f) in probes {
-        // SAFETY: avx2 and fma are present (checked above).
-        let ns = median_ms(|| {
-            std::hint::black_box(unsafe { f(ITERS) });
-        }) * 1e6;
-        println!("Q8_PROBE {{\"shape\":\"instr\",\"kernel\":\"{name}\",\"threads\":1,\"per_ns\":{:.3}}}", (ITERS * 8) as f64 / ns);
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn madd_add(iters: usize) -> i64 {
-    use std::arch::x86_64::*;
-    let w = _mm256_set1_epi16(std::hint::black_box(3));
-    let a = _mm256_set1_epi16(std::hint::black_box(5));
-    let mut s = [_mm256_setzero_si256(); 8];
-    for _ in 0..iters {
-        for v in s.iter_mut() {
-            *v = _mm256_add_epi32(*v, _mm256_madd_epi16(w, a));
-        }
-    }
-    let t = s.iter().fold(_mm256_setzero_si256(), |x, y| _mm256_add_epi32(x, *y));
-    _mm256_extract_epi64::<0>(t)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn madd_only(iters: usize) -> i64 {
-    use std::arch::x86_64::*;
-    let a = _mm256_set1_epi16(std::hint::black_box(1));
-    let mut s = [_mm256_set1_epi16(1); 8];
-    for _ in 0..iters {
-        for v in s.iter_mut() {
-            // Chained through `v` so the 8 chains stay live; the values stay small.
-            *v = _mm256_madd_epi16(*v, a);
-        }
-    }
-    let t = s.iter().fold(_mm256_setzero_si256(), |x, y| _mm256_add_epi32(x, *y));
-    _mm256_extract_epi64::<0>(t)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn cvt_load(iters: usize) -> i64 {
-    use std::arch::x86_64::*;
-    let buf = [1i8; 256];
-    let mut s = _mm256_setzero_si256();
-    for i in 0..iters {
-        let p = buf.as_ptr().add((i & 7) * 16);
-        for j in 0..8 {
-            let v = _mm256_cvtepi8_epi16(_mm_loadu_si128(p.add(j * 16 % 128).cast()));
-            s = _mm256_or_si256(s, v);
-        }
-    }
-    _mm256_extract_epi64::<0>(s)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2,fma")]
-unsafe fn fma_f32(iters: usize) -> i64 {
-    use std::arch::x86_64::*;
-    let a = _mm256_set1_ps(std::hint::black_box(0.999));
-    let b = _mm256_set1_ps(std::hint::black_box(1e-3));
-    let mut s = [_mm256_setzero_ps(); 8];
-    for _ in 0..iters {
-        for v in s.iter_mut() {
-            *v = _mm256_fmadd_ps(*v, a, b);
-        }
-    }
-    let t = s.iter().fold(_mm256_setzero_ps(), |x, y| _mm256_add_ps(x, *y));
-    _mm256_cvtss_f32(t) as i64
 }

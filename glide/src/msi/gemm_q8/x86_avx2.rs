@@ -1,5 +1,5 @@
-//! Exact AVX2 + FMA block tile on pre-widened weights. The work item widens its chunk of i8 weight
-//! codes to i16 once (`widen_codes`, same layout), so the hot loop has no `cvtepi8_epi16`: it loads
+//! Exact AVX2 + FMA block tile on pre-widened weights. The work item widens a K slab of one i8
+//! weight panel to i16 once (`widen_codes`, same layout), so the hot loop has no `cvtepi8_epi16`: it loads
 //! two weight vectors per 4-K group, broadcasts each row's four i16 activations and runs
 //! `_mm256_madd_epi16` + `add`. Pair sums stay far inside i32, and no `maddubs` form (which
 //! saturates) is used anywhere.
@@ -7,8 +7,8 @@
 //! One pass covers 8 channels of one 64-K block for `MR` rows: two madd accumulators per row (ch0
 //! k01, ch0 k23, ch1 k01, ...). `hadd` adds the pairs and leaves channels in the order
 //! [0 1 4 5 | 2 3 6 7]. The f32 block accumulators live in the output rows (freeing registers for
-//! the taller tile), in that order; the weight scales are permuted once per block and the order is
-//! undone in place after the last block. Same accumulation contract as `portable`.
+//! the taller tile and persisting across K slabs), in that order; the weight scales are permuted
+//! once per block and the order is undone in place after the last block of the last slab. Same accumulation contract as `portable`.
 
 use super::kernel_choice::{Q8Kernel, TileEntry};
 use super::TileFn;
@@ -64,18 +64,19 @@ pub unsafe fn widen_codes(_src: *const i8, _dst: *mut i16, _n: usize) {
 
 /// # Safety
 /// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide` and `run.wide` must be
-/// non-null and cover the activation rows and the widened panels.
+/// non-null and cover the activation rows and the widened K slab.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     let nb = run.k / KBLOCK;
+    let last = run.kb0 + run.kbn == nb;
     // The order hadd leaves; the swap 2 <-> 4, 3 <-> 5 is its own inverse.
     let order = _mm256_setr_epi32(0, 1, 4, 5, 2, 3, 6, 7);
     for p in 0..run.panels {
         for half in 0..2 {
             let dst = out.add(p * NR + half * 8);
-            for b in 0..nb {
-                let w = run.wide.add(p * NR * run.k + b * KBLOCK * NR + half * 32);
+            for b in run.kb0..run.kb0 + run.kbn {
+                let w = run.wide.add((p * run.kbn + b - run.kb0) * KBLOCK * NR + half * 32);
                 let mut ap = [std::ptr::null::<i16>(); MR];
                 for r in 0..MR {
                     ap[r] = rows.wide[r].add(b * KBLOCK);
@@ -101,9 +102,11 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
                     _mm256_storeu_ps(o, _mm256_fmadd_ps(f, s, prev));
                 }
             }
-            for r in 0..rows.rows {
-                let o = dst.add(r * ldc);
-                _mm256_storeu_ps(o, _mm256_permutevar8x32_ps(_mm256_loadu_ps(o), order));
+            if last {
+                for r in 0..rows.rows {
+                    let o = dst.add(r * ldc);
+                    _mm256_storeu_ps(o, _mm256_permutevar8x32_ps(_mm256_loadu_ps(o), order));
+                }
             }
         }
     }

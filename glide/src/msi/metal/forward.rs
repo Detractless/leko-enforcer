@@ -135,10 +135,7 @@ impl MetalRunner {
             set_u32(&enc, num_heads as u32, 2);
             set_u32(&enc, head_dim as u32, 3);
             set_f32(&enc, theta, 4);
-            enc.dispatchThreadgroups_threadsPerThreadgroup(
-                sz(total_tokens * num_heads, 1, 1),
-                sz(head_dim / 2, 1, 1),
-            );
+            enc.dispatchThreadgroups_threadsPerThreadgroup(sz(total_tokens, 1, 1), sz(head_dim / 2, 1, 1));
 
             let win = if layer % global_every == 0 { -1 } else { window_half };
             let enc = rec.stage("attention")?;

@@ -115,17 +115,18 @@ kernel void layer_norm_no_bias(
     }
 }
 
+// RoPE on Q and K in place. One thread owns one rotation pair (dims d and d + head_dim / 2) of
+// one token: the angle is the same for every head, so its sin and cos are computed once and
+// reused for the 2 * num_heads blocks of Q and K, which sit back to back in the qkv row.
 kernel void rope_qkv(
     device float*         qkv       [[buffer(0)]],
     device const int64_t* pos_ids   [[buffer(1)]],
     constant uint&        num_heads [[buffer(2)]],
     constant uint&        head_dim  [[buffer(3)]],
     constant float&       theta     [[buffer(4)]],
-    uint                  tg_id     [[threadgroup_position_in_grid]],
+    uint                  tok       [[threadgroup_position_in_grid]],
     uint                  d         [[thread_index_in_threadgroup]]
 ) {
-    uint tok = tg_id / num_heads;
-    uint h = tg_id % num_heads;
     uint hidden = num_heads * head_dim;
     uint half_d = head_dim / 2;
     float pos = float(pos_ids[tok]);
@@ -134,12 +135,12 @@ kernel void rope_qkv(
     float s = sin(angle);
     float c = cos(angle);
 
-    for (uint qk = 0; qk < 2; ++qk) {
-        uint base = tok * 3 * hidden + qk * hidden + h * head_dim;
-        float x0 = qkv[base + d];
-        float x1 = qkv[base + d + half_d];
-        qkv[base + d] = x0 * c - x1 * s;
-        qkv[base + d + half_d] = x1 * c + x0 * s;
+    device float* row = qkv + tok * 3 * hidden + d;
+    for (uint blk = 0; blk < 2 * num_heads; ++blk) {
+        float x0 = row[blk * head_dim];
+        float x1 = row[blk * head_dim + half_d];
+        row[blk * head_dim] = x0 * c - x1 * s;
+        row[blk * head_dim + half_d] = x1 * c + x0 * s;
     }
 }
 

@@ -1,12 +1,17 @@
 mod depthwise;
+mod fbank;
+mod fft;
+mod gru;
 mod layer_norm;
+mod matmul;
+mod shuffle;
 
 use core::slice::{from_raw_parts as view, from_raw_parts_mut as view_mut};
 
 use crate::gemm::{self, Row, Source, NO_ROW};
 use crate::math;
-use crate::ops::{Act, Bin, Conv, Dim, Epilogue, Fbank, Fft, Gather, Gru, Mat, Matmul, Op, Operand, Red, Src, Un, View4};
-use crate::simd::{madd, F32x4};
+use crate::ops::{Act, Bin, Conv, Dim, Epilogue, Gather, Mat, Op, Operand, Red, Src, Un, View4};
+use crate::simd::F32x4;
 
 // Sums run over fixed lanes (index mod 4), then (l0 + l1) + (l2 + l3), then the tail: what F32x4 will compute.
 fn sum4(x: &[f32]) -> f32 {
@@ -121,7 +126,7 @@ unsafe fn finish4(a: *const f32, v: F32x4, i: usize, j: usize, e: &Epilogue, w: 
 #[allow(clippy::too_many_arguments)]
 unsafe fn linear(a: *mut f32, x: Mat, out: Mat, m: usize, k: usize, n: usize, wi: usize, e: &Epilogue, w: &[Vec<f32>]) {
     let src = gemm::Rows { rows: |i: usize| Row { p: a.add(x.off + i * x.rs), s: 1 }, k };
-    gemm::run(&src, m, &w[wi], k, n, |i, j, v| *a.add(out.off + i * out.rs + j) = v);
+    gemm::run_into(&src, m, &w[wi], k, n, gemm::Grid { p: a.add(out.off), row: out.rs as isize, col: 1 });
     for i in 0..m {
         let o = a.add(out.off + i * out.rs);
         let mut j = 0;
@@ -224,11 +229,11 @@ unsafe fn conv(a: *mut f32, c: &Conv, t: usize, w: &[Vec<f32>]) {
     for g in 0..c.groups {
         let order = Order { s: if c.transposed && ho == 1 { c.stride[1] } else { 1 }, n: wo };
         let src = ConvRows { c, a, g, hw: [hi, wi, wo], hw_one: ho == 1, order };
-        if ho == 1 {
-            let o = out(0, 0, g * cog);
-            gemm::run(&src, wo, &w[c.packed[g]], k, cog, |i, j, v| *o.add(order.pos(i) * c.out.w + j * c.out.c) = v);
+        let (grid, one) = (gemm::Grid { p: out(0, 0, g * cog), row: c.out.w as isize, col: c.out.c as isize }, ho == 1);
+        if order.s == 1 && (one || c.out.h == wo * c.out.w) {
+            gemm::run_into(&src, ho * wo, &w[c.packed[g]], k, cog, grid);
         } else {
-            gemm::run(&src, ho * wo, &w[c.packed[g]], k, cog, |i, j, v| *out(i / wo, i % wo, g * cog + j) = v);
+            gemm::run(&src, ho * wo, &w[c.packed[g]], k, cog, |i, j, v| *out(if one { 0 } else { i / wo }, order.pos(if one { i } else { i % wo }), g * cog + j) = v);
         }
     }
     epilogue_plane(a, c, ho, wo, w);
@@ -295,193 +300,6 @@ unsafe fn epilogue_plane(a: *mut f32, c: &Conv, ho: usize, wo: usize, w: &[Vec<f
             for x in x..wo {
                 let q = p.add(x * c.out.w);
                 *q = finish(a, *q, y * wo + x, ch, e, w);
-            }
-        }
-    }
-}
-
-// ONNX GRU, gates z r h, linear_before_reset = 1: x times W for every step at once, then step by step h times R and the gates
-unsafe fn gru(a: *mut f32, g: &Gru, w: &[Vec<f32>]) {
-    let (h, nb) = (g.h, g.batch);
-    let (bw, br) = (&w[g.bw], &w[g.br]);
-    let gx = a.add(g.scratch);
-    let gh = gx.add(g.t * nb * 3 * h);
-    let xs = gemm::Rows { rows: |i: usize| Row { p: a.add(g.x.off + (i / nb) * g.x.s0 + (i % nb) * g.x.s1), s: 1 }, k: g.i };
-    gemm::run(&xs, g.t * nb, &w[g.packed[0]], g.i, 3 * h, |i, j, v| *gx.add(i * 3 * h + j) = v);
-    for step in 0..g.t {
-        let t = if g.reverse { g.t - 1 - step } else { step };
-        let prev = |b: usize| -> Row {
-            if step > 0 {
-                let tp = if g.reverse { t + 1 } else { t - 1 };
-                Row { p: a.add(g.y.off + tp * g.y.s0 + b * g.y.s1), s: 1 }
-            } else if let Some(m) = g.h0 {
-                Row { p: a.add(m.off + b * m.rs), s: 1 }
-            } else {
-                NO_ROW
-            }
-        };
-        let hs = gemm::Rows { rows: prev, k: h };
-        gemm::run(&hs, nb, &w[g.packed[1]], h, 3 * h, |i, j, v| *gh.add(i * 3 * h + j) = v);
-        for b in 0..nb {
-            let (x, r) = (gx.add((t * nb + b) * 3 * h), gh.add(b * 3 * h));
-            let p = prev(b);
-            let y = a.add(g.y.off + t * g.y.s0 + b * g.y.s1);
-            let (bw4, br4) = (bw.as_ptr(), br.as_ptr());
-            let one = F32x4::splat(1.0);
-            let mut u0 = 0;
-            while u0 + 4 <= h {
-                let at = |q: *const f32, k: usize| F32x4::load(q.add(k + u0));
-                let z = math::x4::sigmoid(at(x, 0).add(at(bw4, 0)).add(at(r, 0).add(at(br4, 0))));
-                let rr = math::x4::sigmoid(at(x, h).add(at(bw4, h)).add(at(r, h).add(at(br4, h))));
-                let n = math::x4::tanh(at(x, 2 * h).add(at(bw4, 2 * h)).add(rr.mul(at(r, 2 * h).add(at(br4, 2 * h)))));
-                let hp = if p.s == 1 { F32x4::load(p.p.add(u0)) } else { F32x4::splat(*p.p) };
-                one.sub(z).mul(n).add(z.mul(hp)).store(y.add(u0));
-                u0 += 4;
-            }
-            for u in u0..h {
-                let z = math::sigmoid((*x.add(u) + bw[u]) + (*r.add(u) + br[u]));
-                let rr = math::sigmoid((*x.add(h + u) + bw[h + u]) + (*r.add(h + u) + br[h + u]));
-                let n = math::tanh((*x.add(2 * h + u) + bw[2 * h + u]) + rr * (*r.add(2 * h + u) + br[2 * h + u]));
-                *y.add(u) = (1.0 - z) * n + z * *p.p.offset(u as isize * p.s);
-            }
-        }
-    }
-}
-
-// complex FFT in place on split real and imaginary parts, from bit-reversed order; the inverse turns the twiddles around (no 1 / m)
-fn butterflies(zr: &mut [f32], zi: &mut [f32], fft: &Fft, inverse: bool) {
-    let m = zr.len();
-    let (mut len, mut base) = (2, 0);
-    while len <= m {
-        let half = len / 2;
-        let (wr, wi) = (&fft.wr[base..base + half], &fft.wi[base..base + half]);
-        for start in (0..m).step_by(len) {
-            let mut j = 0;
-            while half >= 4 && j < half {
-                unsafe {
-                    let (p, q) = (start + j, start + j + half);
-                    let w_r = F32x4::load(wr.as_ptr().add(j));
-                    let w_i = F32x4::load(wi.as_ptr().add(j));
-                    let w_i = if inverse { math::x4::neg(w_i) } else { w_i };
-                    let (qr, qi) = (F32x4::load(zr.as_ptr().add(q)), F32x4::load(zi.as_ptr().add(q)));
-                    let (br, bi) = (qr.mul(w_r).sub(qi.mul(w_i)), qr.mul(w_i).add(qi.mul(w_r)));
-                    let (ar, ai) = (F32x4::load(zr.as_ptr().add(p)), F32x4::load(zi.as_ptr().add(p)));
-                    ar.add(br).store(zr.as_mut_ptr().add(p));
-                    ai.add(bi).store(zi.as_mut_ptr().add(p));
-                    ar.sub(br).store(zr.as_mut_ptr().add(q));
-                    ai.sub(bi).store(zi.as_mut_ptr().add(q));
-                }
-                j += 4;
-            }
-            while j < half {
-                let (w_r, w_i) = (wr[j], if inverse { -wi[j] } else { wi[j] });
-                let (p, q) = (start + j, start + j + half);
-                let (br, bi) = (zr[q] * w_r - zi[q] * w_i, zr[q] * w_i + zi[q] * w_r);
-                let (ar, ai) = (zr[p], zi[p]);
-                zr[p] = ar + br;
-                zi[p] = ai + bi;
-                zr[q] = ar - br;
-                zi[q] = ai - bi;
-                j += 1;
-            }
-        }
-        base += half;
-        len *= 2;
-    }
-}
-
-// real FFT of n = 2m points as a complex one of m, bins 0 to `bins` - 1 handed to `out`
-fn rfft(frame: &[f32], z: &mut [f32], fft: &Fft, tables: &[f32], bins: usize, mut out: impl FnMut(usize, f32, f32)) {
-    let m = fft.bitrev.len();
-    let (zr, zi) = z.split_at_mut(m);
-    for (k, &r) in fft.bitrev.iter().enumerate() {
-        zr[r as usize] = frame[2 * k];
-        zi[r as usize] = frame[2 * k + 1];
-    }
-    butterflies(zr, zi, fft, false);
-    let split = &tables[m..];
-    for k in 0..bins {
-        if k == 0 || k == m {
-            out(k, if k == 0 { zr[0] + zi[0] } else { zr[0] - zi[0] }, 0.0);
-            continue;
-        }
-        let (ar, ai) = (zr[k], zi[k]);
-        let (cr, ci) = (zr[m - k], -zi[m - k]);
-        let (er, ei) = (0.5 * (ar + cr), 0.5 * (ai + ci));
-        let (or, oi) = (0.5 * (ai - ci), -0.5 * (ar - cr));
-        let (wr, wi) = (split[2 * k], split[2 * k + 1]);
-        out(k, er + (wr * or - wi * oi), ei + (wr * oi + wi * or));
-    }
-}
-
-// the real signal of a half spectrum, as the real part of the inverse DFT of its Hermitian extension (imaginary parts of bins 0 and m ignored), times 1 / n
-#[allow(clippy::too_many_arguments)]
-unsafe fn irfft(a: *mut f32, x: usize, s: usize, si: usize, n: usize, tables: &[f32], fft: &Fft, out: usize, scratch: usize) {
-    let m = n / 2;
-    let (zr, zi) = view_mut(a.add(scratch), n).split_at_mut(m);
-    let split = &tables[m..];
-    let bin = |k: usize| (*a.add(x + k * s), if k == 0 || k == m { 0.0 } else { *a.add(x + k * s + si) });
-    for k in 0..m {
-        let (ar, ai) = bin(k);
-        let (cr, ci) = bin(m - k);
-        let ci = -ci;
-        let (er, ei) = (0.5 * (ar + cr), 0.5 * (ai + ci));
-        let (dr, di) = (0.5 * (ar - cr), 0.5 * (ai - ci));
-        let (wr, wi) = (split[2 * k], -split[2 * k + 1]);
-        let (or, oi) = (dr * wr - di * wi, dr * wi + di * wr);
-        let r = fft.bitrev[k] as usize;
-        zr[r] = er - oi;
-        zi[r] = ei + or;
-    }
-    butterflies(zr, zi, fft, true);
-    let scale = 1.0 / m as f32;
-    let o = view_mut(a.add(out), n);
-    for j in 0..m {
-        o[2 * j] = zr[j] * scale;
-        o[2 * j + 1] = zi[j] * scale;
-    }
-}
-
-unsafe fn fbank(a: *mut f32, f: &Fbank, frames: usize, w: &[Vec<f32>]) {
-    let s = view_mut(a.add(f.scratch), 2 * f.nfft + f.bins);
-    let (frame, rest) = s.split_at_mut(f.nfft);
-    let (z, power) = rest.split_at_mut(f.nfft);
-    let (window, mel) = (&w[f.window], &w[f.mel]);
-    let mels = f.spans.len();
-    for fr in 0..frames {
-        let x = view(a.add(f.x + fr * f.hop), f.len);
-        let mean = if f.dc { sum4(x) / f.len as f32 } else { 0.0 };
-        let mut prev = x[0] - mean;
-        frame[0] = prev * f.first * window[0];
-        for j in 1..f.len {
-            let v = x[j] - mean;
-            frame[j] = (v - f.preemph * prev) * window[j];
-            prev = v;
-        }
-        frame[f.len..].fill(0.0);
-        rfft(frame, z, &f.plan, &w[f.fft], f.bins, |k, re, im| power[k] = re * re + im * im);
-        let o = view_mut(a.add(f.out.off + fr * f.out.rs), mels);
-        for (mi, &(start, count, at)) in f.spans.iter().enumerate() {
-            let mut acc = 0f32;
-            for k in 0..count {
-                acc = madd(power[start + k], mel[at + k], acc);
-            }
-            let mut v = math::ln(if acc < f.floor { f.floor } else { acc });
-            if let Some(mu) = f.mean {
-                v -= w[mu][mi];
-            }
-            if let Some(sd) = f.std {
-                v /= w[sd][mi];
-            }
-            o[mi] = v;
-        }
-    }
-    if f.cmn && frames > 0 {
-        for mi in 0..mels {
-            let col = a.add(f.out.off + mi);
-            let mean = sum4_strided(col, frames, f.out.rs as isize, |v| v) / frames as f32;
-            for fr in 0..frames {
-                *col.add(fr * f.out.rs) -= mean;
             }
         }
     }
@@ -568,29 +386,6 @@ unsafe fn gather(a: *mut f32, g: &Gather, w: &[Vec<f32>]) {
                 };
                 *a.offset(g.out.off + o as isize * g.out.s[0] + i as isize * g.out.s[1] + r as isize * g.out.s[2]) = v;
             }
-        }
-    }
-}
-
-// b packed into panels in the scratch for each batch, then the matrix kernel as for weights
-unsafe fn matmul(a: *mut f32, mm: &Matmul, t: usize) {
-    let (x, y, o) = (&mm.a, &mm.b, &mm.out);
-    let (m, k, n) = (mm.m.at(t), mm.k.at(t), mm.n.at(t));
-    let panels = n.div_ceil(gemm::PANEL);
-    let packed = view_mut(a.add(mm.scratch), panels * gemm::PANEL * k);
-    for b0 in 0..mm.batch[0] {
-        for b1 in 0..mm.batch[1] {
-            let (xa, yb, ob) = (x[0] + b0 * x[1] + b1 * x[2], y[0] + b0 * y[1] + b1 * y[2], o[0] + b0 * o[1] + b1 * o[2]);
-            for q in 0..panels {
-                for kk in 0..k {
-                    for l in 0..gemm::PANEL {
-                        let j = q * gemm::PANEL + l;
-                        packed[(q * k + kk) * gemm::PANEL + l] = if j < n { *a.add(yb + kk * y[3] + j * y[4]) } else { 0.0 };
-                    }
-                }
-            }
-            let rows = gemm::Rows { rows: |i: usize| Row { p: a.add(xa + i * x[3]), s: x[4] as isize }, k };
-            gemm::run(&rows, m, packed, k, n, |i, j, v| *a.add(ob + i * o[3] + j) = v);
         }
     }
 }
@@ -751,11 +546,11 @@ unsafe fn softmax(a: *mut f32, x: Mat, out: Mat, m: usize, n: usize, log: bool) 
 // Safety: `op` was decoded against an arena of this size, every view checked to fit for frames up to the model's maximum.
 pub unsafe fn exec(a: *mut f32, op: &Op, w: &[Vec<f32>], t: usize) {
     match op {
-        Op::Fbank(f) => fbank(a, f, f.frames.at(t), w),
+        Op::Fbank(f) => fbank::fbank(a, f, f.frames.at(t), w),
         Op::Linear { x, out, m, k, n, packed, epi, .. } => linear(a, *x, *out, m.at(t), *k, *n, *packed, epi, w),
         Op::Conv(c) => conv(a, c, t, w),
         Op::LayerNorm { x, out, m, n, gamma, beta, eps } => layer_norm::layer_norm(a, *x, *out, m.at(t), *n, &w[*gamma], &w[*beta], *eps),
-        Op::Gru(g) => gru(a, g, w),
+        Op::Gru(g) => gru::gru(a, g, w),
         Op::Copy { dims: d, src, dst } => {
             let d = dims(d, t);
             if src.s[3] == 1 && dst.s[3] == 1 {
@@ -770,14 +565,14 @@ pub unsafe fn exec(a: *mut f32, op: &Op, w: &[Vec<f32>], t: usize) {
         Op::Reduce { op, rows, n, x, out } => reduce(a, *op, rows.at(t), n.at(t), x, out),
         Op::Rfft { x, n, fft, plan, out, s, si, scratch } => {
             let (frame, z) = (view(a.add(*x), *n), view_mut(a.add(*scratch), *n));
-            rfft(frame, z, plan, &w[*fft], n / 2 + 1, |k, re, im| {
+            fft::rfft(frame, z, plan, &w[*fft], n / 2 + 1, |k, re, im| {
                 *a.add(out + k * s) = re;
                 *a.add(out + k * s + si) = im;
             });
         }
-        Op::Irfft { x, s, si, n, fft, plan, out, scratch } => irfft(a, *x, *s, *si, *n, &w[*fft], plan, *out, *scratch),
+        Op::Irfft { x, s, si, n, fft, plan, out, scratch } => fft::irfft(a, *x, *s, *si, *n, &w[*fft], plan, *out, *scratch),
         Op::Where { dims: d, c, a: x, b: y, out } => each(dims(d, t), |i| *a.offset(at(out, i)) = if load(a, c, i, w) != 0.0 { load(a, x, i, w) } else { load(a, y, i, w) }),
         Op::Gather(g) => gather(a, g, w),
-        Op::Matmul(m) => matmul(a, m, t),
+        Op::Matmul(m) => matmul::matmul(a, m, t),
     }
 }

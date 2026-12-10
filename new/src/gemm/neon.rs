@@ -2,7 +2,7 @@
 // Sums are fused, so they differ from the unfused path in the last bits (within 1e-5 on the models).
 use core::arch::aarch64::*;
 
-use super::{Row, PANEL, SEGS};
+use super::{Out, Row, PANEL, SEGS};
 use crate::simd::F32x4;
 
 const _: () = assert!(core::mem::size_of::<F32x4>() == core::mem::size_of::<float32x4_t>());
@@ -86,7 +86,7 @@ unsafe fn tile4<const P: usize>(k: usize, row: Row, b: [*const f32; P], acc: &mu
 }
 
 #[inline(always)]
-pub unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+pub unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     debug_assert!(segs.len() <= SEGS);
     let mut acc = [[[vdupq_n_f32(0.0); 2]; P]; R];
     for (k0, len, rows) in segs {
@@ -105,17 +105,10 @@ pub unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row
             tile::<R, P>(*len, rows, bp, &mut acc);
         }
     }
-    let mut lanes = [0f32; 4];
     for r in 0..R {
         for p in 0..P {
             for h in 0..2 {
-                vst1q_f32(lanes.as_mut_ptr(), acc[r][p][h]);
-                for (l, &x) in lanes.iter().enumerate() {
-                    let j = (q0 + p) * PANEL + 4 * h + l;
-                    if j < n {
-                        out(i0 + r, j, x);
-                    }
-                }
+                out.four(i0 + r, (q0 + p) * PANEL + 4 * h, n, core::mem::transmute::<float32x4_t, F32x4>(acc[r][p][h]));
             }
         }
     }

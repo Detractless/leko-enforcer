@@ -1,18 +1,18 @@
 // Same operations in the same order on every target: no FMA, no libm, polynomials fitted for f32.
 
-const LOG2E: f32 = core::f32::consts::LOG2_E;
+pub(crate) const LOG2E: f32 = core::f32::consts::LOG2_E;
 #[allow(clippy::excessive_precision)]
-const LN2_HI: f32 = 0.693_359_375;
-const LN2_LO: f32 = -2.121_944_4e-4;
+pub(crate) const LN2_HI: f32 = 0.693_359_375;
+pub(crate) const LN2_LO: f32 = -2.121_944_4e-4;
 const ROUND: f32 = 12_582_912.0;
 
-const EXP: [f32; 5] = [0.5, 0.166_665_7, 0.041_666_448, 0.008_364_383, 0.001_393_545_4];
+pub(crate) const EXP: [f32; 5] = [0.5, 0.166_665_7, 0.041_666_448, 0.008_364_383, 0.001_393_545_4];
 const LOG: [f32; 8] = [0.333_333_28, -0.250_002_95, 0.200_014_71, -0.166_422_5, 0.142_021_15, -0.129_721_45, 0.127_126_78, -0.081_022_7];
 // fitted: the first is not quite 2 / sqrt(pi)
 #[allow(clippy::approx_constant)]
 const ERF_SMALL: [f32; 6] = [1.128_379_1, -0.376_125_04, 0.112_819_046, -0.026_769_497, 0.004_997_011_7, -0.000_600_873_7];
 const ERF_BIG: [f32; 9] = [0.000_311_426_18, -1.130_202_4, -0.631_871_76, -0.110_044_084, 0.026_404_684, -0.004_755_216_7, 0.000_596_171_4, -4.601_827_5e-5, 1.636_918_2e-6];
-const TANH: [f32; 5] = [-0.333_333_28, 0.133_327_83, -0.053_852_49, 0.021_003_62, -0.006_104_925];
+pub(crate) const TANH: [f32; 5] = [-0.333_333_28, 0.133_327_83, -0.053_852_49, 0.021_003_62, -0.006_104_925];
 
 #[inline(always)]
 fn horner<const N: usize>(c: &[f32; N], x: f32) -> f32 {
@@ -58,6 +58,13 @@ pub fn ln(x: f32) -> f32 {
     if x == f32::INFINITY {
         return x;
     }
+    let (f, e) = ln_parts(x);
+    ln_tail(f, e)
+}
+
+// a positive finite x as m * 2^e with m between sqrt(1/2) and sqrt(2): (m - 1, e)
+#[inline(always)]
+pub fn ln_parts(x: f32) -> (f32, f32) {
     let (x, bias) = if x < f32::MIN_POSITIVE { (x * 8_388_608.0, 23) } else { (x, 0) };
     let bits = x.to_bits();
     let mut e = ((bits >> 23) & 0xff) as i32 - 127 - bias;
@@ -66,8 +73,12 @@ pub fn ln(x: f32) -> f32 {
         m *= 0.5;
         e += 1;
     }
-    let f = m - 1.0;
-    let e = e as f32;
+    (m - 1.0, e as f32)
+}
+
+// ln of the x that `ln_parts` split
+#[inline(always)]
+pub fn ln_tail(f: f32, e: f32) -> f32 {
     let z = f * f;
     let mut y = (f * z) * horner(&LOG, f);
     y += e * LN2_LO;
@@ -148,6 +159,13 @@ pub mod x4 {
         let v = x.lt(s(-87.0)).select(s(0.0), v);
         let v = x.gt(s(88.722_83)).select(s(f32::INFINITY), v);
         x.ne(x).select(x, v)
+    }
+
+    #[inline(always)]
+    pub fn ln_tail(f: F32x4, e: F32x4) -> F32x4 {
+        let z = f.mul(f);
+        let y = f.mul(z).mul(horner(&LOG, f)).add(e.mul(s(LN2_LO))).sub(z.mul(s(0.5)));
+        f.add(y).add(e.mul(s(LN2_HI)))
     }
 
     #[inline(always)]
@@ -266,6 +284,21 @@ mod tests {
                     let want = f(v);
                     assert!(out[i].to_bits() == want.to_bits() || (want.is_nan() && out[i].is_nan()), "{v}: {} vs {want}", out[i]);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn ln_split_on_four_lanes() {
+        use crate::simd::F32x4;
+        let mut xs = vec![f32::MIN_POSITIVE, f32::MAX, 1.0, core::f32::consts::SQRT_2, 1e-42, 1.401e-45, 0.5, 2.0];
+        sweep(1e-12, 1e12, |x| xs.push(x));
+        for c in xs.as_chunks::<4>().0 {
+            let (parts, mut out) = (c.map(ln_parts), [0f32; 4]);
+            let (f, e) = (parts.map(|p| p.0), parts.map(|p| p.1));
+            unsafe { x4::ln_tail(F32x4::load(f.as_ptr()), F32x4::load(e.as_ptr())).store(out.as_mut_ptr()) };
+            for (x, got) in c.iter().zip(out) {
+                assert_eq!(got.to_bits(), ln(*x).to_bits(), "{x}");
             }
         }
     }

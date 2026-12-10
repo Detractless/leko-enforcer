@@ -12,7 +12,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         rep: [1, 2]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -39,7 +39,7 @@ jobs:
           cp -r new new-sse
           sed -i 's/^fn detect() -> bool {$/fn detect() -> bool { if true { return false; }/' new-sse/src/gemm/avx2.rs
           grep -c 'if true { return false; }' new-sse/src/gemm/avx2.rs
-          for d in base new new-sse; do (cd $d && cargo build --release --offline --examples 2>&1 | tail -3); done
+          for d in base prev new new-sse; do (cd $d && cargo build --release --offline --examples 2>&1 | tail -3); done
       - name: tests and parity
         run: |
           B=base/target/release/examples; N=new/target/release/examples; S=new-sse/target/release/examples
@@ -69,14 +69,14 @@ jobs:
       - name: bench
         run: |
           for round in 1 2 3 4 5 6 7; do
-            for d in base new new-sse; do
+            for d in base prev new new-sse; do
               for m in focus timbre; do
                 echo "ALK_BENCH $d $($d/target/release/examples/bench models/alkove-$m-1.alk 300 | tr '\n' ';')"
               done
             done
           done
           for round in 1 2 3; do
-            for d in base new; do
+            for d in base prev new; do
               for m in focus timbre; do
                 python bin/peak_memory.py "$d $m" $d/target/release/examples/bench models/alkove-$m-1.alk 300
               done

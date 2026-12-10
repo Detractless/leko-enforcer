@@ -65,8 +65,8 @@ fn tile_matches_sse_on_random_shapes() {
         let (mut got, mut want) = (vec![f32::NAN; m * n], vec![f32::NAN; m * n]);
         let src = Segmented { a: &a, lda, stride, segs: segs.clone() };
         unsafe {
-            run(&src, m, &packed, k, n, &mut |i, j, v| got[i * n + j] = v);
-            sse(&src, m, &packed, k, n, &mut |i, j, v| want[i * n + j] = v);
+            run(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| got[i * n + j] = v);
+            sse(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| want[i * n + j] = v);
         }
         for i in 0..m {
             for j in 0..n {
@@ -92,8 +92,8 @@ fn rows_of_every_tile_height_and_odd_edges() {
         let src = Rows { rows: |i: usize| Row { p: unsafe { a.as_ptr().add(i * k) }, s: 1 }, k };
         let (mut got, mut want) = (vec![0f32; m * n], vec![0f32; m * n]);
         unsafe {
-            run(&src, m, &packed, k, n, &mut |i, j, v| got[i * n + j] = v);
-            sse(&src, m, &packed, k, n, &mut |i, j, v| want[i * n + j] = v);
+            run(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| got[i * n + j] = v);
+            sse(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| want[i * n + j] = v);
         }
         for (x, y) in got.iter().zip(&want) {
             assert!((x - y).abs() <= 1e-4 * (1.0 + y.abs()), "{m}x{k}x{n}: {x} vs {y}");

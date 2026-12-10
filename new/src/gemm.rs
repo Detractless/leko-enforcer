@@ -22,6 +22,10 @@ pub fn fma4(a: F32x4, b: F32x4, c: F32x4) -> F32x4 {
 }
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+mod grid;
+pub use grid::{Grid, Out};
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+mod sme;
 
 pub static ZERO: f32 = 0.0;
 pub const PANEL: usize = 8;
@@ -118,7 +122,7 @@ pub const SEGS: usize = 16;
 
 #[cfg(not(target_arch = "aarch64"))]
 #[inline(always)]
-unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     let mut acc = [[[F32x4::splat(0.0); 2]; P]; R];
     for (k0, len, rows) in segs {
         if *len == 0 {
@@ -134,17 +138,10 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
             tile::<R, P>(*len, rows, bp, &mut acc);
         }
     }
-    let mut lanes = [0f32; 4];
     for r in 0..R {
         for p in 0..P {
             for h in 0..2 {
-                acc[r][p][h].store(lanes.as_mut_ptr());
-                for (l, &x) in lanes.iter().enumerate() {
-                    let j = (q0 + p) * PANEL + 4 * h + l;
-                    if j < n {
-                        out(i0 + r, j, x);
-                    }
-                }
+                out.four(i0 + r, (q0 + p) * PANEL + 4 * h, n, acc[r][p][h]);
             }
         }
     }
@@ -152,7 +149,7 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
 
 // the rows of every segment once per tile of rows, then every panel of columns against them
 #[inline(always)]
-unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     let count = src.segs();
     assert!(count <= SEGS, "more than {SEGS} segments");
     let mut segs = [(0usize, 0usize, [NO_ROW; R]); SEGS];
@@ -185,17 +182,39 @@ unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: 
 
 // Safety: every row the source hands out is readable over its segment; b is `pack` of a k by n matrix.
 pub unsafe fn run<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, mut out: impl FnMut(usize, usize, f32)) {
-    #[cfg(target_arch = "x86_64")]
-    if avx2::available() {
-        return avx2::run(src, m, b, k, n, &mut out);
-    }
-    sse(src, m, b, k, n, &mut out)
+    any(src, m, b, k, n, None, &mut out)
 }
 
-// the 4-lane path: wasm32 and x86 without AVX2 (unfused), arm64 (fused NEON tile)
-pub(crate) unsafe fn sse<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+// `run` into a grid: a kernel may then store several sums at once (four columns of a row on the 4-lane paths, whole rows or
+// columns of ZA on the SME tile). Safety: as `run`; cells (i, j) for i < m and j < n are writable.
+pub unsafe fn run_into<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, mut to: Grid) {
+    any(src, m, b, k, n, Some(to), &mut to)
+}
+
+#[inline(always)]
+unsafe fn any<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, to: Option<Grid>, out: &mut impl Out) {
+    #[cfg(target_arch = "x86_64")]
+    if avx2::available() {
+        return avx2::run(src, m, b, k, n, out);
+    }
+    // the SME tile takes the leading rows of a large product where the processor has it
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    let from = sme::run(src, m, b, k, n, to, out);
+    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+    let (from, _) = (0, to);
+    span(src, from, m, b, k, n, out)
+}
+
+// the 4-lane path alone, what the other kernels are checked against
+#[cfg(test)]
+pub(crate) unsafe fn sse<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl Out) {
+    span(src, 0, m, b, k, n, out)
+}
+
+// rows from .. m on the 4-lane path, in tiles of four: wasm32 and x86 without AVX2 (unfused), arm64 (fused NEON tile)
+unsafe fn span<S: Source>(src: &S, from: usize, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl Out) {
     debug_assert_eq!(b.len(), n.div_ceil(PANEL) * k * PANEL);
-    let mut i = 0;
+    let mut i = from;
     while i < m {
         match m - i {
             1 => rows::<1, S>(src, i, b.as_ptr(), k, n, out),
@@ -243,7 +262,7 @@ mod tests {
             let reps = (200_000_000 / (m * k * n)).max(1);
             let t = std::time::Instant::now();
             for _ in 0..reps {
-                unsafe { sse(&src, m, &packed, k, n, &mut |i, j, v| out[i * n + j] = v) };
+                unsafe { sse(&src, m, &packed, k, n, &mut |i: usize, j: usize, v: f32| out[i * n + j] = v) };
             }
             let s = t.elapsed().as_secs_f64();
             let mut axpy = vec![0f32; m * n];

@@ -5,7 +5,7 @@
 use core::arch::x86_64::*;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use super::{Row, Source, NO_ROW, PANEL, SEGS};
+use super::{Out, Row, Source, NO_ROW, PANEL, SEGS};
 
 #[cfg(test)]
 mod tests;
@@ -65,7 +65,7 @@ unsafe fn tile<const R: usize, const P: usize>(k: usize, rows: &[Row; R], b: [*c
 
 #[target_feature(enable = "avx2,fma")]
 #[inline]
-unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R])], i0: usize, q0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     let mut acc = [[_mm256_setzero_ps(); P]; R];
     for (k0, len, rows) in segs {
         if *len == 0 {
@@ -84,11 +84,11 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
             let j0 = (q0 + p) * PANEL;
             if j0 + PANEL <= n {
                 for (l, &x) in lanes.iter().enumerate() {
-                    out(i0 + r, j0 + l, x);
+                    out.one(i0 + r, j0 + l, x);
                 }
             } else {
                 for (l, &x) in lanes.iter().enumerate().take(n.saturating_sub(j0)) {
-                    out(i0 + r, j0 + l, x);
+                    out.one(i0 + r, j0 + l, x);
                 }
             }
         }
@@ -98,7 +98,7 @@ unsafe fn panels<const R: usize, const P: usize>(segs: &[(usize, usize, [Row; R]
 // one row alone is the matvec of a recurrent step: eight chains, so the fused adds do not wait on each other
 #[target_feature(enable = "avx2,fma")]
 #[inline]
-unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: usize, n: usize, out: &mut impl Out) {
     let count = src.segs();
     assert!(count <= SEGS, "more than {SEGS} segments");
     let mut segs = [(0usize, 0usize, [NO_ROW; R]); SEGS];
@@ -141,7 +141,7 @@ unsafe fn rows<const R: usize, S: Source>(src: &S, i0: usize, b: *const f32, k: 
 
 // Safety: as gemm::run, and the CPU has AVX2 and FMA (`available`).
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn run<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl FnMut(usize, usize, f32)) {
+pub unsafe fn run<S: Source>(src: &S, m: usize, b: &[f32], k: usize, n: usize, out: &mut impl Out) {
     debug_assert_eq!(b.len(), n.div_ceil(PANEL) * k * PANEL);
     let mut i = 0;
     while i < m {

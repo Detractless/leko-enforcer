@@ -1,7 +1,8 @@
-//! The VNNI probe lanes: the shipped 512-bit and 256-bit VNNI tiles side by side with the
-//! candidates of `vnni_wide_tiles` and `vnni_half_tiles`, and the test that holds every one of
-//! them to the portable bits on the CPU it runs on. Lane names: `z_` 512-bit, `y_` 256-bit
-//! AVX-VNNI, `e_` the same 256-bit tiles under AVX-512 VL (stand-in on servers without AVX-VNNI).
+//! The VNNI probe lanes: the 512-bit and 256-bit VNNI tiles shipped before (`_base`), the
+//! product tiles (`_prod`) and the candidates of `vnni_wide_tiles` and `vnni_half_tiles`, and the
+//! test that holds every one of them to the portable bits on the CPU it runs on. Lane names:
+//! `z_` 512-bit, `y_` 256-bit AVX-VNNI, `e_` the same 256-bit tiles under AVX-512 VL (stand-in
+//! on servers without AVX-VNNI).
 
 use super::row_quantizers::Quant;
 use super::tile_driver::Lane;
@@ -17,9 +18,10 @@ fn lane(name: &'static str, tile: TileFn, mr: usize, quant: Quant) -> Lane {
 pub fn vnni_lanes() -> Vec<Lane> {
     let mut lanes = vec![];
     if wide::detected() {
+        lanes.push(lane("z_base", wide::flip_in_loop::<12>, 12, Quant::Shipped));
         if let Some(e) = entry_for(Q8Kernel::Avx512Vnni).filter(|e| is_runnable(e)) {
-            // The shipped tile through the probe driver: the gap to `avx512_vnni` is the noise.
-            lanes.push(lane("z_base", e.tile.expect("runnable"), e.mr, Quant::Shipped));
+            // The product tile through the probe driver: the gap to `avx512_vnni` is the noise.
+            lanes.push(lane("z_prod", e.tile.expect("runnable"), e.mr, Quant::Shipped));
         }
         lanes.extend([
             lane("z_v1", wide::preflipped::<12, true>, 12, Quant::Flipped),
@@ -37,6 +39,9 @@ pub fn vnni_lanes() -> Vec<Lane> {
         ]);
     }
     if half::detected_vex() {
+        if let Some(e) = entry_for(Q8Kernel::AvxVnni).filter(|e| is_runnable(e)) {
+            lanes.push(lane("y_prod", e.tile.expect("runnable"), e.mr, Quant::Shipped));
+        }
         lanes.extend([
             lane("y_base", half::vex::shipped_halves, half::MR, Quant::Shipped),
             lane("y_pair", half::vex::paired_halves, half::MR, Quant::Shipped),
@@ -46,8 +51,9 @@ pub fn vnni_lanes() -> Vec<Lane> {
     lanes
 }
 
-/// Every VNNI lane returns the portable bits: extreme and random codes, K with one, two and three
-/// scratch segments (the last ones short), full and ragged tiles, 1 and 4 threads.
+/// Every VNNI lane returns the portable bits: extreme and random codes, K with one to five
+/// scratch segments of 16 blocks (the last ones short) and past the 64 blocks of the product
+/// tiles, full and ragged tiles, 1 and 4 threads.
 #[test]
 fn every_vnni_lane_equals_portable() {
     use super::super::Rng;
@@ -60,7 +66,7 @@ fn every_vnni_lane_equals_portable() {
     let mut cases = 0;
     // (activation code, weight code); 0 means random codes in -127..=127.
     for (fill_a, fill_w) in [(0i8, 0i8), (127, 127), (127, -127), (-127, 127), (-127, -127), (0, 127), (-127, 0)] {
-        for (n, k) in [(16usize, 64usize), (48, 192), (32, 1088), (16, 2624)] {
+        for (n, k) in [(16usize, 64usize), (48, 192), (32, 1088), (16, 2624), (16, 4160)] {
             let nb = k / KBLOCK;
             for m in [1usize, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 29, 73, 85] {
                 let mut rng = Rng::new((n * 7 + k + m) as u64 + fill_a as u8 as u64 * 3 + fill_w as u8 as u64 * 5);

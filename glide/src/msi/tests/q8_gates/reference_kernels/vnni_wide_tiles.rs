@@ -1,8 +1,9 @@
-//! Probe-only 512-bit VNNI tile candidates. The shipped tile flips every broadcast activation
+//! Probe-only 512-bit VNNI tiles. The tile shipped before flipped every broadcast activation
 //! group with an xor inside the inner loop; on Intel cores with two 512-bit ports that xor
 //! competes with `vpdpbusd`. Each candidate here moves the flip out of the inner loop and must
 //! return the portable bits:
 //!
+//! * `flip_in_loop`: a copy of the tile shipped before, the base of every 512-bit lane.
 //! * `preflipped`: the rows arrive already flipped to `a + 128` (`Quant::Flipped`).
 //! * `scratch_flipped`: plain rows in; the tile flips its rows once per 16 K blocks into an
 //!   aligned stack buffer. Needs nothing from the driver.
@@ -28,6 +29,40 @@ struct RowScratch([u8; ROWS_MAX * SEG * KBLOCK]);
 pub fn detected() -> bool {
     use std::arch::is_x86_feature_detected as has;
     has!("avx512f") && has!("avx512bw") && has!("avx512vl") && has!("avx512vnni")
+}
+
+/// The tile shipped before: plain rows in, one xor per broadcast group inside the K loop.
+///
+/// # Safety
+/// The CPU must support the enabled features; pointers as in `TileFn`.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vnni")]
+pub unsafe fn flip_in_loop<const MR: usize>(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
+    let (nb, flip) = (run.k / KBLOCK, _mm512_set1_epi32(FLIP));
+    for p in 0..run.panels {
+        let mut acc = [_mm512_setzero_ps(); MR];
+        for b in 0..nb {
+            let at = (p * nb + b) * NR;
+            let w = run.codes.add(p * NR * run.k + b * KBLOCK * NR);
+            let mut sum = [_mm512_setzero_si512(); MR];
+            for g in 0..KBLOCK / 4 {
+                let wv = _mm512_loadu_si512(w.add(g * 64).cast());
+                for r in 0..MR {
+                    let a4 = rows.codes[r].add(b * KBLOCK + g * 4).cast::<i32>().read_unaligned();
+                    sum[r] = _mm512_dpbusd_epi32(sum[r], _mm512_xor_si512(_mm512_set1_epi32(a4), flip), wv);
+                }
+            }
+            let fix = _mm512_slli_epi32::<7>(_mm512_loadu_si512(run.colsums.add(at).cast()));
+            let sw = _mm512_loadu_ps(run.scales.add(at));
+            for r in 0..MR {
+                let f = _mm512_cvtepi32_ps(_mm512_sub_epi32(sum[r], fix));
+                let s = _mm512_mul_ps(_mm512_set1_ps(*rows.scales[r].add(b)), sw);
+                acc[r] = _mm512_fmadd_ps(f, s, acc[r]);
+            }
+        }
+        for r in 0..rows.rows.min(MR) {
+            _mm512_storeu_ps(out.add(r * ldc + p * NR), acc[r]);
+        }
+    }
 }
 
 /// Rows already hold `a + 128`. `SUB` keeps the shipped flush (`sum - 128 * colsum`); without it

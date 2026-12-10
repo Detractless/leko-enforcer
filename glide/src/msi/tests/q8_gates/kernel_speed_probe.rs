@@ -122,11 +122,12 @@ fn measure(m: usize, vias: &[Via], rounds: usize) -> Vec<Layer> {
     layer
 }
 
-/// The lane a lane is compared with: the shipped tile of its width (`reference_kernels`).
+/// The lane a lane is compared with: the tile of its width that shipped before the candidates
+/// (`reference_kernels`). The product VNNI kernels are compared with those old tiles too.
 fn base_of(name: &str) -> &'static str {
     match name.split_once('_').map(|parts| parts.0) {
-        Some("z") => "avx512_vnni",
-        Some("y") => "avx_vnni",
+        Some("z") | Some("avx512") => "z_base",
+        Some("y") | Some("avx") => "y_base",
         Some("e") => "e_base",
         _ => "base",
     }

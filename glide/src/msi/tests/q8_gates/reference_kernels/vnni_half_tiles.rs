@@ -1,5 +1,5 @@
-//! Probe-only 256-bit VNNI tile candidates. The shipped 256-bit tile runs 6 dot-product chains
-//! (6 rows x 8 channels) and walks every panel twice, once per 8-channel half. The paired tiles
+//! Probe-only 256-bit VNNI tiles. The 256-bit tile shipped before ran 6 dot-product chains
+//! (6 rows x 8 channels) and walked every panel twice, once per 8-channel half. The paired tiles
 //! here run both halves at once: 6 rows x 16 channels, 12 chains, one activation broadcast feeds
 //! two `vpdpbusd`. All return the portable bits.
 //!
@@ -7,7 +7,7 @@
 //! code under AVX-512 VL + VNNI so the 256-bit shape can also be timed on AVX-512 servers that
 //! lack AVX-VNNI (a stand-in only: it has 32 registers, the VEX tile has 16).
 //!
-//! * `shipped_halves`: a copy of the shipped tile, the base of its feature set.
+//! * `shipped_halves`: a copy of the tile shipped before, the base of its feature set.
 //! * `paired_halves`: both halves at once, flip xor still in the loop.
 //! * `scratch_paired_halves`: both halves at once, rows flipped once per 16 K blocks into an
 //!   aligned stack buffer, block sums start at `-128 * colsum`.

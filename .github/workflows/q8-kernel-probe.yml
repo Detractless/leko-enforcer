@@ -54,12 +54,9 @@ jobs:
           echo "Q8_PROBE_FLAGS $(echo "$flags" | tr ' ' '\n' | grep -E "avx512|vnni" | xargs)"
           ok=false
           case " $flags " in *" avx512_vnni "*) ok=true ;; esac
-          # The Windows shell may not list CPU flags: go by the model name there.
+          # The Windows shell lists no CPU flags, or leaves VNNI out: go by the model name there.
           if [ "$ok" = false ] && [ "$RUNNER_OS" != Linux ]; then
-            case "$flags" in
-              *avx512f*) ;;
-              *) case "$model" in *"Platinum 83"*|*"Platinum 84"*|*"Platinum 85"*|*"EPYC 9"*) ok=true ;; esac ;;
-            esac
+            case "$model" in *"8272CL"*|*"Platinum 83"*|*"Platinum 84"*|*"Platinum 85"*|*"EPYC 9"*) ok=true ;; esac
           fi
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
           if [ "$ok" = false ]; then echo "::notice::Q8_PROBE_SKIP no avx512_vnni on $model"; fi

@@ -1,6 +1,7 @@
 //! The work-item driver of `gemm_q8_f32` with its knobs open, for the speed probe: any tile, rows
-//! per item, weight codes per item, an optional per-item panel widening and either wide row
-//! layout. With the shipped tile and knobs it does the same work as the shipped driver.
+//! per item, weight codes per item and an optional per-item panel widening into a cache-line
+//! aligned stack buffer. With the shipped tile and knobs it does the same work as the shipped
+//! driver.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -8,7 +9,10 @@ use rayon::prelude::*;
 
 use super::row_quantizers::Quant;
 use crate::msi::gemm_q8::layout::{Q8Matrix, Q8Rows};
-use crate::msi::gemm_q8::{PanelRun, RowTile, TileFn, WidenFn, MR_MAX, NR, WIDE_K_MAX, WIDE_ROWS};
+use crate::msi::gemm_q8::{PanelRun, RowTile, TileFn, MR_MAX, NR};
+
+/// Widens `panels` packed i8 weight panels of `k` codes per channel into `dst` as i16.
+pub type WidenFn = unsafe fn(codes: *const i8, k: usize, panels: usize, dst: *mut i16);
 
 /// One probe lane: a tile with its driver knobs and the quantizer that fills its rows.
 #[derive(Clone, Copy)]
@@ -21,27 +25,19 @@ pub struct Lane {
     pub mc: usize,
     /// Weight codes per work item.
     pub chunk_codes: usize,
+    /// `Some`: the tile reads `PanelRun::codes` as the i16 panels this wrote for the item.
     pub widen: Option<WidenFn>,
-    /// `Quant::Shipped` rows are interleaved 8-row groups, the others plain rows.
     pub quant: Quant,
-    /// `Some(s)`: the wide rows and the widened panels start `s` i16 past a 64-byte boundary
-    /// (0 is cache-line aligned, 8 splits every second 32-byte load). `None`: as allocated.
-    pub skew: Option<usize>,
 }
 
-/// Stack room for one work item's widened panels, cache-line aligned, with room to skew.
+/// i16 values of one work item's widened panels: 128 KB.
+const SCRATCH_VALUES: usize = 64 << 10;
+
+/// Stack room for one work item's widened panels. Cache-line aligned: a 32-byte load from a
+/// buffer at 16 or 48 mod 64 splits a line every second time (measured: 1.6 to 2.4% of the
+/// layer on the EPYC 7763).
 #[repr(C, align(64))]
-struct PanelScratch([i16; NR * WIDE_K_MAX + SKEW_ROOM]);
-
-/// Spare i16 a skewed buffer needs: one cache line.
-pub const SKEW_ROOM: usize = 32;
-
-/// The `len` long part of `buf` that starts `skew` i16 past a 64-byte boundary (`None`: its start).
-pub fn skewed(buf: &mut [i16], len: usize, skew: Option<usize>) -> &mut [i16] {
-    let Some(skew) = skew else { return &mut buf[..len] };
-    let at = (buf.as_ptr().align_offset(64) + skew) % SKEW_ROOM;
-    &mut buf[at..at + len]
-}
+struct PanelScratch([i16; SCRATCH_VALUES]);
 
 struct Job<'a> {
     lane: &'a Lane,
@@ -64,7 +60,6 @@ impl Job<'_> {
         let (p0, p1) = (chunk * self.chunk, ((chunk + 1) * self.chunk).min(self.panels));
         let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
         let run = PanelRun {
-            wpairs: std::ptr::null(),
             codes: self.w.codes[p0 * NR * k..].as_ptr(),
             scales: self.w.scales[p0 * NR * nb..].as_ptr(),
             colsums: self.w.colsums[p0 * NR * nb..].as_ptr(),
@@ -80,11 +75,10 @@ impl Job<'_> {
     #[inline(never)]
     fn item_widened(&self, widen: WidenFn, mut run: PanelRun, p0: usize, r0: usize, r1: usize) {
         let mut buf = std::mem::MaybeUninit::<PanelScratch>::uninit();
-        // SAFETY: the skew is under `SKEW_ROOM` and `gemm_through` sized the chunk to fit the
-        // rest of `buf`; the CPU runs the lane.
-        let dst = unsafe { buf.as_mut_ptr().cast::<i16>().add(self.lane.skew.unwrap_or(0)) };
+        let dst = buf.as_mut_ptr().cast::<i16>();
+        // SAFETY: `gemm_through` sized the chunk to fit `buf`; the CPU runs the lane.
         unsafe { widen(run.codes, run.k, run.panels, dst) };
-        run.wpairs = dst;
+        run.codes = dst.cast_const().cast();
         self.rows(&run, p0, r0, r1);
     }
 
@@ -102,14 +96,7 @@ impl Job<'_> {
                 let row = r + i.min(rows - 1);
                 tile.codes[i] = self.a.codes[row * k..].as_ptr();
                 tile.scales[i] = self.a.scales[row * nb..].as_ptr();
-                if self.lane.quant != Quant::Shipped {
-                    tile.wide[i] = self.a.wide[row * k..].as_ptr();
-                }
-            }
-            if self.lane.quant == Quant::Shipped {
-                for g in 0..rows.div_ceil(WIDE_ROWS) {
-                    tile.wide[g] = self.a.wide[(r / WIDE_ROWS + g) * WIDE_ROWS * k..].as_ptr();
-                }
+                tile.wide[i] = self.a.wide[row * k..].as_ptr();
             }
             // SAFETY: the pointers cover the extents asserted in `gemm_through`; items write
             // disjoint regions; the CPU runs the lane (checked by the caller).
@@ -121,9 +108,7 @@ impl Job<'_> {
 /// `C = A @ W^T` through `lane`. The caller checks the CPU runs the lane's tile.
 pub fn gemm_through(lane: &Lane, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     assert!(w.sizes_match() && a.k == w.k && c.len() >= a.m * w.n, "lane {} shape", lane.name);
-    assert!(lane.mr >= 1 && lane.mr <= MR_MAX && a.m > 0 && lane.skew.is_none_or(|s| s < SKEW_ROOM));
-    let grouped = lane.quant == Quant::Shipped;
-    assert!(!grouped || lane.mr % WIDE_ROWS == 0, "grouped rows need whole 8-row groups");
+    assert!(lane.mr >= 1 && lane.mr <= MR_MAX && a.m > 0 && a.wide.len() >= a.m * a.k);
     let mc = lane.mr * lane.mc.div_ceil(lane.mr);
     let panels = w.n / NR;
     let row_blocks = a.m.div_ceil(mc);
@@ -131,7 +116,7 @@ pub fn gemm_through(lane: &Lane, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     let by_cache = (lane.chunk_codes / (NR * w.k)).max(1);
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);
-    assert!(lane.widen.is_none() || chunk * w.k <= WIDE_K_MAX, "lane {} chunk does not fit the stack buffer", lane.name);
+    assert!(lane.widen.is_none() || chunk * NR * w.k <= SCRATCH_VALUES, "lane {} chunk does not fit the stack buffer", lane.name);
     let items = panels.div_ceil(chunk) * row_blocks;
     let job = Job { lane, mc, a, w, out: c.as_mut_ptr(), chunk, panels, row_blocks };
     if items == 1 || workers == 1 {

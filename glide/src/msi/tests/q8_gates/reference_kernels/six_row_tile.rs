@@ -1,5 +1,5 @@
 //! The 6 rows x 16 channels tile of lab branch d (69f8217), frozen: the driver widens a chunk of
-//! weight panels once per work item (per K pair two ymm of 8 channels x 2 K), the tile broadcasts
+//! weight panels once per work item into a cache-line aligned stack buffer (per K pair two ymm of 8 channels x 2 K), the tile broadcasts
 //! one activation K pair from the plain i16 row and one `_mm256_madd_epi16` gives 8 channel sums.
 //! The f32 accumulators live in the output tile.
 
@@ -56,13 +56,13 @@ unsafe fn pair<const FIRST: bool>(s: &mut [[__m256i; 2]; MR], w: *const i16, a: 
 
 /// # Safety
 /// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide[r]` is the plain i16 row
-/// and `run.wpairs` points at panels widened by `widen_panels`.
+/// and `run.codes` points at panels widened by `widen_panels` (i16, not i8).
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     let nb = run.k / KBLOCK;
     let zero = _mm256_setzero_si256();
     for p in 0..run.panels {
-        let wp = run.wpairs.add(p * NR * run.k);
+        let wp = run.codes.cast::<i16>().add(p * NR * run.k);
         for b in 0..nb {
             let w = wp.add(b * KBLOCK * NR);
             let mut a = [std::ptr::null::<i32>(); MR];

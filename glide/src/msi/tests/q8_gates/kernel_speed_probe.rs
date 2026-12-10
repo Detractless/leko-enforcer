@@ -1,5 +1,5 @@
 //! Model-free speed probe (ignored by default): times the FP16 GEMM, every runnable q8 kernel and
-//! the frozen reference lanes (`reference_kernels`) side by side on the four GLiDE matrix shapes.
+//! the reference lanes (`reference_kernels`) side by side on the four GLiDE matrix shapes.
 //! The lanes take turns inside each round, so drift of a shared runner hits all of them alike.
 //! Run with `cargo test --release -p leko-glide q8_kernel_speed_probe -- --ignored --nocapture`.
 //! Prints one `Q8_PROBE {json}` line per measurement; a q8 lane's time is gemm + quantize.
@@ -8,11 +8,11 @@ use std::time::Instant;
 
 use half::f16;
 
-use super::reference_kernels::{gemm_through, lanes, quantize, skewed, Lane, SKEW_ROOM};
+use super::reference_kernels::{gemm_through, lanes, quantize, Lane};
 use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entries, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
-use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, wide_len, KBLOCK};
+use crate::msi::gemm_q8::{gemm_q8_f32, quantize_rows, KBLOCK};
 use crate::msi::layers::gemm_nt_f16;
 
 /// (name, n, k) per layer matrix; MACs per row add up to the 12.26 M of one layer.
@@ -75,7 +75,7 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
         let mut scratch = vec![];
         // Per lane: codes, wide rows, scales and its own output.
         let mut bufs: Vec<_> =
-            vias.iter().map(|_| (vec![0i8; m * k], vec![0i16; wide_len(m, k) + SKEW_ROOM], vec![0f32; m * nb], vec![0f32; m * n])).collect();
+            vias.iter().map(|_| (vec![0i8; m * k], vec![0i16; m * k], vec![0f32; m * nb], vec![0f32; m * n])).collect();
         let mut times = vec![(vec![], vec![]); vias.len()];
         for round in 0..=rounds {
             for (i, via) in vias.iter().enumerate() {
@@ -83,13 +83,12 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
                 let (quant, gemm) = match via {
                     Via::Fp16 => (0.0, ms(|| gemm_nt_f16(m, n, k, &x, &w16, &mut scratch, c))),
                     Via::Registry(kernel) => {
-                        let wide: &mut [i16] = if kernel.wants_wide_rows() { &mut aw[..wide_len(m, k)] } else { &mut [] };
+                        let wide: &mut [i16] = if kernel.wants_wide_rows() { aw } else { &mut [] };
                         let quant = ms(|| quantize_rows(&x, m, k, ac, wide, asc));
                         let rows = Q8Rows { m, k, codes: ac, wide, scales: asc };
                         (quant, ms(|| gemm_q8_f32(*kernel, &rows, &w.view(), c)))
                     }
                     Via::Reference(lane) => {
-                        let aw = skewed(aw, wide_len(m, k), lane.skew);
                         let quant = ms(|| quantize(lane.quant, &x, m, k, ac, aw, asc));
                         let rows = Q8Rows { m, k, codes: ac, wide: aw, scales: asc };
                         (quant, ms(|| gemm_through(lane, &rows, &w.view(), c)))
@@ -100,17 +99,6 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
                     times[i].1.push(quant);
                 }
             }
-        }
-        if per_shape {
-            // Where the allocator put the buffers of the first q8 lane, within a cache line.
-            let at = |p: usize| p % 64;
-            let b = &bufs[1.min(bufs.len() - 1)];
-            println!(
-                "Q8_PROBE {{\"shape\":\"{shape}\",\"kernel\":\"buffers\",\"threads\":{threads},\"wide_mod64\":{},\"out_mod64\":{},\"wcodes_mod64\":{}}}",
-                at(b.1.as_ptr() as usize),
-                at(b.3.as_ptr() as usize),
-                at(w.view().codes.as_ptr() as usize)
-            );
         }
         let q8: Vec<usize> = (0..vias.len()).filter(|&i| !matches!(vias[i], Via::Fp16)).collect();
         for &i in q8.iter().skip(1) {
@@ -135,7 +123,7 @@ fn measure(m: usize, vias: &[Via], rounds: usize, per_shape: bool) -> Vec<Layer>
     layer
 }
 
-/// One line per lane: layer time and its ratio to fp16 and to the frozen base lane.
+/// One line per lane: layer time and its ratio to fp16 and to the base lane.
 fn print_layers(label: &str, vias: &[Via], layer: &[Layer]) {
     let threads = rayon::current_num_threads();
     let of = |name: &str| vias.iter().position(|v| v.name() == name).map(|i| layer[i].both);
@@ -163,10 +151,9 @@ fn q8_kernel_speed_probe() {
     vias.extend(runnable.map(|e| Via::Registry(e.kernel)));
     vias.extend(lanes().into_iter().map(Via::Reference));
     print_layers("layer", &vias, &measure(M, &vias, 15, true));
-    // The row counts a page prompt can have: fp16, the shipped kernels and the two base lanes.
-    let few: Vec<Via> = vias.iter().copied().filter(|v| !matches!(v, Via::Reference(l) if !l.name.starts_with("base"))).collect();
+    // The row counts a page prompt can have.
     for m in [113usize, 160, 264, 400] {
-        print_layers(&format!("rows{m}"), &few, &measure(m, &few, 7, false));
+        print_layers(&format!("rows{m}"), &vias, &measure(m, &vias, 7, false));
     }
     #[cfg(target_arch = "x86_64")]
     if rayon::current_num_threads() > 1 {

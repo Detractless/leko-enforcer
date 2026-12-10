@@ -7,7 +7,7 @@ use super::Rng;
 use crate::msi::gemm_q8::kernel_choice::{entry_for, is_runnable, Q8Kernel};
 use crate::msi::gemm_q8::layout::{BlockMatrixBuf, Q8Rows};
 use crate::msi::gemm_q8::kernel_choice::entries;
-use crate::msi::gemm_q8::{quantize_rows, wide_len, widen_rows, KBLOCK};
+use crate::msi::gemm_q8::{quantize_rows, KBLOCK};
 use crate::msi::gemm_q8::gemm_q8_f32;
 
 #[derive(Clone, Copy, Debug)]
@@ -29,13 +29,6 @@ fn codes_for(p: Pattern, len: usize, rng: &mut Rng) -> Vec<i8> {
         .collect()
 }
 
-/// The interleaved i16 activation layout of `m` rows of codes.
-fn wide_of(codes: &[i8], m: usize, k: usize) -> Vec<i16> {
-    let mut wide = vec![7i16; wide_len(m, k)];
-    widen_rows(codes, m, k, &mut wide);
-    wide
-}
-
 struct Case {
     w: BlockMatrixBuf,
     a_codes: Vec<i8>,
@@ -52,7 +45,7 @@ fn case(m: usize, n: usize, k: usize, wp: Pattern, ap: Pattern, seed: u64) -> Ca
     let w_scales: Vec<f32> = (0..n * nb).map(|_| rng.scale()).collect();
     let a_codes = codes_for(ap, m * k, &mut rng);
     let a_scales: Vec<f32> = (0..m * nb).map(|_| rng.scale()).collect();
-    let a_wide = wide_of(&a_codes, m, k);
+    let a_wide = a_codes.iter().map(|&c| c as i16).collect();
     Case { w: BlockMatrixBuf::from_codes(n, k, &w_codes, &w_scales), a_codes, a_wide, a_scales, m, k }
 }
 
@@ -77,7 +70,7 @@ fn one_hot_case(kernel: Q8Kernel, k: usize) {
     let mut rng = Rng::new(99 + k as u64);
     let w_codes = codes_for(Pattern::Random, n * k, &mut rng);
     let a_codes = codes_for(Pattern::Random, m * k, &mut rng);
-    let a_wide = wide_of(&a_codes, m, k);
+    let a_wide: Vec<i16> = a_codes.iter().map(|&c| c as i16).collect();
     let a_scales = vec![1.0f32; m * nb];
     for hot in [0, nb / 2, nb - 1] {
         let w_scales: Vec<f32> = (0..n * nb).map(|i| if i % nb == hot { 1.0 } else { 0.0 }).collect();
@@ -128,7 +121,7 @@ fn exercise(kernel: Q8Kernel) {
     }
     let mut rng = Rng::new(5);
     let x: Vec<f32> = (0..20 * 1024).map(|_| (rng.next() >> 40) as f32 / 1e5 - 80.0).collect();
-    let (mut codes, mut wide, mut scales) = (vec![0i8; x.len()], vec![0i16; wide_len(20, 1024)], vec![0f32; 20 * 16]);
+    let (mut codes, mut wide, mut scales) = (vec![0i8; x.len()], vec![0i16; x.len()], vec![0f32; 20 * 16]);
     quantize_rows(&x, 20, 1024, &mut codes, &mut wide, &mut scales);
     let q = Case { a_codes: codes, a_wide: wide, a_scales: scales, m: 20, k: 1024, w: big_matrix(1024) };
     assert_same(&q, kernel, "quantized rows");

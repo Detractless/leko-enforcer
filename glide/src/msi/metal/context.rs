@@ -17,10 +17,11 @@ use crate::msi::metal::gemm::{variant_pipelines, VARIANT};
 use crate::types::DecisionError;
 
 /// Every kernel; the GEMM lives in its own file. The archive name hashes this whole source.
-pub(super) const SHADER_SOURCE: &str = concat!(include_str!("shaders.metal"), include_str!("gemm_simd.metal"));
+pub(super) const SHADER_SOURCE: &str =
+    concat!(include_str!("shaders.metal"), include_str!("attention.metal"), include_str!("gemm_simd.metal"));
 
 /// Kernels built at start-up, in `MetalContext` field order, before the GEMM variant.
-const KERNELS: [&str; 6] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_bidirectional", "geglu_exact", "pool_last2"];
+const KERNELS: [&str; 6] = ["embed_and_norm", "layer_norm_no_bias", "rope_qkv", "attn_tiled", "geglu_exact", "pool_last2"];
 
 type Pso = Retained<ProtocolObject<dyn MTLComputePipelineState>>;
 type Archive = Retained<ProtocolObject<dyn MTLBinaryArchive>>;

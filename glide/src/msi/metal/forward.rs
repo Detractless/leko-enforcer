@@ -32,8 +32,17 @@ fn set_f32(enc: &ProtocolObject<dyn MTLComputeCommandEncoder>, val: f32, idx: us
     unsafe { enc.setBytes_length_atIndex(nn, std::mem::size_of::<f32>(), idx) };
 }
 
+/// Queries per attention threadgroup: `8 * AT_QB` in `attention.metal`.
+const ATTN_TILE: usize = 16;
+/// Head size `attention.metal` is built for (`AT_HD`).
+const ATTN_HEAD_DIM: u32 = 64;
+
 impl MetalRunner {
     pub fn new(ctx: MetalContext, weights: &PackedWeights) -> Result<Self, DecisionError> {
+        let hd = weights.header.hidden_size / weights.header.num_heads.max(1);
+        if hd != ATTN_HEAD_DIM {
+            return Err(DecisionError::Runtime(format!("Metal attention needs head size {ATTN_HEAD_DIM}, model has {hd}")));
+        }
         let (ptr, len) = weights.payload_ptr_and_len();
         let weights_buf = unsafe { ctx.wrap_no_copy(ptr, len)? };
         Ok(Self { ctx, weights_buf, scratch: ScratchSlot::new(None) })
@@ -139,15 +148,12 @@ impl MetalRunner {
                 enc.setBuffer_offset_atIndex(Some(qkv_buf), 0, 0);
                 enc.setBuffer_offset_atIndex(Some(mask_buf), 0, 1);
                 enc.setBuffer_offset_atIndex(Some(attn_buf), 0, 2);
+                enc.setBuffer_offset_atIndex(Some(pos_buf), 0, 6);
             }
             set_u32(&enc, seq_len as u32, 3);
             set_u32(&enc, num_heads as u32, 4);
-            set_u32(&enc, head_dim as u32, 5);
-            set_i32(&enc, win, 6);
-            enc.dispatchThreadgroups_threadsPerThreadgroup(
-                sz(total_tokens * num_heads, 1, 1),
-                sz(head_dim / 2, 1, 1),
-            );
+            set_i32(&enc, win, 5);
+            enc.dispatchThreadgroups_threadsPerThreadgroup(sz((seq_len + 2 * ATTN_TILE - 2) / ATTN_TILE, num_heads, batch), sz(32, 1, 1));
 
             let wo_off = weights.tensor_offset(l_i32, TensorKind::Wo)?;
             encode_gemm(ctx, rec.stage("wo_gemm")?, attn_buf, (wb, wo_off), hidden_buf, gemm(total_tokens, h, h), true);

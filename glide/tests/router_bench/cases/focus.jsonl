@@ -1,0 +1,16 @@
+{"id": "focus-01", "slice": "focus", "text": "Can you help me focus?", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-02", "slice": "focus", "text": "I keep getting distracted.", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-03", "slice": "focus", "text": "Help me concentrate on my work.", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-04", "slice": "focus", "text": "I can't focus today.", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "holdout"}
+{"id": "focus-05", "slice": "focus", "text": "How do I stay on task?", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-06", "slice": "focus", "text": "I need help getting focused.", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-07", "slice": "focus", "text": "I keep losing focus every few minutes.", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "holdout"}
+{"id": "focus-08", "slice": "focus", "text": "Can you help me stop procrastinating?", "frame": null, "final": "conversation_or_help", "sub": "practical_focus_help", "stage0": null, "set": "tune"}
+{"id": "focus-09", "slice": "focus", "text": "I really want to watch YouTube right now.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}
+{"id": "focus-10", "slice": "focus", "text": "I'm so tempted to open Reddit.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}
+{"id": "focus-11", "slice": "focus", "text": "I hate that I can't stop scrolling.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "holdout"}
+{"id": "focus-12", "slice": "focus", "text": "I'm craving Instagram so badly.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}
+{"id": "focus-13", "slice": "focus", "text": "This is so hard, I just want to check Twitter.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}
+{"id": "focus-14", "slice": "focus", "text": "I feel awful about how much time I waste online.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "holdout"}
+{"id": "focus-15", "slice": "focus", "text": "Ugh, I just want one more video.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}
+{"id": "focus-16", "slice": "focus", "text": "I'm frustrated with myself for scrolling all morning.", "frame": null, "final": "conversation_or_help", "sub": "coaching_or_venting", "stage0": null, "set": "tune"}

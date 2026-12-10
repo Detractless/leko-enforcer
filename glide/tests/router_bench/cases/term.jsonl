@@ -1,0 +1,14 @@
+{"id": "term-01", "slice": "term", "text": "What does target mean?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-02", "slice": "term", "text": "What is a target in Leko?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "holdout"}
+{"id": "term-03", "slice": "term", "text": "What is a schedule?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-04", "slice": "term", "text": "What does schedule mean here?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "holdout"}
+{"id": "term-05", "slice": "term", "text": "What is a seal?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-06", "slice": "term", "text": "What does it mean to seal a rule?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-07", "slice": "term", "text": "What is a pass?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-08", "slice": "term", "text": "What does a pass do?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "holdout"}
+{"id": "term-09", "slice": "term", "text": "What's a policy pack?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-10", "slice": "term", "text": "What does policy pack mean?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-11", "slice": "term", "text": "What is a custom rule?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-12", "slice": "term", "text": "What does custom rule mean?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "holdout"}
+{"id": "term-13", "slice": "term", "text": "What is Pomodoro?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}
+{"id": "term-14", "slice": "term", "text": "How does the Pomodoro mode work?", "frame": null, "final": "conversation_or_help", "sub": "explain_term", "stage0": null, "set": "tune"}

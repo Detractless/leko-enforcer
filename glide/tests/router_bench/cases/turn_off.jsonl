@@ -1,0 +1,12 @@
+{"id": "turn_off-01", "slice": "turn_off", "text": "Turn off YouTube.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-02", "slice": "turn_off", "text": "Turn off my Reddit block.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-03", "slice": "turn_off", "text": "Turn off the Instagram rule.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-04", "slice": "turn_off", "text": "Switch off the TikTok block.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "holdout"}
+{"id": "turn_off-05", "slice": "turn_off", "text": "Turn off blocking for Twitter.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-06", "slice": "turn_off", "text": "Turn the news block off.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-07", "slice": "turn_off", "text": "Turn off my work schedule.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "holdout"}
+{"id": "turn_off-08", "slice": "turn_off", "text": "Switch off the weekend block.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-09", "slice": "turn_off", "text": "Turn off the YouTube limit.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-10", "slice": "turn_off", "text": "Turn my Instagram block off.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "turn_off-11", "slice": "turn_off", "text": "Turn off Reddit for now.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "holdout"}
+{"id": "turn_off-12", "slice": "turn_off", "text": "Switch YouTube off.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}

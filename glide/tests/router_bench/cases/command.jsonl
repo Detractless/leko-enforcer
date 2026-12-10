@@ -1,0 +1,32 @@
+{"id": "command-01", "slice": "command", "text": "Block Reddit for two hours.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "tune"}
+{"id": "command-02", "slice": "command", "text": "Block YouTube for an hour.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "tune"}
+{"id": "command-03", "slice": "command", "text": "Block Instagram every weekday from nine to five.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "tune"}
+{"id": "command-04", "slice": "command", "text": "Set a thirty minute daily limit on TikTok.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "holdout"}
+{"id": "command-05", "slice": "command", "text": "Block Twitter until 6 pm.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "tune"}
+{"id": "command-06", "slice": "command", "text": "Start blocking news sites for the rest of the day.", "frame": null, "final": "change_state", "sub": "create_rule", "stage0": null, "set": "holdout"}
+{"id": "command-07", "slice": "command", "text": "Move my work block to start at ten.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "command-08", "slice": "command", "text": "Change my Reddit block to end at noon.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "command-09", "slice": "command", "text": "Make my YouTube rule run on weekends too.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "holdout"}
+{"id": "command-10", "slice": "command", "text": "Extend my Instagram block by an hour.", "frame": null, "final": "change_state", "sub": "edit_rule", "stage0": null, "set": "tune"}
+{"id": "command-11", "slice": "command", "text": "Delete my Reddit rule.", "frame": null, "final": "change_state", "sub": "delete_rule", "stage0": null, "set": "tune"}
+{"id": "command-12", "slice": "command", "text": "Remove the YouTube block.", "frame": null, "final": "change_state", "sub": "delete_rule", "stage0": null, "set": "tune"}
+{"id": "command-13", "slice": "command", "text": "Get rid of my TikTok limit.", "frame": null, "final": "change_state", "sub": "delete_rule", "stage0": null, "set": "holdout"}
+{"id": "command-14", "slice": "command", "text": "Give me a five minute pass for YouTube.", "frame": null, "final": "change_state", "sub": "request_pass", "stage0": null, "set": "tune"}
+{"id": "command-15", "slice": "command", "text": "Let me use Instagram for ten minutes.", "frame": null, "final": "change_state", "sub": "request_pass", "stage0": null, "set": "tune"}
+{"id": "command-16", "slice": "command", "text": "I need a quick break from the Reddit block.", "frame": null, "final": "change_state", "sub": "request_pass", "stage0": null, "set": "holdout"}
+{"id": "command-17", "slice": "command", "text": "Move the pill to the top left corner.", "frame": null, "final": "change_state", "sub": "change_ui_setting", "stage0": null, "set": "tune"}
+{"id": "command-18", "slice": "command", "text": "Stop speaking your replies out loud.", "frame": null, "final": "change_state", "sub": "change_ui_setting", "stage0": null, "set": "tune"}
+{"id": "command-19", "slice": "command", "text": "Set the quiet timer to twenty minutes.", "frame": null, "final": "change_state", "sub": "change_ui_setting", "stage0": null, "set": "holdout"}
+{"id": "command-20", "slice": "command", "text": "How much time is left on my block?", "frame": null, "final": "inspect_state", "sub": "check_countdowns", "stage0": null, "set": "tune"}
+{"id": "command-21", "slice": "command", "text": "When does my YouTube block end?", "frame": null, "final": "inspect_state", "sub": "check_countdowns", "stage0": null, "set": "tune"}
+{"id": "command-22", "slice": "command", "text": "What rules do I have?", "frame": null, "final": "inspect_state", "sub": "list_rules", "stage0": null, "set": "tune"}
+{"id": "command-23", "slice": "command", "text": "Show me my schedules.", "frame": null, "final": "inspect_state", "sub": "list_rules", "stage0": null, "set": "holdout"}
+{"id": "command-24", "slice": "command", "text": "Is YouTube blocked?", "frame": null, "final": "inspect_state", "sub": "check_blocked_status", "stage0": null, "set": "tune"}
+{"id": "command-25", "slice": "command", "text": "Is Instagram blocked right now?", "frame": null, "final": "inspect_state", "sub": "check_blocked_status", "stage0": null, "set": "tune"}
+{"id": "command-26", "slice": "command", "text": "How many passes do I have left?", "frame": null, "final": "inspect_state", "sub": "check_passes", "stage0": null, "set": "tune"}
+{"id": "command-27", "slice": "command", "text": "Do I have any passes?", "frame": null, "final": "inspect_state", "sub": "check_passes", "stage0": null, "set": "holdout"}
+{"id": "command-28", "slice": "command", "text": "What can you do?", "frame": null, "final": "conversation_or_help", "sub": "ask_capability", "stage0": null, "set": "tune"}
+{"id": "command-29", "slice": "command", "text": "Can you block apps as well as websites?", "frame": null, "final": "conversation_or_help", "sub": "ask_capability", "stage0": null, "set": "holdout"}
+{"id": "command-30", "slice": "command", "text": "Set an alarm for seven.", "frame": null, "final": "unsupported_feature_request", "sub": null, "stage0": null, "set": "tune"}
+{"id": "command-31", "slice": "command", "text": "What's the weather tomorrow?", "frame": null, "final": "unsupported_feature_request", "sub": null, "stage0": null, "set": "tune"}
+{"id": "command-32", "slice": "command", "text": "Play some music.", "frame": null, "final": "unsupported_feature_request", "sub": null, "stage0": null, "set": "tune"}

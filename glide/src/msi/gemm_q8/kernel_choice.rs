@@ -54,6 +54,11 @@ impl Q8Kernel {
         matches!(self, Self::Avx2 | Self::Avx2Alt | Self::Avx2Alt2)
     }
 
+    /// Activation rows per work item (rounded up to the tile height).
+    pub fn item_rows(self) -> usize {
+        if matches!(self, Self::Avx2Alt | Self::Avx2Alt2) { 264 } else { 72 }
+    }
+
     /// K blocks per widened slab.
     pub fn slab_blocks(self) -> usize {
         if self == Self::Avx2Alt { 16 } else { 4 }

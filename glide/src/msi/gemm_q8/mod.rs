@@ -68,7 +68,7 @@ const PANEL_BUDGET: usize = 256 * 1024;
 const SLAB_BLOCKS_MAX: usize = 16;
 const SLAB_ELEMS: usize = SLAB_BLOCKS_MAX * KBLOCK * NR;
 /// Row tiles one work item may hold on the widened path (tile height 5 or more).
-const MAX_TILES: usize = 24;
+const MAX_TILES: usize = 48;
 
 #[repr(align(64))]
 struct SlabScratch([std::mem::MaybeUninit<i16>; SLAB_ELEMS]);
@@ -202,7 +202,7 @@ pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
     }
     let widen = kernel.widens_weights();
     let (mr, tile) = (entry.mr.clamp(1, MR_MAX), entry.tile.expect("checked above"));
-    let mc = mr * MC.div_ceil(mr);
+    let mc = mr * kernel.item_rows().max(MC.min(1)).div_ceil(mr);
     let panels = w.n / NR;
     let row_blocks = a.m.div_ceil(mc);
     let workers = rayon::current_num_threads().max(1);

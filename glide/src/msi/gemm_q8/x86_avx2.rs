@@ -67,11 +67,6 @@ unsafe fn tile(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
     unsafe { tile_rows::<MR>(rows, run, out, ldc) }
 }
 
-#[cfg(target_arch = "x86_64")]
-unsafe fn tile_alt2(rows: &RowTile, run: &PanelRun, out: *mut f32, ldc: usize) {
-    unsafe { tile_rows::<4>(rows, run, out, ldc) }
-}
-
 /// # Safety
 /// The CPU must support `avx2,fma`; pointers as in `TileFn`; `rows.wide` and `run.wide` must be
 /// non-null and cover the activation rows and the widened K slab; `rows.rows <= M`.
@@ -130,13 +125,13 @@ unsafe fn tile_rows<const M: usize>(rows: &RowTile, run: &PanelRun, out: *mut f3
 #[cfg(target_arch = "x86_64")]
 const ALT_TILE: Option<TileFn> = Some(tile);
 #[cfg(target_arch = "x86_64")]
-const ALT2_TILE: Option<TileFn> = Some(tile_alt2);
+const ALT2_TILE: Option<TileFn> = Some(tile);
 #[cfg(not(target_arch = "x86_64"))]
 const ALT_TILE: Option<TileFn> = None;
 #[cfg(not(target_arch = "x86_64"))]
 const ALT2_TILE: Option<TileFn> = None;
 pub const ALT: TileEntry = TileEntry { kernel: Q8Kernel::Avx2Alt, mr: MR, ready: false, detected, tile: ALT_TILE };
-pub const ALT2: TileEntry = TileEntry { kernel: Q8Kernel::Avx2Alt2, mr: 4, ready: false, detected, tile: ALT2_TILE };
+pub const ALT2: TileEntry = TileEntry { kernel: Q8Kernel::Avx2Alt2, mr: MR, ready: false, detected, tile: ALT2_TILE };
 
 // LAB ONLY (A/B in one probe run): the base tile, registered as `avx2_old`, not ready.
 #[cfg(target_arch = "x86_64")]

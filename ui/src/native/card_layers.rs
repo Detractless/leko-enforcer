@@ -4,7 +4,7 @@
 
 use super::card_flow::CardFlow;
 use super::palette::{think_pulse, Gray, Palette};
-use super::pill_layers::{as_path, cg, lines, measure, rect, rounded_path, set_font, set_text, shape, text_layer};
+use super::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_font, set_text, shape, slide_in, text_layer};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::NSFont;
@@ -25,6 +25,8 @@ const BUBBLE_PAD: (f64, f64) = (6.0, 10.0);
 /// The old bubble kept 30 px under the query for its Show more tab.
 const QUERY_PAD_BOTTOM: f64 = 30.0;
 const TAB_H: f64 = 22.0;
+/// How far from its resting place a new card starts, on the pill's side.
+const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CardHit { Outside, Card, Close, Query }
@@ -64,7 +66,9 @@ impl CardLayers {
         card.setBorderWidth(1.0);
         card.setMasksToBounds(true);
         card.setHidden(true);
-        root.addSublayer(&card);
+        named(&card, "card");
+        // Under the pill, so a card sliding in never covers it.
+        root.insertSublayer_atIndex(&card, 0);
         let viewport = CALayer::new();
         let fade = CAGradientLayer::new();
         unsafe { viewport.setMask(Some(&fade)) };
@@ -281,11 +285,13 @@ impl CardLayers {
         }
     }
 
-    /// Updates the visible card. `card_x`, `card_y` are the card's top-left in window coordinates.
-    pub fn render(&mut self, flow: &CardFlow, p: &Palette, card_x: f64, card_y: f64, now: f64) {
+    /// Updates the visible card. `card_x`, `card_y` are the card's top-left in window
+    /// coordinates and `slot_y` is the pill slot's top: a new card slides in from the pill's side.
+    pub fn render(&mut self, flow: &CardFlow, p: &Palette, card_x: f64, card_y: f64, slot_y: f64, now: f64) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         (self.card_x, self.card_y) = (card_x, card_y);
+        let entering = self.card.isHidden();
         self.card.setHidden(false);
         self.card.setFrame(rect(card_x, card_y, CARD_W, self.card_h));
         self.card.setBackgroundColor(Some(&cg(p.fill)));
@@ -308,9 +314,11 @@ impl CardLayers {
         self.close_x.setStrokeColor(Some(&cg(if hot { p.close_hover_ink } else { p.muted })));
         CATransaction::commit();
         CATransaction::begin();
+        CATransaction::setDisableActions(entering);
         CATransaction::setAnimationDuration(0.3);
         self.card.setOpacity(if flow.fading { 0.0 } else { 1.0 });
         CATransaction::commit();
+        if entering { slide_in(&self.card, if card_y < slot_y { ENTER_RISE } else { -ENTER_RISE }); }
     }
 
     /// Natural scrolling: a positive delta moves the content down, toward the top.

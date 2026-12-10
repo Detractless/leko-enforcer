@@ -13,7 +13,7 @@ use objc2_app_kit::{
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::CALayer;
+use objc2_quartz_core::{CALayer, CATransaction};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -69,6 +69,7 @@ impl Panel {
         // CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary
         window.setCollectionBehavior(NSWindowCollectionBehavior(337));
         let root = CALayer::new();
+        super::pill_layers::named(&root, "root");
         root.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into());
         if let Some(view) = window.contentView() {
             view.setLayer(Some(&root));
@@ -78,11 +79,31 @@ impl Panel {
         Panel { window, root, canvas }
     }
 
+    /// Starts a layout step in which no layer animates on its own. The window frame, the
+    /// pill anchor and the card are then applied together by `end_layout`.
+    pub fn begin_layout(&self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+    }
+
+    /// Ends the layout step. After a window frame change the layers are pushed out at once,
+    /// so no frame is drawn with the new window size and the old layer positions.
+    pub fn end_layout(&self, moved: bool) {
+        CATransaction::commit();
+        if moved { CATransaction::flush(); }
+    }
+
+    /// Moves and resizes the window. Call it inside a layout step: the root and canvas then
+    /// take the new size at once, where they used to glide there over a quarter second and
+    /// carry the pill with them.
     pub fn set_frame(&self, rect: Rect, primary_h: f64) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
         self.window.setFrame_display(cocoa_rect(rect, primary_h), true);
         let size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(rect.2, rect.3)).into();
         self.root.setFrame(size);
         self.canvas.setFrame(size);
+        CATransaction::commit();
     }
 
     /// Queues a real mouse event at a global top-left point, for the debug test hooks.

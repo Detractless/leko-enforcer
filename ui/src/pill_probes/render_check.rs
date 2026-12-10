@@ -1,6 +1,7 @@
 //! `--render-probe`: draws the real pill and card layers offscreen into an sRGB RGBA
 //! bitmap and reports painted pixels, pixels whose red, green and blue differ, and the
-//! most common opaque gray levels.
+//! most common opaque gray levels. Also the anchor probe behind the debug snapshot: where
+//! the window, capsule and card really are on screen, and which layers are animating.
 
 use crate::card::{COMPACT_W, SLOT_H};
 use crate::move_mode::{card_placement, panel_window};
@@ -8,12 +9,14 @@ use crate::native::card_layers::{CardLayers, CARD_GAP, CARD_W};
 use crate::native::controller::Controller;
 use crate::native::palette::palette;
 use crate::native::pill_layers::{canvas, rect, PillLayers};
-use objc2::rc::autoreleasepool;
-use objc2_core_foundation::CGPoint;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2_app_kit::NSPanel;
+use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_core_graphics::{kCGColorSpaceSRGB, CGBitmapContextCreate, CGColorSpace, CGContext};
 use objc2_quartz_core::{CALayer, CATransaction};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
 
 const SCALE: f64 = 2.0;
@@ -30,6 +33,56 @@ pub fn draw(root: &CALayer, w: f64, h: f64) -> Option<(Vec<u8>, usize, usize)> {
     root.renderInContext(&ctx);
     drop(ctx);
     Some((buf, pw, ph))
+}
+
+thread_local! { static MOVING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) }; }
+
+/// Remembers every animation now attached under `layer` as "name:key", until the next
+/// anchor report. Unnamed layers count under their nearest named parent as "parent/*".
+pub fn note_moving(layer: &CALayer, parent: &str) {
+    let name = layer.name().map(|n| n.to_string());
+    let shown = name.clone().unwrap_or_else(|| format!("{parent}/*"));
+    if let Some(keys) = layer.animationKeys() {
+        MOVING.with(|m| m.borrow_mut().extend(keys.iter().map(|key| format!("{shown}:{key}"))));
+    }
+    let Some(subs) = (unsafe { layer.sublayers() }) else { return };
+    for sub in subs.iter() { note_moving(&sub, name.as_deref().unwrap_or(parent)); }
+}
+
+fn find(layer: &CALayer, wanted: &str) -> Option<Retained<CALayer>> {
+    for sub in unsafe { layer.sublayers() }?.iter() {
+        if sub.name().is_some_and(|n| n.to_string() == wanted) { return Some(sub); }
+        if let Some(hit) = find(&sub, wanted) { return Some(hit); }
+    }
+    None
+}
+
+/// A layer's rect in the layer named "root" (window points, y up), one parent at a time.
+fn in_root(layer: Retained<CALayer>) -> CGRect {
+    let (mut r, mut at) = (layer.bounds(), layer);
+    while at.name().map_or(true, |n| n.to_string() != "root") {
+        let Some(up) = at.superlayer() else { break };
+        r = at.convertRect_toLayer(r, Some(&up));
+        at = up;
+    }
+    r
+}
+
+/// The window, capsule and card in global top-left points. `model` is where a layer
+/// rests; `live` is where it is drawn right now, part way through any animation.
+/// `inside` names the capsule's own sublayers and `moving` lists the noted animations.
+pub fn anchor_report(window: &NSPanel, root: &CALayer, primary_h: f64) -> Value {
+    let f = window.frame();
+    let global = |r: CGRect| json!([f.origin.x + r.origin.x, primary_h - (f.origin.y + r.origin.y + r.size.height), r.size.width, r.size.height]);
+    let place = |name: &str| find(root, name).filter(|l| !l.isHidden()).map(|l| {
+        let live = unsafe { l.presentationLayer() }.unwrap_or_else(|| l.clone());
+        json!({ "model": global(in_root(l)), "live": global(in_root(live)) })
+    });
+    let inside: Vec<String> = find(root, "capsule").and_then(|c| unsafe { c.sublayers() })
+        .map(|subs| subs.iter().filter_map(|s| s.name().map(|n| n.to_string())).collect()).unwrap_or_default();
+    let moving: Vec<String> = MOVING.with(|m| std::mem::take(&mut *m.borrow_mut())).into_iter().collect();
+    json!({ "window": [f.origin.x, primary_h - (f.origin.y + f.size.height), f.size.width, f.size.height],
+        "capsule": place("capsule"), "card": place("card"), "inside": inside, "moving": moving })
 }
 
 fn summarize(buf: &[u8]) -> Value {
@@ -88,7 +141,7 @@ pub fn run() {
             root.setPosition(CGPoint::new(w / 2.0, h / 2.0));
             top.setFrame(rect(0.0, 0.0, w, h));
             pill.render(&mut ctrl, p, (slot.0 - win.0, slot.1 - win.1, slot.2, slot.3), t);
-            match at { Some(c) => card.render(&ctrl.card, p, c.0 - win.0, c.1 - win.1, t), None => card.clear() }
+            match at { Some(c) => card.render(&ctrl.card, p, c.0 - win.0, c.1 - win.1, slot.1 - win.1, t), None => card.clear() }
             CATransaction::commit();
             let _ = ctrl.take_posts();
             let out = match draw(&root, w, h) {

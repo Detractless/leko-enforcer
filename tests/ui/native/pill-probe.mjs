@@ -1,7 +1,7 @@
 // Shared runner for the native pill tests: finds the pill binary, runs its probe modes,
 // starts a live pill on a scratch support folder and reads its memory footprint.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,6 +148,8 @@ export async function withDebugPill(body, config) {
     pill.close();
     await Promise.race([pill.exited, sleep(3000)]);
     pill.kill();
+    // Snapshots are large: leave none behind in the temp folder.
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

@@ -34,6 +34,7 @@ pub struct Controller {
     stop_press: bool,
     last_message_at: f64,
     state_since: f64,
+    stale_until: f64,
 }
 
 /// Pill size for one visual state: (width, height).
@@ -100,8 +101,7 @@ impl Controller {
         self.state = next.to_string();
         self.state_since = now;
         if self.move_mode && matches!(next, "held" | "listening" | "thinking" | "speaking") {
-            let action = if self.keyboard_move { "move_key_interrupt" } else { "move_toggle" };
-            self.post(action);
+            self.post(if self.keyboard_move { "move_key_interrupt" } else { "move_toggle" });
             self.move_mode = false;
             self.keyboard_move = false;
         }
@@ -122,6 +122,7 @@ impl Controller {
     fn flash_stopped(&mut self, now: f64) {
         self.set_state("stopped", now);
         self.local = Some((now + 1200.0, Local::StoppedEnd));
+        self.stale_until = now + 1200.0;
     }
 
     fn dismiss_card(&mut self, now: f64) { let mut p = Vec::new(); self.card.dismiss(now, &mut p); self.posts.extend(p); }
@@ -148,10 +149,7 @@ impl Controller {
     }
 
     pub fn pointer_down(&mut self, source: Source, now: f64) {
-        if self.move_mode {
-            if source == Source::Mouse { self.post("move_start"); }
-            return;
-        }
+        if self.move_mode { if source == Source::Mouse { self.post("move_start"); } return; }
         if self.card.active { self.dismiss_card(now); }
         self.hold_source = Some(source);
         if self.state == "thinking" || self.state == "speaking" {
@@ -198,8 +196,7 @@ impl Controller {
     fn toggle_move(&mut self, keyboard: bool) {
         self.move_mode = !self.move_mode;
         self.keyboard_move = keyboard && self.move_mode;
-        let action = if self.keyboard_move { "move_keyboard_start" } else { "move_toggle" };
-        self.post(action);
+        self.post(if self.keyboard_move { "move_keyboard_start" } else { "move_toggle" });
     }
 
     /// Arrow keys, Return and Escape. `key` is left, right, up, down, commit or cancel.
@@ -255,6 +252,9 @@ impl Controller {
         }
         let raw = event.get("state").and_then(Value::as_str).or(kind).unwrap_or("");
         let next = if raw == "grace" { "listening" } else { raw };
+        // A hold begun right after a stop is a new turn: late thinking, speaking or reply
+        // messages from the stopped turn must not end it or reopen the card.
+        if self.local_pressed && now < self.stale_until && matches!(next, "thinking" | "speaking" | "reply_card") { return; }
         match next {
             "force_release" => self.release_hold(true, now),
             "outside_click" => { if self.card.can_dismiss_outside() { self.dismiss_card(now); } }

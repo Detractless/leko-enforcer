@@ -130,23 +130,24 @@ impl App {
         let screen = self.visible_for(self.slot);
         let (above, below) = move_mode::card_space(self.slot, screen);
         if self.ctrl.card.active { self.card.layout(&self.ctrl.card, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
-        let (win, card) = if visible {
-            let (win, card, _) = move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP);
-            (win, Some(card))
-        } else {
-            (move_mode::panel_window(self.slot), None)
-        };
+        let placed = visible.then(|| move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP));
+        let (win, card) = placed.map_or((move_mode::panel_window(self.slot), None), |(win, card, _)| (win, Some(card)));
         self.card_win = card;
-        if win != self.win { self.panel.set_frame(win, self.primary_h); self.win = win; }
+        // One layout step with implicit animations off: the window frame, the pill anchor and
+        // the card change together, so the pill's screen center never drifts.
+        let moved = win != self.win;
+        self.panel.begin_layout();
+        if moved { self.panel.set_frame(win, self.primary_h); self.win = win; }
         let scale = self.panel.scale();
         if scale != self.scale { self.scale = scale; self.pill.set_scale(scale); self.card.set_scale(scale); }
         let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, COMPACT_W, SLOT_H);
         self.pill.render(&mut self.ctrl, self.palette, local_slot, now);
-        if let Some(c) = card {
-            self.card.render(&self.ctrl.card, self.palette, c.0 - win.0, c.1 - win.1, now);
-        } else {
-            self.card.clear();
+        match card {
+            Some(c) => self.card.render(&self.ctrl.card, self.palette, c.0 - win.0, c.1 - win.1, local_slot.1, now),
+            None => self.card.clear(),
         }
+        if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
+        self.panel.end_layout(moved);
         panel::allow_key_focus(self.keyboard_start.is_some() || visible);
         let p = self.mouse();
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
@@ -275,7 +276,7 @@ impl App {
                 out = json!({ "debug": cmd, "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
                     "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring,
                     "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
-                    "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h });
+                    "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h, "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h) });
             }
             _ => {}
         }

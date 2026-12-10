@@ -1,5 +1,7 @@
 //! Core Animation layers for the pill capsule: body, idle dash, label, 7 bars and 3 dots.
-//! Colors come only from the gray palette, so every drawn pixel is gray.
+//! Colors come only from the gray palette, so every drawn pixel is gray. The capsule's
+//! center is pinned to the slot center and every mark is a child of the capsule, laid out
+//! around that center, so nothing slides when the window changes size.
 
 use super::controller::Controller;
 use super::palette::{dot_pulse, move_glow, pill_colors, Gray, Palette};
@@ -11,18 +13,38 @@ use objc2_app_kit::{NSFont, NSFontAttributeName};
 use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_core_text::CTFramesetter;
-use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
-use objc2_quartz_core::{kCAAlignmentCenter, CALayer, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
+use objc2_quartz_core::{
+    kCAAlignmentCenter, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction,
+};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
 pub fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect { CGRect::new(CGPoint::new(x, y), CGSize::new(w, h)) }
+
+/// Names a layer, so the anchor probe can find it and say which layers animate.
+pub fn named(layer: &CALayer, name: &str) { layer.setName(Some(&NSString::from_str(name))); }
+
+/// Plays an entrance on `layer`: a short slide from `dy` points away plus a fade in. An
+/// explicit animation with its own start values, so it never depends on window resizing.
+pub fn slide_in(layer: &CALayer, dy: f64) {
+    let ease = CAMediaTimingFunction::functionWithControlPoints(0.22, 1.0, 0.36, 1.0);
+    for (key, path, from, secs) in [("enter-slide", "transform.translation.y", dy, 0.30), ("enter-fade", "opacity", 0.0, 0.20)] {
+        let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str(path)));
+        let from = NSNumber::new_f64(from);
+        unsafe { anim.setFromValue(Some(&from)) };
+        anim.setTimingFunction(Some(&ease));
+        anim.setDuration(secs);
+        layer.addAnimation_forKey(&anim, Some(&NSString::from_str(key)));
+    }
+}
 
 /// The top-left drawing layer, added under the hosted root. AppKit resets
 /// `geometryFlipped` on a view's own root layer, so the flip lives on this child.
 pub fn canvas(root: &CALayer, w: f64, h: f64) -> Retained<CALayer> {
     let canvas = CALayer::new();
     canvas.setGeometryFlipped(true);
+    named(&canvas, "canvas");
     canvas.setFrame(rect(0.0, 0.0, w, h));
     root.addSublayer(&canvas);
     canvas
@@ -129,25 +151,31 @@ impl PillLayers {
     pub fn new(root: &CALayer) -> PillLayers {
         // Move mode glow, as the old CSS drew it: a soft halo plus a thin ring.
         // The halo is stacked capsules, not a layer shadow, so snapshots and the screen agree.
-        let halo: Vec<Retained<CALayer>> = (0..HALO_STEPS).map(|_| { let l = CALayer::new(); l.setHidden(true); root.addSublayer(&l); l }).collect();
+        let halo: Vec<Retained<CALayer>> = (0..HALO_STEPS).map(|_| { let l = CALayer::new(); l.setHidden(true); named(&l, "halo"); root.addSublayer(&l); l }).collect();
         let ring = CALayer::new();
         ring.setHidden(true);
+        named(&ring, "ring");
         root.addSublayer(&ring);
         let capsule = CALayer::new();
         capsule.setBorderWidth(1.0);
+        named(&capsule, "capsule");
         root.addSublayer(&capsule);
+        // The marks are children of the capsule, so they can never part from it.
         let dash = CALayer::new();
         dash.setCornerRadius(1.0);
         dash.setOpacity(0.6);
-        root.addSublayer(&dash);
+        named(&dash, "dash");
+        capsule.addSublayer(&dash);
         let label = CATextLayer::new();
         label.setAlignmentMode(unsafe { kCAAlignmentCenter });
-        root.addSublayer(&label);
+        named(&label, "label");
+        capsule.addSublayer(&label);
         let make = |n: usize, radius: f64| -> Vec<Retained<CALayer>> {
-            (0..n).map(|_| { let l = CALayer::new(); l.setCornerRadius(radius); root.addSublayer(&l); l }).collect()
+            (0..n).map(|_| { let l = CALayer::new(); l.setCornerRadius(radius); capsule.addSublayer(&l); l }).collect()
         };
         let bars = make(7, BAR_W / 2.0);
         let dots = make(3, DOT / 2.0);
+        for (group, name) in [(&bars, "bar"), (&dots, "dot")] { for l in group { named(l, name); } }
         PillLayers { ring, halo, capsule, dash, label, bars, dots, last_size: (0.0, 0.0), last_label: String::new(), last_mono: None }
     }
 
@@ -165,24 +193,27 @@ impl PillLayers {
         let resized = (w, h) != self.last_size;
         self.last_size = (w, h);
 
+        // The center is pinned with animations off. Only the size may animate, and the
+        // bounds keep (0, 0) at the center, so the pill grows evenly around its spot.
         CATransaction::begin();
-        CATransaction::setDisableActions(!resized);
-        CATransaction::setAnimationDuration(0.24);
-        self.capsule.setFrame(rect(cx - w / 2.0, cy - h / 2.0, w, h));
-        self.capsule.setCornerRadius(h / 2.0);
-        self.capsule.setBackgroundColor(Some(&cg(fill)));
-        self.capsule.setBorderColor(Some(&cg(border)));
+        CATransaction::setDisableActions(true);
+        self.capsule.setPosition(CGPoint::new(cx, cy));
+        self.render_glow(ctrl.move_mode, p, (cx, cy, w, h), now);
+        self.dash.setHidden(!ctrl.dash());
+        self.dash.setFrame(rect(-6.0, -1.0, 12.0, 2.0));
+        self.dash.setBackgroundColor(Some(&cg(mark)));
+        self.render_label(ctrl, mark);
+        self.render_bars(ctrl, mark, now);
+        self.render_dots(&state, ctrl.move_mode, mark, now);
         CATransaction::commit();
 
         CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        self.render_glow(ctrl.move_mode, p, (cx, cy, w, h), now);
-        self.dash.setHidden(!ctrl.dash());
-        self.dash.setFrame(rect(cx - 6.0, cy - 1.0, 12.0, 2.0));
-        self.dash.setBackgroundColor(Some(&cg(mark)));
-        self.render_label(ctrl, mark, cx, cy);
-        self.render_bars(ctrl, mark, cx, cy, now);
-        self.render_dots(&state, ctrl.move_mode, mark, cx, cy, now);
+        CATransaction::setDisableActions(!resized);
+        CATransaction::setAnimationDuration(0.24);
+        self.capsule.setBounds(rect(-w / 2.0, -h / 2.0, w, h));
+        self.capsule.setCornerRadius(h / 2.0);
+        self.capsule.setBackgroundColor(Some(&cg(fill)));
+        self.capsule.setBorderColor(Some(&cg(border)));
         CATransaction::commit();
     }
 
@@ -213,7 +244,7 @@ impl PillLayers {
         }
     }
 
-    fn render_label(&mut self, ctrl: &Controller, mark: Gray, cx: f64, cy: f64) {
+    fn render_label(&mut self, ctrl: &Controller, mark: Gray) {
         let text = ctrl.label();
         self.label.setHidden(text.is_empty());
         if text.is_empty() { return; }
@@ -229,10 +260,10 @@ impl PillLayers {
         }
         if text != self.last_label { set_text(&self.label, &text); self.last_label = text; }
         self.label.setForegroundColor(Some(&cg(mark)));
-        self.label.setFrame(rect(cx - 44.0, cy - 7.5, 88.0, 15.0));
+        self.label.setFrame(rect(-44.0, -7.5, 88.0, 15.0));
     }
 
-    fn render_bars(&mut self, ctrl: &mut Controller, mark: Gray, cx: f64, cy: f64, now: f64) {
+    fn render_bars(&mut self, ctrl: &mut Controller, mark: Gray, now: f64) {
         let show = ctrl.bar_count() == 7;
         let reactive = ctrl.reactive() || ctrl.visual_state() == "speaking";
         let frame = if show { Some(ctrl.bars.step(now, reactive)) } else { None };
@@ -241,13 +272,13 @@ impl PillLayers {
             bar.setHidden(!show);
             let Some(f) = frame else { continue };
             let bh = f.heights[i];
-            bar.setFrame(rect(cx - total / 2.0 + i as f64 * (BAR_W + BAR_GAP), cy - bh / 2.0, BAR_W, bh));
+            bar.setFrame(rect(-total / 2.0 + i as f64 * (BAR_W + BAR_GAP), -bh / 2.0, BAR_W, bh));
             bar.setBackgroundColor(Some(&cg(mark)));
             bar.setOpacity(f.opacity as f32);
         }
     }
 
-    fn render_dots(&mut self, state: &str, move_mode: bool, mark: Gray, cx: f64, cy: f64, now: f64) {
+    fn render_dots(&mut self, state: &str, move_mode: bool, mark: Gray, now: f64) {
         let show = state == "thinking" && !move_mode;
         let total = 3.0 * DOT + 2.0 * DOT_GAP;
         for (i, dot) in self.dots.iter().enumerate() {
@@ -255,8 +286,8 @@ impl PillLayers {
             if !show { continue; }
             let (scale, opacity) = dot_pulse(i, now);
             let d = DOT * scale;
-            let x = cx - total / 2.0 + i as f64 * (DOT + DOT_GAP) + DOT / 2.0;
-            dot.setFrame(rect(x - d / 2.0, cy - d / 2.0, d, d));
+            let x = -total / 2.0 + i as f64 * (DOT + DOT_GAP) + DOT / 2.0;
+            dot.setFrame(rect(x - d / 2.0, -d / 2.0, d, d));
             dot.setCornerRadius(d / 2.0);
             dot.setBackgroundColor(Some(&cg(mark)));
             dot.setOpacity(opacity as f32);

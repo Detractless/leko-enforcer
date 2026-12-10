@@ -1,4 +1,4 @@
-//! Metal GEMM: `C[m,n] (+)= A[m,k] (f32) x B[n,k]^T (FP16 weights)` on the simdgroup kernel in
+//! Metal GEMM: `C[m,n] (+)= A[m,k] (f32 or half) x B[n,k]^T (FP16 weights)` on the simdgroup kernel in
 //! `gemm_simd.metal`; tile variants, grid and threadgroup sizes live here (MSM-02). The tests
 //! are in `msi/tests/metal_gemm.rs` (CPU f64 reference, AC-001, TFLOPS print, tile sweep).
 
@@ -13,7 +13,7 @@ use objc2_metal::{MTLComputePipelineState, MTLDataType, MTLFunctionConstantValue
 use crate::msi::metal::context::{MetalContext, Pipeline};
 use crate::types::DecisionError;
 
-/// Metal function behind every variant; function constants 0 to 4 pick the variant.
+/// Metal function behind every variant; function constants 0 to 5 pick the variant.
 const KERNEL: &str = "gemm_nt_f32_f16_simd";
 const K_STEP: usize = 32;
 const THREADS: usize = 128;
@@ -29,7 +29,8 @@ pub(in crate::msi) struct GemmShape {
 /// One tile setup of the kernel: C tile rows and columns, activations staged as half or f32,
 /// and the grid order (row tiles first reuses each weight tile from cache). With `geglu` the
 /// weights hold `2 * n` rows (gate rows, then up rows) and `C = gelu(gate) * up`, so the Wi
-/// GEMM writes the GeGLU result itself; a tile then covers `tn / 2` output columns.
+/// GEMM writes the GeGLU result itself, as half; a tile then covers `tn / 2` output columns.
+/// With `a_src_half` the activation buffer holds half (the GeGLU result) instead of f32.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::msi) struct GemmVariant {
     pub tm: u16,
@@ -37,15 +38,20 @@ pub(in crate::msi) struct GemmVariant {
     pub a_half: bool,
     pub row_first: bool,
     pub geglu: bool,
+    pub a_src_half: bool,
 }
 
 impl GemmVariant {
     pub const fn new(tm: u16, tn: u16, a_half: bool, row_first: bool) -> Self {
-        Self { tm, tn, a_half, row_first, geglu: false }
+        Self { tm, tn, a_half, row_first, geglu: false, a_src_half: false }
     }
 
     pub const fn with_geglu(self) -> Self {
         Self { geglu: true, ..self }
+    }
+
+    pub const fn with_half_source(self) -> Self {
+        Self { a_src_half: true, ..self }
     }
 
     /// A and B tiles with 16 bytes of padding per row, plus one 8x8 edge block per simdgroup.
@@ -56,7 +62,8 @@ impl GemmVariant {
 
     pub fn name(self) -> String {
         let (a, order) = (if self.a_half { "half" } else { "f32" }, if self.row_first { "rows" } else { "cols" });
-        format!("{KERNEL}_{}x{}_{a}_{order}{}", self.tm, self.tn, if self.geglu { "_geglu" } else { "" })
+        let (geglu, src) = (if self.geglu { "_geglu" } else { "" }, if self.a_src_half { "_halfsrc" } else { "" });
+        format!("{KERNEL}_{}x{}_{a}_{order}{geglu}{src}", self.tm, self.tn)
     }
 }
 
@@ -79,6 +86,7 @@ pub(in crate::msi) fn variant_pipelines(
             set(NonNull::from(&v.a_half).cast(), MTLDataType::Bool, 2);
             set(NonNull::from(&v.row_first).cast(), MTLDataType::Bool, 3);
             set(NonNull::from(&v.geglu).cast(), MTLDataType::Bool, 4);
+            set(NonNull::from(&v.a_src_half).cast(), MTLDataType::Bool, 5);
             let func = lib
                 .newFunctionWithName_constantValues_error(&NSString::from_str(KERNEL), &values)
                 .map_err(|e| DecisionError::Runtime(format!("Metal function {} failed: {e}", v.name())))?;
@@ -116,7 +124,7 @@ pub(super) fn encode_gemm(
 }
 
 /// Encode the Wi GEMM with GeGLU in its store: `w` holds `2 * s.n` rows of length `s.k` (gate
-/// rows, then up rows) and `c` gets `gelu(gate) * up` as `[s.m, s.n]`.
+/// rows, then up rows) and `c` gets `gelu(gate) * up` as `[s.m, s.n]` halves.
 pub(super) fn encode_gemm_geglu(
     ctx: &MetalContext,
     enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
@@ -126,6 +134,18 @@ pub(super) fn encode_gemm_geglu(
     s: GemmShape,
 ) {
     encode_variant(enc, (&ctx.pso_gemm_geglu, VARIANT.with_geglu()), a, w, c, s, false);
+}
+
+/// Encode `C += A x B^T` for an `a` buffer of halves, as `encode_gemm_geglu` writes it.
+pub(super) fn encode_gemm_half_source(
+    ctx: &MetalContext,
+    enc: &ProtocolObject<dyn MTLComputeCommandEncoder>,
+    a: &ProtocolObject<dyn MTLBuffer>,
+    w: (&ProtocolObject<dyn MTLBuffer>, usize),
+    c: &ProtocolObject<dyn MTLBuffer>,
+    s: GemmShape,
+) {
+    encode_variant(enc, (&ctx.pso_gemm_half_source, VARIANT.with_half_source()), a, w, c, s, true);
 }
 
 pub(in crate::msi) fn encode_variant(

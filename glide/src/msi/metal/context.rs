@@ -52,6 +52,8 @@ pub struct MetalContext {
     pub pso_gemm: Pso,
     /// The same variant with GeGLU in its store, for the Wi GEMM.
     pub pso_gemm_geglu: Pso,
+    /// The same variant reading its activations as half, for the GEMM after GeGLU.
+    pub pso_gemm_half_source: Pso,
     pub archive_state: ArchiveState,
 }
 
@@ -170,13 +172,13 @@ impl MetalContext {
             .newLibraryWithSource_options_error(&NSString::from_str(SHADER_SOURCE), None)
             .map_err(|e| DecisionError::Runtime(format!("Metal shader compile failed: {e}")))?;
         let mut pipelines = KERNELS.iter().map(|n| pipeline(&lib, n)).collect::<Result<Vec<_>, _>>()?;
-        pipelines.extend(variant_pipelines(&lib, &[VARIANT, VARIANT.with_geglu()])?);
+        pipelines.extend(variant_pipelines(&lib, &[VARIANT, VARIANT.with_geglu(), VARIANT.with_half_source()])?);
         let (psos, archive_state) = build_pipelines(&device, &pipelines, archive_path)?;
-        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_pool_last2, pso_gemm, pso_gemm_geglu] =
-            <[Pso; 7]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
+        let [pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_pool_last2, pso_gemm, pso_gemm_geglu, half] =
+            <[Pso; 8]>::try_from(psos).map_err(|_| DecisionError::Runtime("pipeline count mismatch".to_string()))?;
         Ok(Self {
             device, queue, pso_embed_norm, pso_layer_norm, pso_rope_qkv, pso_attn, pso_pool_last2, pso_gemm, pso_gemm_geglu,
-            archive_state,
+            pso_gemm_half_source: half, archive_state,
         })
     }
 

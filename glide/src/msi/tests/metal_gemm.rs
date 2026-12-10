@@ -1,5 +1,5 @@
-//! Metal GEMM kernel (`metal/gemm_simd.metal`), plain and with the GeGLU store, against a CPU
-//! f64 reference (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
+//! Metal GEMM kernel (`metal/gemm_simd.metal`), plain, with the GeGLU store and with half
+//! activations in, against a CPU f64 reference (AC-001). Env flags print GPU TFLOPS per model shape and run the tile sweep.
 
 use half::f16;
 use objc2::rc::Retained;
@@ -15,6 +15,8 @@ use crate::msi::metal::gemm::{encode_variant, variant_pipelines, GemmShape, Gemm
 
 /// Relative max-abs bound: max |gpu - reference| / max |reference|.
 const TOL: f64 = 1e-5;
+/// Bound for a result stored as half: FP16 rounds within 2^-11 of the value, relative.
+const HALF_TOL: f64 = 5e-4;
 /// `LEKO_GLIDE_GEMM_BENCH=1` prints GPU TFLOPS per model shape for the variant in use.
 const BENCH_ENV: &str = "LEKO_GLIDE_GEMM_BENCH";
 /// `LEKO_GLIDE_GEMM_SWEEP=1` checks and times every tile variant (plan step 4).
@@ -75,6 +77,11 @@ fn buffer<T>(ctx: &MetalContext, data: &[T]) -> Buf {
 fn read_f32(buf: &Buf, len: usize) -> Vec<f32> {
     let ptr = buf.contents().as_ptr().cast::<f32>();
     unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec()
+}
+
+fn read_half(buf: &Buf, len: usize) -> Vec<f32> {
+    let ptr = buf.contents().as_ptr().cast::<f16>();
+    unsafe { std::slice::from_raw_parts(ptr, len) }.iter().map(|x| x.to_f32()).collect()
 }
 
 /// Activations as the half variants stage them: rounded to FP16.
@@ -171,7 +178,8 @@ fn geglu_f64(gate: f64, up: f64) -> f64 {
     0.5 * gate * (1.0 + erf) * up
 }
 
-/// The Wi variant: weights hold `2 * n` rows (gate, then up) and the store writes GeGLU.
+/// The Wi variant: weights hold `2 * n` rows (gate, then up) and the store writes GeGLU as
+/// half, so the bound is half an FP16 step on the largest value plus the f32 bound.
 #[test]
 fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
     let Some((_dir, ctx)) = context() else { return };
@@ -180,13 +188,30 @@ fn gemm_geglu_store_matches_f64_reference_on_model_and_edge_shapes() {
         let (s, wide) = (GemmShape { m, n, k }, GemmShape { m, n: 2 * n, k });
         let (a, b, _) = inputs(wide, 104_729 * (i as u64 + 1), false);
         let (a_buf, b_buf) = (buffer(&ctx, &a), buffer(&ctx, &b));
-        let c_buf = buffer(&ctx, &vec![f32::NAN; m * n]);
+        let c_buf = buffer(&ctx, &vec![f16::NAN; m * n]);
         gemm_run(kernel, &ctx, [&a_buf, &b_buf, &c_buf], s, false, 1);
         let sums = reference(&round_half(&a), &b, None, wide);
         let want: Vec<f64> = sums.chunks(2 * n).flat_map(|r| (0..n).map(|j| geglu_f64(r[j], r[n + j]))).collect();
-        let rel = rel_max_abs(&read_f32(&c_buf, m * n), &want);
+        let rel = rel_max_abs(&read_half(&c_buf, m * n), &want);
         println!("gemm geglu m {m:>4} n {n:>4} k {k:>4} rel max-abs {rel:.3e} {}", kernel.1.name());
-        assert!(rel <= TOL, "geglu m {m} n {n} k {k}: rel max-abs {rel:e} > {TOL:e}");
+        assert!(rel <= HALF_TOL, "geglu m {m} n {n} k {k}: rel max-abs {rel:e} > {HALF_TOL:e}");
+    }
+}
+
+/// The variant after GeGLU: the activation buffer holds half, with the residual add.
+#[test]
+fn gemm_half_source_matches_f64_reference_on_model_and_edge_shapes() {
+    let Some((_dir, ctx)) = context() else { return };
+    let kernel: Kernel<'_> = (&ctx.pso_gemm_half_source, VARIANT.with_half_source());
+    for (i, &(m, k, n)) in GEGLU_SHAPES.iter().enumerate() {
+        let s = GemmShape { m, n, k };
+        let (a, b, c0) = inputs(s, 15_485_863 * (i as u64 + 1), true);
+        let a_half: Vec<f16> = a.iter().map(|&x| f16::from_f32(x)).collect();
+        let (a_buf, b_buf, c_buf) = (buffer(&ctx, &a_half), buffer(&ctx, &b), buffer(&ctx, c0.as_deref().expect("c0")));
+        gemm_run(kernel, &ctx, [&a_buf, &b_buf, &c_buf], s, true, 1);
+        let rel = rel_max_abs(&read_f32(&c_buf, m * n), &reference(&round_half(&a), &b, c0.as_deref(), s));
+        println!("gemm half source m {m:>4} n {n:>4} k {k:>4} rel max-abs {rel:.3e} {}", kernel.1.name());
+        assert!(rel <= TOL, "half source m {m} n {n} k {k}: rel max-abs {rel:e} > {TOL:e}");
     }
 }
 

@@ -6,7 +6,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLBarrierScope, MTLBuffer, MTLComputeCommandEncoder, MTLComputePipelineState};
 
 use crate::msi::metal::context::{MetalContext, StageEncoder};
-use crate::msi::metal::gemm::{encode_gemm, encode_gemm_geglu, set_u32, sz, GemmShape};
+use crate::msi::metal::gemm::{encode_gemm, encode_gemm_geglu, encode_gemm_half_source, set_u32, sz, GemmShape};
 use crate::msi::metal::scratch::{lease, Dims, ScratchSlot};
 use crate::msi::packed_weights::{PackedWeights, TensorKind};
 use crate::types::DecisionError;
@@ -159,12 +159,13 @@ impl MetalRunner {
             dispatch_ln(rec.stage("mlp_norm")?, hidden_buf, mn_off, norm_buf);
 
             let wi_off = weights.tensor_offset(l_i32, TensorKind::Wi)?;
-            // GeGLU runs in the store of the Wi GEMM: gate and up never reach a buffer.
+            // GeGLU runs in the store of the Wi GEMM: gate and up never reach a buffer, and the
+            // result stays half until the next GEMM has read it.
             encode_gemm_geglu(ctx, rec.stage("wi_gemm")?, norm_buf, (wb, wi_off), act_buf, gemm(total_tokens, inter, h));
 
             let mlp_wo_off = weights.tensor_offset(l_i32, TensorKind::MlpWo)?;
             let mlp_wo = gemm(total_tokens, h, inter);
-            encode_gemm(ctx, rec.stage("mlp_wo_gemm")?, act_buf, (wb, mlp_wo_off), hidden_buf, mlp_wo, true);
+            encode_gemm_half_source(ctx, rec.stage("mlp_wo_gemm")?, act_buf, (wb, mlp_wo_off), hidden_buf, mlp_wo);
         }
 
         let fn_off = weights.tensor_offset(-1, TensorKind::FinalNorm)?;

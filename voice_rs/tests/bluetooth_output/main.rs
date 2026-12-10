@@ -4,6 +4,7 @@
 
 mod mic_choice;
 mod reply_wait;
+mod stop_then_press;
 mod wake_tone;
 
 use leko_voice::bluetooth_output::device_lookup::{fourcc, transport_from_code, AudioDevice, DeviceLookup, Snapshot, SystemAudio};

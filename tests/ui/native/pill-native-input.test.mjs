@@ -75,11 +75,11 @@ test('press, hold, click and the hotkey send the same push to talk events', () =
   const mouse = run('down', 'up');
   const hotkey = run('hotkey_down', 'hotkey_up');
   const posts = (out) => out.map((r) => r.posts);
-  assert.deepEqual(posts(mouse), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], [], ['stop'], [], [], ['stop'], []]);
+  assert.deepEqual(posts(mouse), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], [], ['stop', 'ptt_start'], ['ptt_cancel'], [], ['stop', 'ptt_start'], ['ptt_cancel']]);
   assert.deepEqual(posts(hotkey), posts(mouse), 'the hotkey path is the mouse path');
   assert.equal(mouse[1].state, 'idle', 'a short tap starts no turn');
   assert.equal(mouse[3].state, 'listening', 'a long hold hands off to the turn');
-  assert.equal(mouse[6].state, 'stopped', 'a click while speaking stops it');
+  assert.deepEqual([mouse[6].state, mouse[7].state], ['held', 'stopped'], 'a click while speaking stops it');
 });
 
 test('a long hold or a lost mouse up never leaves the pill stuck', () => {
@@ -129,9 +129,12 @@ test('a click or hold on the pill while thinking or speaking stops at once, card
           await sleep(200);
           const sent = outputLines(pill).filter((l) => l.action).slice(seen).map((l) => l.action);
           assert.equal(sent.filter((a) => a === 'stop').length, 1, `${name}: exactly one stop (${sent})`);
-          assert.ok(!sent.some((a) => a.startsWith('ptt')), `${name}: no push to talk starts (${sent})`);
+          assert.deepEqual(sent.filter((a) => a.startsWith('ptt')), ['ptt_start', hold ? 'ptt_end' : 'ptt_cancel'], `${name}: only a hold keeps the new recording (${sent})`);
+          assert.ok(sent.indexOf('stop') < sent.indexOf('ptt_start'), `${name}: stop goes out before the new turn starts (${sent})`);
           const after = await snapshot(pill);
           assert.equal(after.card, null, `${name}: the card closes`);
+          assert.ok(hold ? ['listening', 'thinking'].includes(after.state) : after.state === 'stopped', `${name}: a hold is in the new turn, a click shows stopped (${after.state})`);
+          if (hold) pill.send(state('idle'));
           await debug(pill, { debug: 'mouse', kind: 'moved', x: at.x, y: at.y + 200 });
           assert.ok(await waitFor(async () => (await snapshot(pill)).state === 'idle', 2500), `${name}: back to idle`);
           const rest = await snapshot(pill);

@@ -1,6 +1,8 @@
 //! Pill state machine ported from the web pill, plus the stuck hold fixes:
 //! a 250 ms button watchdog while a hold is active, a 5 minute hold cap and a
 //! 60 second silent thinking limit. Pure logic on a virtual clock in milliseconds.
+//! One hold interrupts and talks: a press while she thinks or speaks stops that turn
+//! and starts listening at once; letting go within 200 ms only stops.
 
 use super::card_flow::CardFlow;
 use super::palette::BarAnimator;
@@ -31,7 +33,7 @@ pub struct Controller {
     local: Option<(f64, Local)>,
     pressed_at: f64,
     local_pressed: bool,
-    stop_press: bool,
+    interrupted: bool,
     last_message_at: f64,
     state_since: f64,
     stale_until: f64,
@@ -86,7 +88,7 @@ impl Controller {
     pub fn size(&self) -> (f64, f64) { pill_size(self.visual_state(), self.hovered, self.move_mode) }
 
     /// True while a press is held: the button watchdog runs only then.
-    pub fn hold_active(&self) -> bool { self.stop_press || self.local_pressed || self.state == "held" }
+    pub fn hold_active(&self) -> bool { self.local_pressed || self.state == "held" }
 
     /// True while something moves on screen and needs 30 frames per second.
     pub fn animating(&self) -> bool {
@@ -111,10 +113,10 @@ impl Controller {
 
     fn voice_busy(&self) -> bool { (self.state != "idle" && self.state != "timer") || self.card.active }
 
-    fn stopped_guard(&self) -> bool { self.state == "stopped" && (self.stop_press || self.local.is_some()) }
+    fn stopped_guard(&self) -> bool { self.state == "stopped" && self.local.is_some() }
 
     fn local_feedback(&mut self, held_for: f64, now: f64) {
-        if held_for <= 200.0 { self.rest(now); return; }
+        if held_for <= 200.0 { if self.interrupted { self.flash_stopped(now) } else { self.rest(now) } return; }
         self.set_state("listening", now);
         self.local = Some((now + 500.0, Local::ToThinking));
     }
@@ -128,12 +130,6 @@ impl Controller {
     fn dismiss_card(&mut self, now: f64) { let mut p = Vec::new(); self.card.dismiss(now, &mut p); self.posts.extend(p); }
 
     pub fn release_hold(&mut self, force: bool, now: f64) {
-        if self.stop_press {
-            self.stop_press = false;
-            self.hold_source = None;
-            if self.local.is_none() && self.state == "stopped" { self.rest(now); }
-            return;
-        }
         if force && !self.local_pressed && self.state == "listening" { return; }
         let held_for = now - self.pressed_at;
         let was_pressed = self.local_pressed;
@@ -152,14 +148,8 @@ impl Controller {
         if self.move_mode { if source == Source::Mouse { self.post("move_start"); } return; }
         if self.card.active { self.dismiss_card(now); }
         self.hold_source = Some(source);
-        if self.state == "thinking" || self.state == "speaking" {
-            self.stop_press = true;
-            self.local_pressed = false;
-            self.flash_stopped(now);
-            self.post("stop");
-            return;
-        }
-        self.stop_press = false;
+        self.interrupted = self.state == "thinking" || self.state == "speaking";
+        if self.interrupted { self.stale_until = now + 1200.0; self.post("stop"); }
         self.local_pressed = true;
         self.pressed_at = now;
         self.set_state("held", now);
@@ -227,7 +217,6 @@ impl Controller {
         let stop = self.state == "speaking" || self.state == "thinking" || self.card.speaking;
         self.dismiss_card(now);
         if stop {
-            self.stop_press = false;
             self.local_pressed = false;
             self.flash_stopped(now);
             self.post("stop");
@@ -252,9 +241,9 @@ impl Controller {
         }
         let raw = event.get("state").and_then(Value::as_str).or(kind).unwrap_or("");
         let next = if raw == "grace" { "listening" } else { raw };
-        // A hold begun right after a stop is a new turn: late thinking, speaking or reply
-        // messages from the stopped turn must not end it or reopen the card.
-        if self.local_pressed && now < self.stale_until && matches!(next, "thinking" | "speaking" | "reply_card") { return; }
+        // A hold begun on or right after a stop is a new turn: late thinking, speaking, reply
+        // or stopped messages from the stopped turn must not end it or reopen the card.
+        if self.local_pressed && now < self.stale_until && matches!(next, "thinking" | "speaking" | "reply_card" | "stop" | "stopped") { return; }
         match next {
             "force_release" => self.release_hold(true, now),
             "outside_click" => { if self.card.can_dismiss_outside() { self.dismiss_card(now); } }
@@ -288,7 +277,7 @@ impl Controller {
     fn voice_state(&mut self, next: &str, event: &Value, now: f64) {
         if next == "held" && !self.local_pressed { return; }
         if self.local_pressed && (self.state == "held" || self.state == "listening") && next == "idle" { return; }
-        if self.stopped_guard() && (next == "idle" || next == "speaking") { return; }
+        if self.stopped_guard() && matches!(next, "idle" | "speaking" | "listening") { return; }
         match next {
             "speaking" => { self.local_pressed = false; self.card.on_speaking(now, event); self.set_state("speaking", now); }
             "idle" => { self.local_pressed = false; self.card.on_idle(now); self.rest(now); }
@@ -327,7 +316,7 @@ impl Controller {
                 self.local = None;
                 match kind {
                     Local::ToThinking => { if self.state == "listening" { self.set_state("thinking", when); } }
-                    Local::StoppedEnd => { if !self.stop_press && self.state == "stopped" { self.rest(when); } }
+                    Local::StoppedEnd => { if self.state == "stopped" { self.rest(when); } }
                     Local::Rest => self.rest(when),
                 }
             } else if self.local_pressed && self.pressed_at + HOLD_CAP_MS == at {

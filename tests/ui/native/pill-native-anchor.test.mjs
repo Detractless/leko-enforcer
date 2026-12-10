@@ -1,5 +1,5 @@
 // The pill never leaves its spot: while the reply card opens, grows and closes, and through
-// a stop followed by a new hold, the capsule's drawn center stays on the slot center.
+// one hold that stops the reply and listens, the capsule's drawn center stays on the slot center.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -62,7 +62,7 @@ async function settle(pill, where) {
   return want;
 }
 
-test('the pill stays on its spot while the card opens, grows and closes, and through stop then hold', { timeout: 60_000 }, async () => {
+test('the pill stays on its spot while the card opens, grows and closes, and through a hold that stops and listens', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     const want = await settle(pill, 'bottom');
     const idle = await watch(pill, want, 'idle');
@@ -94,23 +94,17 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     assert.ok(!grown.moving.has('card:enter-slide'), 'the entrance plays once per card, not on every resize');
     for (const s of grown.samples) assert.ok(same(s.anchor.card.live, s.anchor.card.model), 'a card that changes height is not slid about');
 
-    await debug(pill, { debug: 'mouse', kind: 'down', ...want });
-    const closed = await watch(pill, want, 'click stop, card closes');
-    assert.equal(closed.first.state, 'stopped');
-    assert.equal(closed.first.card, null, 'the card closes on the press');
-    for (const s of closed.samples) assert.ok(same(s.anchor.window, small), 'the panel returns to the pill size once and stays there');
-    await debug(pill, { debug: 'mouse', kind: 'up', ...want });
-    await watch(pill, want, 'release after stop');
-
     const sent = outputLines(pill).filter((l) => l.action).length;
     await debug(pill, { debug: 'mouse', kind: 'down', ...want });
-    const held = await watch(pill, want, 'hold right after stop');
+    const closed = await watch(pill, want, 'one hold stops the reply and listens, card closes');
     const actions = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action);
-    assert.equal(actions[0], 'ptt_start', 'the hold starts a new turn');
-    for (const s of held.samples) assert.ok(same(s.anchor.window, small) && !s.card, 'the new hold does not resize the panel or reopen the card');
+    assert.deepEqual(actions.filter((a) => a === 'stop' || a.startsWith('ptt')).slice(0, 2), ['stop', 'ptt_start'], 'the same press stops her and starts a new turn');
+    assert.equal(closed.first.state, 'held');
+    assert.equal(closed.first.card, null, 'the card closes on the press');
+    for (const s of closed.samples) assert.ok(same(s.anchor.window, small) && !s.card, 'the panel returns to the pill size once; the hold does not resize it or reopen the card');
 
     pill.send(state('listening'));
-    const again = await watch(pill, want, 'listening after the hold');
+    const again = await watch(pill, want, 'listening inside the same hold');
     assert.equal(again.last.state, 'listening');
     await debug(pill, { debug: 'mouse', kind: 'up', ...want });
     pill.send(state('idle'));
@@ -151,7 +145,8 @@ test('late messages from a stopped turn cannot end a new hold or reopen the card
     { t: 2100, op: 'up' },
     msg(2600, state('thinking', { query: 'A new question' })),
   ]);
-  assert.deepEqual([out[3].state, out[3].posts, out[3].card.visible], ['stopped', ['card_dismiss', 'stop'], false], 'the press stops the reply and closes the card');
+  assert.deepEqual([out[3].state, out[3].posts, out[3].card.visible], ['held', ['card_dismiss', 'stop', 'ptt_start'], false], 'the press stops the reply, closes the card and listens');
+  assert.deepEqual([out[4].state, out[4].posts], ['stopped', ['ptt_cancel']], 'a quick release only stops');
   assert.deepEqual([out[5].state, out[5].posts], ['held', ['ptt_start']], 'a press during the stopped flash starts a new hold');
   for (const late of out.slice(6, 9)) {
     assert.deepEqual([late.state, late.hold, late.card.visible, late.posts], ['held', true, false, []], 'a late message from the old turn changes nothing');

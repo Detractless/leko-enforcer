@@ -110,7 +110,7 @@ fn bluetooth_output_keeps_protected_paths_and_layout_rules() {
         "src/bluetooth_output/device_lookup.rs", "src/bluetooth_output/mic_choice.rs", "src/bluetooth_output/mod.rs",
         "src/bluetooth_output/wake_tone.rs", "src/bluetooth_output/warm_window.rs",
         "tests/guardrails.rs", "tests/bluetooth_output/main.rs", "tests/bluetooth_output/mic_choice.rs",
-        "tests/bluetooth_output/reply_wait.rs", "tests/bluetooth_output/wake_tone.rs",
+        "tests/bluetooth_output/reply_wait.rs", "tests/bluetooth_output/stop_then_press.rs", "tests/bluetooth_output/wake_tone.rs",
     ];
     for file in touched {
         let text = fs::read_to_string(root.join("voice_rs").join(file)).unwrap_or_else(|_| panic!("{file} is missing"));

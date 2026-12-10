@@ -153,6 +153,7 @@ impl App {
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
             self.keyboard_start.is_some(), visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
+        panel::point_hand(inside(self.capsule(), p) || (visible && self.card.hit(p.0 - win.0, p.1 - win.1) == CardHit::Close), p, self.primary_h);
         self.route_posts();
         self.schedule(now);
     }
@@ -161,8 +162,7 @@ impl App {
         let Some(at) = next_wake(&self.ctrl, now) else { self.wake = None; return };
         if let Some((w, _)) = self.wake { if w <= at && w > now { return; } }
         self.wake_gen += 1;
-        let gen = self.wake_gen;
-        self.wake = Some((at, gen));
+        let gen = self.wake_gen; self.wake = Some((at, gen));
         let delay = Duration::from_secs_f64((at - now).max(1.0) / 1000.0);
         if let Ok(when) = DispatchTime::try_from(delay) {
             let _ = DispatchQueue::main().after(when, move || with_app(|app| app.on_wake(gen)));
@@ -172,9 +172,9 @@ impl App {
     fn on_wake(&mut self, gen: u64) {
         if self.wake.map(|w| w.1) != Some(gen) { return; }
         self.wake = None;
-        let now = now_ms();
-        self.ctrl.advance(now);
-        if self.ctrl.hold_active() { self.ctrl.watchdog_check(panel::left_button_down(), panel::key_down(KEY_SPACE), now); }
+        let now = now_ms(); self.ctrl.advance(now);
+        // A test pill with a posted pointer ends a hold only by its own posted release.
+        if self.ctrl.hold_active() && !(self.debug && self.pointer.is_some()) { self.ctrl.watchdog_check(panel::left_button_down(), panel::key_down(KEY_SPACE), now); }
         self.refresh();
     }
 
@@ -274,7 +274,7 @@ impl App {
                 if let (Some((buf, ..)), Some(path)) = (&shot, v.get("path").and_then(Value::as_str)) { let _ = std::fs::write(path, buf); }
                 let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
                 out = json!({ "debug": cmd, "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
-                    "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring,
+                    "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
                     "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
                     "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h, "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h) });
             }

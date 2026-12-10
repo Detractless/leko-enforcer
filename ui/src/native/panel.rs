@@ -6,13 +6,13 @@ use super::Rect;
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{msg_send, sel, ClassType, MainThreadMarker};
+use objc2::{class, msg_send, sel, ClassType, MainThreadMarker};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSBackingStoreType, NSColor, NSEvent,
     NSEventMask, NSEventModifierFlags, NSEventType, NSPanel, NSRunningApplication, NSScreen, NSWindowCollectionBehavior,
     NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::{CALayer, CATransaction};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -159,6 +159,41 @@ pub fn event_point(mtm: MainThreadMarker, event: &NSEvent, primary_h: f64) -> (f
     let p = event.locationInWindow();
     let p = match event.window(mtm) { Some(w) => w.convertPointToScreen(p), None => p };
     (p.x, primary_h - p.y)
+}
+
+static HAND: AtomicBool = AtomicBool::new(false);
+
+/// True while the pill last asked for the pointing hand.
+pub fn hand_shown() -> bool { HAND.load(Ordering::SeqCst) }
+
+/// The pill is never the active app, and the window server lets only the active app set
+/// the cursor unless a connection asks for more. The two calls are looked up by name at
+/// run time, so a system without them simply keeps the arrow.
+fn allow_cursor_in_background() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let find = |name: &std::ffi::CStr| libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr());
+        let (main, set) = (find(c"CGSMainConnectionID"), find(c"CGSSetConnectionProperty"));
+        if main.is_null() || set.is_null() { return; }
+        let main: extern "C" fn() -> i32 = std::mem::transmute(main);
+        let set: extern "C" fn(i32, i32, *const NSString, *const NSNumber) -> i32 = std::mem::transmute(set);
+        let id = main();
+        set(id, id, &*NSString::from_str("SetsCursorInBackground"), &*NSNumber::new_bool(true));
+    });
+}
+
+/// Shows the pointing hand while `on` (the pointer at `at` is over the pill capsule or the
+/// card's close X) and gives the arrow back once when it leaves. A test pill follows a
+/// made-up pointer, so the real cursor is touched only when it really is at `at`.
+pub fn point_hand(on: bool, at: (f64, f64), primary_h: f64) {
+    if !HAND.swap(on, Ordering::SeqCst) && !on { return; }
+    let real = mouse_location(primary_h);
+    if (real.0 - at.0).abs() > 2.0 || (real.1 - at.1).abs() > 2.0 { return; }
+    allow_cursor_in_background();
+    unsafe {
+        let cursor: Retained<AnyObject> = if on { msg_send![class!(NSCursor), pointingHandCursor] } else { msg_send![class!(NSCursor), arrowCursor] };
+        let _: () = msg_send![&*cursor, set];
+    }
 }
 
 pub fn left_button_down() -> bool { NSEvent::pressedMouseButtons() & 1 != 0 }

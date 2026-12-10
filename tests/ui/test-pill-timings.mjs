@@ -33,10 +33,11 @@ test('word_timings_drive_word_reveal_and_pointerdown_dismisses_active_card', () 
   assert.equal(out[2].card.body, '');
   assert.equal(out[3].card.body, 'Alpha ', 'the first word shows at its time, 160 ms in');
   assert.equal(out[4].card.active, false, 'a press dismisses the open card');
-  assert.deepEqual(out[4].posts, ['card_dismiss', 'stop']);
-  assert.equal(out[4].state, 'stopped');
-  assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'no push to talk from the stop press');
-  assert.equal(out[5].state, 'stopped', 'stopped shows for 1.2 s after the press');
+  assert.deepEqual(out[4].posts, ['card_dismiss', 'stop', 'ptt_start'], 'the press stops her and opens the mic');
+  assert.equal(out[4].state, 'held');
+  assert.deepEqual(out[5].posts, ['ptt_cancel'], 'a quick release only stops');
+  assert.ok(!posts(out).includes('ptt_end'), 'no turn starts from the quick press');
+  assert.equal(out[5].state, 'stopped', 'stopped shows for 1.2 s after the release');
   assert.equal(out[6].state, 'idle');
   assert.equal(out[6].next_wake, null, 'nothing is left scheduled');
 });
@@ -57,7 +58,7 @@ test('letter_reveal_mode_types_individual_characters_across_word_windows', () =>
   assert.match(src('native/card_flow.rs'), /letter_mode = mode == Some\("letter"\)/);
 });
 
-test('stop_during_thinking_stays_stopped_even_while_held_and_ignores_stale_idle', () => {
+test('a_hold_during_thinking_stops_her_listens_at_once_and_ignores_stale_messages', () => {
   const out = replayOps([
     msg(0, { type: 'state', state: 'thinking' }),
     { t: 100, op: 'down' },
@@ -66,13 +67,13 @@ test('stop_during_thinking_stays_stopped_even_while_held_and_ignores_stale_idle'
     at(1400), { t: 1500, op: 'up' },
   ]);
   assert.equal(out[0].visual, 'thinking');
-  assert.deepEqual([out[1].state, out[1].posts, out[1].label, out[1].bars], ['stopped', ['stop'], '', 7]);
-  for (const i of [1, 2, 3]) assert.ok(out[i].bar_heights.every((h) => h === 2.5), 'a stopped pill ignores audio_level');
-  assert.equal(out[4].state, 'stopped', 'a stale idle is ignored');
-  assert.equal(out[5].state, 'stopped', 'a stale speaking is ignored');
-  assert.equal(out[6].state, 'stopped', 'still stopped while the button is held, past the 1.2 s flash');
-  assert.equal(out[7].state, 'idle', 'the release ends it');
-  assert.deepEqual(posts(out), ['stop']);
+  assert.deepEqual([out[1].state, out[1].posts, out[1].bars], ['held', ['stop', 'ptt_start'], 7], 'stop goes out first, then the new turn');
+  assert.ok(out[3].bar_heights.some((h) => h > 2.5), 'the bars follow the mic during the hold');
+  assert.equal(out[4].state, 'held', 'a stale idle is ignored');
+  assert.equal(out[5].state, 'held', 'a stale speaking is ignored');
+  assert.deepEqual([out[6].state, out[6].hold], ['held', true], 'still holding 1.3 s later');
+  assert.deepEqual([out[7].state, out[7].posts], ['listening', ['ptt_end']], 'the release hands the new recording to the turn');
+  assert.deepEqual(posts(out), ['stop', 'ptt_start', 'ptt_end']);
 });
 
 test('card_cursor_updates_close_button_and_card_hover_without_window_focus', () => {

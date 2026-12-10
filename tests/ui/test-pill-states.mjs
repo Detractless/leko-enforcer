@@ -146,7 +146,7 @@ test('hold_and_click_actions_are_written_with_stdout_flush', () => {
     msg(2000, st('thinking')), { t: 2100, op: 'down' },
   ]);
   const lost = replay([{ t: 0, op: 'down' }, { t: 1000, op: 'lost_up' }, { t: 1500, op: 'query' }]);
-  assert.deepEqual(out.slice(0, 6).map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], ['stop']]);
+  assert.deepEqual(out.slice(0, 6).map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], ['stop', 'ptt_start']]);
   assert.deepEqual(lost[2].posts, ['ptt_end'], 'a lost mouse up ends the hold');
   const native = src('native/mod.rs');
   const emit = native.slice(native.indexOf('pub fn emit'), native.indexOf('pub fn write_action'));
@@ -315,20 +315,20 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   const ctrl = src('native/controller.rs');
   assert.match(ctrl, /self\.state == "thinking" \|\| self\.state == "speaking"/);
   assert.match(ctrl, /self\.post\("stop"\)/);
-  assert.match(ctrl, /stop_press/);
   const press = replay([msg(0, st('speaking')), { t: 100, op: 'down' }, { t: 200, op: 'up' }]);
-  assert.deepEqual([press[1].state, press[1].posts], ['stopped', ['stop']], 'a press during speech stops it');
+  assert.deepEqual([press[1].state, press[1].posts], ['held', ['stop', 'ptt_start']], 'a press during speech stops it and listens');
+  assert.deepEqual([press[2].state, press[2].posts], ['stopped', ['ptt_cancel']], 'a quick release only stops');
 });
 
 test('late_thinking_after_stop_does_not_revive_thinking_state', () => {
   const states = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'thinking', now_ms: 300 }, { event: 'stop', now_ms: 400 }, { event: 'thinking', now_ms: 500, query: 'late query' }, { event: 'check', now_ms: 1800 }]);
   assert.deepEqual(states.map((s) => s.state), ['held', 'thinking', 'stopped', 'stopped', 'idle']);
   assert.equal(states[3].card_active, false);
-  const late = replay([{ t: 0, op: 'down' }, msg(300, st('thinking')), { t: 400, op: 'down' }, msg(500, st('thinking', { query: 'late query' }))]);
-  assert.equal(late[2].state, 'stopped');
-  assert.equal(late[3].state, 'stopped', 'a late thinking does not revive the stopped pill');
-  assert.equal(late[3].card.active, false);
-  assert.match(src('native/controller.rs'), /fn stopped_guard\(&self\) -> bool \{ self\.state == "stopped" && \(self\.stop_press/);
+  const late = replay([{ t: 0, op: 'down' }, msg(300, st('thinking')), { t: 400, op: 'down' }, msg(500, st('thinking', { query: 'late query' })), { t: 550, op: 'up' }, msg(600, st('thinking', { query: 'late query' }))]);
+  assert.equal(late[3].state, 'held', 'a late thinking does not end the new hold');
+  assert.equal(late[5].state, 'stopped', 'and it does not revive the pill after a quick release');
+  assert.equal(late[5].card.active, false);
+  assert.match(src('native/controller.rs'), /fn stopped_guard\(&self\) -> bool \{ self\.state == "stopped" && self\.local\.is_some\(\) \}/);
 });
 test('pill config hot reload preserves custom position', () => {
   const dir = mkdtempSync(join(tmpdir(), 'leko-pill-reload-'));

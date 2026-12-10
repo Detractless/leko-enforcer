@@ -45,6 +45,27 @@ pub fn layer_norm_no_bias_inplace(x: &mut [f32], weight: &[f16], hidden: usize, 
     });
 }
 
+/// Same math as `layer_norm_no_bias_inplace`, reading `src` and writing `dst` (the same op
+/// order, so FP16 weights give the same bits). The weight is f16 (FP16 path) or f32 (smoothed q8).
+pub fn layer_norm_no_bias_into<W: Copy + Into<f32> + Sync>(src: &[f32], dst: &mut [f32], weight: &[W], hidden: usize, eps: f32) {
+    src.par_chunks_exact(hidden).zip(dst.par_chunks_exact_mut(hidden)).for_each(|(row, out)| {
+        let mut sum = 0.0_f32;
+        for &v in row.iter() {
+            sum += v;
+        }
+        let mean = sum / (hidden as f32);
+        let mut var_sum = 0.0_f32;
+        for &v in row.iter() {
+            let d = v - mean;
+            var_sum += d * d;
+        }
+        let inv_std = 1.0_f32 / (var_sum / (hidden as f32) + eps).sqrt();
+        for ((o, &v), &w) in out.iter_mut().zip(row.iter()).zip(weight.iter()) {
+            *o = (v - mean) * inv_std * w.into();
+        }
+    });
+}
+
 /// f32 values of B each worker converts per N-tile: 512 KB, small enough to stay in cache.
 pub const GEMM_TILE_ELEMS: usize = 1 << 17;
 

@@ -199,6 +199,11 @@ impl PackedWeights {
         (ptr, len)
     }
 
+    /// The whole mapped file, for hashing and for reading the table of contents in file order.
+    pub fn raw_bytes(&self) -> &[u8] {
+        &self.mmap
+    }
+
     /// Byte offset of a tensor relative to the start of the payload region (`PAGE_ALIGN`).
     pub fn tensor_offset(&self, layer: i32, kind: TensorKind) -> Result<usize, DecisionError> {
         let meta = self.tensors.get(&(layer, kind)).copied().ok_or_else(|| {

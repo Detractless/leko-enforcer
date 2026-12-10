@@ -44,6 +44,13 @@ impl Q8Kernel {
     }
 }
 
+impl Q8Kernel {
+    /// True when the driver widens weight panels to i16 once per work item for this kernel.
+    pub fn wants_wide_panels(self) -> bool {
+        self == Self::Avx2
+    }
+}
+
 /// One registered kernel. `ready` says the auto choice may pick it; the tests run every entry
 /// that has a tile and is detected, ready or not.
 pub struct TileEntry {

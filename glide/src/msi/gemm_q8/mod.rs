@@ -57,6 +57,12 @@ use kernel_choice::TileEntry;
 const MC: usize = 72;
 /// Weight panel bytes per work item, sized to stay in L2 while the row tiles reuse them.
 const PANEL_BUDGET: usize = 256 * 1024;
+/// Activation rows per work item when the weight panels are widened per item: one widening is
+/// shared by this many rows.
+const MC_WIDE: usize = 132;
+/// i16 values in the per-item widened panel chunk (on the stack, 256 KB); the chunk is sized to
+/// half of it so two SMT threads of one core share an L2.
+const WIDE_PANEL_VALUES: usize = 128 * 1024;
 
 struct Job<'a> {
     tile: TileFn,
@@ -65,6 +71,7 @@ struct Job<'a> {
     a: &'a Q8Rows<'a>,
     w: &'a Q8Matrix<'a>,
     wide: bool,
+    wide_panels: bool,
     out: *mut f32,
     chunk: usize,
     panels: usize,
@@ -75,11 +82,36 @@ struct Job<'a> {
 unsafe impl Sync for Job<'_> {}
 
 impl Job<'_> {
-    fn item(&self, index: usize) {
-        let (k, nb, n) = (self.w.k, self.w.nb(), self.w.n);
-        let (chunk, block) = (index / self.row_blocks, index % self.row_blocks);
+    /// Widens this item's panel chunk once on the stack, then runs every row tile against it.
+    #[inline(never)]
+    fn item_widened(&self, index: usize) {
+        use std::mem::MaybeUninit;
+        let (k, nb) = (self.w.k, self.w.nb());
+        let chunk = index / self.row_blocks;
         let (p0, p1) = (chunk * self.chunk, ((chunk + 1) * self.chunk).min(self.panels));
-        let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
+        let mut buf = MaybeUninit::<[i16; 2 * WIDE_PANEL_VALUES]>::uninit();
+        let values = (p1 - p0) * NR * k;
+        assert!(values <= 2 * WIDE_PANEL_VALUES, "k is too large for the widened panel buffer");
+        let dst = buf.as_mut_ptr().cast::<i16>();
+        // SAFETY: the kernel is detected; src and dst cover `values` elements.
+        unsafe { x86_avx2::widen_panels(self.w.codes[p0 * NR * k..].as_ptr(), dst, p1 - p0, k) };
+        let run = PanelRun {
+            codes: dst.cast_const().cast(),
+            scales: self.w.scales[p0 * NR * nb..].as_ptr(),
+            colsums: self.w.colsums[p0 * NR * nb..].as_ptr(),
+            panels: p1 - p0,
+            k,
+        };
+        self.tiles(index, &run, p0);
+    }
+
+    fn item(&self, index: usize) {
+        if self.wide_panels {
+            return self.item_widened(index);
+        }
+        let (k, nb) = (self.w.k, self.w.nb());
+        let chunk = index / self.row_blocks;
+        let (p0, p1) = (chunk * self.chunk, ((chunk + 1) * self.chunk).min(self.panels));
         let run = PanelRun {
             codes: self.w.codes[p0 * NR * k..].as_ptr(),
             scales: self.w.scales[p0 * NR * nb..].as_ptr(),
@@ -87,6 +119,13 @@ impl Job<'_> {
             panels: p1 - p0,
             k,
         };
+        self.tiles(index, &run, p0);
+    }
+
+    fn tiles(&self, index: usize, run: &PanelRun, p0: usize) {
+        let (k, nb, n) = (self.w.k, self.w.nb(), self.w.n);
+        let block = index % self.row_blocks;
+        let (r0, r1) = (block * self.mc, ((block + 1) * self.mc).min(self.a.m));
         for r in (r0..r1).step_by(self.mr) {
             let rows = self.mr.min(r1 - r);
             let mut tile = RowTile {
@@ -106,7 +145,7 @@ impl Job<'_> {
             }
             // SAFETY: the kernel is detected (checked in `run`); every pointer covers the row,
             // panel run and output extents asserted in `run`; items write disjoint regions.
-            unsafe { (self.tile)(&tile, &run, self.out.add(r * n + p0 * NR), n) };
+            unsafe { (self.tile)(&tile, run, self.out.add(r * n + p0 * NR), n) };
         }
     }
 }
@@ -126,16 +165,17 @@ pub fn gemm_q8_f32(kernel: Q8Kernel, a: &Q8Rows, w: &Q8Matrix, c: &mut [f32]) {
         return;
     }
     let (mr, tile) = (entry.mr.clamp(1, MR_MAX), entry.tile.expect("checked above"));
-    let mc = mr * MC.div_ceil(mr);
+    let wide_panels = kernel.wants_wide_panels();
+    let mc = mr * if wide_panels { MC_WIDE } else { MC }.div_ceil(mr);
     let panels = w.n / NR;
     let row_blocks = a.m.div_ceil(mc);
     let workers = rayon::current_num_threads().max(1);
-    let by_cache = (PANEL_BUDGET / (NR * w.k)).max(1);
+    let by_cache = if wide_panels { WIDE_PANEL_VALUES / (NR * w.k) } else { PANEL_BUDGET / (NR * w.k) }.max(1);
     // Enough chunks that chunks x row blocks gives every worker about two items.
     let want_chunks = (2 * workers).div_ceil(row_blocks).max(1);
     let chunk = by_cache.min(panels.div_ceil(want_chunks)).max(1);
     let items = panels.div_ceil(chunk) * row_blocks;
-    let job = Job { tile, mr, mc, a, w, wide, out: c.as_mut_ptr(), chunk, panels, row_blocks };
+    let job = Job { tile, mr, mc, a, w, wide, wide_panels, out: c.as_mut_ptr(), chunk, panels, row_blocks };
     if items == 1 || workers == 1 {
         (0..items).for_each(|i| job.item(i));
         return;

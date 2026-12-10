@@ -96,6 +96,7 @@ fn instruction_rates() {
     const ITERS: usize = 20_000_000;
     let probes: [(&str, unsafe fn(usize) -> i64); 4] =
         [("madd_add", madd_add), ("madd_only", madd_only), ("cvt_i8_i16_load", cvt_load), ("fma_f32", fma_f32)];
+    hot_loops();
     for (name, f) in probes {
         // SAFETY: avx2 and fma are present (checked above).
         let ns = median_ms(|| {
@@ -167,4 +168,69 @@ unsafe fn fma_f32(iters: usize) -> i64 {
     }
     let t = s.iter().fold(_mm256_setzero_ps(), |x, y| _mm256_add_ps(x, *y));
     _mm256_cvtss_f32(t) as i64
+}
+
+/// The tile's hot loop alone on L1 data (one 64-K block, 8 channels), in MACs per nanosecond:
+/// 6 rows on pre-widened weights versus 4 rows with `cvtepi8_epi16` in the loop (the base tile).
+#[cfg(target_arch = "x86_64")]
+fn hot_loops() {
+    const ITERS: usize = 400_000;
+    let w16 = vec![3i16; 16 * 64];
+    let w8 = vec![3i8; 16 * 64];
+    let a = vec![5i16; 6 * 64];
+    for (name, macs, f) in [("hot_mr6_wide", 3072usize, 0), ("hot_mr4_cvt", 2048usize, 1)] {
+        // SAFETY: avx2 is present (checked by the caller); buffers cover the loop's reads.
+        let ns = median_ms(|| unsafe {
+            std::hint::black_box(if f == 0 { hot6(ITERS, &w16, &a) } else { hot4(ITERS, &w8, &a) });
+        }) * 1e6;
+        println!("Q8_PROBE {{\"shape\":\"instr\",\"kernel\":\"{name}\",\"threads\":1,\"per_ns\":{:.3}}}", (ITERS * macs) as f64 / ns);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn hot6(iters: usize, w: &[i16], a: &[i16]) -> i64 {
+    use std::arch::x86_64::*;
+    let (w, a) = (std::hint::black_box(w.as_ptr()), std::hint::black_box(a.as_ptr()));
+    let mut tot = _mm256_setzero_si256();
+    for _ in 0..iters {
+        let mut sum = [[_mm256_setzero_si256(); 2]; 6];
+        for g in 0..16 {
+            let w0 = _mm256_loadu_si256(w.add(g * 64).cast());
+            let w1 = _mm256_loadu_si256(w.add(g * 64 + 16).cast());
+            for r in 0..6 {
+                let x = _mm256_set1_epi64x(a.add(r * 64 + g * 4).cast::<i64>().read_unaligned());
+                sum[r][0] = _mm256_add_epi32(sum[r][0], _mm256_madd_epi16(w0, x));
+                sum[r][1] = _mm256_add_epi32(sum[r][1], _mm256_madd_epi16(w1, x));
+            }
+        }
+        for r in 0..6 {
+            tot = _mm256_add_epi32(tot, _mm256_hadd_epi32(sum[r][0], sum[r][1]));
+        }
+    }
+    _mm256_extract_epi64::<0>(tot)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn hot4(iters: usize, w: &[i8], a: &[i16]) -> i64 {
+    use std::arch::x86_64::*;
+    let (w, a) = (std::hint::black_box(w.as_ptr()), std::hint::black_box(a.as_ptr()));
+    let mut tot = _mm256_setzero_si256();
+    for _ in 0..iters {
+        let mut sum = [[_mm256_setzero_si256(); 2]; 4];
+        for g in 0..16 {
+            let w0 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64).cast()));
+            let w1 = _mm256_cvtepi8_epi16(_mm_loadu_si128(w.add(g * 64 + 16).cast()));
+            for r in 0..4 {
+                let x = _mm256_set1_epi64x(a.add(r * 64 + g * 4).cast::<i64>().read_unaligned());
+                sum[r][0] = _mm256_add_epi32(sum[r][0], _mm256_madd_epi16(w0, x));
+                sum[r][1] = _mm256_add_epi32(sum[r][1], _mm256_madd_epi16(w1, x));
+            }
+        }
+        for r in 0..4 {
+            tot = _mm256_add_epi32(tot, _mm256_hadd_epi32(sum[r][0], sum[r][1]));
+        }
+    }
+    _mm256_extract_epi64::<0>(tot)
 }

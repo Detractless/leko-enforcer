@@ -16,6 +16,7 @@ pub enum Q8Kernel {
     Avx512Vnni,
     AvxVnni,
     Avx2,
+    Avx2Old,
     Dotprod,
     Portable,
 }
@@ -27,20 +28,21 @@ impl Q8Kernel {
             Self::Avx512Vnni => "avx512_vnni",
             Self::AvxVnni => "avx_vnni",
             Self::Avx2 => "avx2",
+            Self::Avx2Old => "avx2_old",
             Self::Dotprod => "dotprod",
             Self::Portable => "portable",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Avx512Vnni, Self::AvxVnni, Self::Avx2, Self::Dotprod, Self::Portable]
+        [Self::Avx512Vnni, Self::AvxVnni, Self::Avx2, Self::Avx2Old, Self::Dotprod, Self::Portable]
             .into_iter()
             .find(|k| k.name() == name)
     }
 
     /// True when this kernel reads i16-widened activations instead of i8 codes.
     pub fn wants_wide_rows(self) -> bool {
-        self == Self::Avx2
+        self == Self::Avx2 || self == Self::Avx2Old
     }
 
     /// True when the work item widens its weight chunk to i16 scratch before the tile runs.
@@ -64,8 +66,8 @@ pub fn entries() -> &'static [TileEntry] {
     #[cfg(target_arch = "aarch64")]
     static ENTRIES: [TileEntry; 2] = [super::arm_dotprod::ENTRY, super::portable::ENTRY];
     #[cfg(target_arch = "x86_64")]
-    static ENTRIES: [TileEntry; 4] =
-        [super::x86_vnni::AVX512_VNNI, super::x86_vnni::AVX_VNNI, super::x86_avx2::ENTRY, super::portable::ENTRY];
+    static ENTRIES: [TileEntry; 5] =
+        [super::x86_vnni::AVX512_VNNI, super::x86_vnni::AVX_VNNI, super::x86_avx2::ENTRY, super::x86_avx2::OLD, super::portable::ENTRY];
     #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     static ENTRIES: [TileEntry; 1] = [super::portable::ENTRY];
     &ENTRIES

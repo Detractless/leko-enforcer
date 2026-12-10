@@ -10,7 +10,7 @@
 // batch gives it, and a padded batch matches one by one runs to the bit.
 
 #define AT_HD 64 // head dim this kernel is built for (8 chunks of 8)
-#define AT_QB 2  // query blocks of 8 per simdgroup; the grid in forward.rs uses 8 * AT_QB
+#define AT_QB 1  // query blocks of 8 per simdgroup (1 measured faster than 2 and 4); forward.rs uses 8 * AT_QB
 #define AT_MASKED -1.0e30f
 
 // The two elements of an 8x8 simdgroup matrix this lane holds: row fm, columns fn and fn + 1.

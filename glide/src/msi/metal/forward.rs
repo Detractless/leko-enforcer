@@ -33,7 +33,7 @@ fn set_f32(enc: &ProtocolObject<dyn MTLComputeCommandEncoder>, val: f32, idx: us
 }
 
 /// Queries per attention threadgroup: `8 * AT_QB` in `attention.metal`.
-const ATTN_TILE: usize = 16;
+const ATTN_TILE: usize = 8;
 /// Head size `attention.metal` is built for (`AT_HD`).
 const ATTN_HEAD_DIM: u32 = 64;
 

@@ -6,9 +6,10 @@ use leko_core::models::Seal;
 fn applied_block() -> Thread {
     let mut thread = Thread::open();
     thread.say("I want to block something");
-    thread.say("YouTube Shorts for two hours");
-    thread.say("Add Reddit too");
-    assert!(thread.say("yes").starts_with("Done. Blocking YouTube Shorts and Reddit for 2 hours"));
+    // Rewritten by setup-aware-dialogue-and-actions: the complete command applies at once and
+    // "Add Reddit too" changes the saved rule, with no yes in between.
+    assert!(thread.say("YouTube Shorts for two hours").starts_with("Blocked YouTube Shorts for 2 hours, until "));
+    assert!(thread.say("Add Reddit too").starts_with("Done. Blocking YouTube Shorts and Reddit for 2 hours"));
     thread
 }
 
@@ -39,9 +40,13 @@ fn follow_ups_that_loosen_a_sealed_block_are_refused_and_tightening_is_allowed()
     seal(&thread);
     let sealed_bytes = std::fs::read(&thread.rules).unwrap();
 
-    for (said, verb) in [("Actually make it one hour", "shortening"), ("Remove Reddit", "removing sites from"), ("Turn it off", "turning off")] {
+    // Rewritten by setup-aware-dialogue-and-actions: "Turn it off" names the seal and the unlock
+    // step instead of the edit gate's words.
+    let refusals = [("Actually make it one hour", "The seal blocks shortening"), ("Remove Reddit", "The seal blocks removing sites from"), ("Turn it off", "")];
+    for (said, start) in refusals {
         let reply = thread.say(said);
-        assert!(reply.starts_with(&format!("The seal blocks {verb}")), "{said}: {reply}");
+        let named = if start.is_empty() { reply.contains("countdown seal, so it stays on.") } else { reply.starts_with(start) };
+        assert!(named, "{said}: {reply}");
         assert_eq!(std::fs::read(&thread.rules).unwrap(), sealed_bytes, "{said}: a refusal changes nothing");
     }
     assert_eq!(thread.draft().minutes, Some(120), "the thread still shows the sealed length");

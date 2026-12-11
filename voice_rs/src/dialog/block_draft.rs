@@ -2,13 +2,18 @@
 //! sentence edits it, and what she says back. Once the block is applied the draft keeps the id of
 //! the rule so later follow ups go through core's edit gate.
 
+use chrono::{DateTime, Utc};
+
 use super::block_sites::{named_sites, say_sites};
+use super::setup::InstalledApp;
+use super::slots::Span;
 use super::spoken_length::{parse_length, say_minutes, Length};
 
 pub const ASK_START: &str = "Sure. Which site should I block, and for how long?";
 pub const ASK_SITE: &str = "Which site should I block?";
 pub const ASK_LENGTH: &str = "How long should I block it? Say two hours or 90 minutes.";
 pub const ASK_LENGTH_AGAIN: &str = "I couldn't read that length. Say two hours or 90 minutes.";
+pub const ASK_HOW_LONG: &str = "For how long, or until you turn it off?";
 pub const ASK_ANYTHING: &str = "I didn't catch a site or a length. Try YouTube for two hours.";
 
 const ADD: &[&str] = &["add", "also", "too", "plus"];
@@ -48,6 +53,12 @@ impl Said {
 pub struct BlockDraft {
     pub sites: Vec<String>,
     pub minutes: Option<u32>,
+    /// An end clock time ("until 5 pm") instead of minutes.
+    pub until: Option<DateTime<Utc>>,
+    /// "Until I turn it off": an always on rule.
+    pub always_on: bool,
+    /// Installed apps to block by bundle id.
+    pub apps: Vec<InstalledApp>,
     /// The id of the rule once the block is applied; None while it is only a draft.
     pub applied_rule_id: Option<String>,
 }
@@ -58,7 +69,37 @@ impl BlockDraft {
     }
 
     pub fn is_complete(&self) -> bool {
-        !self.sites.is_empty() && self.minutes.is_some()
+        self.has_target() && self.span() != Span::Absent
+    }
+
+    pub fn has_target(&self) -> bool {
+        !self.sites.is_empty() || !self.apps.is_empty()
+    }
+
+    /// The length the draft holds, `Span::Absent` when none was said yet.
+    pub fn span(&self) -> Span {
+        match (self.minutes, self.until, self.always_on) {
+            (Some(minutes), _, _) => Span::Minutes(minutes),
+            (None, Some(at), _) => Span::Until(at),
+            (None, None, true) => Span::AlwaysOn,
+            _ => Span::Absent,
+        }
+    }
+
+    /// A clear length replaces the one held; an unclear or absent one changes nothing.
+    pub fn set_span(&mut self, span: Span) {
+        let (minutes, until, always_on) = match span {
+            Span::Minutes(m) => (Some(m), None, false),
+            Span::Until(at) => (None, Some(at), false),
+            Span::AlwaysOn => (None, None, true),
+            Span::Unclear | Span::Absent => return,
+        };
+        (self.minutes, self.until, self.always_on) = (minutes, until, always_on);
+    }
+
+    /// The next question for a draft that is not complete.
+    pub fn ask_missing(&self) -> &'static str {
+        if self.has_target() { ASK_HOW_LONG } else { ASK_SITE }
     }
 
     /// Edits a pending draft. Edits are free until the block is applied. A correction replaces
@@ -76,7 +117,7 @@ impl BlockDraft {
             self.sites = said.sites.clone();
         }
         if let Length::Minutes(minutes) = said.length {
-            self.minutes = Some(minutes);
+            self.set_span(Span::Minutes(minutes));
         }
     }
 

@@ -52,10 +52,14 @@ fn now_ms() -> i64 {
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
-/// `reply` for the real support folder, home folder and clock.
-pub fn answer(text: &str) -> Option<String> {
+/// `reply` for the turn's support folder (the one holding its rules file, else the pill config
+/// folder), the home folder and the real clock.
+pub fn answer(text: &str, rules_path: &Path) -> Option<String> {
     ask_kind(text)?;
-    let support = leko_core::store::default_pill_config_dir();
+    let support = match rules_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(folder) => folder.to_path_buf(),
+        None => leko_core::store::default_pill_config_dir(),
+    };
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
     reply(text, &support, &home, now_ms())
 }

@@ -45,6 +45,6 @@ fn spoken_lengths_are_read_and_unknown_lengths_are_asked_again() {
     // A length with no draft and no history creates nothing.
     let mut lone = Thread::open();
     lone.say("make it three hours");
-    assert!(lone.ctx.dialog.block.is_none() && !lone.rules.exists());
+    assert!(lone.ctx.dialog.frame.draft.is_none() && !lone.rules.exists());
     println!("spoken lengths are read and unknown lengths are asked again: ok");
 }

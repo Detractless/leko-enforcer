@@ -1,0 +1,126 @@
+//! The typed turn memory of one open thread and the actions it drives: the question Maeve is
+//! waiting on, the block being built, the last rule this thread touched and its undo step.
+//! Every reply restarts a 50 second timer; when it runs out the pending question and an unapplied
+//! draft are dropped, and a late "yes" confirms nothing.
+
+pub mod apply_block;
+pub mod confirm_steps;
+pub mod setup_answers;
+pub mod turn_clock;
+pub mod turn_off;
+pub mod turn_steps;
+pub mod undo_step;
+
+use leko_core::models::Seal;
+
+use super::block_draft::BlockDraft;
+use super::block_sites::say_sites;
+use super::setup::{InstalledApp, LiveSetupSnapshot, RuleView};
+use super::slots::Span;
+pub use undo_step::UndoStep;
+
+pub const TIMED_OUT: &str = "That offer timed out. Tell me again what you want.";
+pub const ASK_TARGET: &str = "What target should I block?";
+
+/// The one question Maeve is waiting on. Each has a real yes and no.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PendingQuestion {
+    /// "Did you want to block YouTube?" after a turn off found no rule.
+    OfferBlock { sites: Vec<String> },
+    /// "Want me to make one?" after a rule list found none.
+    OfferStart,
+    /// "The Discord app, the discord.com website, or both?"
+    Clash { app: InstalledApp, site: String, span: Span },
+    Seal { rule_id: String, seal: Seal },
+    Delete { rule_id: String },
+}
+
+impl PendingQuestion {
+    /// The short words Stage 0 sees for the waiting question.
+    pub fn summary(&self) -> String {
+        match self {
+            PendingQuestion::OfferBlock { sites } => format!("an offer to block {}", say_sites(sites)),
+            PendingQuestion::OfferStart => "an offer to make a first rule".to_string(),
+            PendingQuestion::Clash { app, site, .. } => format!("block the {} app, the {site} website, or both", app.name),
+            PendingQuestion::Seal { rule_id, .. } => format!("sealing rule {rule_id}"),
+            PendingQuestion::Delete { rule_id } => format!("deleting rule {rule_id}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DialogueFrame {
+    pub pending_question: Option<PendingQuestion>,
+    pub draft: Option<BlockDraft>,
+    /// The rule this thread saved or changed last; follow ups go to it when no draft is open.
+    pub last_rule_id: Option<String>,
+    pub undo: Option<UndoStep>,
+    /// Set when the timer dropped something, so a late yes gets the timed out reply.
+    pub timed_out: bool,
+}
+
+impl DialogueFrame {
+    /// True when a question or a draft is open, which is when Stage 0 runs.
+    pub fn is_open(&self) -> bool {
+        self.pending_question.is_some() || self.draft.is_some()
+    }
+
+    /// The 50 second timer ran out.
+    pub fn expire(&mut self) {
+        let dropped = self.pending_question.take().is_some();
+        let unapplied = self.draft.as_ref().is_some_and(|d| !d.is_applied());
+        if unapplied {
+            self.draft = None;
+        }
+        self.timed_out = dropped || unapplied;
+    }
+
+    /// Forgets everything that points at `id`, after that rule is deleted.
+    pub fn forget_rule(&mut self, id: &str) {
+        if self.last_rule_id.as_deref() == Some(id) {
+            self.last_rule_id = None;
+        }
+        if self.draft.as_ref().is_some_and(|d| d.applied_rule_id.as_deref() == Some(id)) {
+            self.draft = None;
+        }
+    }
+}
+
+/// "A", "A and B", "A, B and C".
+pub fn joined(items: &[String]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, head)) => format!("{} and {last}", head.join(", ")),
+    }
+}
+
+/// What a rule blocks, said the way the user would: "YouTube", "the Steam app".
+pub fn rule_targets(view: &RuleView, snap: &LiveSetupSnapshot) -> String {
+    let mut items: Vec<String> = Vec::new();
+    let mut sites = view.sites.clone();
+    sites.extend(view.sections.iter().cloned());
+    if !sites.is_empty() {
+        items.push(say_sites(&sites));
+    }
+    for id in &view.apps {
+        let name = snap.apps.iter().find(|a| &a.bundle_id == id).map_or(id.as_str(), |a| a.name.as_str());
+        items.push(format!("the {name} app"));
+    }
+    if let Some(pack) = &view.pack {
+        items.push(super::setup::rule_view::pack_words(pack));
+    }
+    if let Some(text) = &view.custom {
+        items.push(format!("anything about {text}"));
+    }
+    if items.is_empty() {
+        return view.name.clone();
+    }
+    joined(&items)
+}
+
+/// The first letter in upper case, for a sentence that starts with a target.
+pub fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().collect::<String>() + chars.as_str())
+}

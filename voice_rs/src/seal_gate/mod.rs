@@ -1,7 +1,7 @@
 //! Spoken rule changes. Every change to an existing rule goes through core's seal gate or pass
 //! functions at the real time, and a rules file that cannot be read is reported, never overwritten.
 
-mod gated_change;
+pub(crate) mod gated_change;
 mod pass_grant;
 mod pomodoro_start;
 pub mod rule_match;
@@ -125,7 +125,9 @@ fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rul
 /// A new rule only adds limits, so it needs no seal check. It gets the real time and an id no
 /// other rule has.
 fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now: &Moment) -> Option<String> {
-    let site = site.unwrap_or_else(|| "distracting.example".to_string());
+    let Some(site) = site else {
+        return Some(crate::dialog::actions::ASK_TARGET.to_string());
+    };
     let mut number = store.rules.len() + 1;
     while store.rules.iter().any(|rule| rule.id == format!("rule-{number}")) {
         number += 1;

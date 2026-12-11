@@ -11,6 +11,14 @@ use leko_voice::replies::{REPLY_CANCEL, REPLY_CAPABILITY, REPLY_COACHING, REPLY_
 use crate::scripted_router::{ScriptedRouter, Thread};
 use crate::thread_with_draft;
 
+/// A block still being built: the site is known and the length is not.
+fn thread_building() -> Thread {
+    let mut thread = Thread::open();
+    assert_eq!(thread.say("I want to block something"), block_draft::ASK_START);
+    assert_eq!(thread.say("YouTube Shorts"), block_draft::ASK_HOW_LONG);
+    thread
+}
+
 /// Picks the first preferred label a stage offers, leading the runner-up by `lead`; every other
 /// stage goes to the scripted router. Every prompt lands in `inner.seen`.
 struct Picks {
@@ -125,12 +133,14 @@ fn stage_0_runs_only_with_an_open_frame_and_a_first_turn_is_unchanged() {
     let seen = thread.router.seen.lock().unwrap().clone();
     assert!(is_stage0(&seen[0]) && seen.iter().filter(|q| is_stage0(q)).count() == 1, "one Stage 0 call");
     let summary = seen[0].state.strip_prefix("Open: ").and_then(|s| s.split("\nLatest words: ").next()).unwrap();
-    assert!(summary.starts_with("A block of YouTube Shorts for 2 hours is being built."), "{summary}");
+    // Rewritten by setup-aware-dialogue-and-actions: the complete command was applied at once.
+    assert!(summary.starts_with("A block of YouTube Shorts for 2 hours was applied earlier in this thread."), "{summary}");
     assert!(summary.chars().count() <= FRAME_CHARS);
 
     // A draft with many sites is still cut to the limit; nothing open means no summary.
     let sites = (1..=20).map(|n| format!("site{n}.com")).collect();
-    let big = Dialog { block: Some(BlockDraft { sites, minutes: Some(90), applied_rule_id: None }), ..Dialog::default() };
+    let mut big = Dialog::default();
+    big.frame.draft = Some(BlockDraft { sites, minutes: Some(90), ..BlockDraft::default() });
     assert_eq!(big.frame_summary(None).unwrap().chars().count(), FRAME_CHARS);
     assert_eq!(Dialog::default().frame_summary(None), None);
     assert!(Dialog::default().frame_summary(Some("Block Steam")).unwrap().starts_with("A change is waiting for a yes"));
@@ -142,20 +152,21 @@ fn stage_0_runs_only_with_an_open_frame_and_a_first_turn_is_unchanged() {
 fn a_topic_switch_routes_with_first_turn_prompts_and_changes_nothing_pending() {
     // A clear new topic, an unsure follow up and one-word noise, each on a pending draft.
     let cases = [("new_topic", 0.8, "Block Reddit for one hour"), ("changes_current", 0.10, "Change the length to three hours"), ("new_topic", 0.8, "Um.")];
+    // Rewritten by setup-aware-dialogue-and-actions: a complete command now applies at once, so
+    // the pending draft here is one still being built.
     for (label, lead, text) in cases {
-        let mut thread = thread_with_draft();
+        let mut thread = thread_building();
         let before = thread.draft();
         let router = Picks::new(&[label], lead);
         thread.turn_with(&router, text);
         let seen = router.inner.seen.lock().unwrap().clone();
         assert!(is_stage0(&seen[0]), "{text}: Stage 0 ran first");
         assert_eq!(render(&seen[1..]), first_turn_prompts(text), "{text}: first turn prompts after Stage 0");
-        assert_eq!(thread.ctx.dialog.block.as_ref(), Some(&before), "{text}: the pending draft is unchanged");
+        assert_eq!(thread.ctx.dialog.frame.draft.as_ref(), Some(&before), "{text}: the pending draft is unchanged");
     }
 
     // An unsure Stage 0 on an applied block leaves the saved rule as it was.
     let mut thread = thread_with_draft();
-    assert!(thread.say("yes").starts_with("Done."));
     let saved = std::fs::read(&thread.rules).unwrap();
     let router = Picks::new(&["changes_current"], 0.10);
     thread.turn_with(&router, "Change the length to three hours");
@@ -172,17 +183,17 @@ fn plain_yes_no_and_length_answers_skip_stage_0() {
     thread.say("YouTube");
     assert_eq!(thread.draft().sites, vec!["youtube.com"]);
     let calls = thread.router.seen.lock().unwrap().len();
-    assert_eq!(thread.say("yes"), block_draft::ASK_LENGTH, "a yes on an unfinished draft asks for the rest");
-    assert_eq!(thread.say("for two hours"), "Block YouTube for 2 hours? Say yes to confirm.");
-    assert_eq!(thread.say("ninety minutes"), "Block YouTube for 1 hour and 30 minutes? Say yes to confirm.");
-    assert!(thread.say("yes").starts_with("Done."), "a plain yes applies the block");
+    // Rewritten by setup-aware-dialogue-and-actions: the length question offers "until you turn
+    // it off", and a plain length completes the block and applies it at once.
+    assert_eq!(thread.say("yes"), block_draft::ASK_HOW_LONG, "a yes on an unfinished draft asks for the rest");
+    assert!(thread.say("for two hours").starts_with("Blocked YouTube for 2 hours, until "));
     assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "no model call for yes or a length");
 
     for text in ["no", "cancel"] {
-        let mut thread = thread_with_draft();
+        let mut thread = thread_building();
         let calls = thread.router.seen.lock().unwrap().len();
         assert_eq!(thread.say(text), REPLY_CANCEL);
-        assert!(thread.ctx.dialog.block.is_none(), "{text} drops the draft");
+        assert!(thread.ctx.dialog.frame.draft.is_none(), "{text} drops the draft");
         assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "{text}: no model call");
     }
     println!("plain yes no and length answers skip stage 0: ok");

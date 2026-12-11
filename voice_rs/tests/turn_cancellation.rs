@@ -75,7 +75,7 @@ fn pre_cancelled_turn_does_no_work() {
     assert!(result.is_err());
     assert_eq!(*stt_calls.lock().unwrap(), 0);
     assert_eq!(*tts_calls.lock().unwrap(), 0);
-    assert_eq!(ctx.active_draft, None);
+    assert!(!ctx.dialog.frame.is_open());
 }
 
 #[test]

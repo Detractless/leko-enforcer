@@ -7,12 +7,9 @@ use leko_glide::DecisionError;
 use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
-use crate::dialog::block_step;
+use crate::dialog::actions::turn_steps::{self, TurnIn};
 use crate::spoken_to_written::normalize_written_text;
-use crate::turn_context::{
-    append_decision_log, build_draft, execute_core_command, next_verification_style,
-    should_verify, TurnContext,
-};
+use crate::turn_context::{append_decision_log, execute_core_command, TurnContext};
 use crate::isolation::isolate_turn;
 use crate::ui_bridge::TurnRequest;
 use crate::workers::{SttBackend, TtsBackend};
@@ -125,6 +122,10 @@ pub fn handle_voice_turn_cancellable(
 ) -> Result<VoiceTurnResult, DecisionError> {
     let res = turn_body(scorer, stt, tts, ctx, audio_16k, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
+    if let Some(speech) = res.speech.as_deref() {
+        let now = ctx.clock.instant();
+        ctx.note_reply(speech, now);
+    }
     Ok(res)
 }
 
@@ -145,11 +146,8 @@ fn turn_body(
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
-    if ctx.is_expired(std::time::Instant::now()) {
-        let thread = std::mem::take(&mut ctx.dialog);
-        *ctx = TurnContext::default();
-        ctx.dialog = thread;
-    }
+    let started = ctx.clock.instant();
+    ctx.expire_if_needed(started);
     let normalized = normalize_written_text(initial_transcript);
     let canned = if is_greeting(&normalized) {
         Some(("greeting", REPLY_GREETING))
@@ -163,7 +161,7 @@ fn turn_body(
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }
         let _ = tts.speak(reply);
-        return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply.to_string()), draft_preserved: ctx.active_draft.is_some() });
+        return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply.to_string()), draft_preserved: ctx.dialog.frame.is_open() });
     }
     let lower_norm = normalized.to_lowercase();
     if UI_WORDS.iter().any(|w| lower_norm.contains(w)) {
@@ -175,24 +173,25 @@ fn turn_body(
             return Ok(VoiceTurnResult {
                 predicted: "change_state".to_string(),
                 speech: Some(reply),
-                draft_preserved: ctx.active_draft.is_some(),
+                draft_preserved: ctx.dialog.frame.is_open(),
             });
         }
     }
 
-    if let Some(reply) = crate::browser_guard_voice::answer(&normalized) {
+    if let Some(reply) = crate::browser_guard_voice::answer(&normalized, rules_path) {
         let _ = tts.speak(&reply);
-        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(reply), draft_preserved: ctx.active_draft.is_some() });
+        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
 
-    if let Some(reply) = block_step::answer_pending(&mut ctx.dialog.block, &normalized, rules_path) {
+    let apps = ctx.apps.clone();
+    let input = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
+    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &input) {
         let _ = tts.speak(&reply);
-        return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.block.is_some() });
+        return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
 
-    let active_text = normalized;
-    let pending = ctx.pending_action.as_ref().and_then(|p| p.as_str()).map(str::to_string);
-    let mut out = ctx.dialog.route_in(scorer, &active_text, pending.as_deref())?;
+    let active_text = normalized.clone();
+    let mut out = ctx.dialog.route_in(scorer, &active_text, None)?;
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -213,59 +212,25 @@ fn turn_body(
     }
 
     if out.weak_moment_abort {
-        ctx.pending_action = None;
-        return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.active_draft.is_some() });
+        drop_waiting(ctx);
+        return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.dialog.frame.is_open() });
     }
 
     // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.
     if out.predicted == "follow_up" {
         out.predicted = "change_state".to_string();
     }
-    let block_reply = match out.predicted.as_str() {
-        "change_state" if out.stage0 == "new_topic" => {
-            let mut scratch = None;
-            let reply = block_step::follow_up(&mut scratch, &active_text, rules_path);
-            if scratch.is_some() && ctx.dialog.block.as_ref().is_none_or(|b| b.is_applied()) {
-                ctx.dialog.block = scratch;
-            }
-            reply
-        }
-        "change_state" => block_step::follow_up(&mut ctx.dialog.block, &active_text, rules_path),
-        _ => None,
-    };
     let speech = match out.predicted.as_str() {
-        "change_state" if block_reply.is_some() => block_reply,
-        "change_state" => {
-            let extracted = ctx.active_draft.clone().unwrap_or_default();
-            let step = build_draft(&active_text, &extracted, false);
-            let lower = active_text.to_lowercase();
-            let high_impact = lower.contains("seal") || lower.contains("delete") || lower.contains("remove");
-            let question_phrased = active_text.trim_end().ends_with('?');
-            if should_verify(out.weak_moment_abort, false, high_impact, question_phrased, !step.missing.is_empty(), 0.25)
-                && ctx.pending_action.is_none()
-            {
-                ctx.pending_action = Some(json!(active_text.clone()));
-                ctx.active_draft = Some(step.prefilled.clone());
-                let (_style, prompt) = next_verification_style(ctx);
-                let q = step.question.unwrap_or_default();
-                Some(format!("{prompt} {q}").trim().to_string())
-            } else {
-                ctx.pending_action = None;
-                ctx.active_draft = None;
-                execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path)
-                    .or(step.question)
-                    .or_else(|| Some("Done.".to_string()))
-            }
-        }
-        "inspect_state" => {
-            execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path)
-                .or_else(|| Some("Everything looks clear right now.".to_string()))
-        }
+        "change_state" => turn_steps::after_route(&mut ctx.dialog.frame, &out.stage0, &input)
+            .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
+            .or_else(|| Some("Done.".to_string())),
+        "inspect_state" => turn_steps::inspect(&mut ctx.dialog.frame, &input)
+            .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
+            .or_else(|| Some("Everything looks clear right now.".to_string())),
         "unsupported_feature_request" => Some(REPLY_UNSUPPORTED.to_string()),
         "gibberish_or_aborted" => {
             if out.path == "standalone_cancel_immediate_exit" {
-                ctx.active_draft = None;
-                ctx.pending_action = None;
+                drop_waiting(ctx);
                 Some(REPLY_CANCEL.to_string())
             } else {
                 Some(REPLY_GIBBERISH.to_string())
@@ -283,7 +248,15 @@ fn turn_body(
         let _ = tts.speak(s);
     }
 
-    Ok(VoiceTurnResult { predicted: out.predicted, speech, draft_preserved: ctx.active_draft.is_some() })
+    Ok(VoiceTurnResult { predicted: out.predicted, speech, draft_preserved: ctx.dialog.frame.is_open() })
+}
+
+/// A cancel drops the waiting question and the draft still being built.
+fn drop_waiting(ctx: &mut TurnContext) {
+    ctx.dialog.frame.pending_question = None;
+    if ctx.dialog.frame.draft.as_ref().is_some_and(|d| !d.is_applied()) {
+        ctx.dialog.frame.draft = None;
+    }
 }
 
 #[derive(Debug)]

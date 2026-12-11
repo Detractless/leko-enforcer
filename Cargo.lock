@@ -1349,6 +1349,8 @@ dependencies = [
  "alkove-core",
  "alkove-engine",
  "alkove-native",
+ "chrono",
+ "chrono-tz",
  "cpal",
  "leko-core",
  "leko-glide",

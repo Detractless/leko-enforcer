@@ -9,6 +9,7 @@ pub mod pill_actions;
 
 use std::path::Path;
 
+use crate::dialog::setup::AppCatalog;
 use crate::turn_context::TurnContext;
 
 /// The two numbers a turn carries from its start to its result.
@@ -33,8 +34,12 @@ impl Conversation {
     }
 
     /// Loads the mute flag from the pill config (voice on when it is missing or bad).
+    /// The installed apps are scanned in the background, never on a turn.
     pub fn from_config(pill_config_path: &Path) -> Conversation {
-        Conversation::new(mute_setting::load(pill_config_path).muted)
+        let mut conversation = Conversation::new(mute_setting::load(pill_config_path).muted);
+        conversation.ctx.apps = AppCatalog::system();
+        conversation.ctx.apps.refresh_in_background();
+        conversation
     }
 
     pub fn number(&self) -> u64 {
@@ -88,7 +93,11 @@ impl Conversation {
     /// conversation number starts.
     pub fn reset(&mut self) {
         self.live = None;
-        self.ctx = TurnContext::default();
+        let mut fresh = TurnContext::default();
+        fresh.clock = self.ctx.clock.clone();
+        fresh.apps = self.ctx.apps.clone();
+        self.ctx = fresh;
+        self.ctx.apps.refresh_in_background();
         self.number += 1;
     }
 

@@ -17,6 +17,8 @@ path = "src/main.rs"
 alkove-core = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
 alkove-engine = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137", features = ["fma"] }
 alkove-native = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
 cpal = "0.15"
 leko-core = { path = "../core" }
 leko-glide = { path = "../glide" }

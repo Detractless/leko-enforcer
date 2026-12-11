@@ -1,0 +1,39 @@
+//! Which apps are running. The real provider asks `ps` once per catalog refresh (process start
+//! and thread open), never inside a turn; tests inject a fixed list.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+pub trait RunningApps: Send + Sync {
+    /// The `.app` bundle paths of the running apps.
+    fn running_paths(&self) -> Vec<PathBuf>;
+}
+
+/// Reads `ps -axo comm=` and keeps each path up to and including its `.app` folder.
+#[derive(Debug, Default)]
+pub struct PsRunning;
+
+impl RunningApps for PsRunning {
+    fn running_paths(&self) -> Vec<PathBuf> {
+        let Ok(out) = Command::new("ps").args(["-axo", "comm="]).output() else {
+            return Vec::new();
+        };
+        let mut paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.find(".app/").map(|at| PathBuf::from(&line[..at + 4])))
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths
+    }
+}
+
+/// A fixed running list, for tests.
+#[derive(Debug, Default, Clone)]
+pub struct FixedRunning(pub Vec<PathBuf>);
+
+impl RunningApps for FixedRunning {
+    fn running_paths(&self) -> Vec<PathBuf> {
+        self.0.clone()
+    }
+}

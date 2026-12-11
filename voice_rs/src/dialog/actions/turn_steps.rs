@@ -1,0 +1,298 @@
+//! One turn through the dialogue frame. Before routing, a yes, a no or a plain length answers
+//! the waiting question or draft with no model call. After routing, a change turn runs the
+//! matching action: undo, delete, seal, turn off, a follow up on the last rule or a new block.
+//! A complete tightening command applies at once; anything that loosens asks or goes through
+//! the seal gate.
+
+use std::path::Path;
+
+use leko_core::domain::ProofNow;
+
+use super::{apply_block, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion, ASK_TARGET, TIMED_OUT};
+use crate::dialog::applied_edit;
+use crate::dialog::block_draft::{BlockDraft, Said, ASK_HOW_LONG, ASK_LENGTH_AGAIN, ASK_START};
+use crate::dialog::block_sites::named_sites;
+use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
+use crate::dialog::setup::rule_view::unlock_step;
+use crate::dialog::setup::{snapshot, AppCatalog, LiveSetupSnapshot};
+use crate::dialog::slots::{read_aim, read_span, Span};
+use crate::replies::REPLY_CANCEL;
+
+const DELEGATE: &[&str] = &[
+    "start unlock", "start unseal", "start the unlock", "start an unlock", "start pomodoro", "start a pomodoro",
+    "start my pomodoro", "pass", "unblock", "turn on", "switch on", "enable", "resume",
+];
+const OFF: &[&str] = &["turn off", "switch off", "disable", "stop blocking", "pause"];
+const OFF_IT: &[&str] = &["turn it off", "turn that off", "turn them off", "switch it off"];
+const FOLLOW_CUES: &[&str] = &["add", "also", "too", "plus", "remove", "drop", "without", "except", "make", "change", "extend", "longer", "shorter"];
+
+/// What one turn works with: the sentence, the folder it may change and the turn's clock.
+pub struct TurnIn<'a> {
+    pub text: &'a str,
+    pub rules_path: &'a Path,
+    pub apps: &'a AppCatalog,
+    pub now: ProofNow,
+}
+
+impl TurnIn<'_> {
+    fn snap(&self) -> LiveSetupSnapshot {
+        snapshot(self.rules_path, self.apps, &self.now)
+    }
+
+    fn words(&self) -> Vec<String> {
+        plain(self.text).split(' ').map(str::to_string).collect()
+    }
+
+    fn says(&self, phrases: &[&str]) -> bool {
+        let padded = format!(" {} ", plain(self.text));
+        phrases.iter().any(|p| padded.contains(&format!(" {p} ")))
+    }
+}
+
+/// Applies a complete draft, or keeps it and asks for what is missing.
+fn finish(frame: &mut DialogueFrame, draft: BlockDraft, input: &TurnIn) -> String {
+    if draft.is_complete() {
+        return apply_block::apply(frame, draft, input.rules_path, &input.now);
+    }
+    let ask = draft.ask_missing().to_string();
+    frame.draft = Some(draft);
+    ask
+}
+
+/// A plain "yes" to the waiting question does exactly what was asked.
+fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &TurnIn) -> String {
+    match question {
+        PendingQuestion::OfferBlock { sites } => {
+            frame.draft = Some(BlockDraft { sites, ..BlockDraft::default() });
+            ASK_HOW_LONG.to_string()
+        }
+        PendingQuestion::OfferStart => {
+            frame.draft = Some(BlockDraft::default());
+            ASK_START.to_string()
+        }
+        PendingQuestion::Clash { app, site, span } => {
+            let ask = clash_question(&app.name, &site);
+            frame.pending_question = Some(PendingQuestion::Clash { app, site, span });
+            ask
+        }
+        PendingQuestion::Seal { rule_id, seal } => confirm_steps::seal_now(frame, &rule_id, seal, input.rules_path, &input.now),
+        PendingQuestion::Delete { rule_id } => confirm_steps::delete_now(frame, &rule_id, &input.snap(), input.rules_path, &input.now),
+    }
+}
+
+fn clash_question(app: &str, site: &str) -> String {
+    format!("The {app} app, the {site} website, or both?")
+}
+
+/// "The app", "the website" or "both" after a clash question.
+fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &TurnIn) -> Option<String> {
+    let PendingQuestion::Clash { app, site, span } = question else { return None };
+    let words = input.words();
+    let has = |w: &str| words.iter().any(|x| x == w);
+    let (apps, sites) = match (has("both"), has("app"), has("website") || has("site")) {
+        (true, _, _) | (false, true, true) => (vec![app.clone()], vec![site.clone()]),
+        (false, true, false) => (vec![app.clone()], vec![]),
+        (false, false, true) => (vec![], vec![site.clone()]),
+        _ => return None,
+    };
+    frame.pending_question = None;
+    let mut draft = BlockDraft { sites, apps, ..BlockDraft::default() };
+    draft.set_span(*span);
+    Some(finish(frame, draft, input))
+}
+
+/// Before routing. Returns Maeve's reply when a plain answer settles the turn.
+pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let said = plain(input.text);
+    let timed_out = std::mem::take(&mut frame.timed_out);
+    if timed_out && is_yes(&said) && !frame.is_open() {
+        return Some(TIMED_OUT.to_string());
+    }
+    if let Some(question) = frame.pending_question.take() {
+        if is_yes(&said) {
+            return Some(answer_yes(frame, question, input));
+        }
+        if is_no(&said) {
+            return Some(REPLY_CANCEL.to_string());
+        }
+        if let Some(reply) = answer_clash(frame, &question, input) {
+            return Some(reply);
+        }
+    }
+    let draft = frame.draft.clone().filter(|d| !d.is_applied())?;
+    if is_no(&said) {
+        frame.draft = None;
+        return Some(REPLY_CANCEL.to_string());
+    }
+    if is_yes(&said) {
+        return Some(finish(frame, draft, input));
+    }
+    let span = read_span(input.text, &input.now.moment);
+    let plain_length = only_a_length(&said) || said.starts_with("until ") || (span == Span::AlwaysOn && said.split(' ').count() <= 6);
+    if !plain_length {
+        return None;
+    }
+    if span == Span::Unclear {
+        return Some(ASK_LENGTH_AGAIN.to_string());
+    }
+    let mut draft = draft;
+    draft.set_span(span);
+    Some(finish(frame, draft, input))
+}
+
+/// The usual seal gate path at the turn's time: start unlock, pomodoro, pass and turn on.
+fn delegate(input: &TurnIn) -> Option<String> {
+    let site = named_sites(input.text).into_iter().next();
+    crate::seal_gate::run_at(&input.text.to_lowercase(), site, input.rules_path, &input.now)
+}
+
+/// A follow up on the rule this thread made last, through the edit gate. The undo step keeps
+/// the rule as it was before.
+fn follow_up(frame: &mut DialogueFrame, input: &TurnIn) -> String {
+    let mut draft = frame.draft.clone().filter(BlockDraft::is_applied).unwrap_or_else(|| BlockDraft {
+        applied_rule_id: frame.last_rule_id.clone(),
+        ..BlockDraft::default()
+    });
+    let mut said = Said::read(input.text);
+    said.add = !said.remove;
+    let before = crate::seal_gate::load_rules(input.rules_path).ok();
+    let mut reply = applied_edit::run(&mut draft, &said, input.rules_path, &input.now);
+    if let (Some(before), Ok(after)) = (before, crate::seal_gate::load_rules(input.rules_path)) {
+        let step = undo_step::diff(&before, &after);
+        if !step.changes.is_empty() {
+            frame.undo = Some(step);
+        }
+    }
+    if reply.starts_with("The seal blocks") {
+        let snap = input.snap();
+        if let Some(view) = draft.applied_rule_id.as_deref().and_then(|id| snap.rule(id)) {
+            reply = format!("{} {}", reply, unlock_step(view, &input.now));
+        }
+    }
+    frame.last_rule_id = draft.applied_rule_id.clone();
+    if draft.is_applied() {
+        frame.draft = Some(draft);
+    }
+    reply
+}
+
+/// Edits the draft being built with what the sentence adds.
+fn edit_draft(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn) -> String {
+    let said = Said::read(input.text);
+    let aim = read_aim(input.text, &input.apps.apps());
+    let span = read_span(input.text, &input.now.moment);
+    draft.edit(&said);
+    for app in aim.apps {
+        if !draft.apps.iter().any(|a| a.bundle_id == app.bundle_id) {
+            draft.apps.push(app);
+        }
+    }
+    if span == Span::Unclear {
+        frame.draft = Some(draft);
+        return ASK_LENGTH_AGAIN.to_string();
+    }
+    draft.set_span(span);
+    finish(frame, draft, input)
+}
+
+/// A new block from one sentence.
+fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let aim = read_aim(input.text, &input.apps.apps());
+    let span = read_span(input.text, &input.now.moment);
+    if aim.delegate {
+        return crate::custom_rules::handle(input.text, input.rules_path, &input.now.moment);
+    }
+    if let Some((app, site)) = aim.clash.clone() {
+        let ask = clash_question(&app.name, &site);
+        frame.pending_question = Some(PendingQuestion::Clash { app, site, span });
+        return Some(ask);
+    }
+    if !aim.is_empty() {
+        let mut draft = BlockDraft { sites: aim.sites, apps: aim.apps, ..BlockDraft::default() };
+        if span == Span::Unclear {
+            frame.draft = Some(draft);
+            return Some(ASK_LENGTH_AGAIN.to_string());
+        }
+        draft.set_span(span);
+        return Some(finish(frame, draft, input));
+    }
+    if let Some(name) = aim.unknown {
+        return Some(format!("I don't know {name}. Which app or site did you mean?"));
+    }
+    let words = input.words();
+    if words.iter().any(|w| w == "block") {
+        let lower = plain(input.text);
+        if VAGUE.iter().any(|v| lower.contains(v)) {
+            frame.draft = Some(BlockDraft::default());
+            return Some(ASK_START.to_string());
+        }
+        return Some(ASK_TARGET.to_string());
+    }
+    None
+}
+
+/// A change turn on `frame`. None means no action took it, so the usual change handling runs.
+fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let sites = named_sites(input.text);
+    let words = input.words();
+    let has = |w: &str| words.iter().any(|x| x == w);
+    if input.says(DELEGATE) {
+        return delegate(input);
+    }
+    if has("undo") {
+        return Some(undo_step::undo(frame, input.rules_path, &input.now));
+    }
+    if has("delete") || (has("remove") && (has("rule") || has("block") && sites.is_empty())) {
+        return Some(confirm_steps::ask_delete(frame, &sites, &input.snap(), &input.now));
+    }
+    if has("seal") || has("lock") {
+        return Some(confirm_steps::ask_seal(frame, &sites, &input.snap(), &input.now));
+    }
+    if input.says(OFF) || (input.says(OFF_IT) && !has("until")) {
+        return turn_off::turn_off(frame, &sites, &input.snap(), input.rules_path, &input.now).or_else(|| delegate(input));
+    }
+    if let Some(draft) = frame.draft.clone().filter(|d| !d.is_applied()) {
+        return Some(edit_draft(frame, draft, input));
+    }
+    let on_last = frame.draft.as_ref().is_some_and(BlockDraft::is_applied) || frame.last_rule_id.is_some();
+    let length_only = sites.is_empty() && matches!(read_span(input.text, &input.now.moment), Span::Minutes(_));
+    if on_last && (length_only || (input.says(FOLLOW_CUES) && !has("block"))) {
+        return Some(follow_up(frame, input));
+    }
+    if length_only && !has("block") {
+        return Some(ASK_TARGET.to_string());
+    }
+    new_block(frame, input).or_else(|| delegate(input))
+}
+
+/// After routing said "change_state". A new topic runs on an empty frame, so it never changes
+/// the draft that is still waiting; its new rule and undo step are kept.
+pub fn after_route(frame: &mut DialogueFrame, stage0: &str, input: &TurnIn) -> Option<String> {
+    if input.rules_path.as_os_str().is_empty() {
+        return None;
+    }
+    if stage0 != "new_topic" {
+        return change(frame, input);
+    }
+    let mut scratch = DialogueFrame { undo: frame.undo.clone(), ..DialogueFrame::default() };
+    let reply = change(&mut scratch, input);
+    if scratch.draft.is_some() && frame.draft.as_ref().is_none_or(BlockDraft::is_applied) {
+        frame.draft = scratch.draft;
+    }
+    if scratch.last_rule_id.is_some() {
+        frame.last_rule_id = scratch.last_rule_id;
+    }
+    if scratch.pending_question.is_some() {
+        frame.pending_question = scratch.pending_question;
+    }
+    frame.undo = scratch.undo;
+    reply
+}
+
+/// An inspect turn from the live setup; None when the sentence asks about none of it.
+pub fn inspect(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    if input.rules_path.as_os_str().is_empty() {
+        return None;
+    }
+    setup_answers::inspect(frame, input.text, &input.snap(), input.rules_path, &input.now)
+}

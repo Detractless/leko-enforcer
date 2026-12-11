@@ -32,7 +32,9 @@ fn a_follow_up_fills_the_site_and_length_of_the_pending_block() {
     let draft = thread.draft();
     assert_eq!(draft.sites, vec!["youtube.com/shorts"], "the section stays whole");
     assert_eq!(draft.minutes, Some(120));
-    assert_eq!(reply, "Block YouTube Shorts for 2 hours? Say yes to confirm.");
+    // Rewritten by setup-aware-dialogue-and-actions: a complete tightening command applies at once.
+    assert!(reply.starts_with("Blocked YouTube Shorts for 2 hours, until "), "{reply}");
+    assert!(draft.applied_rule_id.is_some() && thread.rules.exists(), "the block was saved");
     // Rewritten by glide-layer-bench-and-routing: the router sees a summary of the open block,
     // never the earlier turns themselves.
     let seen = thread.router.seen.lock().unwrap();
@@ -43,7 +45,7 @@ fn a_follow_up_fills_the_site_and_length_of_the_pending_block() {
     // Alone, the same words are not understood.
     let mut alone = Thread::open();
     let reply = alone.say("YouTube Shorts for two hours");
-    assert!(alone.ctx.dialog.block.is_none() && !reply.contains("confirm"), "{reply}");
+    assert!(alone.ctx.dialog.frame.draft.is_none() && !reply.contains("confirm"), "{reply}");
     println!("a follow up fills the site and length of the pending block: ok");
 }
 
@@ -54,8 +56,11 @@ fn a_correction_changes_the_length_and_keeps_the_site() {
     let reply = thread.say("Actually, make it three hours");
     let draft = thread.draft();
     assert_eq!((draft.sites.clone(), draft.minutes), (vec!["youtube.com/shorts".to_string()], Some(180)), "replaced, not added");
-    assert_eq!(reply, "Block YouTube Shorts for 3 hours? Say yes to confirm.");
-    assert!(!thread.rules.exists(), "a draft writes no rule");
+    // Rewritten by setup-aware-dialogue-and-actions: the applied rule itself changes.
+    assert_eq!(reply, "Done. Blocking YouTube Shorts for 3 hours.");
+    let store = leko_core::store::atomic::load(&thread.rules).unwrap();
+    assert_eq!(store.rules.len(), 1, "changed, not added");
+    assert_eq!(draft.applied_rule_id.as_deref(), Some(store.rules[0].id.as_str()));
     println!("a correction changes the length and keeps the site: ok");
 }
 
@@ -68,12 +73,9 @@ fn add_too_puts_a_second_site_on_the_same_draft() {
     let draft = thread.draft();
     assert_eq!(draft.sites, vec!["youtube.com/shorts", "reddit.com"]);
     assert_eq!(draft.minutes, Some(180));
-    assert_eq!(reply, "Block YouTube Shorts and Reddit for 3 hours? Say yes to confirm.");
-    assert!(!thread.rules.exists(), "one draft, no block yet");
-
-    // Confirming makes exactly one block with both sites and the whole length.
-    let done = thread.say("yes");
-    assert_eq!(done, "Done. Blocking YouTube Shorts and Reddit for 3 hours.");
+    // Rewritten by setup-aware-dialogue-and-actions: the applied rule gains the site at once,
+    // so there is exactly one block with both sites and the whole length.
+    assert_eq!(reply, "Done. Blocking YouTube Shorts and Reddit for 3 hours.");
     let store = leko_core::store::atomic::load(&thread.rules).unwrap();
     assert_eq!(store.rules.len(), 1);
     let rule = &store.rules[0];
@@ -93,7 +95,7 @@ fn history_clears_on_thread_end_stop_and_cancel_and_survives_a_hush() {
     assert!(conv.complete(tag, thread.ctx.clone()));
     conv.hush();
     let kept = &conv.context().dialog;
-    assert_eq!((kept.history.len(), kept.block.is_some()), (2, true), "a hush keeps the history and the draft");
+    assert_eq!((kept.history.len(), kept.frame.draft.is_some()), (2, true), "a hush keeps the history and the draft");
 
     // stop, ptt_cancel and thread_end all end in `reset`, in main.rs and in the pill actions.
     let main = include_str!("../../src/main.rs");
@@ -116,7 +118,7 @@ fn history_clears_on_thread_end_stop_and_cancel_and_survives_a_hush() {
     first.say("YouTube Shorts for two hours");
     let prompts = |t: &Thread| t.router.seen.lock().unwrap().iter().map(|r| (r.state.clone(), r.instructions.clone())).collect::<Vec<_>>();
     assert_eq!(prompts(&after), prompts(&first));
-    assert!(after.ctx.dialog.block.is_none(), "no half built block from the closed thread");
+    assert!(after.ctx.dialog.frame.draft.is_none(), "no half built block from the closed thread");
     thread.ctx = conv.context().clone();
     assert!(thread.ctx.dialog.is_empty());
     println!("history clears on thread end stop and cancel and survives a hush: ok");
@@ -182,11 +184,22 @@ fn facts_blob_and_blocker_extension_are_untouched_and_layout_rules_hold() {
     let dashes = ['\u{2014}', '\u{2013}'];
     let banned = ["utils", "helpers", "misc", "common", "shared", "manager", "temp", "new", "old", "final", "copy", "v2"];
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dialog");
+    // Rewritten by setup-aware-dialogue-and-actions: the cap counts code files, not subfolders,
+    // and each feature subfolder holds at most 8 too. mod.rs does not count.
     let mut files = vec![];
-    for entry in std::fs::read_dir(&folder).unwrap().flatten() {
-        files.push(entry.path());
+    let mut folders = vec![folder.clone()];
+    while let Some(dir) = folders.pop() {
+        let mut here = 0;
+        for path in std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                here += usize::from(path.file_name().unwrap() != "mod.rs");
+                files.push(path);
+            }
+        }
+        assert!(here <= 8, "at most 8 code files in {}", dir.display());
     }
-    assert!(files.len() <= 8, "at most 8 code files in the folder");
     for extra in ["src/main.rs", "src/replies.rs", "src/turn_context.rs", "src/lib.rs"] {
         files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(extra));
     }

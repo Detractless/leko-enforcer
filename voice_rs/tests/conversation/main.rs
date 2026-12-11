@@ -8,6 +8,7 @@ use leko_voice::bluetooth_output::{Switches, Warmer};
 use leko_voice::conversation::mute_setting::{self, ConfigState, Saved};
 use leko_voice::conversation::pill_actions::{silence, Silence};
 use leko_voice::conversation::Conversation;
+use leko_voice::dialog::actions::PendingQuestion;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::TurnRunner;
 use serde_json::{json, Value};
@@ -37,12 +38,12 @@ fn quiet_warmer() -> Warmer {
 fn asking(said: &str) -> TurnContext {
     let mut ctx = TurnContext::default();
     ctx.last_assistant_reply = said.to_string();
-    ctx.pending_action = Some(json!({"kind": "confirm", "what": "delete"}));
+    ctx.dialog.frame.pending_question = Some(PendingQuestion::Delete { rule_id: "rule-1".to_string() });
     ctx
 }
 
 fn is_empty(ctx: &TurnContext) -> bool {
-    ctx.last_assistant_reply.is_empty() && ctx.pending_action.is_none() && ctx.active_draft.is_none() && ctx.last_entities.is_empty()
+    ctx.last_assistant_reply.is_empty() && !ctx.dialog.frame.is_open() && ctx.last_entities.is_empty()
 }
 
 /// "the mute choice is saved atomically and a bad config file is never overwritten"
@@ -119,7 +120,7 @@ fn context_is_kept_after_a_hush_and_empty_after_a_stop_a_tap_or_a_closed_thread(
     assert!(!conv.accepts(2) && !conv.accepts_tag(follow_up), "the hushed follow-up is dead");
     let kept = conv.context();
     assert_eq!(kept.last_assistant_reply, "Delete it, are you sure?");
-    assert!(kept.pending_action.is_some(), "after a hush the pending question is still answerable");
+    assert!(kept.dialog.frame.pending_question.is_some(), "after a hush the pending question is still answerable");
 
     // Its late result writes nothing and cannot overwrite the earlier context.
     assert!(!conv.complete(follow_up, asking("Something else entirely")));
@@ -129,7 +130,7 @@ fn context_is_kept_after_a_hush_and_empty_after_a_stop_a_tap_or_a_closed_thread(
     let number = conv.number();
     let third = conv.begin_turn(3);
     assert_eq!((third.conversation, conv.number()), (number, number));
-    assert!(conv.context().pending_action.is_some() && conv.accepts(3));
+    assert!(conv.context().dialog.frame.pending_question.is_some() && conv.accepts(3));
     assert!(conv.complete(third, asking("Done.")) && !conv.accepts(3), "a turn is taken once");
 
     // Stop and tap share one branch; thread_end is the quiet close. Each one empties the context

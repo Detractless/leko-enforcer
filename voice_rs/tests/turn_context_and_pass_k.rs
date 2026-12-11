@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -13,9 +13,8 @@ use leko_core::store::native_json::NativeStore;
 use leko_core::{Clock, Moment, TechnologyManagementRule};
 use leko_voice::seal_gate::UNREADABLE;
 use leko_voice::spoken_to_written::normalize_written_text;
-use leko_voice::turn_context::{
-    append_decision_log, build_draft, next_verification_style, should_verify, TurnContext,
-};
+use leko_voice::dialog::actions::PendingQuestion;
+use leko_voice::turn_context::{append_decision_log, TurnContext};
 
 #[test]
 fn pass_k_turn_context_draft_and_verification_hold() {
@@ -28,20 +27,11 @@ fn pass_k_turn_context_draft_and_verification_hold() {
     assert!(ctx.expire_if_needed(now + Duration::from_secs(51)));
     assert!(ctx.last_assistant_reply.is_empty());
 
-    let mut extracted = BTreeMap::new();
-    extracted.insert("target".to_string(), "youtube.com".to_string());
-    let step = build_draft("block youtube for twenty five minutes", &extracted, true);
-    assert_eq!(step.missing, vec!["duration"]);
-    assert!(step.ask_seal);
-
-    assert!(!should_verify(true, false, true, true, true, 0.05));
-    assert!(!should_verify(false, true, false, false, false, 0.90));
-    assert!(should_verify(false, false, true, false, false, 0.90));
-
-    let (s1, _) = next_verification_style(&mut ctx);
-    let (s2, _) = next_verification_style(&mut ctx);
-    let (s3, _) = next_verification_style(&mut ctx);
-    assert_eq!((s1, s2, s3), ("A", "B", "C"));
+    // The timer drops a waiting question and an unapplied draft, so a late yes confirms nothing.
+    ctx.dialog.frame.pending_question = Some(PendingQuestion::OfferStart);
+    ctx.note_reply("Want me to make one?", now);
+    assert!(ctx.expire_if_needed(now + Duration::from_secs(102)));
+    assert!(!ctx.dialog.frame.is_open() && ctx.dialog.frame.timed_out);
 
     let tmp = tempfile::tempdir().unwrap();
     let log_path = tmp.path().join("decision_log.jsonl");

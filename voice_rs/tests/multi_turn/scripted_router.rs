@@ -102,6 +102,6 @@ impl Thread {
     }
 
     pub fn draft(&self) -> leko_voice::dialog::BlockDraft {
-        self.ctx.dialog.block.clone().expect("a block draft is open")
+        self.ctx.dialog.frame.draft.clone().expect("a block draft is open")
     }
 }

@@ -67,6 +67,16 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
     Some(reply)
 }
 
+/// True when the sentence is a pack or custom rule sentence that `handle` answers, so a setup
+/// turn hands it over whole instead of reading a site out of it.
+pub fn claims(text: &str) -> bool {
+    let said = words(text);
+    matches!(
+        resolve::parse(&said, resolve::verb(&said)),
+        Some(Intent::Create(_) | Intent::Pack { .. } | Intent::ManyPacks(_) | Intent::UnknownPack | Intent::Rule { explicit: true, .. })
+    )
+}
+
 /// Answers "list my custom rules" or "what policy packs are on" from an inspect turn, or None
 /// when the sentence asks about neither.
 pub fn list(text: &str, rules_path: &Path) -> Option<String> {

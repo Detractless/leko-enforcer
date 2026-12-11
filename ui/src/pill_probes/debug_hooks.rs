@@ -33,10 +33,25 @@ impl App {
                 self.refresh();
             }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
+            "terms" => {
+                if let Some(on) = v.get("enabled").and_then(Value::as_bool) { self.card.set_terms(on); self.refresh(); }
+                out["terms"] = self.card.terms_report((self.win.0, self.win.1));
+                out["tooltip_pixels"] = self.tooltip_pixels();
+            }
             "snapshot" => out = self.snapshot(v),
             _ => {}
         }
         println!("{out}");
+    }
+
+    /// Pixel counts of the showing tooltip: drawn pixels, and those whose red, green and blue
+    /// differ, which a monochrome tooltip never has.
+    fn tooltip_pixels(&self) -> Value {
+        let Some((root, w, h)) = self.card.tooltip_root() else { return Value::Null };
+        let Some((buf, ..)) = crate::pill_probes::render_check::draw(root, w, h) else { return Value::Null };
+        let px = buf.chunks_exact(4).filter(|c| c[3] > 0);
+        let (drawn, tinted) = px.fold((0, 0), |(d, t), c| (d + 1, t + usize::from(c[0].abs_diff(c[1]).max(c[1].abs_diff(c[2])) > 2)));
+        json!({ "drawn": drawn, "tinted": tinted })
     }
 
     fn snapshot(&mut self, v: &Value) -> Value {

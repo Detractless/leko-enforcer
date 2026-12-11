@@ -206,6 +206,8 @@ impl App {
             let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
             self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
+            let on_thread = (hit == CardHit::Card && !self.ctrl.thread.menu.open).then_some((p.0 - self.win.0, p.1 - self.win.1));
+            self.card.hover_terms(on_thread, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h);
         }
     }
 

@@ -14,7 +14,9 @@ const NATIVE = 'ui/src/native';
 
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
 const sha = (text) => createHash('sha256').update(text).digest('hex');
-const nativeFiles = () => readdirSync(resolve(ROOT, NATIVE)).filter((n) => n.endsWith('.rs')).map((n) => `${NATIVE}/${n}`);
+// Every .rs file under ui/src/native, subfolders included (thread/, term_hints/ and any later one).
+const nativeFiles = () => readdirSync(resolve(ROOT, NATIVE), { recursive: true })
+  .filter((n) => n.endsWith('.rs')).sort().map((n) => `${NATIVE}/${n.split('\\').join('/')}`);
 
 // Every complete color literal: a hex value, or rgb()/rgba() with any digits and spacing inside.
 const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
@@ -101,10 +103,13 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
       assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb/, `${path} builds a color by hand`);
       assert.deepEqual((text.match(/NSColor::\w+/g) || []).filter((c) => c !== 'NSColor::clearColor'), [], `${path} uses a system color`);
     }
-    if (!/(pill|card)_layers\.rs$/.test(path)) continue;
+    if (!/(pill|card|bubble)_layers\.rs$|\/term_hints\//.test(path)) continue;
     for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
       assert.ok(field in both.dark, `${path} reads palette field ${field}, which the palette does not define`);
     }
+  }
+  for (const sub of ['thread/bubble_layers.rs', 'term_hints/tooltip.rs', 'term_hints/underlines.rs']) {
+    assert.ok(nativeFiles().includes(`${NATIVE}/${sub}`), `the scan covers ${sub}`);
   }
   assert.match(read(`${NATIVE}/pill_layers.rs`), /CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/);
 

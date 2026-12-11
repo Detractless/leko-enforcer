@@ -4,6 +4,7 @@
 
 use super::card_flow::CardFlow;
 use super::palette::{think_pulse, Gray, Palette};
+use super::Rect;
 use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::corner_capsule::CornerCapsule;
@@ -89,6 +90,7 @@ impl CardLayers {
     /// Frees every bubble layer and string once the card is gone.
     pub fn clear(&mut self) {
         if self.built.is_none() && self.card.isHidden() { return; }
+        self.bubbles.hints.free();
         self.bubbles.clear();
         self.capsule.clear();
         self.glide.reset();
@@ -190,6 +192,7 @@ impl CardLayers {
             self.scroll = self.glide.at(now);
         }
         self.scroll = self.scroll.clamp(0.0, max);
+        if (self.scroll + self.content.frame().origin.y).abs() > 0.01 { self.bubbles.hints.hide(); }
         if let Some(t) = self.trace.as_mut().filter(|t| t.len() < 400) { t.push((now, self.scroll)); }
         self.set_fade(self.scroll > 0.5, self.scroll < max - 0.5, view_h);
         self.content.setFrame(rect(0.0, -self.scroll, CARD_W, self.content_h));
@@ -215,9 +218,34 @@ impl CardLayers {
         let next = (self.scroll - dy).clamp(0.0, self.max_scroll());
         let moved = next != self.scroll;
         self.scroll = next;
-        if moved { self.glide.wheel(next); }
+        if moved { self.glide.wheel(next); self.bubbles.hints.hide(); }
         moved
     }
+
+    /// Content points to global points: the card's place in the window, the window, the scroll.
+    fn to_global(&self, win: (f64, f64)) -> (f64, f64) { (win.0 + self.card_x, win.1 + self.card_y + STRIP_H - self.scroll) }
+
+    /// The pointer moved over the open card. `lp` is its window point when it rests on the
+    /// thread itself (not the strip, a menu or the Show more tab); anything else hides the tooltip.
+    pub fn hover_terms(&mut self, lp: Option<(f64, f64)>, win: (f64, f64), p: &Palette, screen: Rect, primary_h: f64) {
+        let at = lp.map(|(x, y)| (x - self.card_x, y - self.card_y))
+            .filter(|&(cx, cy)| cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < self.card_h)
+            .map(|(cx, cy)| (cx, cy - STRIP_H + self.scroll));
+        let to_global = self.to_global(win);
+        self.bubbles.hints.hover(at, to_global, p, screen, primary_h, self.scale);
+    }
+
+    /// Debug pill only: turns the underlines on or off and rebuilds the thread.
+    pub fn set_terms(&mut self, on: bool) { self.bubbles.hints.enabled = on; self.built = None; }
+
+    /// The term report plus the thread's viewport in global points, so a probe needs no snapshot.
+    pub fn terms_report(&self, win: (f64, f64)) -> serde_json::Value {
+        let mut out = self.bubbles.hints.report(self.to_global(win));
+        out["view"] = serde_json::json!([win.0 + self.card_x, win.1 + self.card_y + STRIP_H, CARD_W, self.view_h()]);
+        out
+    }
+
+    pub fn tooltip_root(&self) -> Option<(&CALayer, f64, f64)> { self.bubbles.hints.tooltip_root() }
 
     /// What a window-local point is over.
     pub fn hit(&self, x: f64, y: f64, menu_open: bool) -> CardHit {

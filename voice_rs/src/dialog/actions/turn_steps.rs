@@ -16,6 +16,7 @@ use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
 use crate::dialog::setup::rule_view::unlock_step;
 use crate::dialog::setup::{snapshot, AppCatalog, LiveSetupSnapshot};
 use crate::dialog::slots::{read_aim, read_span, Span};
+use crate::dialog::term_help::focus_offer;
 use crate::replies::REPLY_CANCEL;
 
 const DELEGATE: &[&str] = &[
@@ -35,7 +36,7 @@ pub struct TurnIn<'a> {
 }
 
 impl TurnIn<'_> {
-    fn snap(&self) -> LiveSetupSnapshot {
+    pub fn snap(&self) -> LiveSetupSnapshot {
         snapshot(self.rules_path, self.apps, &self.now)
     }
 
@@ -77,6 +78,8 @@ fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &Turn
         }
         PendingQuestion::Seal { rule_id, seal } => confirm_steps::seal_now(frame, &rule_id, seal, input.rules_path, &input.now),
         PendingQuestion::Delete { rule_id } => confirm_steps::delete_now(frame, &rule_id, &input.snap(), input.rules_path, &input.now),
+        PendingQuestion::FocusBlock { sites } => focus_offer::block_now(frame, sites, input.rules_path, &input.now),
+        PendingQuestion::TurnOnFor { rule_id } => focus_offer::turn_on_now(frame, &rule_id, input.rules_path, &input.now),
     }
 }
 

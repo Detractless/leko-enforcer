@@ -4,6 +4,7 @@
 //! is laid out at its full size, so the bubble never reflows while it fills.
 
 use crate::native::palette::{Gray, Palette};
+use crate::native::term_hints::TermHints;
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
 use objc2::rc::Retained;
 use objc2::Message;
@@ -50,19 +51,23 @@ pub struct BubbleLayers {
     live_font: Option<Retained<NSFont>>,
     live_at: (f64, f64, f64),
     last_body: String,
+    /// The newest reply bubble's full text, frame and scale, underlined once fully revealed.
+    live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
+    pub hints: TermHints,
     pub count: usize,
 }
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), count: 0 }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), count: 0 }
     }
 
     /// Frees every bubble layer and its text.
     pub fn clear(&mut self) {
         for l in self.layers.drain(..) { l.removeFromSuperlayer(); }
-        (self.live, self.live_font, self.count) = (None, None, 0);
+        (self.live, self.live_font, self.live_hint, self.count) = (None, None, None, 0);
         self.last_body.clear();
+        self.hints.clear_marks();
     }
 
     fn keep(&mut self, layer: &CALayer) { self.layers.push(layer.retain()); }
@@ -162,6 +167,10 @@ impl BubbleLayers {
         let body_w = if bubble { tw } else { CONTENT_W };
         text.setFrame(rect(PAD_LEFT + inset.1, y + inset.0, body_w, th));
         text.setForegroundColor(Some(&cg(if b.label { p.muted } else { p.ink })));
+        // Term hints only in Maeve's finished reply bubbles, never on status labels.
+        let frame = (PAD_LEFT + inset.1, y + inset.0, body_w, th);
+        if bubble && !b.label && b.live { self.live_hint = Some((b.reply.clone(), frame, scale)); }
+        if bubble && !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, p.ink, scale); }
         if b.live {
             self.live_at = (y + inset.0, body_w, inset.0);
             self.live_font = Some(font);
@@ -182,6 +191,10 @@ impl BubbleLayers {
         if body != self.last_body {
             set_text(layer, body);
             self.last_body = body.to_string();
+            if self.live_hint.as_ref().is_some_and(|(full, ..)| full == body) {
+                let (full, frame, scale) = self.live_hint.take().unwrap_or_default();
+                self.hints.underline(&self.content, &full, font, frame, ink, scale);
+            }
         }
         layer.setForegroundColor(Some(&cg(ink)));
         layer.setOpacity(opacity);

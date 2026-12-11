@@ -7,6 +7,7 @@ use leko_glide::DecisionError;
 use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
+use crate::dialog::term_help::{self, label_reply};
 use crate::dialog::actions::turn_steps::{self, TurnIn};
 use crate::spoken_to_written::normalize_written_text;
 use crate::turn_context::{append_decision_log, execute_core_command, TurnContext};
@@ -20,25 +21,16 @@ pub const REPLY_UNSUPPORTED: &str =
     "I can't do that yet. I can help with blocking rules, schedules, timers, and passes.";
 pub const REPLY_GIBBERISH: &str = "I didn't quite catch that. Try again whenever you're ready.";
 pub const REPLY_CANCEL: &str = "Got it. No changes made.";
-pub const REPLY_CAPABILITY: &str =
-    "I can help you create, edit, or check blocking rules, schedules, timers, and passes.";
+/// The real actions Maeve can take, named in every capability reply.
+pub const CAPABILITY_ACTIONS: &str =
+    "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.";
+pub const REPLY_CAPABILITY: &str = "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules. Try saying block YouTube for an hour.";
 pub const REPLY_COACHING: &str =
     "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.";
-pub const REPLY_TERM: &str = "A sealed rule prevents early bypass until its timer or schedule ends.";
-pub const REPLY_FOCUS_HELP: &str =
-    "Pick one small task and give it 25 minutes. I can block your distracting sites while you work.";
+pub const REPLY_TERM: &str =
+    "I can explain target, schedule, seal, pass, policy pack, custom rule and Pomodoro. Which one?";
+pub const REPLY_FOCUS_HELP: &str = "Want me to block YouTube and Reddit for an hour so you can focus?";
 const UI_WORDS: [&str; 7] = ["light mode", "light theme", "light pill", "dark mode", "dark theme", "dark pill", "quiet timer"];
-
-/// The reply for one kind of help: each Tier 2 help label has its own branch.
-pub fn help_reply(sub_label: &str) -> String {
-    match sub_label {
-        "ask_capability" => REPLY_CAPABILITY,
-        "explain_term" => REPLY_TERM,
-        "practical_focus_help" => REPLY_FOCUS_HELP,
-        _ => REPLY_COACHING,
-    }
-    .to_string()
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceTurnResult {
@@ -216,11 +208,13 @@ fn turn_body(
         return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.dialog.frame.is_open() });
     }
 
+    // Help about Leko itself is answered from the setup; the router still saw the same prompts.
+    let help = (out.predicted != "follow_up").then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten();
     // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.
     if out.predicted == "follow_up" {
         out.predicted = "change_state".to_string();
     }
-    let speech = match out.predicted.as_str() {
+    let speech = if help.is_some() { help } else { match out.predicted.as_str() {
         "change_state" => turn_steps::after_route(&mut ctx.dialog.frame, &out.stage0, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
             .or_else(|| Some("Done.".to_string())),
@@ -236,10 +230,10 @@ fn turn_body(
                 Some(REPLY_GIBBERISH.to_string())
             }
         }
-        "ask_capability" | "explain_term" | "coaching_or_venting" => Some(help_reply(&out.predicted)),
-        "conversation_or_help" => Some(help_reply(&out.sub_label)),
+        "ask_capability" | "explain_term" | "coaching_or_venting" => Some(label_reply(&out.predicted, &mut ctx.dialog.frame, &input)),
+        "conversation_or_help" => Some(label_reply(&out.sub_label, &mut ctx.dialog.frame, &input)),
         _ => None,
-    };
+    } };
 
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));

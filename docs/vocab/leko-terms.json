@@ -1,0 +1,74 @@
+{
+  "terms": [
+    {
+      "id": "target",
+      "forms": [
+        "target",
+        "targets"
+      ],
+      "spoken": "A target is what a rule watches: the websites, apps or topics it blocks.",
+      "tooltip": "What a rule watches: the websites, apps or topics it blocks.",
+      "doc_anchor": "What is watched"
+    },
+    {
+      "id": "schedule",
+      "forms": [
+        "schedule",
+        "schedules"
+      ],
+      "spoken": "A schedule is when a rule is active: always, for a set time, on a routine or during Pomodoro work.",
+      "tooltip": "When a rule is active: always, for a set time, on a routine or during Pomodoro work.",
+      "doc_anchor": "When the rule is active"
+    },
+    {
+      "id": "seal",
+      "forms": [
+        "seal",
+        "seals"
+      ],
+      "spoken": "A seal protects a rule from being weakened, paused or deleted until its condition is met.",
+      "tooltip": "Protects a rule from being weakened, paused or deleted until its condition is met.",
+      "doc_anchor": "How the rule is protected from weakening, pausing or deletion"
+    },
+    {
+      "id": "pass",
+      "forms": [
+        "pass",
+        "passes"
+      ],
+      "spoken": "A pass is a short break from a rule that you earn, which never changes the rule.",
+      "tooltip": "A short break from a rule that you earn, which never changes the rule.",
+      "doc_anchor": "A temporary bypass that never edits the rule"
+    },
+    {
+      "id": "policy_pack",
+      "forms": [
+        "policy pack",
+        "policy packs"
+      ],
+      "spoken": "A policy pack is a ready made set of sites on one theme, such as social media, turned on as one rule.",
+      "tooltip": "A ready made set of sites on one theme, such as social media, turned on as one rule.",
+      "doc_anchor": "each saved as a `pack-ID` rule"
+    },
+    {
+      "id": "custom_rule",
+      "forms": [
+        "custom rule",
+        "custom rules"
+      ],
+      "spoken": "A custom rule blocks websites about a topic you describe in your own words.",
+      "tooltip": "Blocks websites about a topic you describe in your own words.",
+      "doc_anchor": "a custom rule that blocks websites about a topic the user describes in their own words"
+    },
+    {
+      "id": "pomodoro",
+      "forms": [
+        "Pomodoro",
+        "Pomodoros"
+      ],
+      "spoken": "A Pomodoro schedule runs timed work blocks with short breaks, where the rule blocks only during work.",
+      "tooltip": "Timed work blocks with short breaks, where the rule blocks only during work.",
+      "doc_anchor": "active only during work"
+    }
+  ]
+}

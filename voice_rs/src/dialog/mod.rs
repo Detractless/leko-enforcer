@@ -13,6 +13,7 @@ pub mod history;
 pub mod setup;
 pub mod slots;
 pub mod spoken_length;
+pub mod term_help;
 
 use leko_glide::scoring::Scorer;
 use leko_glide::{route_turn_in_frame, DecisionError, TurnRouteOutcome};

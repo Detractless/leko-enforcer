@@ -9,11 +9,30 @@ use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::block_draft::BlockDraft;
 use crate::dialog::block_sites::named_sites;
+use crate::dialog::candidates::{site_list, topic_list, Candidates};
+use crate::dialog::spec;
 use crate::dialog::slots::{read_aim, read_span, Span};
 use crate::dialog::spec::dialogue_flow::ask;
 
-/// Words that can open a spoken topic without being part of it.
-const LEAD: &[&str] = &["block", "anything", "about", "the", "topic", "a", "custom", "rule", "for"];
+/// What an answer added to the draft.
+#[derive(PartialEq)]
+enum Filled {
+    Nothing,
+    /// Something was named: a spoken site, an app, a pack or a topic.
+    Plain,
+    /// Real site domains were given, so the schedule question names them as written.
+    Listed,
+}
+
+/// Words that start a question, which is never the name of an app.
+const QUESTION_WORDS: &[&str] = &["what", "which", "who", "how", "why", "when", "where", "can", "could", "do", "does", "is", "are"];
+
+/// True when `text` is short enough to be the name of an app that was typed or said.
+fn looks_like_name(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let first = words.first().map(|w| w.to_lowercase()).unwrap_or_default();
+    (1..=4).contains(&words.len()) && !QUESTION_WORDS.contains(&first.as_str()) && text.chars().any(char::is_alphanumeric)
+}
 
 /// The policy pack ids named in `text`, by spoken name or id.
 fn named_packs(text: &str) -> Vec<String> {
@@ -25,27 +44,29 @@ fn named_packs(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The topic said, with lead words dropped.
-fn topic_of(text: &str) -> String {
-    let mut words: Vec<&str> = text.split_whitespace().collect();
-    while words.first().is_some_and(|w| LEAD.contains(&w.to_lowercase().as_str())) {
-        words.remove(0);
+/// The sites an answer to `pick_site` names: a tab option, a list of domains, or spoken names.
+fn fill_sites(draft: &mut BlockDraft, tabs: &Candidates, input: &TurnIn) -> Filled {
+    let tab = spec::node("pick_site").and_then(|node| tabs.pick(&node, input.text, &named_sites(input.text)));
+    let (sites, listed) = match tab {
+        Some(domain) => (vec![domain], true),
+        None => site_list::typed(input.text),
+    };
+    for site in &sites {
+        if !draft.sites.contains(site) {
+            draft.sites.push(site.clone());
+        }
     }
-    words.join(" ").trim_matches(|c: char| !c.is_alphanumeric()).to_string()
+    match (sites.is_empty(), listed) {
+        (true, _) => Filled::Nothing,
+        (false, true) => Filled::Listed,
+        (false, false) => Filled::Plain,
+    }
 }
 
-/// Adds what `text` names to `draft` for the open node. False when it names nothing.
-fn fill_draft(draft: &mut BlockDraft, node: &str, input: &TurnIn) -> bool {
-    match node {
-        "pick_site" => {
-            let sites = named_sites(input.text);
-            for site in &sites {
-                if !draft.sites.contains(site) {
-                    draft.sites.push(site.clone());
-                }
-            }
-            !sites.is_empty()
-        }
+/// Adds what `text` names to `draft` for the open node.
+fn fill_draft(draft: &mut BlockDraft, node: &str, tabs: &Candidates, input: &TurnIn) -> Filled {
+    let found = match node {
+        "pick_site" => return fill_sites(draft, tabs, input),
         "pick_app" => {
             let aim = read_aim(input.text, &input.apps.apps());
             let found = !aim.apps.is_empty() || aim.clash.is_some();
@@ -65,23 +86,32 @@ fn fill_draft(draft: &mut BlockDraft, node: &str, input: &TurnIn) -> bool {
             !packs.is_empty()
         }
         _ => {
-            let topic = topic_of(input.text);
-            if !topic.is_empty() {
-                draft.topics.push(topic);
-            }
+            draft.topics.extend(topic_list::parse(input.text, true));
             !draft.topics.is_empty()
         }
+    };
+    if found {
+        Filled::Plain
+    } else {
+        Filled::Nothing
     }
 }
 
 /// The answer to `node`, or None after the second miss.
 pub fn answer(frame: &mut DialogueFrame, node: &str, input: &TurnIn) -> Option<String> {
+    let tabs = frame.candidates.clone();
     let mut draft = draft_of(frame);
-    if !fill_draft(&mut draft, node, input) {
+    let filled = fill_draft(&mut draft, node, &tabs, input);
+    if filled == Filled::Nothing {
         frame.draft = Some(draft);
+        if node == "pick_app" && looks_like_name(input.text) {
+            // A name that is not in the app catalog is said back, and the question stays open.
+            frame.next_open = Some(node.to_string());
+            return Some(spec::say("errors.unknown_app", &[("name", input.text.trim())]));
+        }
         return miss(frame, node, &[]);
     }
-    Some(finish(frame, draft, input))
+    Some(finish(frame, draft, input, filled == Filled::Listed))
 }
 
 /// True when the sentence already names a site, an app or a pack ("YouTube Shorts for two
@@ -89,18 +119,20 @@ pub fn answer(frame: &mut DialogueFrame, node: &str, input: &TurnIn) -> Option<S
 /// takes it and fills the open draft.
 pub fn names_target(input: &TurnIn) -> bool {
     let mut scratch = BlockDraft::default();
-    ["pick_site", "pick_app", "pick_pack"].iter().any(|node| fill_draft(&mut scratch, node, input))
+    let none = Candidates::default();
+    ["pick_site", "pick_app", "pick_pack"].iter().any(|node| fill_draft(&mut scratch, node, &none, input) != Filled::Nothing)
 }
 
-/// The target is known: apply when the sentence has a length, else ask for the schedule.
-fn finish(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn) -> String {
+/// The target is known: apply when the sentence has a length, else ask for the schedule. A list
+/// of real domains is named as the short list.
+fn finish(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn, listed: bool) -> String {
     frame.open = None;
     let span = read_span(input.text, &input.now.moment);
     if matches!(span, Span::Minutes(_) | Span::Until(_) | Span::AlwaysOn) {
         draft.set_span(span);
         return apply_block::apply(frame, draft, input.rules_path, &input.now);
     }
-    let slot = target_slot(&draft);
+    let slot = if listed { site_list::short_list(&draft.sites) } else { target_slot(&draft) };
     frame.draft = Some(draft);
     ask(frame, "ask_schedule", &[("target", &slot)])
 }

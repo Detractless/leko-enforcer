@@ -39,7 +39,7 @@ fn miss(frame: &mut DialogueFrame, node: &str, slots: &[(&str, &str)]) -> Option
 }
 
 /// The draft the guided answers fill in.
-fn draft_of(frame: &mut DialogueFrame) -> BlockDraft {
+pub(crate) fn draft_of(frame: &mut DialogueFrame) -> BlockDraft {
     frame.draft.take().filter(|draft| !draft.is_applied()).unwrap_or_default()
 }
 
@@ -90,6 +90,6 @@ fn kind_answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
 }
 
 /// The slots `ask_schedule` needs for `draft`.
-pub(super) fn target_slot(draft: &BlockDraft) -> String {
+pub(crate) fn target_slot(draft: &BlockDraft) -> String {
     crate::dialog::actions::apply_block::draft_targets(draft)
 }

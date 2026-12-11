@@ -1355,6 +1355,7 @@ dependencies = [
  "leko-core",
  "leko-glide",
  "leko-pill",
+ "leko-platform-macos",
  "msi-kroko-stt",
  "regex",
  "serde",

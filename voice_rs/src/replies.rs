@@ -119,7 +119,7 @@ pub fn handle_text_turn(
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
     let asked = ctx.dialog.frame.next_open.take();
     if res.speech.is_some() {
-        ctx.dialog.frame.open = asked;
+        crate::dialog::candidates::settle(&mut ctx.dialog.frame, asked, rules_path);
     }
     if let Some(speech) = res.speech.as_deref() {
         let now = ctx.clock.instant();

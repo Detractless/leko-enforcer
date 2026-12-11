@@ -29,6 +29,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
 sha2 = "0.10"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+leko-platform-macos = { path = "../platform/macos" }
+
 [dev-dependencies]
 leko-pill = { path = "../ui" }
 tempfile = "3"

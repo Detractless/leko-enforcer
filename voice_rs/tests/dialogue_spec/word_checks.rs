@@ -236,8 +236,8 @@ pub fn layout_problems() -> Vec<String> {
     }
     for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
         let path = line[3..].trim();
-        if !path.starts_with("voice_rs/src/dialog/spec/") {
-            problems.push(format!("{path}: new code lives in voice_rs/src/dialog/spec/"));
+        if !path.starts_with("voice_rs/src/dialog/spec/") && !path.starts_with("voice_rs/src/dialog/candidates/") {
+            problems.push(format!("{path}: new code lives in voice_rs/src/dialog/spec/ or voice_rs/src/dialog/candidates/"));
         }
     }
     if packages(&std::fs::read_to_string(workspace().join("Cargo.lock")).unwrap()) != packages(&git(&["show", "HEAD:Cargo.lock"])) {

@@ -67,6 +67,8 @@ pub struct DialogueFrame {
     pub next_open: Option<String>,
     /// How many times the open guided question was asked again after an answer that fit no option.
     pub misses: u8,
+    /// The tab sites offered while `pick_site` is open.
+    pub candidates: super::candidates::Candidates,
 }
 
 impl DialogueFrame {
@@ -81,6 +83,7 @@ impl DialogueFrame {
         self.open = None;
         self.next_open = None;
         self.misses = 0;
+        self.candidates = Default::default();
         let unapplied = self.draft.as_ref().is_some_and(|d| !d.is_applied());
         if unapplied {
             self.draft = None;

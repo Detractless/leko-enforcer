@@ -9,6 +9,7 @@ pub mod applied_edit;
 pub mod block_draft;
 pub mod block_sites;
 pub mod block_step;
+pub mod candidates;
 pub mod history;
 pub mod setup;
 pub mod slots;

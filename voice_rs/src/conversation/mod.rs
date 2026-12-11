@@ -29,7 +29,7 @@ pub fn footer_of(ctx: &TurnContext) -> Value {
                 apps.into_iter().take(APP_CHOICES).map(|app| app.name).collect()
             }
             "packs" => leko_core::models::POLICY_PACKS.iter().map(|pack| pack.spoken.to_string()).collect(),
-            _ => Vec::new(),
+            tab => ctx.dialog.frame.candidates.domain_of(tab).map(str::to_string).into_iter().collect(),
         }
     };
     spec::footer_for(ctx.dialog.frame.open.as_deref(), &items)

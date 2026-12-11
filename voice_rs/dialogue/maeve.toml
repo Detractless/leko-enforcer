@@ -645,6 +645,11 @@ list_truncated = "I kept the first 200 sites from {file}."
 list_unreadable = "I couldn't read {file}."
 # was: new
 list_wrong_type = "I can only read .txt or .csv lists."
+# The first sites of a long list, as the target in the schedule question.
+# was: new
+list_short = "{shown} and {more} more"
+# was: new
+topics_empty = "I couldn't find any topics in {file}."
 
 
 # =====================================================================

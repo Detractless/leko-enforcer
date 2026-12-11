@@ -27,7 +27,11 @@ pub fn footer_for(open: Option<&str>, items: &dyn Fn(&str) -> Vec<String>) -> Va
             options.push(json!({ "id": option.id, "label": option.label, "mode": option.mode }));
             continue;
         };
-        let slot = if source == "apps" { "app" } else { "pack" };
+        let slot = match source {
+            "apps" => "app",
+            "packs" => "pack",
+            _ => "domain",
+        };
         for item in items(source) {
             let label = fill(&option.label, &[(slot, &item)], &|_| None);
             options.push(json!({ "id": item, "label": label, "mode": option.mode }));

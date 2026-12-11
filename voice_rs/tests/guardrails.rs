@@ -143,6 +143,7 @@ fn the_thread_and_menu_feature_keeps_every_size_folder_dash_and_protected_path_r
     let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
     let folders = [
         "voice_rs/src", "voice_rs/src/conversation", "voice_rs/tests/conversation", "voice_rs/tests/bluetooth_output",
+        "voice_rs/src/dialog/candidates", "voice_rs/tests/site_candidates",
         "ui/src", "ui/src/native", "ui/src/native/thread", "ui/src/pill_probes",
     ];
     let mut checked = Vec::new();

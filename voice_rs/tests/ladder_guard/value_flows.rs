@@ -13,7 +13,7 @@ use crate::guided_flows::{at_target, labels, last_rule, walk, TO_SCHEDULE};
 /// The AC-013 check; its test is in guided_flows.rs, the file the contract names.
 pub fn a_whole_device_rule_saves_with_no_penalty() {
     let _lock = serial();
-    let actions = [("lock screen", DeviceAction::Lock), ("log off", DeviceAction::Logoff), ("restart", DeviceAction::Restart), ("shut down", DeviceAction::Shutdown)];
+    let actions = [("lock screen", DeviceAction::LockScreen), ("log off", DeviceAction::Logoff), ("restart", DeviceAction::Restart), ("shut down", DeviceAction::Shutdown)];
     for (said, action) in actions {
         let mut thread = at_target();
         walk(&mut thread, &[("whole device", "ask_device_action"), (said, "ask_time_kind"), ("always on schedule", "rule_applied")]);

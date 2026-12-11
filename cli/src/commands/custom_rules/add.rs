@@ -10,7 +10,7 @@ use crate::clock::CliClock;
 use crate::commands::custom_rules::{check_flags, is_custom, load, reply, rules_path, save, usage_error};
 use crate::commands::{refused, CommandResult};
 
-const OWN_FLAGS: &[&str] = &["text", "yes-desc", "no-desc", "name", "id"];
+const OWN_FLAGS: &[&str] = &["text", "yes-description", "no-description", "name", "id"];
 const ID_WORDS: usize = 6;
 const ID_CHARS: usize = 48;
 const NAME_CHARS: usize = 60;
@@ -45,7 +45,7 @@ fn free_id(store_ids: &[&str], base: &str) -> String {
 
 /// The first non-blank line of the text, cut to a short display name.
 fn default_name(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("Custom rule");
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("Rule from your words");
     let cut: String = line.chars().take(NAME_CHARS).collect();
     cut.trim_end().to_string()
 }
@@ -68,8 +68,8 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         Some(_) => return Err(usage_error(args, "The rule text is blank.")),
         None => return Err(usage_error(args, "The flag --text is required.")),
     };
-    let yes_description = optional_text(args, "yes-desc")?;
-    let no_description = optional_text(args, "no-desc")?;
+    let yes_description = optional_text(args, "yes-description")?;
+    let no_description = optional_text(args, "no-description")?;
     let name = optional_text(args, "name")?;
     let wanted_id = optional_text(args, "id")?;
     let clock = CliClock::from_args(args).map_err(|error| refused(error, EXIT_REFUSED))?;

@@ -287,57 +287,43 @@ fn countdowns_command_sorts_by_remaining_and_urgency_in_json_and_title_case() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn text(bytes: &[u8]) -> String { String::from_utf8(bytes.to_vec()).unwrap() }
 
+/// AC-007: "results go to stdout and errors to stderr after the renames"
 #[test]
-fn pill_config_command_reads_and_writes_atomically() {
-    println!("pill config command reads and writes atomically");
-    let dir = std::env::temp_dir().join(format!("leko-cli-pill-config-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir); fs::create_dir_all(&dir).unwrap();
-    let paths = leko_cli::daily_driver::Paths::for_test(&dir);
-    let config = paths.pill_config_path(); fs::create_dir_all(&paths.pill_config_dir).unwrap();
-    fs::write(&config, r#"{"theme":"dark","custom":"keep"}"#).unwrap();
-    let run = |args: &[&str], out: &mut Vec<u8>, _err: &mut Vec<u8>| -> i32 {
-        let parsed = leko_cli::arguments::parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
-        match leko_cli::daily_driver::commands::settings(&parsed, out, &paths) { Ok(()) => 0, Err(e) => e.1 }
-    };
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    assert_eq!(run(&["settings", "show", "--json"], &mut out, &mut err), 0); assert!(err.is_empty());
-    let shown: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap();
-    assert_eq!(shown["config"]["custom"], "keep"); assert_eq!(shown["config"]["theme"], "dark");
-    assert_eq!(shown["config"]["anchor"], "bottom-center"); assert_eq!(shown["config"]["timerThresholdMinutes"], 15);
-    (out, err) = (Vec::new(), Vec::new()); assert_eq!(run(&["settings", "theme", "light", "--json"], &mut out, &mut err), 0);
-    assert!(err.is_empty()); let changed: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap();
-    assert_eq!(changed["changed"], true); assert_eq!(changed["value"], "light");
-    let saved = fs::read_to_string(&config).unwrap(); assert!(saved.contains("custom") && saved.contains("light"));
-    (out, err) = (Vec::new(), Vec::new()); assert_ne!(run(&["settings", "theme", "blue", "--json"], &mut out, &mut err), 0);
-    assert!(out.is_empty() && fs::read_to_string(&config).unwrap() == saved);
-    (out, err) = (Vec::new(), Vec::new()); assert_ne!(run(&["settings", "timer-threshold", "0"], &mut out, &mut err), 0);
-    assert!(fs::read_to_string(&config).unwrap() == saved);
-    (out, err) = (Vec::new(), Vec::new()); assert_eq!(run(&["settings", "quiet-timer", "on", "--json"], &mut out, &mut err), 0);
-    let quiet: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(quiet["value"], true);
-    fs::write(&config, "not json").unwrap(); (out, err) = (Vec::new(), Vec::new());
-    assert_eq!(run(&["settings", "show", "--json"], &mut out, &mut err), 0);
-    let recovered: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap();
-    assert_eq!(recovered["corrupt"], true); assert_eq!(recovered["config"]["theme"], "dark");
-    assert_eq!(fs::read_to_string(&config).unwrap(), "not json");
-    fs::write(&config, &saved).unwrap(); let position = config.with_file_name("pill-position.json");
-    fs::write(&position, "[1.0,2.0,3.0]").unwrap(); (out, err) = (Vec::new(), Vec::new());
-    assert_eq!(run(&["settings", "anchor", "top-left", "--json"], &mut out, &mut err), 0);
-    let anchor: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap();
-    assert_eq!(anchor["positionCleared"], true); assert!(!position.exists());
-    fs::write(&position, "[5.0,6.0,7.0]").unwrap(); (out, err) = (Vec::new(), Vec::new());
-    assert_eq!(run(&["settings", "theme", "dark", "--json"], &mut out, &mut err), 0); assert!(position.exists());
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn legacy_settings_subcommands_still_route_to_the_settings_service() {
-    for action in ["path", "validate", "init", "import"] {
-        let (code, out, err) = call(&["settings", action, "--json"]);
-        assert_eq!(code, 0, "{} {}", action, err);
-        assert!(out.contains("store_path"), "{}", action);
+fn results_go_to_stdout_and_errors_to_stderr_after_the_renames() {
+    let dir = std::env::temp_dir().join(format!("leko-cli-streams-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rules.json");
+    let flag = file.to_str().unwrap();
+    let made = call(&[
+        "create-rule", "--rules-file", flag, "--id", "r1", "--name", "Study",
+        "--target", r#"{"kind":"specific_apps","apps":["notes"]}"#,
+        "--penalty", r#""force_close_penalty""#, "--at", "2026-01-01T00:00:00Z",
+    ]);
+    assert_eq!(made.0, 0, "{}", made.2);
+    for (command, extra) in [("check-status", "--id"), ("evaluate-rule", "--id")] {
+        let (code, out, err) = call(&[command, "--rules-file", flag, extra, "r1", "--json", "--at", "2026-01-01T00:00:00Z"]);
+        assert_eq!((code, err.is_empty()), (0, true), "{command}: {err}");
+        let value: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        for key in ["enforced", "reason"] {
+            assert!(value.get(key).is_some(), "{command} lost the key {key}");
+        }
     }
-    let (code, out, err) = call(&["settings", "bogus"]);
-    assert_ne!(code, 0); assert!(out.is_empty()); assert!(!err.is_empty());
+    for name in ["list-policy-packs", "list-packs"] {
+        let (code, out, err) = call(&[name, "--rules-file", flag, "--json"]);
+        assert_eq!((code, err.is_empty()), (0, true), "{name}: {err}");
+        let packs: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(packs.as_array().unwrap().len(), 17);
+        for key in ["id", "name", "kind", "enabled", "exempts"] {
+            assert!(packs[0].get(key).is_some(), "{name} lost the key {key}");
+        }
+    }
+    for args in [vec!["check-status", "--rules-file", flag], vec!["enable-policy-pack", "--rules-file", flag, "--id", "nope"]] {
+        let (code, out, err) = call(&args);
+        assert_ne!(code, 0);
+        assert!(out.is_empty() && !err.is_empty(), "errors belong on stderr: {args:?}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+    println!("results go to stdout and errors to stderr after the renames: ok");
 }

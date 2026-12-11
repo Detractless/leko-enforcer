@@ -86,13 +86,13 @@
 # Retired (replaced by the nodes above)
 # ---------------------------------------------------------------------
 # ASK_START   "Sure. Which site should I block, and for how long?"
-#             was: dialog/block_draft.rs:12 -> now node ask_target_kind
+#             was: dialog/rule_draft.rs:12 -> now node ask_target_kind
 # ASK_SITE    "Which site should I block?"
-#             was: dialog/block_draft.rs:13 -> now node pick_site
+#             was: dialog/rule_draft.rs:13 -> now node pick_site
 # ASK_LENGTH  "How long should I block it? Say two hours or 90 minutes."
-#             was: dialog/block_draft.rs:14 -> now node ask_schedule
+#             was: dialog/rule_draft.rs:14 -> now node ask_schedule
 # ASK_HOW_LONG "For how long, or until you turn it off?"
-#             was: dialog/block_draft.rs:16 -> now node ask_schedule
+#             was: dialog/rule_draft.rs:16 -> now node ask_schedule
 # ASK_TARGET  "What target should I block?"
 #             was: dialog/actions/mod.rs:23 -> now node ask_target_kind
 # Kept: ASK_LENGTH_AGAIN and ASK_ANYTHING (see [errors]).
@@ -164,7 +164,7 @@ speaking_label = "Maeve Speaking..."
 [rules]
 # Making, changing and removing rules.
 # =====================================================================
-# was: dialog/actions/apply_block.rs:20 NOT_MADE
+# was: dialog/actions/apply_rule.rs:20 NOT_MADE
 not_made = "I couldn't make that block, so nothing was saved."
 # was: seal_gate/mod.rs:153
 created_site = "Created a rule blocking {site}."
@@ -190,9 +190,9 @@ delete_blocked = "No matching unsealed rule was deleted: the seal blocks deletin
 # was: seal_gate/gated_change.rs:63, dialog/applied_edit.rs:124, custom_rules/pack_change.rs:68, 163
 queued = "Queued {verb} {name}. It waits for the seal's delay."
 # Rule names are also stored and spoken. A rule is named after its target: "YouTube".
-# was: dialog/actions/apply_block.rs:82, seal_gate/mod.rs:138 ("Block {sites}")
+# was: dialog/actions/apply_rule.rs:82, seal_gate/mod.rs:138 ("Block {sites}")
 name_sites = "{sites}"
-# was: dialog/actions/apply_block.rs:91 ("Block the {apps} app")
+# was: dialog/actions/apply_rule.rs:91 ("Block the {apps} app")
 name_apps = "{apps}"
 # What Maeve says after a rule is saved. {targets} is the target, {span} the schedule.
 result_blocked = "Blocked {targets} {span}."
@@ -201,7 +201,7 @@ result_device = "Set {targets} to run {span}."
 result_usage_time = "Limited {targets} to {minutes} a day."
 result_usage_sessions = "Limited {targets} to {sessions} sessions a day."
 # How a target is said inside a sentence.
-# was: dialog/actions/mod.rs:114, dialog/actions/apply_block.rs:49
+# was: dialog/actions/mod.rs:114, dialog/actions/apply_rule.rs:49
 phrase_app = "the {app} app"
 # was: dialog/actions/mod.rs:120
 phrase_custom = "anything about {topic}"
@@ -395,7 +395,7 @@ done_both = "Undone. I removed {removed} and put back {restored}."
 # Follow-ups on a block that was just made ("add Reddit", "make it longer").
 # =====================================================================
 # was: dialog/applied_edit.rs:105
-block_gone = "That block is gone, so nothing changed."
+rule_gone = "That block is gone, so nothing changed."
 # was: dialog/applied_edit.rs:109
 only_timed = "I can only change timed site blocks, so I left {name} as it is."
 # was: dialog/applied_edit.rs:112
@@ -597,7 +597,7 @@ example_pomodoro = "Your {rule} rule runs on a Pomodoro schedule."
 
 # =====================================================================
 [focus]
-# "Help me focus". The questions themselves are nodes focus_turn_on and focus_block.
+# "Help me focus". The questions themselves are nodes focus_turn_on and focus_rule.
 # =====================================================================
 # was: dialog/term_help/focus_offer.rs:28 COVERED
 covered = "Your rules already block the usual distractions. Pick one small task and give it 25 minutes."
@@ -637,13 +637,13 @@ no_rule_matches = "No rule matches {site}, so nothing changed."
 by_voice_limits = "By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app."
 # was: dialog/actions/confirm_steps.rs:21 GONE
 gone = "That rule is gone, so nothing changed."
-# was: dialog/block_draft.rs:15 ASK_LENGTH_AGAIN
+# was: dialog/rule_draft.rs:15 ASK_LENGTH_AGAIN
 ask_length_again = "I couldn't read that length. Say two hours or 90 minutes."
 # new: ask_routine_hours could not read the typed days and hours
 ask_routine_again = "I couldn't read that routine. Say weekdays 9 AM to 5 PM."
 # new: ask_time_limit or ask_session_limit could not read the typed amount
 ask_amount_again = "I couldn't read that amount. Say a number such as 45 minutes or 4."
-# was: dialog/block_draft.rs:17 ASK_ANYTHING (not called by any code today, FLAG 3)
+# was: dialog/rule_draft.rs:17 ASK_ANYTHING (not called by any code today, FLAG 3)
 ask_anything = "I didn't catch a site or a length. Try YouTube for two hours."
 # NEW. Replaces the older "Which app or site did you mean?" (turn_steps.rs:223).
 # was: dialog/actions/turn_steps.rs:223 (reworded)
@@ -747,15 +747,15 @@ option_set = "yes_no"
 yes_next = "ask_target_kind"
 no_next = "end"
 
-# was: dialog/block_draft.rs:133
-[node.confirm_block]
+# was: dialog/rule_draft.rs:133
+[node.confirm_rule]
 say = "Block {sites} for {minutes}? Say yes to confirm."
 option_set = "yes_no"
 yes_next = "rule_applied"
 no_next = "end"
 
 # was: dialog/actions/turn_off.rs:89
-[node.offer_block]
+[node.offer_rule]
 say = "You have no {sites} rule on. Did you want to block {sites}?"
 option_set = "yes_no"
 yes_next = "ask_schedule"
@@ -816,7 +816,7 @@ yes_next = "end"
 no_next = "end"
 
 # was: replies.rs:32 REPLY_FOCUS_HELP (the default {sites} = YouTube and Reddit), dialog/term_help/focus_offer.rs:59
-[node.focus_block]
+[node.focus_rule]
 say = "Want me to block {sites} for an hour so you can focus?"
 option_set = "yes_no"
 yes_next = "end"
@@ -1209,7 +1209,7 @@ label = "Type sessions…"
 mode = "type"
 next = "apply"
 
-# was: new (replaces the plain "Blocked {targets} {span}." from dialog/actions/apply_block.rs:107).
+# was: new (replaces the plain "Blocked {targets} {span}." from dialog/actions/apply_rule.rs:107).
 # {result} is one of the rules.result_* sentences.
 [node.rule_applied]
 say = "{result}"

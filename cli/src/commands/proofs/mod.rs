@@ -18,8 +18,8 @@ use proof_input::{AnswerSource, StdinAnswers};
 /// Commands that can lift a seal or grant a pass, or start a Pomodoro session (a moved clock
 /// could start one in the future and idle the rule now). They refuse `--at` and `--zone`.
 pub const UNLOCK_COMMANDS: &[&str] = &[
-    "edit-rule", "delete-rule", "queue-edit", "toggle-custom-rule", "remove-custom-rule",
-    "disable-pack", "enable-pack", "request-pass", "request-unseal", "start-pomodoro",
+    "edit-rule", "delete-rule", "queue-edit", "toggle-custom-website-rule", "remove-custom-website-rule",
+    "disable-policy-pack", "enable-policy-pack", "request-pass", "request-unseal", "start-pomodoro-schedule",
 ];
 
 /// Flags that once let the caller claim a proof or make up a pass. Refused on every command.
@@ -30,8 +30,8 @@ pub const SELF_CLAIMED_FLAGS: &[&str] = &[
 /// Pass-builder flags. `create-rule` may use them to define a new rule's pass; on any other
 /// command they are refused, so `request-pass` uses only the rule's own pass.
 pub const PASS_BUILDER_FLAGS: &[&str] = &[
-    "--pass", "--engagement-pass", "--engagement-targets", "--engagement-seconds",
-    "--pass-minutes", "--pass-cap", "--rest-of-day",
+    "--pass", "--engagement-pass", "--engagement-targets", "--engagement-pass-seconds",
+    "--timed-pass-minutes", "--limited-passes", "--rest-of-day-pass",
 ];
 
 /// What a proof check reads from the outside world. The real one uses the system clock, stdin,

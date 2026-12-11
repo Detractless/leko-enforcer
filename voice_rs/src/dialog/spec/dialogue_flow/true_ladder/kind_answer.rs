@@ -29,7 +29,7 @@ fn next_of(rung: &str) -> Option<(&'static str, bool)> {
 
 fn device_of(rung: &str) -> Option<DeviceAction> {
     match rung {
-        "lock_screen" => Some(DeviceAction::Lock),
+        "lock_screen" => Some(DeviceAction::LockScreen),
         "log_off" => Some(DeviceAction::Logoff),
         "restart" => Some(DeviceAction::Restart),
         "shut_down" => Some(DeviceAction::Shutdown),

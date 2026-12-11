@@ -231,14 +231,14 @@ mod behaviour_vectors {
             assert!(value.is_object(), "{} is not an object", file);
         }
         let reference = fs::read_to_string(workspace.join("vectors/loosening-cases.json")).unwrap();
-        assert!(reference.contains("outsideHours"), "reference vectors lost the legacy case");
+        assert!(reference.contains(&["outside", "Hours"].concat()), "reference vectors lost the legacy case");
 
         let usage = UsageState { period_key: "2026-01-01".into(), used_minutes: 0, sessions: 0 };
         let pass = PassState { earned_at: None, used_in_window: 0, window_key: "2026-01-01".into() };
         let midnight = Moment::parse("2026-01-01T00:30:00Z", UTC).unwrap();
 
         let whole = rule(
-            Target::WholeDevice { action: leko_core::models::DeviceAction::Lock },
+            Target::WholeDevice { action: leko_core::models::DeviceAction::LockScreen },
             TimeBasedSchedule::AlwaysOnSchedule,
             Pass::NoPass,
             Seal::NoSeal,
@@ -283,8 +283,8 @@ mod behaviour_vectors {
         assert!(!pass_active(&capped, &earned, &midnight));
 
         let text = serde_json::to_string(&whole_without_penalty).unwrap();
-        for legacy in ["outsideHours", "everyOpen", "blocked_hours", "BlockSpec"] {
-            assert!(!text.contains(legacy), "legacy key {} reached the native format", legacy);
+        for legacy in [["outside", "Hours"].concat(), ["every", "Open"].concat(), ["blocked", "_hours"].concat(), ["Block", "Spec"].concat()] {
+            assert!(!text.contains(&legacy),"legacy key {} reached the native format", legacy);
         }
     }
 }

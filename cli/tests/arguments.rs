@@ -2,7 +2,6 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 use leko_cli::arguments::parse;
-use leko_cli::daily_driver::{commands as daily, Paths};
 use leko_cli::services::enforcement_loop::enforce_with;
 use leko_cli::services::os_executor::{MockExecutor, ObservedApp};
 use leko_core::models::{Penalty, Schedule, Seal, Target};
@@ -234,116 +233,107 @@ fn usage_tracker_and_engagement_flags_validate_streams() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// AC-005: "old command and flag names still work but usage shows only the new names"
 #[test]
-fn self_claimed_proof_and_pass_flags_are_refused_with_usage_and_exit_2() {
-    let claims = [("edit-rule", "--proof-typing"), ("edit-rule", "--proof-task"), ("delete-rule", "--proof-password"),
-        ("toggle-custom-rule", "--proof-verifier"), ("disable-pack", "--proof-typing"), ("request-pass", "--elapsed-seconds"),
-        ("request-pass", "--pass"), ("request-pass", "--engagement-pass"), ("request-pass", "--rest-of-day")];
-    for (command, claim) in claims {
-        let (code, out, err) = call(&[command, "--store", "/nonexistent/leko-never-written.json", "--id", "r1", claim, "1"]);
-        assert_eq!((code, out.as_str()), (2, ""), "{command} {claim}");
-        assert!(err.starts_with(&format!("The flag {claim} is not taken.")) && err.contains("Usage: leko"), "{err}");
+fn old_command_and_flag_names_still_work_but_usage_shows_only_the_new_names() {
+    let usage = leko_cli::arguments::usage();
+    for new in ["list-policy-packs", "enable-policy-pack", "disable-policy-pack", "add-custom-website-rule",
+        "list-custom-website-rules", "toggle-custom-website-rule", "remove-custom-website-rule",
+        "start-pomodoro-schedule", "rules import", "custom-verifier"] {
+        assert!(usage.contains(new), "usage lacks {new}");
     }
-}
-
-#[test]
-fn countdowns_flags_validate_streams_and_empty_stores() {
-    let dir = std::env::temp_dir().join(format!("leko-cli-cd-args-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("store.json");
-    let flag = store.to_str().unwrap();
-
-    for bad in [
-        &["countdowns", "--store"][..],
-        &["countdowns", "--store", flag, "--at", "not-a-timestamp"][..],
-    ] {
-        let (code, out, err) = call(bad);
-        assert_ne!(code, 0, "expected non-zero for {:?}", bad);
-        assert!(out.is_empty(), "expected empty stdout for {:?}", bad);
-        assert!(!err.is_empty(), "expected stderr message for {:?}", bad);
+    for old in ["list-packs", "enable-pack", "disable-pack", "add-custom-rule", "list-custom-rules", "start-pomodoro|", "pin-addon", "--store"] {
+        assert!(!usage.contains(old), "usage still lists {old}");
     }
-
-    let empty = dir.join("empty.json");
-    leko_core::store::save(&empty, &leko_core::store::NativeStore { version: 1, rules: vec![] }).unwrap();
-    for _ in 0..2 {
-        let (code, out, err) = call(&["countdowns", "--store", empty.to_str().unwrap(), "--at", "2026-01-01T00:00:00Z", "--json"]);
-        assert_eq!(code, 0, "{}", err);
-        assert!(err.is_empty());
-        let parsed: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
-        assert_eq!(parsed["countdowns"].as_array().unwrap().len(), 0);
-        assert!(parsed["soonest"].is_null());
+    let dir = temp_dir("old-names");
+    let file = dir.join("rules.json");
+    let flag = file.to_str().unwrap();
+    for (old, new) in [("list-packs", "list-policy-packs"), ("enable-pack", "enable-policy-pack")] {
+        let extra: &[&str] = if old == "list-packs" { &["--json"] } else { &["--id", "gaming"] };
+        let mut left = vec![old, "--store", flag];
+        let mut right = vec![new, "--rules-file", flag];
+        left.extend_from_slice(extra);
+        right.extend_from_slice(extra);
+        let (old_code, _, old_err) = call(&left);
+        assert_eq!(old_code, 0, "{old}: {old_err}");
+        assert_eq!(call(&right).0, 0, "{new}");
     }
-    let (hcode, hout, herr) = call(&["countdowns", "--store", empty.to_str().unwrap(), "--at", "2026-01-01T00:00:00Z"]);
-    assert_eq!(hcode, 0, "{}", herr);
-    assert!(hout.contains("Countdowns: None"));
+    let text = parsed_args(&["add-custom-rule", "--text", "x", "--yes-desc", "a", "--no-desc", "b", "--store", "f"]);
+    assert_eq!(text.command, "add-custom-website-rule");
+    for key in ["yes-description", "no-description", "rules-file"] {
+        assert!(text.flags.contains_key(key), "{key} missing");
+    }
+    let pass = parsed_args(&["create-rule", "--pass-minutes", "5", "--pass-cap", "2", "--rest-of-day", "--engagement-seconds", "9"]);
+    for key in ["timed-pass-minutes", "limited-passes", "rest-of-day-pass", "engagement-pass-seconds"] {
+        assert!(pass.flags.contains_key(key), "{key} missing");
+    }
+    assert_eq!(parsed_args(&["start-pomodoro", "--id", "r"]).command, "start-pomodoro-schedule");
+    let verifier = parsed_args(&["custom-verifier", "list"]);
+    assert_eq!(verifier.command, "list-addons");
+    let import = parsed_args(&["rules", "import"]);
+    assert_eq!((import.command.as_str(), import.subcommand.as_deref()), ("settings", Some("import")));
     fs::remove_dir_all(dir).unwrap();
+    println!("old command and flag names still work but usage shows only the new names: ok");
 }
 
-fn text(bytes: &[u8]) -> String { String::from_utf8(bytes.to_vec()).unwrap() }
-fn parsed(args: &[&str]) -> leko_cli::arguments::CliArgs {
+fn parsed_args(args: &[&str]) -> leko_cli::arguments::CliArgs {
     parse(&args.iter().map(|s| s.to_string()).collect::<Vec<String>>()).unwrap()
 }
-const BINARIES: [&str; 5] = ["leko", "leko-pill", "leko-daemon", "glide-eval-cli", "leko-voice"];
-fn fake_target(paths: &Paths) {
-    let release = paths.target_dir.join("release");
-    fs::create_dir_all(&release).unwrap();
-    for name in BINARIES { fs::write(release.join(name), b"binary").unwrap(); }
-}
 
+/// AC-006: "a wrong or missing argument prints usage and exits non zero"
 #[test]
-fn agent_subcommands_manage_three_launch_agents() {
-    println!("agent subcommands manage three launch agents");
-    let dir = temp_dir("daily-agents"); let paths = Paths::for_test(&dir); fake_target(&paths);
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    daily::agent(&parsed(&["agent", "install", "--json"]), &mut out, &mut err, &paths).unwrap();
-    let preview: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(preview["applied"], false); assert!(!paths.launch_agents_dir.exists());
-    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
-    assert!(err.is_empty()); assert_eq!(fs::read_dir(&paths.launch_agents_dir).unwrap().count(), 3);
-    let enf = fs::read_to_string(paths.plist_path("com.leko.enforcer")).unwrap(); assert!(enf.contains("--pill-events") && enf.contains("KeepAlive") && enf.contains("com.leko.enforcer"));
-    let daemon = fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap(); let port = format!("8{}", 765); assert!(daemon.contains(&port) && daemon.contains("leko-daemon"));
-    let pill = fs::read_to_string(paths.plist_path("com.leko.pill")).unwrap();
-    for part in ["leko-voice", "--ui", "LimitLoadToSessionType", "Aqua", "LEKO_STT_BACKEND", "kroko", "LEKO_KROKO_MODEL_DIR", "LEKO_BACKGROUND_DICTATION"] { assert!(pill.contains(part), "missing {}", part); }
-    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "status", "--json"]), &mut out, &mut err, &paths).unwrap();
-    let status: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(status["services"].as_array().unwrap().len(), 3);
-    assert!(status["services"].as_array().unwrap().iter().all(|s| s["present"] == true && s["plist"].is_string()));
-    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "uninstall", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
-    assert_eq!(fs::read_dir(&paths.launch_agents_dir).unwrap().count(), 0); fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn agent_install_is_idempotent_and_preview_by_default() {
-    println!("agent install is idempotent and preview by default");
-    let dir = temp_dir("daily-idempotent"); let paths = Paths::for_test(&dir); fake_target(&paths);
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    daily::agent(&parsed(&["agent", "install", "--json"]), &mut out, &mut err, &paths).unwrap();
-    assert!(text(&out).contains("\"applied\":false") && !paths.launch_agents_dir.exists() && !paths.bin_dir.exists());
-    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write"]), &mut out, &mut err, &paths).unwrap();
-    assert!(text(&out).contains("Installed 3")); let before = fs::read(paths.plist_path("com.leko.pill")).unwrap();
-    (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "install", "--write", "--json"]), &mut out, &mut err, &paths).unwrap();
-    let repeat: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(repeat["unchanged"].as_array().unwrap().len(), 3);
-    assert_eq!(fs::read(paths.plist_path("com.leko.pill")).unwrap(), before);
-    fs::write(paths.plist_path("com.leko.daemon"), "unrelated").unwrap(); (out, err) = (Vec::new(), Vec::new());
-    assert!(daily::agent(&parsed(&["agent", "install", "--write"]), &mut out, &mut err, &paths).is_err());
-    assert!(out.is_empty() && fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap() == "unrelated");
+fn a_wrong_or_missing_argument_prints_usage_and_exits_non_zero() {
+    let dir = temp_dir("usage-errors");
+    let flag = dir.join("rules.json");
+    let flag = flag.to_str().unwrap();
+    let cases: Vec<Vec<&str>> = vec![
+        vec![],
+        vec!["enable-policy-pack", "--rules-file", flag],
+        vec!["enable-pack", "--store", flag],
+        vec!["enable-pack", "--store"],
+        vec!["list-policy-packs", "--rules-file"],
+        vec!["list-packs", "--store"],
+        vec!["enable-policy-pack", "--id"],
+        vec!["rules"],
+        vec!["rules", "nope"],
+        vec!["custom-verifier"],
+        vec!["enable-policy-pack", "--rules-file", flag, "--id", "gaming", "stray"],
+    ];
+    for args in cases {
+        let (code, out, err) = call(&args);
+        assert_ne!(code, 0, "{args:?}");
+        assert!(out.is_empty(), "{args:?} wrote to stdout: {out}");
+        assert!(err.contains("Usage"), "{args:?} printed no usage: {err}");
+        assert_eq!(err.trim().lines().count(), 1, "{args:?} printed more than one line: {err}");
+    }
+    assert!(!dir.join("rules.json").exists(), "a refused command made a rules file");
     fs::remove_dir_all(dir).unwrap();
+    println!("a wrong or missing argument prints usage and exits non zero: ok");
 }
 
+/// AC-008: "turning a policy pack on twice is safe and says it was already on"
 #[test]
-fn install_entry_point_places_binaries_on_configured_bin_dir() {
-    println!("install entry point places binaries on configured bin dir");
-    let dir = temp_dir("daily-bin"); let paths = Paths::for_test(&dir); fake_target(&paths);
-    let debug = paths.target_dir.join("debug"); fs::create_dir_all(&debug).unwrap();
-    for name in BINARIES { fs::write(debug.join(name), b"stale").unwrap(); }
-    let custom = dir.join("custom-bin"); let bin = custom.to_str().unwrap();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let install = parsed(&["agent", "install", "--write", "--bin-dir", bin, "--json"]);
-    daily::agent(&install, &mut out, &mut err, &paths).unwrap();
-    let value: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(value["binaries"]["changed"].as_array().unwrap().len(), 5);
-    for name in BINARIES { assert_eq!(fs::read_link(custom.join(name)).unwrap(), paths.target_dir.join("release").join(name)); }
-    assert!(fs::symlink_metadata(paths.bin_dir.join("leko")).is_err());
-    (out, err) = (Vec::new(), Vec::new()); let remove = parsed(&["agent", "uninstall", "--write", "--bin-dir", bin, "--json"]);
-    daily::agent(&remove, &mut out, &mut err, &paths).unwrap();
-    assert!(BINARIES.iter().all(|name| !custom.join(name).exists()) && paths.target_dir.join("release/leko").exists());
+fn turning_a_policy_pack_on_twice_is_safe_and_says_it_was_already_on() {
+    let dir = temp_dir("pack-twice");
+    let file = dir.join("rules.json");
+    let flag = file.to_str().unwrap();
+    let off = call(&["disable-policy-pack", "--rules-file", flag, "--id", "gaming"]);
+    assert_eq!(off.0, 0, "{}", off.2);
+    assert!(off.1.contains("already off"), "{}", off.1);
+    let first = call(&["enable-policy-pack", "--rules-file", flag, "--id", "gaming"]);
+    assert_eq!(first.0, 0, "{}", first.2);
+    let saved = fs::read(&file).unwrap();
+    let second = call(&["enable-policy-pack", "--rules-file", flag, "--id", "gaming"]);
+    assert_eq!(second.0, 0, "{}", second.2);
+    assert!(second.1.contains("already on"), "{}", second.1);
+    assert_eq!(fs::read(&file).unwrap(), saved, "the second run changed the file");
+    let list = call(&["list-policy-packs", "--rules-file", flag, "--json"]);
+    let packs: serde_json::Value = serde_json::from_str(list.1.trim()).unwrap();
+    assert_eq!(packs.as_array().unwrap().iter().filter(|pack| pack["id"] == "games" || pack["id"] == "gaming").count(), 1);
+    let again = call(&["disable-policy-pack", "--rules-file", flag, "--id", "gaming"]);
+    let twice = call(&["disable-policy-pack", "--rules-file", flag, "--id", "gaming"]);
+    assert_eq!((again.0, twice.0), (0, 0));
+    assert!(twice.1.contains("already off"), "{}", twice.1);
     fs::remove_dir_all(dir).unwrap();
+    println!("turning a policy pack on twice is safe and says it was already on: ok");
 }

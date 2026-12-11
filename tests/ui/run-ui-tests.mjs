@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const isTest = (name) => name.endsWith('.mjs') && name !== 'run-ui-tests.mjs' && name !== 'pill-probe.mjs';
-const files = [
-  ...readdirSync(HERE).filter(isTest).map((name) => join(HERE, name)),
-  ...readdirSync(join(HERE, 'native')).filter(isTest).map((name) => join(HERE, 'native', name)),
-].sort();
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (
+  entry.isDirectory() ? walk(join(dir, entry.name)) : isTest(entry.name) ? [join(dir, entry.name)] : []
+));
+const files = walk(HERE).sort();
 
 const failed = [];
 for (const file of files) {

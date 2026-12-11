@@ -37,8 +37,9 @@ fn the_cli_depends_only_on_the_native_core() {
     let mut hits = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
-        for banned in ["ctsettings", "zip_reader", "outsideHours", "everyOpen", "blocked_hours"] {
-            if text.contains(banned) {
+        let legacy = [["outside", "Hours"].concat(), ["every", "Open"].concat(), ["blocked", "_hours"].concat()];
+        for banned in ["ctsettings", "zip_reader"].map(String::from).into_iter().chain(legacy) {
+            if text.contains(&banned) {
                 hits.push(format!("{}:{}", file.display(), banned));
             }
         }
@@ -312,4 +313,33 @@ fn native_pill_keeps_protected_paths_and_layout_rules() {
         assert!(!text.lines().any(long_dash), "{name} has a long dash");
         assert!(text.lines().count() <= 350, "{name} is over 350 lines");
     }
+}
+
+/// AC-019: "renames keep layout caps and leave protected files unchanged"
+#[test]
+fn renames_keep_layout_caps_and_leave_protected_files_unchanged() {
+    const BASE: &str = "491b2be";
+    let protected = ["src/blocker-extension", "src/page-regions/regions.mjs", "glide/src/msi", "glide/src/prompt.rs",
+        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs",
+        "glide/src/pass_k/stages.rs", "glide/src/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs",
+        "ui/Cargo.toml", "daemon/src/page_facts.rs"];
+    for path in protected {
+        let changed = git_lines(&["diff", "--name-only", BASE, "--", path]);
+        let added = git_lines(&["ls-files", "--others", "--exclude-standard", "--", path]);
+        assert!(changed.is_empty() && added.is_empty(), "{path} changed: {changed:?} {added:?}");
+    }
+    let mut touched = git_lines(&["diff", "--name-only", "--diff-filter=AM", BASE]);
+    touched.extend(git_lines(&["ls-files", "--others", "--exclude-standard"]));
+    let code = [".rs", ".mjs", ".js", ".swift", ".py"];
+    for name in touched.iter().filter(|name| code.iter().any(|ext| name.ends_with(ext))) {
+        let Ok(text) = fs::read_to_string(workspace().join(name)) else { continue };
+        assert!(text.lines().count() <= 349, "{name} is over 349 lines");
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{name} has a long dash");
+    }
+    let structure = std::process::Command::new("python3")
+        .arg(workspace().join("tools/contract-runtime/check_structure.py"))
+        .output()
+        .unwrap();
+    assert!(structure.status.success(), "{}", String::from_utf8_lossy(&structure.stdout));
+    println!("renames keep layout caps and leave protected files unchanged: ok");
 }

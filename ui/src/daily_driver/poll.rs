@@ -99,7 +99,7 @@ where
                 let events = fs::read_to_string(&events_path).unwrap_or_default();
                 if events != last_events {
                     let value: serde_json::Value = serde_json::from_str(&events).unwrap_or_default();
-                    if value.get("event").and_then(|v| v.as_str()) == Some("blocked") {
+                    if matches!(value.get("event").and_then(|v| v.as_str()), Some("blocked" | "enforced")) {
                         send(PollSignal::Event("{\"state\":\"blocked\"}".to_string()));
                     }
                     last_events = events;

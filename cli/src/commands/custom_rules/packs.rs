@@ -57,19 +57,22 @@ pub fn change(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Comma
 
 /// Runs the command with proofs gathered through `env`: the real clock, stdin and stderr.
 pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> CommandResult {
+    let named = named_args(args);
+    let args = &named;
     check_flags(args, &["id"], true)?;
     let id = id_flag(args)?;
     let id = id.trim();
-    let Some(pack) = POLICY_PACKS.iter().find(|pack| pack.id == id) else {
+    let Some(pack) = POLICY_PACKS.iter().find(|pack| pack.id == id || pack.spoken.eq_ignore_ascii_case(id)) else {
         return Err(refused(format!("No pack has the id {}. Nothing was changed.", id), EXIT_REFUSED));
     };
     let path = rules_path(args);
     let mut store = load(&path)?;
-    let turning_on = args.command == "enable-pack";
+    let turning_on = args.command == "enable-policy-pack";
     let weakens = !turning_on || pack.kind == PackKind::Allow;
     if weakens && !crate::services::addon::check_pinned(args).map_err(|message| refused(message, EXIT_REFUSED))? {
         return Err(refused("the custom verifier was not satisfied", EXIT_REFUSED));
     }
+    let id = pack.id;
     let request = if turning_on { PackChange::TurnOn } else { PackChange::TurnOff };
     let name = pack.spoken;
     let message = match proved_change(&mut store, &path, id, request, env)? {
@@ -86,6 +89,16 @@ pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> C
     };
     save(&path, &store)?;
     reply(args, &message, out)
+}
+
+/// The pack may be named as the one word after the command; it counts as `--id`.
+fn named_args(args: &CliArgs) -> CliArgs {
+    let mut named = args.clone();
+    if named.positional.len() == 1 && !named.flags.contains_key("id") {
+        let word = named.positional.remove(0);
+        named.flags.insert("id".to_string(), word);
+    }
+    named
 }
 
 /// Tries the change with each rule's passive proof. When one rule's seal blocks it, that seal

@@ -26,13 +26,16 @@ pub fn refused(message: impl Into<String>, code: i32) -> (String, i32) {
 
 pub fn store_path(args: &CliArgs) -> PathBuf {
     args.flags
-        .get("store")
+        .get("rules-file")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("leko-rules.json"))
 }
 
 pub fn load(args: &CliArgs) -> Result<NativeStore, (String, i32)> {
-    leko_core::store::load(&store_path(args)).map_err(|error| refused(error.to_string(), 1))
+    let path = store_path(args);
+    leko_core::store::load(&path).map_err(|error| {
+        refused(format!("The rules file {} could not be read: {}", path.display(), error).replace(['\n', '\r'], " "), 1)
+    })
 }
 
 pub fn save(args: &CliArgs, store: &NativeStore) -> CommandResult {
@@ -65,9 +68,9 @@ pub fn dispatch_unlock(args: &CliArgs, out: &mut dyn Write, env: &mut proofs::Pr
         "edit-rule" | "delete-rule" | "queue-edit" | "cancel-edit" => edit_rule::run_with(args, out, env),
         "request-pass" => request_pass::run_with(args, out, env),
         "request-unseal" => request_unseal::run_with(args, out, env),
-        "start-pomodoro" => edit_rule::start_pomodoro(args, out, env),
-        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run_with(args, out, env),
-        "enable-pack" | "disable-pack" => custom_rules::packs::change_with(args, out, env),
+        "start-pomodoro-schedule" => edit_rule::start_pomodoro(args, out, env),
+        "toggle-custom-website-rule" | "remove-custom-website-rule" => custom_rules::change::run_with(args, out, env),
+        "enable-policy-pack" | "disable-policy-pack" => custom_rules::packs::change_with(args, out, env),
         _ => return None,
     })
 }
@@ -80,15 +83,15 @@ pub fn dispatch(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Com
         "edit-rule" | "delete-rule" | "queue-edit" | "cancel-edit" => edit_rule::run(args, out, err),
         "request-pass" => request_pass::run(args, out, err),
         "request-unseal" => request_unseal::run(args, out, err),
-        "start-pomodoro" => proofs::with_real_env(err, |env| edit_rule::start_pomodoro(args, out, env)),
+        "start-pomodoro-schedule" => proofs::with_real_env(err, |env| edit_rule::start_pomodoro(args, out, env)),
         "check-status" => check_status::run(args, out),
         "countdowns" => check_status::countdowns(args, out),
         "evaluate-rule" => check_status::run(args, out),
-        "add-custom-rule" => custom_rules::add::run(args, out),
-        "list-custom-rules" => custom_rules::list::run(args, out, err),
-        "toggle-custom-rule" | "remove-custom-rule" => custom_rules::change::run(args, out, err),
-        "list-packs" => custom_rules::packs::list(args, out),
-        "enable-pack" | "disable-pack" => custom_rules::packs::change(args, out, err),
+        "add-custom-website-rule" => custom_rules::add::run(args, out),
+        "list-custom-website-rules" => custom_rules::list::run(args, out, err),
+        "toggle-custom-website-rule" | "remove-custom-website-rule" => custom_rules::change::run(args, out, err),
+        "list-policy-packs" => custom_rules::packs::list(args, out),
+        "enable-policy-pack" | "disable-policy-pack" => custom_rules::packs::change(args, out, err),
         "settings" if matches!(args.subcommand.as_deref(), None | Some("path" | "validate" | "init" | "import")) => infrastructure::run(args, out, err),
         "settings" => {
             let paths = crate::daily_driver::Paths::from_env()

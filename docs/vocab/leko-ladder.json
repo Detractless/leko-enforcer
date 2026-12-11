@@ -16,7 +16,7 @@
     {"id": "topic_detected_websites", "layer": 3, "parent": "websites", "display_name": "Topic-Detected Websites", "rust": "Target::TopicDetectedWebsites", "aliases": ["policy pack", "policy packs", "pack", "packs", "topic", "topics", "topic detected"]},
     {"id": "allow_only_websites", "layer": 3, "parent": "websites", "display_name": "Allow-Only Websites", "rust": "Target::AllowOnlyWebsites", "aliases": ["allowed sites", "allowed websites", "only these sites", "only these websites"]},
     {"id": "custom_website_rule", "layer": 3, "parent": "websites", "display_name": "Custom Website Rule", "rust": "Target::CustomWebsiteRule", "aliases": ["custom rule", "custom rules", "custom"]},
-    {"id": "lock_screen", "layer": 3, "parent": "whole_device", "display_name": "Lock Screen", "rust": "DeviceAction::Lock", "aliases": ["lock", "lock my screen", "lock the screen"]},
+    {"id": "lock_screen", "layer": 3, "parent": "whole_device", "display_name": "Lock Screen", "rust": "DeviceAction::LockScreen","aliases": ["lock", "lock my screen", "lock the screen"]},
     {"id": "log_off", "layer": 3, "parent": "whole_device", "display_name": "Log Off", "rust": "DeviceAction::Logoff", "aliases": ["logoff", "log out", "sign out"]},
     {"id": "restart", "layer": 3, "parent": "whole_device", "display_name": "Restart", "rust": "DeviceAction::Restart", "aliases": ["reboot"]},
     {"id": "shut_down", "layer": 3, "parent": "whole_device", "display_name": "Shut Down", "rust": "DeviceAction::Shutdown", "aliases": ["shutdown", "power off"]},

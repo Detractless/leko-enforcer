@@ -101,7 +101,7 @@ impl Thread {
         self.turn(text).speech.unwrap_or_default()
     }
 
-    pub fn draft(&self) -> leko_voice::dialog::BlockDraft {
+    pub fn draft(&self) -> leko_voice::dialog::RuleDraft {
         self.ctx.dialog.frame.draft.clone().expect("a block draft is open")
     }
 }

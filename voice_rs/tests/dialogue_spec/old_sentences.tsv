@@ -105,7 +105,7 @@ undo.refused	dialog/actions/undo_step.rs:71	{name} has {seal}, so I can't undo t
 undo.done_removed	dialog/actions/undo_step.rs:126	Undone. I removed {names}.
 undo.done_restored	dialog/actions/undo_step.rs:127	Undone. {names} is back as it was.
 undo.done_both	dialog/actions/undo_step.rs:128	Undone. I removed {removed} and put back {restored}.
-edit.block_gone	dialog/applied_edit.rs:105	That block is gone, so nothing changed.
+edit.rule_gone	dialog/applied_edit.rs:105	That block is gone, so nothing changed.
 edit.only_timed	dialog/applied_edit.rs:109	I can only change timed site blocks, so I left {name} as it is.
 edit.nothing_changed	dialog/applied_edit.rs:112	Nothing changed. {summary} stays as it is.
 edit.summary	dialog/applied_edit.rs:83	{sites} for {minutes}
@@ -217,14 +217,14 @@ option_sets.yes_no (yes)	dialog/block_step.rs:6 YES	Yes (hears: yes, yes please,
 option_sets.yes_no (no)	dialog/block_step.rs:7 NO	No (hears: no, nope, no thanks, cancel, cancel that, never mind, forget it, scratch that)
 node.offer_first_rule	dialog/actions/setup_answers.rs:15 NO_RULES	You have no rules yet. Want me to make one?
 node.offer_rule_none_on	dialog/actions/setup_answers.rs:16 NONE_ON	You have no rules on right now. Want me to make one?
-node.confirm_block	dialog/block_draft.rs:133	Block {sites} for {minutes}? Say yes to confirm.
-node.offer_block	dialog/actions/turn_off.rs:89	You have no {sites} rule on. Did you want to block {sites}?
+node.confirm_rule	dialog/block_draft.rs:133	Block {sites} for {minutes}? Say yes to confirm.
+node.offer_rule	dialog/actions/turn_off.rs:89	You have no {sites} rule on. Did you want to block {sites}?
 node.clash	dialog/actions/turn_steps.rs:87	The {app} app, the {site} website, or both?
 node.confirm_seal_until	dialog/actions/confirm_steps.rs:57	Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.
 node.confirm_seal_countdown	dialog/actions/confirm_steps.rs:61	Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait.
 node.confirm_delete	dialog/actions/confirm_steps.rs:81	Delete the {target} rule? {Target} will be open again right away.
 node.focus_turn_on	dialog/term_help/focus_offer.rs:43	{name} is off. Want me to turn it on for an hour so you can focus?
-node.focus_block	replies.rs:32 REPLY_FOCUS_HELP, dialog/term_help/focus_offer.rs:59	Want me to block {sites} for an hour so you can focus?
+node.focus_rule	replies.rs:32 REPLY_FOCUS_HELP, dialog/term_help/focus_offer.rs:59	Want me to block {sites} for an hour so you can focus?
 node.urge_offer_site	dialog/term_help/focus_offer.rs:67	Nothing blocks {site} right now. Want me to block it for an hour?
 node.ask_target_kind	ASK_START, ASK_TARGET (retired), new	What target should I use?
 node.pick_site	ASK_SITE (retired), new	Which website should I block?

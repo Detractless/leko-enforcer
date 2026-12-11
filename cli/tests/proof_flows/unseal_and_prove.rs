@@ -42,7 +42,7 @@ fn unlock_commands_refuse_at_and_zone_and_read_only_commands_keep_them() {
 
     // request-unseal stores the start; asking again keeps it; the edit opens only after the wait.
     let (code, out, err) = from(AT, &["request-unseal", "--store", path, "r"]);
-    assert_eq!((code, out.trim()), (0, "Unlock started for r. It opens in 60 minutes."), "{err}");
+    assert_eq!((code, out.trim()), (0, "Unseal started for r. It opens in 60 minutes."), "{err}");
     let (code, out, _) = from("2026-01-01T00:30:00Z", &["request-unseal", "--store", path, "--id", "r"]);
     assert_eq!((code, out.trim()), (0, "Unlock already started for r. It opens in 30 minutes."));
     let pause = ["edit-rule", "--store", path, "--id", "r", "--field", "enabled", "--value", "false"];

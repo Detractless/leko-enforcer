@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use leko_glide::scoring::Scorer;
 use leko_glide::{route_turn, ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult, Prompter};
-use leko_voice::dialog::{spec, BlockDraft, Dialog, FRAME_CHARS};
+use leko_voice::dialog::{spec, RuleDraft, Dialog, FRAME_CHARS};
 
 use crate::scripted_router::{ScriptedRouter, Thread};
 use crate::thread_with_draft;
@@ -73,7 +73,7 @@ fn first_turn_prompts(text: &str) -> Vec<String> {
 #[test]
 fn help_sub_labels_reach_their_own_reply_branch() {
     let mut replies = Vec::new();
-    let focus_help = spec::node_say("focus_block", &[("sites", "YouTube and Reddit")]);
+    let focus_help = spec::node_say("focus_rule", &[("sites", "YouTube and Reddit")]);
     for (sub, want) in [("explain_term", spec::say("terms.menu", &[])), ("ask_capability", spec::say("general.capability", &[])), ("practical_focus_help", focus_help)] {
         let router = Picks::new(&["in_scope_blocker_or_habits", "conversation_or_help", sub], 0.8);
         let mut thread = Thread::open();
@@ -140,7 +140,7 @@ fn stage_0_runs_only_with_an_open_frame_and_a_first_turn_is_unchanged() {
     // A draft with many sites is still cut to the limit; nothing open means no summary.
     let sites = (1..=20).map(|n| format!("site{n}.com")).collect();
     let mut big = Dialog::default();
-    big.frame.draft = Some(BlockDraft { sites, minutes: Some(90), ..BlockDraft::default() });
+    big.frame.draft = Some(RuleDraft { sites, minutes: Some(90), ..RuleDraft::default() });
     assert_eq!(big.frame_summary(None).unwrap().chars().count(), FRAME_CHARS);
     assert_eq!(Dialog::default().frame_summary(None), None);
     assert!(Dialog::default().frame_summary(Some("Block Steam")).unwrap().starts_with("A change is waiting for a yes"));

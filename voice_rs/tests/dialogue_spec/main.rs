@@ -16,8 +16,8 @@ use scripted_thread::{serial, Thread};
 
 /// The nodes the default file must hold: every question Maeve can leave open.
 const NODES: [&str; 28] = [
-    "offer_first_rule", "offer_rule_none_on", "confirm_block", "offer_block", "clash", "confirm_seal_until", "confirm_seal_countdown",
-    "confirm_delete", "focus_turn_on", "focus_block", "urge_offer_site", "ask_target_kind", "ask_app_kind", "ask_website_kind",
+    "offer_first_rule", "offer_rule_none_on", "confirm_rule", "offer_rule", "clash", "confirm_seal_until", "confirm_seal_countdown",
+    "confirm_delete", "focus_turn_on", "focus_rule", "urge_offer_site", "ask_target_kind", "ask_app_kind", "ask_website_kind",
     "ask_device_action", "pick_site", "pick_app", "pick_topic", "speak_custom", "ask_schedule", "ask_time_kind",
     "ask_one_time_length", "ask_routine_hours", "ask_usage_kind", "ask_time_limit", "ask_session_limit", "rule_applied",
     "ask_pass_kind",

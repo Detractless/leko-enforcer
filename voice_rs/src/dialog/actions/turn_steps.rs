@@ -8,9 +8,9 @@ use std::path::Path;
 
 use leko_core::domain::ProofNow;
 
-use super::{apply_block, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
+use super::{apply_rule, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
 use crate::dialog::applied_edit;
-use crate::dialog::block_draft::{BlockDraft, Said};
+use crate::dialog::rule_draft::{RuleDraft, Said};
 use crate::dialog::block_sites::named_sites;
 use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
 use crate::dialog::setup::rule_view::unlock_step;
@@ -52,11 +52,11 @@ impl TurnIn<'_> {
 }
 
 /// Applies a complete draft, or keeps it and asks for what is missing.
-fn finish(frame: &mut DialogueFrame, draft: BlockDraft, input: &TurnIn) -> String {
+fn finish(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> String {
     if draft.is_complete() {
-        return apply_block::apply(frame, draft, input.rules_path, &input.now);
+        return apply_rule::apply(frame, draft, input.rules_path, &input.now);
     }
-    let reply = apply_block::ask_missing(frame, &draft);
+    let reply = apply_rule::ask_missing(frame, &draft);
     frame.draft = Some(draft);
     reply
 }
@@ -64,14 +64,14 @@ fn finish(frame: &mut DialogueFrame, draft: BlockDraft, input: &TurnIn) -> Strin
 /// A plain "yes" to the waiting question does exactly what was asked.
 fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &TurnIn) -> String {
     match question {
-        PendingQuestion::OfferBlock { sites } => {
-            let draft = BlockDraft { sites, ..BlockDraft::default() };
-            let reply = apply_block::ask_missing(frame, &draft);
+        PendingQuestion::OfferRule { sites } => {
+            let draft = RuleDraft { sites, ..RuleDraft::default() };
+            let reply = apply_rule::ask_missing(frame, &draft);
             frame.draft = Some(draft);
             reply
         }
         PendingQuestion::OfferStart => {
-            frame.draft = Some(BlockDraft::default());
+            frame.draft = Some(RuleDraft::default());
             ask(frame, "ask_target_kind", &[])
         }
         PendingQuestion::Clash { app, site, span } => {
@@ -102,7 +102,7 @@ fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &T
         _ => return None,
     };
     frame.pending_question = None;
-    let mut draft = BlockDraft { sites, apps, ..BlockDraft::default() };
+    let mut draft = RuleDraft { sites, apps, ..RuleDraft::default() };
     draft.set_span(*span);
     Some(finish(frame, draft, input))
 }
@@ -158,9 +158,9 @@ fn delegate(input: &TurnIn) -> Option<String> {
 /// A follow up on the rule this thread made last, through the edit gate. The undo step keeps
 /// the rule as it was before.
 fn follow_up(frame: &mut DialogueFrame, input: &TurnIn) -> String {
-    let mut draft = frame.draft.clone().filter(BlockDraft::is_applied).unwrap_or_else(|| BlockDraft {
+    let mut draft = frame.draft.clone().filter(RuleDraft::is_applied).unwrap_or_else(|| RuleDraft {
         applied_rule_id: frame.last_rule_id.clone(),
-        ..BlockDraft::default()
+        ..RuleDraft::default()
     });
     let mut said = Said::read(input.text);
     said.add = !said.remove;
@@ -187,7 +187,7 @@ fn follow_up(frame: &mut DialogueFrame, input: &TurnIn) -> String {
 }
 
 /// Edits the draft being built with what the sentence adds.
-fn edit_draft(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn) -> String {
+fn edit_draft(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn) -> String {
     let said = Said::read(input.text);
     let aim = read_aim(input.text, &input.apps.apps());
     let span = read_span(input.text, &input.now.moment);
@@ -218,7 +218,7 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return Some(reply);
     }
     if !aim.is_empty() {
-        let mut draft = BlockDraft { sites: aim.sites, apps: aim.apps, ..BlockDraft::default() };
+        let mut draft = RuleDraft { sites: aim.sites, apps: aim.apps, ..RuleDraft::default() };
         if span == Span::Unclear {
             frame.draft = Some(draft);
             return Some(spec::say("errors.ask_length_again", &[]));
@@ -233,7 +233,7 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if words.iter().any(|w| w == "block") {
         let lower = plain(input.text);
         if VAGUE.iter().any(|v| lower.contains(v)) {
-            frame.draft = Some(BlockDraft::default());
+            frame.draft = Some(RuleDraft::default());
         }
         return Some(ask(frame, "ask_target_kind", &[]));
     }
@@ -263,7 +263,7 @@ fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if let Some(draft) = frame.draft.clone().filter(|d| !d.is_applied()) {
         return Some(edit_draft(frame, draft, input));
     }
-    let on_last = frame.draft.as_ref().is_some_and(BlockDraft::is_applied) || frame.last_rule_id.is_some();
+    let on_last = frame.draft.as_ref().is_some_and(RuleDraft::is_applied) || frame.last_rule_id.is_some();
     let length_only = sites.is_empty() && matches!(read_span(input.text, &input.now.moment), Span::Minutes(_));
     if on_last && (length_only || (input.says(FOLLOW_CUES) && !has("block"))) {
         return Some(follow_up(frame, input));
@@ -285,7 +285,7 @@ pub fn after_route(frame: &mut DialogueFrame, stage0: &str, input: &TurnIn) -> O
     }
     let mut scratch = DialogueFrame { undo: frame.undo.clone(), ..DialogueFrame::default() };
     let reply = change(&mut scratch, input);
-    if scratch.draft.is_some() && frame.draft.as_ref().is_none_or(BlockDraft::is_applied) {
+    if scratch.draft.is_some() && frame.draft.as_ref().is_none_or(RuleDraft::is_applied) {
         frame.draft = scratch.draft;
     }
     if scratch.last_rule_id.is_some() {

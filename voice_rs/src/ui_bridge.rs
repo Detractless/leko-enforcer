@@ -144,11 +144,15 @@ pub fn sample_pcm_rms_levels(pcm: &[f32], sample_rate: u32, ceiling: f32) -> Vec
         .collect()
 }
 
-/// Consume `block-handoff.json` if `event == "block_handoff"` and `id != last_id`.
+/// The events a handoff file may carry: the one writers send today and the rule-named one.
+pub const HANDOFF_EVENTS: [&str; 2] = ["block_handoff", "rule_handoff"];
+
+/// Consume `block-handoff.json` if its event is `block_handoff` or `rule_handoff` and
+/// `id != last_id`.
 pub fn consume_block_handoff(path: &Path, last_id: &mut String) -> Option<Value> {
     let raw = fs::read_to_string(path).ok()?;
     let val: Value = serde_json::from_str(&raw).ok()?;
-    if val.get("event").and_then(Value::as_str) != Some("block_handoff") {
+    if !val.get("event").and_then(Value::as_str).is_some_and(|event| HANDOFF_EVENTS.contains(&event)) {
         return None;
     }
     let id = val.get("id").and_then(Value::as_str)?.to_string();

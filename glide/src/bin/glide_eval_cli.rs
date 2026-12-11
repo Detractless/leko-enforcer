@@ -3,66 +3,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use leko_glide::{
-    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_packs_and_rules, evaluate_website, evaluate_website_for, route_turn, SafetyTrees, ChoiceRequest, CustomRuleSpec, DecisionError,
+    evaluate_custom_rule_choice, evaluate_custom_rules, evaluate_packs_and_rules, evaluate_website, evaluate_website_for, route_turn, SafetyTrees, ChoiceRequest, CliRequest, DecisionError,
     ExecutionProvider, GlideConfig, GlideEngine, NoulRequest, Scorer,
 };
-use serde::Deserialize;
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-enum CliRequest {
-    Choice {
-        state: String,
-        instructions: String,
-        options: Vec<(String, String)>,
-    },
-    BatchChoice {
-        items: Vec<ChoiceItem>,
-    },
-    Noul {
-        state: String,
-        instructions: String,
-        true_label: Option<String>,
-        false_label: Option<String>,
-    },
-    PassK {
-        text: String,
-        #[serde(default = "default_gate")]
-        gate: String,
-        #[serde(default)]
-        question: String,
-    },
-    Website {
-        text: String,
-        /// Pack ids whose trees to run (`nsfw`, `streaming`). Left out means both.
-        #[serde(default)]
-        trees: Option<Vec<String>>,
-    },
-    CustomRule {
-        text: String,
-        rule: String,
-        #[serde(default)]
-        threshold: Option<f64>,
-    },
-    CustomRules {
-        text: String,
-        #[serde(default)]
-        rules: Vec<CustomRuleSpec>,
-        #[serde(default)]
-        packs: Vec<String>,
-    },
-}
-
-#[derive(Debug, Deserialize)]
-struct ChoiceItem {
-    state: String,
-    instructions: String,
-    options: Vec<(String, String)>,
-}
-
-fn default_gate() -> String {
-    "tier1_outcome".to_string()
-}
 
 const USAGE: &str = "usage: glide-eval-cli [--model-dir PATH] [--variant int8|fp16|fp32] [--ep cpu|metal] [--no-sha]";
 

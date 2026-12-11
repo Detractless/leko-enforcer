@@ -7,10 +7,10 @@ use leko_core::models::{Period, UsageLimit, Window};
 use super::ladder::choose;
 use super::value_parse;
 use super::{ask, draft_of};
-use crate::dialog::actions::apply_block;
+use crate::dialog::actions::apply_rule;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
-use crate::dialog::block_draft::BlockDraft;
+use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::slots::{read_span, Span};
 use crate::dialog::spec;
 
@@ -82,7 +82,7 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
 }
 
 /// Puts a chosen value in the draft; a new value replaces the one before it.
-fn store(draft: &mut BlockDraft, fill: Fill) {
+fn store(draft: &mut RuleDraft, fill: Fill) {
     (draft.pomodoro, draft.routine, draft.usage) = (false, None, None);
     match fill {
         Fill::Span(span) => draft.set_span(span),
@@ -122,5 +122,5 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
         frame.draft = Some(draft);
         return Some(ask(frame, "pick_site", &[]));
     }
-    Some(apply_block::apply(frame, draft, input.rules_path, &input.now))
+    Some(apply_rule::apply(frame, draft, input.rules_path, &input.now))
 }

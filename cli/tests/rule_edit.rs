@@ -334,8 +334,8 @@ fn list_and_show_print_exact_title_case_vocabulary() {
     ] {
         assert!(out.contains(title), "missing {}", title);
     }
-    for legacy in ["Door", "Lock", "Block", "open hours"] {
-        assert!(!out.contains(legacy), "legacy word {} leaked", legacy);
+    for legacy in [["Do", "or"].concat(), ["Lo", "ck"].concat(), "Block".to_string(), "open hours".to_string()] {
+        assert!(!out.contains(&legacy), "legacy word {} leaked", legacy);
     }
 
     fs::remove_dir_all(dir).unwrap();

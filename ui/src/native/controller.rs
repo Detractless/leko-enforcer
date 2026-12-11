@@ -12,6 +12,7 @@ use serde_json::Value;
 
 mod thread_actions;
 mod speech_rest;
+mod event_state;
 
 pub const HOLD_CAP_MS: f64 = 300_000.0;
 pub const WATCHDOG_MS: f64 = 250.0;
@@ -27,6 +28,7 @@ enum Local { ToThinking, StoppedEnd, Rest }
 pub struct Controller {
     pub state: String,
     pub timer_text: String,
+    pub rule_label: String,
     pub quiet: bool,
     pub hovered: bool,
     pub move_mode: bool,
@@ -84,7 +86,7 @@ impl Controller {
         if self.move_mode { return String::new(); }
         match self.state.as_str() {
             "timer" => self.timer_text.clone(),
-            "blocked" => "Blocked".into(),
+            "blocked" => self.rule_label.clone(),
             "error" => "Error".into(),
             _ => String::new(),
         }
@@ -261,10 +263,10 @@ impl Controller {
             }
             "hover_on" | "hover_off" => self.hovered = next == "hover_on",
             "stop" | "stopped" => { self.local_pressed = false; self.dismiss_card(now); self.flash_stopped(now); }
-            "blocked" | "error" => {
+            "blocked" | "enforced" | "error" => {
                 self.local_pressed = false;
-                if next == "error" { self.end_after_error(now); } else { self.dismiss_card(now); }
-                self.set_state(next, now);
+                if next == "error" { self.end_after_error(now); } else { self.dismiss_card(now); self.rule_label = crate::state::rule_flash_text(event); }
+                self.set_state(if next == "enforced" { "blocked" } else { next }, now);
                 self.local = Some((now + 2200.0, Local::Rest));
             }
             "timer_start" => {

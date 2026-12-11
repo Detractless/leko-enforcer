@@ -4,6 +4,8 @@
 //! batched when both trees continue (1 to 3 rounds). Prompts, options, cuts and precedence are the
 //! same in both. `LEKO_GLIDE_WEBSITE=sequential|batched` picks one; otherwise the measured default.
 
+#[path = "message_vocabulary/cli_request.rs"]
+pub mod cli_request;
 pub mod custom_rules;
 pub mod policy_packs;
 pub mod safety_trees;

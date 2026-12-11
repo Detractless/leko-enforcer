@@ -25,7 +25,7 @@ fn focus_help_offers_a_concrete_action_from_the_setup() {
     for text in ["Can you help me focus?", "I keep getting distracted"] {
         let mut empty = Thread::open();
         let offer = empty.say(text);
-        assert_eq!(offer, spec::node_say("focus_block", &[("sites", "YouTube and Reddit")]), "{text}");
+        assert_eq!(offer, spec::node_say("focus_rule", &[("sites", "YouTube and Reddit")]), "{text}");
         let sites_wanted = vec!["youtube.com".to_string(), "reddit.com".to_string()];
         assert_eq!(empty.ctx.dialog.frame.pending_question, Some(PendingQuestion::FocusBlock { sites: sites_wanted.clone() }));
         assert!(empty.saved().is_empty(), "the offer saves nothing");

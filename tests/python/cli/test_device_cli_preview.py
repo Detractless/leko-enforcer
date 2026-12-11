@@ -17,7 +17,7 @@ class NativeCliPreviewTests(unittest.TestCase):
             store = Path(folder) / "rules.json"
             result = subprocess.run(
                 [str(LEKO), "create-rule", "--store", str(store), "--id", "w1",
-                 "--name", "Night Lock",
+                 "--name", "Night Screen",
                  "--target", json.dumps({"kind": "whole_device", "action": "lock"}),
                  "--at", "2026-01-01T00:00:00Z"],
                 capture_output=True, text=True, timeout=10)

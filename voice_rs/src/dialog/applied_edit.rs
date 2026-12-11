@@ -10,7 +10,7 @@ use leko_core::models::{QueuedEdit, Seal, Target, TimeBasedSchedule};
 use leko_core::store::native_json::NativeStore;
 use leko_core::{Moment, TechnologyManagementRule};
 
-use super::block_draft::{BlockDraft, Said};
+use super::rule_draft::{RuleDraft, Said};
 use super::block_sites::say_sites;
 use super::spec;
 use super::spoken_length::{say_minutes, Length};
@@ -106,7 +106,7 @@ impl EditResult {
 
 /// Applies the sentence to the applied block through the edit gate and returns Maeve's reply.
 /// The draft follows the rule only when the edit went through.
-pub fn run(draft: &mut BlockDraft, said: &Said, rules_path: &Path, at: &ProofNow) -> EditResult {
+pub fn run(draft: &mut RuleDraft, said: &Said, rules_path: &Path, at: &ProofNow) -> EditResult {
     if said.length == Length::Unclear {
         return EditResult::said(spec::say("errors.ask_length_again", &[]));
     }
@@ -116,8 +116,8 @@ pub fn run(draft: &mut BlockDraft, said: &Said, rules_path: &Path, at: &ProofNow
     };
     let id = draft.applied_rule_id.clone().unwrap_or_default();
     let Some(index) = store.rules.iter().position(|rule| rule.id == id) else {
-        *draft = BlockDraft::default();
-        return EditResult::said(spec::say("edit.block_gone", &[]));
+        *draft = RuleDraft::default();
+        return EditResult::said(spec::say("edit.rule_gone", &[]));
     };
     let old = store.rules[index].clone();
     let Some((new, direction, verb)) = proposal(&old, said, &at.moment) else {

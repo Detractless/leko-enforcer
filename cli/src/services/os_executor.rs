@@ -243,8 +243,8 @@ mod tests {
         assert_eq!(mock.running_apps().unwrap().len(), 1);
         assert!(mock.terminate_app(&app).is_ok());
         assert_eq!(mock.terminated, vec!["com.example.Block".to_string()]);
-        assert!(mock.device_action(DeviceAction::Lock).is_ok());
-        assert_eq!(mock.devices, vec![DeviceAction::Lock]);
+        assert!(mock.device_action(DeviceAction::LockScreen).is_ok());
+        assert_eq!(mock.devices, vec![DeviceAction::LockScreen]);
         assert!(!mock.shutdown_requested());
     }
 

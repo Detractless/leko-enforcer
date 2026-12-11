@@ -58,7 +58,7 @@ async fn health(State(st): State<Arc<AppState>>) -> Response {
 
 async fn get_policy(State(st): State<Arc<AppState>>) -> Response {
     let pol = build_v2_policy(&st.settings_path);
-    json_resp(StatusCode::OK, serde_json::to_value(pol).unwrap_or_else(|_| json!({})))
+    json_resp(StatusCode::OK, pol.to_json())
 }
 
 async fn get_policy_version(State(st): State<Arc<AppState>>) -> Response {
@@ -124,7 +124,7 @@ async fn post_evaluate(State(st): State<Arc<AppState>>, body: Bytes) -> Response
         let speech = format_block_speech(&url, reason, None, None);
         st.handoff.emit(&st.handoff_path, &url, reason, &speech);
     }
-    json_resp(StatusCode::OK, serde_json::to_value(rec).unwrap_or_else(|_| json!({})))
+    json_resp(StatusCode::OK, rec.to_json())
 }
 
 async fn post_block_handoff(State(st): State<Arc<AppState>>, body: Bytes) -> Response {
@@ -196,10 +196,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/policy", get(get_policy).options(handle_options))
         .route("/api/policy-version", get(get_policy_version).options(handle_options))
         .route("/api/policy-events", get(policy_events).options(handle_options))
+        .route("/api/rules-version", get(get_policy_version).options(handle_options))
+        .route("/api/rules-events", get(policy_events).options(handle_options))
         .route("/api/history", get(get_history).options(handle_options))
         .route("/bridge/next", get(bridge_next).options(handle_options))
         .route("/api/evaluate", post(post_evaluate).options(handle_options))
         .route("/api/block-handoff", post(post_block_handoff).options(handle_options))
+        .route("/api/rule-handoff", post(post_block_handoff).options(handle_options))
         .route("/api/evaluate-chunks", post(post_evaluate_chunks).options(handle_options))
         .route("/bridge/hello", post(bridge_hello).options(handle_options))
         .route("/bridge/result", post(bridge_result).options(handle_options))

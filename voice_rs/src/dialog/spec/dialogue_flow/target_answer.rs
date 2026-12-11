@@ -4,10 +4,10 @@
 use leko_core::models::{PackKind, POLICY_PACKS};
 
 use super::{draft_of, miss, target_slot};
-use crate::dialog::actions::apply_block;
+use crate::dialog::actions::apply_rule;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
-use crate::dialog::block_draft::BlockDraft;
+use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::block_sites::named_sites;
 use crate::dialog::candidates::{site_list, topic_list, Candidates};
 use crate::dialog::spec;
@@ -50,7 +50,7 @@ fn named_packs(text: &str) -> Vec<String> {
 }
 
 /// The sites an answer to `pick_site` names: a tab option, a list of domains, or spoken names.
-fn fill_sites(draft: &mut BlockDraft, tabs: &Candidates, input: &TurnIn) -> Filled {
+fn fill_sites(draft: &mut RuleDraft, tabs: &Candidates, input: &TurnIn) -> Filled {
     let tab = spec::node("pick_site").and_then(|node| tabs.pick(&node, input.text, &named_sites(input.text)));
     let (sites, listed) = match tab {
         Some(domain) => (vec![domain], true),
@@ -69,7 +69,7 @@ fn fill_sites(draft: &mut BlockDraft, tabs: &Candidates, input: &TurnIn) -> Fill
 }
 
 /// Adds what `text` names to `draft` for the open node.
-fn fill_draft(draft: &mut BlockDraft, node: &str, tabs: &Candidates, input: &TurnIn) -> Filled {
+fn fill_draft(draft: &mut RuleDraft, node: &str, tabs: &Candidates, input: &TurnIn) -> Filled {
     let found = match node {
         "pick_site" => return fill_sites(draft, tabs, input),
         "pick_app" => {
@@ -135,18 +135,18 @@ pub fn named_pick(kind: &str, input: &TurnIn) -> Option<&'static str> {
     let none = Candidates::default();
     picks.iter().copied().find(|&node| match node {
         "pick_topic" => !named_packs(input.text).is_empty(),
-        _ => fill_draft(&mut BlockDraft::default(), node, &none, input) != Filled::Nothing,
+        _ => fill_draft(&mut RuleDraft::default(), node, &none, input) != Filled::Nothing,
     })
 }
 
 /// The target is known: apply when the sentence has a length, else ask for the schedule. A list
 /// of real domains is named as the short list.
-fn finish(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn, listed: bool) -> String {
+fn finish(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn, listed: bool) -> String {
     frame.open = None;
     let span = read_span(input.text, &input.now.moment);
     if matches!(span, Span::Minutes(_) | Span::Until(_) | Span::AlwaysOn) {
         draft.set_span(span);
-        return apply_block::apply(frame, draft, input.rules_path, &input.now);
+        return apply_rule::apply(frame, draft, input.rules_path, &input.now);
     }
     let slot = if listed { site_list::short_list(&draft.sites) } else { target_slot(&draft) };
     frame.draft = Some(draft);

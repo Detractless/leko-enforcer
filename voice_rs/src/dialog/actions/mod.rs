@@ -3,7 +3,7 @@
 //! Every reply restarts a 50 second timer; when it runs out the pending question and an unapplied
 //! draft are dropped, and a late "yes" confirms nothing.
 
-pub mod apply_block;
+pub mod apply_rule;
 pub mod confirm_steps;
 pub mod setup_answers;
 pub mod turn_clock;
@@ -13,7 +13,7 @@ pub mod undo_step;
 
 use leko_core::models::Seal;
 
-use super::block_draft::BlockDraft;
+use super::rule_draft::RuleDraft;
 use super::block_sites::say_sites;
 use super::setup::{InstalledApp, LiveSetupSnapshot, RuleView};
 use super::spec;
@@ -24,7 +24,7 @@ pub use undo_step::UndoStep;
 #[derive(Debug, Clone, PartialEq)]
 pub enum PendingQuestion {
     /// "Did you want to block YouTube?" after a turn off found no rule.
-    OfferBlock { sites: Vec<String> },
+    OfferRule { sites: Vec<String> },
     /// "Want me to make one?" after a rule list found none.
     OfferStart,
     /// "The Discord app, the discord.com website, or both?"
@@ -41,7 +41,7 @@ impl PendingQuestion {
     /// The short words Stage 0 sees for the waiting question.
     pub fn summary(&self) -> String {
         match self {
-            PendingQuestion::OfferBlock { sites } => format!("an offer to block {}", say_sites(sites)),
+            PendingQuestion::OfferRule { sites } => format!("an offer to block {}", say_sites(sites)),
             PendingQuestion::OfferStart => "an offer to make a first rule".to_string(),
             PendingQuestion::Clash { app, site, .. } => format!("block the {} app, the {site} website, or both", app.name),
             PendingQuestion::Seal { rule_id, .. } => format!("sealing rule {rule_id}"),
@@ -55,7 +55,7 @@ impl PendingQuestion {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DialogueFrame {
     pub pending_question: Option<PendingQuestion>,
-    pub draft: Option<BlockDraft>,
+    pub draft: Option<RuleDraft>,
     /// The rule this thread saved or changed last; follow ups go to it when no draft is open.
     pub last_rule_id: Option<String>,
     pub undo: Option<UndoStep>,

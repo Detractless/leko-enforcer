@@ -14,7 +14,7 @@ use super::{with_real_env, ProofEnv};
 use crate::arguments::{CliArgs, EXIT_USAGE};
 use crate::commands::{emit_json, emit_text, find_rule, load, refused, store_path, CommandResult};
 
-const USAGE: &str = "Usage: leko request-unseal RULE [--store PATH] [--json]";
+const USAGE: &str = "Usage: leko request-unseal RULE [--rules-file PATH] [--json]";
 
 fn rule_id(args: &CliArgs) -> Result<String, (String, i32)> {
     match (args.flags.get("id"), args.positional.as_slice()) {
@@ -57,7 +57,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
         StartOutcome::ClockBehind => {
             return Err(refused("The Mac clock is behind the last time Leko checked it, so nothing was started.", 1))
         }
-        StartOutcome::Started => format!("Unlock started for {}. It opens in {} minutes.", id, minutes(wait)),
+        StartOutcome::Started => format!("Unseal started for {}. It opens in {} minutes.", id, minutes(wait)),
         StartOutcome::AlreadyStarted(_) => match state {
             CountdownState::Waiting { remaining_seconds } => {
                 format!("Unlock already started for {}. It opens in {} minutes.", id, minutes(remaining_seconds))
@@ -99,7 +99,7 @@ fn start_restart(
     .map_err(|error| refused(format!("The proof state could not be read ({}), so nothing was started.", error), 1))?;
     let id = &rule.id;
     let message = match (outcome, ready) {
-        (StartOutcome::Started, _) => format!("Unlock started for {id}. Restart your Mac to finish it."),
+        (StartOutcome::Started, _) => format!("Unseal started for {id}. Restart your Mac to finish it."),
         (_, true) => format!("Unlock for {id} is ready now."),
         _ => format!("Unlock already started for {id}. Restart your Mac to finish it."),
     };

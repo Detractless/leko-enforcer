@@ -36,13 +36,13 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     let mut store = load(&path)?;
     let index = find_custom(&store, &id)?;
 
-    if args.command == "toggle-custom-rule" && !store.rules[index].enabled {
+    if args.command == "toggle-custom-website-rule" && !store.rules[index].enabled {
         store.rules[index].enabled = true;
         store.rules[index].updated_at = env.now().moment.utc.to_rfc3339();
         save(&path, &store)?;
         return reply(args, &format!("Turned on custom rule {}.", id), out);
     }
-    let change = if args.command == "toggle-custom-rule" { TURN_OFF } else { REMOVE };
+    let change = if args.command == "toggle-custom-website-rule" { TURN_OFF } else { REMOVE };
 
     if !crate::services::addon::check_pinned(args).map_err(|message| refused(message, EXIT_REFUSED))? {
         return Err(refused("the custom verifier was not satisfied", EXIT_REFUSED));

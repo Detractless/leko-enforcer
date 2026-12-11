@@ -4,7 +4,7 @@
 use crate::clock::Moment;
 use crate::domain::edit_gate::{allow_edit, switch_on, ChangeDirection, EditDecision, ProposedEdit};
 use crate::domain::seal_eval::{queued_edits_due, SealProof};
-use crate::models::target::{pack_exempts, pack_id_of};
+use crate::models::vocabulary::{is_allow_pack_key, pack_exempts, pack_id_of, ALLOW_PACK_KEY};
 use crate::models::{QueuedEdit, Seal, TechnologyManagementRule};
 
 /// One queued edit that landed.
@@ -32,13 +32,13 @@ fn remove_pending(rule: &mut TechnologyManagementRule, edit: &QueuedEdit) {
 }
 
 fn has_due_allow(rule: &TechnologyManagementRule, pack: &str, moment: &Moment) -> bool {
-    queued_edits_due(&rule.seal, moment).iter().any(|edit| edit.key == "allow_pack" && edit.value == pack)
+    queued_edits_due(&rule.seal, moment).iter().any(|edit| is_allow_pack_key(&edit.key) && edit.value == pack)
 }
 
 /// The allow pack may turn on when every enabled block pack it exempts allows it now, or also
 /// has a due edit asking for it.
 fn allow_pack_ready(rules: &[TechnologyManagementRule], pack: &str, moment: &Moment) -> bool {
-    let proposal = ProposedEdit { field: "allow_pack".to_string(), direction: ChangeDirection::Pause };
+    let proposal = ProposedEdit { field: ALLOW_PACK_KEY.to_string(), direction: ChangeDirection::Pause };
     rules.iter().all(|rule| {
         let Some(block_id) = pack_id_of(&rule.target) else { return true };
         if !rule.enabled || !pack_exempts(pack, block_id) {
@@ -76,14 +76,14 @@ pub fn apply_due_queued_edits(rules: &mut Vec<TechnologyManagementRule>, moment:
             continue;
         }
         let landed = match edit.key.as_str() {
-            "allow_pack" => {
+            key if is_allow_pack_key(key) => {
                 if !allow_pack_ready(rules, &edit.value, moment) {
                     continue;
                 }
                 for rule in rules.iter_mut() {
                     let matching: Vec<QueuedEdit> = queued_edits_due(&rule.seal, moment)
                         .into_iter()
-                        .filter(|item| item.key == "allow_pack" && item.value == edit.value)
+                        .filter(|item| is_allow_pack_key(&item.key) && item.value == edit.value)
                         .collect();
                     matching.iter().for_each(|item| remove_pending(rule, item));
                 }

@@ -83,7 +83,7 @@ mod platform {
 
     pub fn perform(action: DeviceAction) -> Result<(), String> {
         match action {
-            DeviceAction::Lock => lock(),
+            DeviceAction::LockScreen => lock(),
             DeviceAction::Logoff => apple_event(LOG_OUT),
             DeviceAction::Shutdown => apple_event(SHUT_DOWN),
             DeviceAction::Restart => Err("a restart request is not available on this macOS build.".into()),

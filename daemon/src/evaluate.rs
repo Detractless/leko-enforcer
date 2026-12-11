@@ -97,6 +97,17 @@ pub struct EvaluationRecord {
     pub cached: bool,
 }
 
+impl EvaluationRecord {
+    /// What `/api/evaluate` sends: every old key, plus `rule_triggered` with the same value.
+    pub fn to_json(&self) -> Value {
+        let mut value = serde_json::to_value(self).unwrap_or_else(|_| json!({}));
+        if let Some(object) = value.as_object_mut() {
+            object.insert("rule_triggered".to_string(), json!(self.policy_triggered));
+        }
+        value
+    }
+}
+
 pub struct DaemonService {
     pub workers: Arc<WorkerPool>,
     pub runtime_dir: PathBuf,

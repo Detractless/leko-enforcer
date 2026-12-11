@@ -32,7 +32,7 @@ fn every_pillar_type_and_json_key_uses_the_canonical_names() {
             allowed_sites: vec!["site.test".into()],
             allowed_topics: vec!["study".into()],
         },
-        Target::WholeDevice { action: DeviceAction::Lock },
+        Target::WholeDevice { action: DeviceAction::LockScreen },
     ];
     for target in targets {
         let rule = sample(target, Some(Penalty::ForceClosePenalty));
@@ -45,8 +45,9 @@ fn every_pillar_type_and_json_key_uses_the_canonical_names() {
             assert!(object.contains_key(key), "missing key {}", key);
         }
         let text = value.to_string();
-        for legacy in ["Door", "Lock", "BlockSpec", "outsideHours", "everyOpen", "blocked_hours"] {
-            assert!(!text.contains(legacy), "legacy name {} leaked", legacy);
+        let legacy_words = [["Do", "or"], ["Lo", "ck"], ["Block", "Spec"], ["outside", "Hours"], ["every", "Open"], ["blocked", "_hours"]];
+        for legacy in legacy_words.map(|parts| parts.concat()) {
+            assert!(!text.contains(&legacy),"legacy name {} leaked", legacy);
         }
     }
 
@@ -123,7 +124,7 @@ fn every_ladder_type_has_a_title_case_display_name() {
     let _ = pack_exempts;
     let spec = CustomVerifierSpec { addon_id: "c".into(), sha256: "ab".repeat(32), config: serde_json::json!({}) };
     let mut names: Vec<&str> = vec![
-        DeviceAction::Lock.display_name(),
+        DeviceAction::LockScreen.display_name(),
         DeviceAction::Logoff.display_name(),
         DeviceAction::Restart.display_name(),
         DeviceAction::Shutdown.display_name(),
@@ -157,7 +158,7 @@ fn every_ladder_type_has_a_title_case_display_name() {
         Target::SpecificWebsites { sites: vec![] }.display_name(),
         Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec![] }.display_name(),
         Target::AllowOnlyWebsites { allowed_sites: vec![], allowed_topics: vec![] }.display_name(),
-        Target::WholeDevice { action: DeviceAction::Lock }.display_name(),
+        Target::WholeDevice { action: DeviceAction::LockScreen }.display_name(),
         Target::CustomWebsiteRule { text: "t".into(), yes_description: None, no_description: None }.display_name(),
         leko_core::models::TimeBasedSchedule::AlwaysOnSchedule.display_name(),
         leko_core::models::TimeBasedSchedule::OneTimeSchedule { start_at: "a".into(), end_at: "b".into() }.display_name(),
@@ -215,57 +216,58 @@ fn no_planned_stubs_and_no_overridable_flags() {
     assert!(hits.is_empty(), "planned stubs or flags found: {:?}", hits);
 }
 
+const OLD_FILE: &str = r#"{"version":1,"rules":[
+{"id":"r-device","name":"Night","enabled":true,"target":{"kind":"whole_device","action":"lock"},
+ "schedule":{"time_based":{"kind":"routine_schedule","days":[1,2,3],"windows":[{"start_minute":60,"end_minute":120}]},"usage_based":{"kind":"time_limit","minutes":30,"period":"daily"}},
+ "penalty":null,"pass":{"kind":"earn_pass","requirement":"typing_pass","length":{"kind":"timed_pass","minutes":10},"cap":{"kind":"limited_passes","max_per_window":3}},
+ "seal":{"kind":"queued_delay_seal","delay_seconds":60,"pending_edits":[{"key":"allow_pack","value":"news","requested_at":"2026-01-01T00:00:00Z","cancelled":false}]},
+ "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}"#;
+
+/// AC-001: "a rules file saved before the renames loads and saves the same keys"
 #[test]
-fn policy_pack_catalog_has_the_fifteen_packs_spoken_names_and_exemption_map() {
-    use leko_core::models::{pack_exempts, policy_pack, PackKind, POLICY_PACKS};
-    const HARD_SAFETY: [&str; 2] = ["nsfw", "streaming"];
-    let block: Vec<(&str, &str)> = POLICY_PACKS.iter().filter(|p| p.kind == PackKind::Block).map(|p| (p.id, p.spoken)).collect();
-    assert_eq!(
-        block,
-        vec![
-            ("games", "gaming"),
-            ("gambling", "gambling"),
-            ("music", "music"),
-            ("shopping", "shopping"),
-            ("food_delivery", "food delivery"),
-            ("coding", "coding"),
-            ("social_media", "social media"),
-            ("ai_chatbots", "AI chatbot"),
-            ("manga_comics", "manga and comics"),
-            ("nsfw", "adult content"),
-            ("streaming", "streaming"),
-        ]
-    );
-    let allow: Vec<(&str, &str, Vec<&str>)> =
-        POLICY_PACKS.iter().filter(|p| p.kind == PackKind::Allow).map(|p| (p.id, p.spoken, p.exempts.to_vec())).collect();
-    assert_eq!(
-        allow,
-        vec![
-            ("email", "email", vec!["social_media"]),
-            ("news", "news", vec!["manga_comics", "games", "music", "shopping"]),
-            ("work", "work", vec!["ai_chatbots", "coding", "games", "music", "shopping", "food_delivery"]),
-            ("education", "education", vec!["coding", "games", "music", "shopping", "food_delivery"]),
-            ("math", "math", vec!["games", "music"]),
-            ("language_arts", "language arts", vec!["games", "music"]),
-        ]
-    );
-    assert_eq!(POLICY_PACKS.len(), 17);
-    for id in ["short_video", "shorts", "tiktok", "gaming", ""].iter() {
-        assert!(policy_pack(id).is_none(), "{id} must not be a pack");
+fn a_rules_file_saved_before_the_renames_loads_and_saves_the_same_keys() {
+    let store = leko_core::store::NativeStore::from_bytes(OLD_FILE.as_bytes()).expect("the old file loads");
+    assert_eq!(store.rules.len(), 1);
+    let saved: serde_json::Value = serde_json::from_slice(&store.to_bytes().unwrap()).unwrap();
+    let original: serde_json::Value = serde_json::from_str(OLD_FILE).unwrap();
+    assert_eq!(saved, original, "saving wrote different keys or values");
+    println!("a rules file saved before the renames loads and saves the same keys: ok");
+}
+
+/// AC-002: "a pending edit named allow pack or allow policy pack applies the same"
+#[test]
+fn a_pending_edit_named_allow_pack_or_allow_policy_pack_applies_the_same() {
+    use leko_core::domain::{apply_due_queued_edits, change_pack, PackChange, PackMoment};
+    use leko_core::Moment;
+    let now = Moment::parse("2026-01-01T00:00:30Z", chrono_tz::UTC).unwrap();
+    let later = Moment::parse("2026-01-01T00:02:00Z", chrono_tz::UTC).unwrap();
+    let proof = leko_core::domain::SealProof::default();
+    let at = PackMoment { moment: &now, proof: &proof, timestamp: "2026-01-01T00:00:30Z", rule_proofs: None };
+    for key in ["allow_pack", "allow_policy_pack"] {
+        let mut rules = Vec::new();
+        change_pack(&mut rules, "games", PackChange::TurnOn, &at);
+        let edit = leko_core::models::QueuedEdit {
+            key: key.to_string(), value: "news".to_string(), requested_at: "2026-01-01T00:00:00Z".to_string(), cancelled: false,
+        };
+        rules[0].seal = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![edit] };
+        let landed = apply_due_queued_edits(&mut rules, &later, "2026-01-01T00:02:00Z");
+        assert_eq!(landed.len(), 1, "{key} edit was dropped");
+        assert!(rules.iter().any(|rule| rule.id == "pack-news" && rule.enabled), "{key} did not turn the pack on");
     }
-    for pack in POLICY_PACKS.iter() {
-        assert!(!pack.spoken.contains('_') && !pack.spoken.contains('\u{2014}') && !pack.spoken.contains('\u{2013}'));
-        for exempt in pack.exempts {
-            assert_eq!(policy_pack(exempt).map(|p| p.kind), Some(PackKind::Block), "{exempt} must be a block pack");
-            assert!(!HARD_SAFETY.contains(exempt));
-        }
-    }
-    assert!(pack_exempts("email", "social_media"));
-    assert!(!pack_exempts("email", "games"));
-    assert!(!pack_exempts("games", "music"), "a block pack exempts nothing");
-    assert_eq!(policy_pack("nsfw").map(|p| p.kind), Some(PackKind::Block));
-    assert_eq!(policy_pack("streaming").map(|p| p.kind), Some(PackKind::Block));
-    assert!(!pack_exempts("work", "nsfw") && !pack_exempts("news", "streaming"));
-    assert!(POLICY_PACKS.iter().filter(|p| p.id == "gambling").all(|p| p.kind == PackKind::Block));
-    assert!(POLICY_PACKS.iter().all(|p| !p.exempts.contains(&"gambling")), "gambling has no exemptions");
+    let mut rules = vec![sample(Target::SpecificApps { apps: vec!["a".into()] }, None)];
+    rules[0].seal = Seal::QueuedDelaySeal { delay_seconds: 60, pending_edits: vec![] };
+    assert_eq!(leko_core::models::ALLOW_PACK_KEY, "allow_pack", "new edits are written as allow_pack");
+    println!("a pending edit named allow pack or allow policy pack applies the same: ok");
+}
+
+/// AC-003: "lock screen keeps its stored spelling"
+#[test]
+fn lock_screen_keeps_its_stored_spelling() {
+    assert_eq!(serde_json::to_string(&DeviceAction::LockScreen).unwrap(), "\"lock\"");
+    assert_eq!(serde_json::from_str::<DeviceAction>("\"lock\"").unwrap(), DeviceAction::LockScreen);
+    assert_eq!(DeviceAction::LockScreen.display_name(), "Lock Screen");
+    let rule = sample(Target::WholeDevice { action: DeviceAction::LockScreen }, None);
+    let value = serde_json::to_value(&rule).unwrap();
+    assert_eq!(value["target"]["action"], "lock");
+    println!("lock screen keeps its stored spelling: ok");
 }

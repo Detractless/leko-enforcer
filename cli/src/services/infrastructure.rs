@@ -33,7 +33,7 @@ fn settings(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     let path = settings_path(args);
     let zone = args.flags.get("zone").cloned().unwrap_or_else(|| "UTC".to_string());
     let value = json!({
-        "store_path": args.flags.get("store").cloned().unwrap_or_else(|| "leko-rules.json".to_string()),
+        "store_path": args.flags.get("rules-file").cloned().unwrap_or_else(|| "leko-rules.json".to_string()),
         "zone": zone,
         "shadow_mode": false,
         "nsfw": false,

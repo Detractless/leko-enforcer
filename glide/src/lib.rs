@@ -24,6 +24,7 @@ pub use types::{
     ChoiceRequest, ChoiceResult, DecisionConfig, DecisionError, ExecutionProvider, GlideConfig,
     ModelManifest, ModelVariant, NoulRequest, NoulResult,
 };
+pub use website_speed::cli_request::{ChoiceItem, CliRequest};
 pub use website_speed::custom_rules::{
     custom_rules_request, evaluate_custom_rules, score_custom_rules, CustomRuleSpec, CustomRulesVerdict,
 };

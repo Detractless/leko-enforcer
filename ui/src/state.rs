@@ -31,8 +31,17 @@ pub struct Snapshot {
     pub card_height: u32,
 }
 
+/// The flash text for a rule-on event ("blocked" or "enforced"): its `rule_name`, or "Rule" when
+/// it has none or the name is too long for the pill.
+pub fn rule_flash_text(event: &serde_json::Value) -> String {
+    let name = event.get("rule_name").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    let name = if name.is_empty() || name.chars().count() > 10 { "Rule" } else { name };
+    format!("{name} is on")
+}
+
 pub struct Machine {
     pub state: PillState,
+    pub rule_label: String,
     pub timer: String,
     pub blocked_until: f64,
     pub stopped_until: f64,
@@ -45,6 +54,7 @@ impl Machine {
     pub fn new(quiet_timer: bool) -> Self {
         Machine {
             state: PillState::Idle,
+            rule_label: String::new(),
             timer: String::new(),
             blocked_until: 0.0,
             stopped_until: 0.0,
@@ -57,8 +67,9 @@ impl Machine {
     pub fn apply_value(&mut self, value: &serde_json::Value, now: f64, duration: f64) -> Snapshot {
         let event = value.get("event").and_then(|v| v.as_str()).unwrap_or("");
         match event {
-            "blocked" => {
+            "blocked" | "enforced" => {
                 self.state = PillState::Blocked;
+                self.rule_label = rule_flash_text(value);
                 self.blocked_until = now + 2.2;
                 self.card.clear();
             }
@@ -161,7 +172,7 @@ impl Machine {
 
     pub fn snapshot(&self) -> Snapshot {
         let (text, width, height, bars, dash, state) = match self.state {
-            PillState::Blocked => ("Blocked", 92, 28, 0, false, "blocked"),
+            PillState::Blocked => (self.rule_label.as_str(), 92, 28, 0, false, "blocked"),
             PillState::Error => ("Error", 92, 28, 0, false, "error"),
             PillState::Stopped => ("", 112, 30, 7, false, "stopped"),
             PillState::Timer => (self.timer.as_str(), 68, 24, 0, false, "timer"),

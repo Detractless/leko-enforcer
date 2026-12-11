@@ -16,7 +16,7 @@ mod value_parse;
 
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
-use crate::dialog::block_draft::BlockDraft;
+use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::block_step::{is_no, plain};
 use crate::dialog::spec;
 
@@ -50,7 +50,7 @@ fn miss(frame: &mut DialogueFrame, node: &str, slots: &[(&str, &str)]) -> Option
 }
 
 /// The draft the guided answers fill in.
-pub(crate) fn draft_of(frame: &mut DialogueFrame) -> BlockDraft {
+pub(crate) fn draft_of(frame: &mut DialogueFrame) -> RuleDraft {
     frame.draft.take().filter(|draft| !draft.is_applied()).unwrap_or_default()
 }
 
@@ -91,6 +91,6 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
 }
 
 /// The slots `ask_schedule` needs for `draft`.
-pub(crate) fn target_slot(draft: &BlockDraft) -> String {
-    crate::dialog::actions::apply_block::draft_targets(draft)
+pub(crate) fn target_slot(draft: &RuleDraft) -> String {
+    crate::dialog::actions::apply_rule::draft_targets(draft)
 }

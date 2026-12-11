@@ -10,7 +10,7 @@ use crate::commands::proofs::{gather, ProofEnv};
 use crate::commands::{emit_json, emit_text, load, refused, save, store_path, CommandResult};
 use crate::services::output_json;
 
-const USAGE: &str = "Usage: leko edit-rule|queue-edit --id ID --field FIELD --value JSON | delete-rule --id ID | cancel-edit --id ID [--store PATH] [--json]";
+const USAGE: &str = "Usage: leko edit-rule|queue-edit --id ID --field FIELD --value JSON | delete-rule --id ID | cancel-edit --id ID [--rules-file PATH] [--json]";
 
 fn report(args: &CliArgs, message: &str, out: &mut dyn Write) -> CommandResult {
     if args.flags.contains_key("json") {
@@ -139,13 +139,13 @@ pub fn run(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandR
     crate::commands::proofs::with_real_env(err, |env| run_with(args, out, env))
 }
 
-const POMODORO_USAGE: &str = "Usage: leko start-pomodoro --id RULE [--store PATH] [--json]";
+const POMODORO_USAGE: &str = "Usage: leko start-pomodoro-schedule --id RULE [--rules-file PATH] [--json]";
 
 /// `leko start-pomodoro --id RULE`: starts the rule's Pomodoro session now. Starting is a
 /// tighten, so no seal is asked. A running session is left alone and exits 1.
 pub fn start_pomodoro(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> CommandResult {
     use leko_core::domain::{pomodoro_phase_text, pomodoro_started_text, PomodoroStart};
-    let unknown = args.flags.keys().any(|flag| !matches!(flag.as_str(), "id" | "store" | "json"));
+    let unknown = args.flags.keys().any(|flag| !matches!(flag.as_str(), "id" | "rules-file" | "json"));
     let id = match args.flags.get("id") {
         Some(id) if !unknown && args.positional.is_empty() => id.clone(),
         _ => return Err(refused(format!("Name one rule with --id. {}", POMODORO_USAGE), EXIT_USAGE)),

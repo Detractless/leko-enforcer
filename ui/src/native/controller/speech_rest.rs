@@ -38,4 +38,15 @@ fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
     assert!(c.take_posts().iter().any(|p| p == "card_dismiss"));
     println!("the pill stops animating when speech ends and the card stays open: ok");
 }
+
+#[test]
+fn the_native_pill_flashes_the_same_for_blocked_and_enforced() {
+    let shown = |state: &str| {
+        let mut c = Controller::new(false);
+        c.handle_message(&json!({"state": state, "rule_name": "Study"}), 1000.0);
+        (c.state.clone(), c.size(), c.label())
+    };
+    assert_eq!(shown("blocked"), shown("enforced"));
+    assert_eq!(shown("enforced"), ("blocked".to_string(), (92.0, 28.0), "Study is on".to_string()));
+}
 }

@@ -39,33 +39,33 @@ pub fn parse_engagement_pass(args: &CliArgs) -> Result<Pass, (String, i32)> {
     }
     let required_seconds = args
         .flags
-        .get("engagement-seconds")
-        .ok_or_else(|| refused("The flag --engagement-seconds needs a positive number.", 2))?
+        .get("engagement-pass-seconds")
+        .ok_or_else(|| refused("The flag --engagement-pass-seconds needs a positive number.", 2))?
         .parse::<u64>()
         .ok()
         .filter(|value| *value > 0)
-        .ok_or_else(|| refused("The flag --engagement-seconds needs a positive whole number.", 2))?;
-    let length = if args.flags.contains_key("rest-of-day") {
+        .ok_or_else(|| refused("The flag --engagement-pass-seconds needs a positive whole number.", 2))?;
+    let length = if args.flags.contains_key("rest-of-day-pass") {
         PassLength::RestOfDayPass
     } else {
-        let minutes = match args.flags.get("pass-minutes") {
+        let minutes = match args.flags.get("timed-pass-minutes") {
             None => 10,
             Some(raw) => raw
                 .parse::<u32>()
                 .ok()
                 .filter(|v| *v > 0)
-                .ok_or_else(|| refused("The flag --pass-minutes needs a positive whole number.", 2))?,
+                .ok_or_else(|| refused("The flag --timed-pass-minutes needs a positive whole number.", 2))?,
         };
         PassLength::TimedPass { minutes }
     };
-    let cap = match args.flags.get("pass-cap") {
+    let cap = match args.flags.get("limited-passes") {
         None => PassCap::UnlimitedPasses,
         Some(raw) => {
             let max_per_window = raw
                 .parse::<u32>()
                 .ok()
                 .filter(|v| *v > 0)
-                .ok_or_else(|| refused("The flag --pass-cap needs a positive whole number.", 2))?;
+                .ok_or_else(|| refused("The flag --limited-passes needs a positive whole number.", 2))?;
             PassCap::LimitedPasses { max_per_window }
         }
     };

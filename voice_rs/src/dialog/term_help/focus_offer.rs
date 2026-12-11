@@ -7,10 +7,10 @@ use std::path::Path;
 use leko_core::domain::ProofNow;
 use leko_core::models::Seal;
 
-use crate::dialog::actions::apply_block::{self, schedule_for};
+use crate::dialog::actions::apply_rule::{self, schedule_for};
 use crate::dialog::actions::undo_step::save_noted;
 use crate::dialog::actions::{DialogueFrame, PendingQuestion};
-use crate::dialog::block_draft::BlockDraft;
+use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::block_sites::{say_site, say_sites};
 use crate::dialog::setup::rule_view::clock_time;
 use crate::dialog::setup::LiveSetupSnapshot;
@@ -50,7 +50,7 @@ pub fn offer(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
     if free.is_empty() {
         return spec::say("focus.covered", &[]);
     }
-    let reply = ask(frame, "focus_block", &[("sites", &say_sites(&free))]);
+    let reply = ask(frame, "focus_rule", &[("sites", &say_sites(&free))]);
     frame.pending_question = Some(PendingQuestion::FocusBlock { sites: free });
     reply
 }
@@ -63,9 +63,9 @@ pub fn offer_site(frame: &mut DialogueFrame, site: &str) -> String {
 
 /// "Yes" to a block offer: the sites are blocked for an hour.
 pub fn block_now(frame: &mut DialogueFrame, sites: Vec<String>, rules_path: &Path, now: &ProofNow) -> String {
-    let mut draft = BlockDraft { sites, ..BlockDraft::default() };
+    let mut draft = RuleDraft { sites, ..RuleDraft::default() };
     draft.set_span(AN_HOUR);
-    apply_block::apply(frame, draft, rules_path, now)
+    apply_rule::apply(frame, draft, rules_path, now)
 }
 
 /// "Yes" to a turn on offer: the rule is on for the next hour. Turning a rule on only tightens,

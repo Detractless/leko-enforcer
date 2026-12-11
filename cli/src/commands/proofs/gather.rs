@@ -163,7 +163,7 @@ fn password(rule_id: &str, seal: &Seal, store_file: &Path, env: &mut ProofEnv, p
             Ok(true)
         }
         PasswordCheck::Wrong { tries_left } => {
-            Err(refused(format!("Wrong password. {} tries left before a 15 minute lock. Nothing was changed.", tries_left), 1))
+            Err(refused(format!("Wrong password. {} tries left before a 15 minute lockout. Nothing was changed.", tries_left), 1))
         }
         PasswordCheck::Locked { until } => {
             Err(refused(format!("Too many wrong passwords. Try again after {}. Nothing was changed.", until), 1))

@@ -6,7 +6,7 @@
 
 pub mod actions;
 pub mod applied_edit;
-pub mod block_draft;
+pub mod rule_draft;
 pub mod block_sites;
 pub mod block_step;
 pub mod candidates;
@@ -27,7 +27,7 @@ use spoken_length::say_minutes;
 pub const FRAME_CHARS: usize = 160;
 
 pub use actions::DialogueFrame;
-pub use block_draft::BlockDraft;
+pub use rule_draft::RuleDraft;
 pub use history::TurnHistory;
 
 #[derive(Debug, Clone, Default)]

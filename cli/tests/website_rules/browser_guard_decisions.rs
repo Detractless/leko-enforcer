@@ -122,7 +122,7 @@ fn the_guard_is_armed_by_any_website_rule_and_never_by_hard_safety() {
     let pack = Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec!["social_media".into()] };
     let custom = Target::CustomWebsiteRule { text: "no news".into(), yes_description: None, no_description: None };
     let apps = Target::SpecificApps { apps: vec!["x".into()] };
-    let device = Target::WholeDevice { action: DeviceAction::Lock };
+    let device = Target::WholeDevice { action: DeviceAction::LockScreen };
     for target in [&sites, &allow, &pack, &custom] {
         assert!(target_arms_guard(target) && guard_armed(true));
     }

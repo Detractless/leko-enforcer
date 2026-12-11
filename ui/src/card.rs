@@ -75,7 +75,7 @@ impl CardState {
                 let (w, h) = self.desired_size();
                 Some(window_frame(anchor, monitor_rect, w as f64, h as f64))
             }
-            "blocked" | "error" | "card_dismiss" | "escape" | "outside_click" => {
+            "blocked" | "enforced" | "error" | "card_dismiss" | "escape" | "outside_click" => {
                 if self.active {
                     self.clear();
                     Some(window_frame(anchor, monitor_rect, COMPACT_W, COMPACT_H))

@@ -15,6 +15,7 @@ const VIOLATES: &str = "violates_rule";
 /// One custom website rule as the daemon sends it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CustomRuleSpec {
+    #[serde(alias = "custom_website_rule")]
     pub rule: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yes_description: Option<String>,

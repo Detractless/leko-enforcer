@@ -1,7 +1,7 @@
 use crate::clock::Moment;
 use crate::domain::seal_eval::{schedule_buffer, schedule_clear, seal_satisfied};
 use crate::domain::SealProof;
-use crate::models::target::{pack_exempts, pack_id_of, pack_rule_id, policy_pack, PackKind};
+use crate::models::vocabulary::{pack_exempts, pack_id_of, pack_rule_id, policy_pack, PackKind, ALLOW_PACK_KEY};
 use crate::models::{Pass, PassCap, Penalty, QueuedEdit, Schedule, Seal, Target, TechnologyManagementRule};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,7 +214,7 @@ fn apply_weakening(rules: &mut Vec<TechnologyManagementRule>, index: usize, chan
 }
 
 fn turn_allow_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Option<usize>, at: &PackMoment) -> PackOutcome {
-    let proposal = ProposedEdit { field: "allow_pack".to_string(), direction: ChangeDirection::Pause };
+    let proposal = ProposedEdit { field: ALLOW_PACK_KEY.to_string(), direction: ChangeDirection::Pause };
     let mut queued = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         let Some(block_id) = pack_id_of(&rule.target) else { continue };
@@ -229,7 +229,7 @@ fn turn_allow_on(rules: &mut Vec<TechnologyManagementRule>, id: &str, found: Opt
     }
     if let Some((_, first)) = queued.first().cloned() {
         for (index, _) in &queued {
-            queue_edit(&mut rules[*index], "allow_pack", id, at.timestamp);
+            queue_edit(&mut rules[*index], ALLOW_PACK_KEY, id, at.timestamp);
         }
         return PackOutcome::Queued { by: first };
     }

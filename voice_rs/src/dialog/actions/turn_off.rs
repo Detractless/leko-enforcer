@@ -89,8 +89,8 @@ pub fn turn_off(frame: &mut DialogueFrame, sites: &[String], snap: &LiveSetupSna
     let on = covering_on(snap, sites);
     if on.is_empty() {
         let said = say_sites(sites);
-        frame.pending_question = Some(PendingQuestion::OfferBlock { sites: sites.to_vec() });
-        return Some(ask(frame, "offer_block", &[("sites", &said)]));
+        frame.pending_question = Some(PendingQuestion::OfferRule { sites: sites.to_vec() });
+        return Some(ask(frame, "offer_rule", &[("sites", &said)]));
     }
     let ids: Vec<String> = on.iter().map(|v| v.id.clone()).collect();
     Some(turn_off_ids(frame, &ids, snap, rules_path, now))

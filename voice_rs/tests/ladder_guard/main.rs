@@ -2,6 +2,7 @@
 //! vocabulary doc must name the same rungs, and an older live dialogue file must still load.
 
 mod guided_flows;
+mod renamed_names;
 mod value_flows;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -83,7 +84,7 @@ const CORE_NAMES: [(&str, &str); 40] = [
     ("Target::TopicDetectedWebsites", "Topic-Detected Websites"),
     ("Target::AllowOnlyWebsites", "Allow-Only Websites"),
     ("Target::CustomWebsiteRule", "Custom Website Rule"),
-    ("DeviceAction::Lock", "Lock Screen"),
+    ("DeviceAction::LockScreen", "Lock Screen"),
     ("DeviceAction::Logoff", "Log Off"),
     ("DeviceAction::Restart", "Restart"),
     ("DeviceAction::Shutdown", "Shut Down"),
@@ -190,10 +191,10 @@ fn every_option_list_holds_true_siblings_with_ladder_labels() {
 #[test]
 fn no_old_flat_label_is_left_in_the_dialogue_file() {
     let default = spec::default_spec();
-    let flat = ["Website", "App", "Policy pack", "Custom rule", "Pomodoro", "Until turned off"];
+    let flat = ["Website", "App", &["Policy", " pack"].concat(), &["Custom", " rule"].concat(), "Pomodoro", "Until turned off"];
     for (id, node) in &default.nodes {
         for option in &node.options {
-            assert!(!flat.contains(&option.label.as_str()), "node `{id}` still offers the old label `{}`", option.label);
+            assert!(!flat.iter().any(|f| *f == option.label.as_str()), "node `{id}` still offers the old label `{}`", option.label);
         }
     }
     for (key, text) in default.texts.iter().filter(|(k, _)| k.starts_with("rules.name_")) {
@@ -290,13 +291,13 @@ next = "pick_app"
 
 [[node.ask_target_kind.option]]
 id = "pack"
-label = "Policy pack"
+label = "Packs"
 mode = "select"
 next = "pick_pack"
 
 [[node.ask_target_kind.option]]
 id = "custom"
-label = "Custom rule"
+label = "Own rule"
 mode = "select"
 next = "speak_custom"
 

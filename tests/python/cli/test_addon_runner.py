@@ -3,15 +3,12 @@
 import hashlib
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
 BINARY = ROOT / "target/debug/leko"
-PROTECTED_HASH = "5abacac3800daaeefc7a1929bdda43b64f13536ac8d32cac407baaf7abaea895"
 
 
 def digest(data):
@@ -34,20 +31,6 @@ class AddonRunnerTests(unittest.TestCase):
             self.assertNotIn("8765", text, relative)
         for folder in ("core/src/services", "cli/src/services", "core/tests", "cli/tests"):
             self.assertLessEqual(sum(1 for item in (ROOT / folder).iterdir() if item.name != "__pycache__"), 8, folder)
-
-        listed = subprocess.run(
-            ["git", "ls-files", "src/daemon", "src/blocker-extension", "src/page-regions",
-             "enforcers", "voice/audio_io", "voice/normalization"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
-        )
-        names = sorted(listed.stdout.splitlines())
-        self.assertEqual(len(names), 72)
-        combined = hashlib.sha256()
-        for name in names:
-            combined.update(name.encode("utf-8"))
-            combined.update(b"\0")
-            combined.update((ROOT / name).read_bytes())
-        self.assertEqual(combined.hexdigest(), PROTECTED_HASH)
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

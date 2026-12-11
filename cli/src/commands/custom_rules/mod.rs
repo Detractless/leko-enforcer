@@ -18,7 +18,7 @@ use crate::commands::{emit_json, emit_text, refused, CommandResult};
 use crate::services::output_json;
 
 /// Flags every custom rule command takes: the store override, JSON output and the test clock.
-const BASE_FLAGS: &[&str] = &["store", "json", "at", "zone"];
+const BASE_FLAGS: &[&str] = &["rules-file", "json", "at", "zone"];
 
 /// Flags that pin a custom verifier, the same ones edit-rule reads. Seal proofs are never flags.
 pub const SEAL_FLAGS: &[&str] = &[
@@ -27,13 +27,13 @@ pub const SEAL_FLAGS: &[&str] = &[
 
 pub fn usage_line(command: &str) -> &'static str {
     match command {
-        "add-custom-rule" => "Usage: leko add-custom-rule --text TEXT [--yes-desc TEXT] [--no-desc TEXT] [--name NAME] [--id ID] [--store PATH] [--json]",
-        "list-custom-rules" => "Usage: leko list-custom-rules [--store PATH] [--json]",
-        "toggle-custom-rule" => "Usage: leko toggle-custom-rule --id ID [--store PATH] [--json]",
-        "list-packs" => "Usage: leko list-packs [--store PATH] [--json]",
-        "enable-pack" => "Usage: leko enable-pack --id ID [--store PATH] [--json]",
-        "disable-pack" => "Usage: leko disable-pack --id ID [--store PATH] [--json]",
-        _ => "Usage: leko remove-custom-rule --id ID [--store PATH] [--json]",
+        "add-custom-website-rule" => "Usage: leko add-custom-website-rule --text TEXT [--yes-description TEXT] [--no-description TEXT] [--name NAME] [--id ID] [--rules-file PATH] [--json]",
+        "list-custom-website-rules" => "Usage: leko list-custom-website-rules [--rules-file PATH] [--json]",
+        "toggle-custom-website-rule" => "Usage: leko toggle-custom-website-rule --id ID [--rules-file PATH] [--json]",
+        "list-policy-packs" => "Usage: leko list-policy-packs [--rules-file PATH] [--json]",
+        "enable-policy-pack" => "Usage: leko enable-policy-pack --id ID [--rules-file PATH] [--json]",
+        "disable-policy-pack" => "Usage: leko disable-policy-pack --id ID [--rules-file PATH] [--json]",
+        _ => "Usage: leko remove-custom-website-rule --id ID [--rules-file PATH] [--json]",
     }
 }
 
@@ -60,9 +60,9 @@ pub fn check_flags(args: &CliArgs, own: &[&str], seal: bool) -> CommandResult {
     Ok(())
 }
 
-/// The rules file: `--store`, else LEKO_RULES_PATH, else core's resolver, the daemon's order.
+/// The rules file: `--rules-file`, else LEKO_RULES_PATH, else core's resolver, the daemon's order.
 pub fn rules_path(args: &CliArgs) -> PathBuf {
-    if let Some(store) = args.flags.get("store") {
+    if let Some(store) = args.flags.get("rules-file") {
         return PathBuf::from(store);
     }
     if let Some(path) = std::env::var_os("LEKO_RULES_PATH") {

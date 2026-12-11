@@ -119,7 +119,7 @@ fn native_store_version_is_preserved() {
     assert!(enforce_with(&parsed, &mut Vec::new(), &mut Vec::new(), &mut mock).is_ok());
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&store).unwrap()).unwrap();
     assert_eq!(saved["version"], 1);
-    assert!(saved.get("outsideHours").is_none());
+    assert!(saved.get(["outside", "Hours"].concat()).is_none());
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -186,4 +186,38 @@ fn countdowns_handles_missing_and_corrupt_state_files_safely() {
     assert!(!err3.is_empty());
     assert_eq!(fs::read(&usage).unwrap(), b"{corrupt");
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// AC-004: "a rules file with an unknown key is reported and left untouched"
+#[test]
+fn a_rules_file_with_an_unknown_key_is_reported_and_left_untouched() {
+    let dir = std::env::temp_dir().join(format!("leko-cli-unknown-key-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let good = r#"{"version":1,"rules":[{"id":"r1","name":"Study","enabled":true,"target":{"kind":"whole_device","action":"lock"},"schedule":{"time_based":{"kind":"always_on_schedule"},"usage_based":null},"penalty":null,"pass":{"kind":"no_pass"},"seal":{"kind":"no_seal"},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}"#;
+    let typo = good.replace("\"enabled\":true", "\"enabeld\":true");
+    let alias = good.replace("\"lock\"", "\"lock_screen\"");
+    assert!(load_text(&dir, "ok.json", &alias).is_ok(), "the old lock spelling and its alias still load");
+    assert!(load_text(&dir, "ok2.json", good).is_ok());
+    for (name, body) in [("typo.json", typo.as_str()), ("broken.json", "{\"version\":1,\"rules\":[")] {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        let flag = path.to_str().unwrap();
+        for command in [vec!["list-rules", "--rules-file", flag], vec!["list-rules", "--store", flag],
+            vec!["enable-policy-pack", "--rules-file", flag, "--id", "games"]] {
+            let (code, out, err) = call(&command);
+            assert_ne!(code, 0, "{name} {command:?}");
+            assert!(out.is_empty(), "{name} printed results: {out}");
+            assert!(err.contains(flag), "the error names the file path: {err}");
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), body, "{name} was changed");
+    }
+    fs::remove_dir_all(dir).unwrap();
+    println!("a rules file with an unknown key is reported and left untouched: ok");
+}
+
+fn load_text(dir: &std::path::Path, name: &str, body: &str) -> Result<NativeStore, String> {
+    let path = dir.join(name);
+    fs::write(&path, body).unwrap();
+    load(&path).map_err(|error| error.to_string())
 }

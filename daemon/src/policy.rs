@@ -8,154 +8,19 @@ use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
 use leko_core::domain::{PassState, UsageState};
 use leko_core::services::{domain_state, load_pass_state, pass_state_path};
-use leko_core::models::{policy_pack, PackKind, Target};
+use leko_core::models::Target;
 use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
 
 use crate::site_routes::section_match::is_section_entry;
 use serde_json::{json, Value};
 
-const SAFETY_REASONS: &[&str] = &[
-    "nsfw",
-    "nsfw_visual",
-    "nsfw_chunk_density",
-    "nsfw_domain_purpose",
-    "erotic_suggestive",
-    "adult_content",
-];
+pub use crate::rule_speech::{display_site, format_block_speech};
 
-/// The plain spoken name for a block category. The 9 block packs use core's catalog name, so
-/// the spoken reason and the pack list never drift apart.
-fn category_phrase(key: &str) -> Option<&'static str> {
-    match key {
-        "nsfw" => Some("adult content"),
-        "streaming" => Some("video streaming"),
-        "news" => Some("news"),
-        _ => policy_pack(key).filter(|pack| pack.kind == PackKind::Block).map(|pack| pack.spoken),
-    }
-}
-
-/// Normalize a URL or domain string to a clean display hostname.
-pub fn display_site(domain_or_url: &str) -> String {
-    let raw = domain_or_url.trim();
-    let host = if raw.contains("://") {
-        url::Url::parse(raw)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_else(|| raw.to_string())
-    } else {
-        raw.split('/').next().unwrap_or(raw).to_string()
-    };
-    let clean = host
-        .trim_start_matches("www.")
-        .trim_end_matches('.')
-        .to_string();
-    if clean.is_empty() {
-        "This site".to_string()
-    } else {
-        clean
-    }
-}
-
-/// Deterministic spoken block sentence.
-pub fn format_block_speech(
-    domain_or_url: &str,
-    reason: &str,
-    rule_meta: Option<&Value>,
-    pass_status: Option<&str>,
-) -> String {
-    let site = display_site(domain_or_url);
-    let why = reason.trim();
-    let suffix = match pass_status {
-        Some("available") => " A Pass is available for this rule.",
-        Some("cap_reached") | Some("used_all") => " You've used all the Passes for this rule.",
-        _ => "",
-    };
-
-    if SAFETY_REASONS.contains(&why) || why.starts_with("hard_safety:nsfw") {
-        return "This site is blocked by a safety filter.".to_string();
-    }
-    if matches!(why, "daemon_unavailable" | "daemon_timeout" | "daemon_error") {
-        return format!("{site} is blocked because Leko couldn't check your rules.{suffix}");
-    }
-
-    if let Some(meta) = rule_meta {
-        let mechanic = meta
-            .get("mechanic")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let title = meta
-            .get("rule_title")
-            .or_else(|| meta.get("title"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let phrase = if title.is_empty() {
-            "a rule".to_string()
-        } else {
-            format!("your rule called {title}")
-        };
-        let end_text = meta
-            .get("end_text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let reset_text = meta
-            .get("reset_text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let reset_clause = if reset_text.is_empty() {
-            String::new()
-        } else {
-            format!(" Your limit resets {reset_text}.")
-        };
-
-        if mechanic == "time_limit" {
-            return if !end_text.is_empty() {
-                format!("{site} is blocked until {end_text} because you've reached {phrase}.{suffix}")
-            } else {
-                format!("{site} is blocked because you've reached {phrase}.{reset_clause}{suffix}")
-            };
-        }
-        if mechanic == "session_limit" {
-            return format!(
-                "{site} is blocked because you've used all the visits allowed by {phrase}.{reset_clause}{suffix}"
-            );
-        }
-        if mechanic == "allow_only" {
-            let tail = if !end_text.is_empty() {
-                format!("it's blocked until {end_text} by {phrase}.")
-            } else if meta.get("always_on").and_then(Value::as_bool).unwrap_or(false) {
-                format!("{phrase} blocks it.")
-            } else {
-                format!("it's blocked while {phrase} is active.")
-            };
-            return format!("{site} isn't one of your Allow-Only Websites, so {tail}{suffix}");
-        }
-        if !mechanic.is_empty() {
-            return if !end_text.is_empty() {
-                format!("{site} is blocked until {end_text} by {phrase}.{suffix}")
-            } else if meta.get("always_on").and_then(Value::as_bool).unwrap_or(false) {
-                format!("{site} is blocked by {phrase}.{suffix}")
-            } else {
-                format!("{site} is blocked while {phrase} is active.{suffix}")
-            };
-        }
-        if !title.is_empty() {
-            return format!("{site} is blocked by your rule called {title}.{suffix}");
-        }
-    }
-
-    if let Some(cat) = category_phrase(why) {
-        return format!("{site} is blocked because it's in the {cat} category.{suffix}");
-    }
-    format!("{site} is blocked.{suffix}")
-}
-
-/// One blocked site as the extension reads it: `domain` plus the rule that blocks it.
+/// One enforced site as the extension reads it: `domain` plus the rule that blocks it. The old
+/// keys (`rule_title`, `mechanic`) are written next to the new ones (`rule_name`, `rule_kind`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BlockedSite {
+pub struct EnforcedSite {
     pub domain: String,
     pub rule_id: String,
     pub rule_title: String,
@@ -166,11 +31,42 @@ pub struct BlockedSite {
 pub struct V2Policy {
     pub version: String,
     pub allow_only: Option<Value>,
-    pub blocked: Vec<BlockedSite>,
+    pub blocked: Vec<EnforcedSite>,
     pub allowed: Vec<String>,
 }
 
+/// Adds `rule_name` and `rule_kind` beside the old `rule_title` and `mechanic`, same values.
+fn with_new_rule_keys(mut value: Value) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        for (old, new) in [("rule_title", "rule_name"), ("mechanic", "rule_kind")] {
+            if let Some(found) = object.get(old).cloned() {
+                object.insert(new.to_string(), found);
+            }
+        }
+    }
+    value
+}
+
 impl V2Policy {
+    /// What the extension reads: every old key as before, plus the new keys with the same values.
+    pub fn to_json(&self) -> Value {
+        let enforced: Vec<Value> = self
+            .blocked
+            .iter()
+            .map(|site| with_new_rule_keys(serde_json::to_value(site).unwrap_or(Value::Null)))
+            .collect();
+        let allow_only = self.allow_only.clone().map(with_new_rule_keys);
+        json!({
+            "version": self.version,
+            "allow_only": allow_only,
+            "blocked": enforced,
+            "allowed": self.allowed,
+            "allow_only_websites": allow_only,
+            "enforced_sites": enforced,
+            "allowed_sites": self.allowed,
+        })
+    }
+
     /// The rule that blocks this domain (or a parent of it), as the handoff speech reads it.
     pub fn blocked_meta(&self, domain: &str) -> Option<Value> {
         let site = display_site(domain);
@@ -227,7 +123,7 @@ pub fn build_v2_policy_at(settings_path: &Path, now: chrono::DateTime<chrono::Ut
     let passes = load_pass_state(&pass_state_path(settings_path)).unwrap_or_default();
     let moment = Moment { utc: now, zone: chrono_tz::UTC };
     let empty_usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
-    let mut blocked: Vec<BlockedSite> = Vec::new();
+    let mut blocked: Vec<EnforcedSite> = Vec::new();
     let mut allowed = Vec::new();
     let mut allow_only = None;
     let mut lifted = 0;
@@ -243,7 +139,7 @@ pub fn build_v2_policy_at(settings_path: &Path, now: chrono::DateTime<chrono::Ut
                 // Section entries (a path) are judged per page in /api/evaluate, never as a whole domain.
                 for domain in sites.iter().filter(|site| !is_section_entry(site)).map(|site| display_site(site)) {
                     if !blocked.iter().any(|b| b.domain == domain) {
-                        blocked.push(BlockedSite {
+                        blocked.push(EnforcedSite {
                             domain,
                             rule_id: rule.id.clone(),
                             rule_title: rule.name.clone(),

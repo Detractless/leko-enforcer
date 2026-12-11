@@ -117,7 +117,7 @@ pub struct GlideScore {
     pub noul: Option<f64>,
     #[serde(default)]
     pub verdict: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "rule_triggered")]
     pub policy_triggered: Option<String>,
     /// `custom_rules` mode: index of the first rule that blocked.
     #[serde(default)]

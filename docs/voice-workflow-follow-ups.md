@@ -47,7 +47,7 @@ adding a prose checklist to the system prompt; recent conversation history can
 be truncated, and free-form wording can repeat or contradict itself.
 
 Keep internal tool-field names out of spoken explanations. A recent reply
-exposed `open_hours` and `blocked_hours` in inline code; the speech layer
+exposed `open_hours` and a second field name in inline code; the speech layer
 preserved those identifiers, so the voice read the underscore. Prefer human
 labels such as “allowed hours” and “blocked hours” in the model's explanation,
 with narrow TTS aliases as a fallback. Keep the actual structured tool fields

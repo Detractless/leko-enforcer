@@ -110,7 +110,7 @@ fn allowed(reply: &str) -> Vec<&'static str> {
 
 pub fn check_help_replies() {
     let menu = spec::say("terms.menu", &[]);
-    let mut replies = vec![menu.clone(), spec::say("general.capability", &[]), spec::node_say("focus_block", &[("sites", "YouTube and Reddit")])];
+    let mut replies = vec![menu.clone(), spec::say("general.capability", &[]), spec::node_say("focus_rule", &[("sites", "YouTube and Reddit")])];
     assert!(menu.contains(&terms::term_list()));
     let mut off = sites("rd", "Block Reddit", &["reddit.com"]);
     off.enabled = false;

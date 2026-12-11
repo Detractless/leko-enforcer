@@ -7,7 +7,7 @@ This is the canonical ubiquitous language for the native Leko rule engine. It re
 - Rust types and enums use `PascalCase`.
 - Rust fields, JSON keys and filenames use `snake_case`.
 - CLI flags use `kebab-case`.
-- No legacy names are allowed: `Door`, `Lock`, `BlockSpec`, `outsideHours`, `everyOpen` and `blocked_hours` are removed.
+- No legacy or rule-noun names are allowed in tracked source. `core/tests/banned_words.rs` holds the word list and the scan; it is the only place the rule is spelled out.
 - Features marked `[PLANNED]` have no variant, field or flag until implemented.
 
 ## The five pillars
@@ -32,7 +32,7 @@ Fields: `id`, `name`, `enabled`, `target`, `schedule`, `penalty`, `pass`, `seal`
 - `TopicDetectedWebsites { topics, policy_packs }`
 - `AllowOnlyWebsites { allowed_sites, allowed_topics }`
 - `CustomWebsiteRule { text, yes_description, no_description }`: a custom rule that blocks websites about a topic the user describes in their own words
-- `WholeDevice { action }` where `DeviceAction` is `Lock`, `Logoff`, `Restart` or `Shutdown`
+- `WholeDevice { action }` where `DeviceAction` is `LockScreen`, `Logoff`, `Restart` or `Shutdown`
 
 Invariant: a `WholeDevice` rule has no `penalty` and enforces on every unlock, sign-in and boot. Apps and websites rules require `Some(penalty)`.
 
@@ -113,7 +113,7 @@ Every question Maeve asks and every label the pill shows walks this ladder one r
 | 3 | Topic-Detected Websites | `TopicDetectedWebsites` |
 | 3 | Allow-Only Websites | `AllowOnlyWebsites` |
 | 3 | Custom Website Rule | `CustomWebsiteRule` |
-| 3 | Lock Screen | `Lock` |
+| 3 | Lock Screen | `LockScreen` |
 | 3 | Log Off | `Logoff` |
 | 3 | Restart | `Restart` |
 | 3 | Shut Down | `Shutdown` |

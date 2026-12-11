@@ -56,7 +56,7 @@ fn request_unseal_on_a_restart_seal_unlocks_only_after_a_new_boot() {
     assert_eq!(code, 1, "a reboot with no request before it stays sealed: {err}");
 
     let (code, out, err) = on_boot("boot-a", 3600, &["request-unseal", "--store", path, "r"]);
-    assert_eq!((code, out.trim()), (0, "Unlock started for r. Restart your Mac to finish it."), "{err}");
+    assert_eq!((code, out.trim()), (0, "Unseal started for r. Restart your Mac to finish it."), "{err}");
     let proof = proof_state_path(&store);
     let first = fs::read(&proof).unwrap();
     let (code, out, _) = on_boot("boot-a", 7200, &["request-unseal", "--store", path, "--id", "r"]);

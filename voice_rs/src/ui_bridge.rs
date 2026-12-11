@@ -235,15 +235,25 @@ impl TurnRunner {
     pub fn last_started_id(&self) -> u64 { self.next_id - 1 }
 
     pub fn start(&mut self, req: TurnRequest) {
+        let glide = Arc::clone(&req.glide);
+        self.start_with(&glide, move |token, tx, turn_id| run_turn(&req, token, tx, turn_id));
+    }
+
+    /// Starts any turn the same way `start` does: the old turn is cancelled, the new one runs on
+    /// its own thread with its own cancel token and its signals come back through `poll`.
+    pub fn start_with<F>(&mut self, glide: &Arc<GlideWorker>, turn: F)
+    where
+        F: FnOnce(&AtomicBool, &mpsc::Sender<TurnSignal>, u64) -> TurnResult + Send + 'static,
+    {
         self.cancel();
         let token = Arc::new(AtomicBool::new(false));
         self.cancel_token = Arc::clone(&token);
         let turn_id = self.next_id;
         self.next_id += 1;
         self.active_id = turn_id;
-        req.glide.set_turn_cancel(Some(Arc::clone(&token)));
+        glide.set_turn_cancel(Some(Arc::clone(&token)));
         let tx = self.tx.clone();
-        self.handle = Some(spawn_guarded_turn(tx, turn_id, move |tx| run_turn(&req, &token, tx, turn_id)));
+        self.handle = Some(spawn_guarded_turn(tx, turn_id, move |tx| turn(&token, tx, turn_id)));
     }
 
     pub fn poll(&mut self) -> Option<TurnSignal> {

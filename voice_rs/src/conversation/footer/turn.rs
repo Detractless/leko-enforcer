@@ -1,0 +1,81 @@
+//! Runs one footer answer as a plain turn. A pick and typed text go through the same text turn
+//! as speech; a chosen file goes through the upload turn. Nothing here speaks: the main loop
+//! says the reply when the turn is done.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+use std::sync::Arc;
+
+use leko_glide::scoring::Scorer;
+use leko_glide::DecisionError;
+
+use super::line::{parse, spoken_words, FooterLine};
+use crate::conversation::{footer_of, Conversation, TurnTag};
+use crate::dialog::candidates::{list_file::file_name, upload_turn};
+use crate::dialog::spec::dialogue_flow::text_turn;
+use crate::replies::{SilentTts, TurnResult, TurnSignal, VoiceTurnResult};
+use crate::turn_context::TurnContext;
+use crate::ui_bridge::TurnRunner;
+use crate::workers::{GlideWorker, TtsBackend};
+
+/// The words the user's bubble shows for `line`, or None when the answer no longer fits the
+/// open question (a stale click).
+pub fn bubble_words(ctx: &TurnContext, line: &FooterLine) -> Option<String> {
+    match line {
+        FooterLine::Pick { node, id } => spoken_words(&footer_of(ctx), node, id),
+        FooterLine::Text { text, .. } => Some(text.clone()),
+        FooterLine::File { path, .. } => Some(file_name(path)),
+    }
+}
+
+/// The turn itself. None when the question is not open any more.
+#[allow(clippy::too_many_arguments)]
+pub fn run_line(
+    scorer: &dyn Scorer,
+    tts: &dyn TtsBackend,
+    ctx: &mut TurnContext,
+    line: &FooterLine,
+    rules_path: &Path,
+    pill_config_path: &Path,
+    decision_log_path: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<Option<VoiceTurnResult>, DecisionError> {
+    let node = Some(line.node());
+    let text_turn = |text: &str, ctx: &mut TurnContext| {
+        text_turn::run(scorer, tts, ctx, node, text, rules_path, pill_config_path, decision_log_path, cancel)
+    };
+    match line {
+        FooterLine::Pick { .. } => match bubble_words(ctx, line) {
+            Some(words) => text_turn(&words, ctx),
+            None => Ok(None),
+        },
+        FooterLine::Text { text, .. } => text_turn(text, ctx),
+        FooterLine::File { path, .. } => Ok(upload_turn::run(tts, ctx, line.node(), path, rules_path)),
+    }
+}
+
+/// Starts the turn for a raw pill line. Returns the new turn's tag, or None when the line is
+/// not a footer answer or no longer fits the open question (nothing changes then).
+pub fn start(
+    runner: &mut TurnRunner,
+    conv: &mut Conversation,
+    raw: &str,
+    paths: [&Path; 3],
+    glide: &Arc<GlideWorker>,
+) -> Option<TurnTag> {
+    let line = parse(raw)?;
+    let query = bubble_words(conv.context(), &line)?;
+    let [rules, config, log] = paths.map(PathBuf::from);
+    let mut ctx = conv.context().clone();
+    let scorer = Arc::clone(glide);
+    runner.start_with(glide, move |token, tx: &mpsc::Sender<TurnSignal>, turn_id| {
+        let _ = tx.send(TurnSignal::Thinking { turn_id, query });
+        match run_line(scorer.as_ref(), &SilentTts, &mut ctx, &line, &rules, &config, &log, Some(token)) {
+            Ok(Some(res)) => TurnResult::Completed { speech: res.speech, ctx },
+            Ok(None) => TurnResult::Ignored,
+            Err(e) => TurnResult::Error(format!("{e:?}")),
+        }
+    });
+    Some(conv.begin_turn(runner.last_started_id()))
+}

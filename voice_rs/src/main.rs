@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use leko_voice::audio::MicCapture;
 use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
+use leko_voice::conversation::footer::{line::is_footer_line, pill_lines, turn as footer_turn};
 use leko_voice::conversation::pill_actions::{show_muted_reply, silence, Silence};
 use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::{
@@ -79,15 +80,7 @@ fn spawn_pill_piped(tx: mpsc::Sender<String>) -> Option<(Child, ChildStdin)> {
         .ok()?;
     let stdin = child.stdin.take()?;
     if let Some(stdout) = child.stdout.take() {
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                    if let Some(act) = v.get("action").and_then(|a| a.as_str()) {
-                        let _ = tx.send(act.to_string());
-                    }
-                }
-            }
-        });
+        thread::spawn(move || pill_lines::forward(stdout, tx));
     }
     Some((child, stdin))
 }
@@ -267,6 +260,13 @@ fn run_ui_loop() {
                         speech_cancel.store(true, Ordering::SeqCst);
                         leko_voice::bluetooth_output::live().settle();
                     }
+                }
+                line if is_footer_line(line) => {
+                    // A click or typed answer in the footer: a plain user turn, like speech.
+                    speech_cancel.store(true, Ordering::SeqCst);
+                    let paths = [rules_path.as_path(), pill_config_path.as_path(), decision_log_path.as_path()];
+                    turn_tag = footer_turn::start(&mut runner, &mut conv, line, paths, &glide).or(turn_tag);
+                    eprintln!("[leko-voice] footer answer handled");
                 }
                 _ => {}
             }

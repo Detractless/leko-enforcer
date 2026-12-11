@@ -187,7 +187,9 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
   pill.send({ type: 'reply_card', text, query, duration_ms });
   await sleep(settle);
   pill.send(state('idle'));
-  await sleep(150);
+  // The pill now shrinks to rest as soon as speech ends, with the card still open; wait for
+  // that ease to finish so the snapshot is the settled spot.
+  await sleep(500);
   return snapshot(pill);
 }
 

@@ -173,13 +173,13 @@ test('keyboard_move_routes_arrows_and_cancel_without_voice', () => {
   assert.equal(out[2].move_mode, false);
 });
 
-test('spoken_pill_stays_still_until_reply_card_closes', () => {
+// native-pill-flush-footer AC-014: the pill rests the moment speech ends, while the card stays open.
+test('spoken_pill_rests_when_speech_ends_and_card_stays_open', () => {
   const out = replayOps([
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
     at(30_000), at(30_600), at(30_900),
   ]);
-  assert.deepEqual([out[2].size, out[2].bars, out[2].card.active], [[112, 30], 7, true], 'the speaking pill stays after idle');
-  assert.ok(out[2].bar_heights.every((h) => h === 2.5), 'with still bars');
+  assert.deepEqual([out[2].size, out[2].bars, out[2].card.active], [[54, 16], 0, true], 'the pill rests after speech while the card stays');
   assert.equal(out[3].card.active, true, 'and the card stays open for 30 s');
   assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [54, 16]], 'then the card fades and the pill is idle');
   assert.equal(out[5].card.visible, false, 'the card is gone 300 ms later');

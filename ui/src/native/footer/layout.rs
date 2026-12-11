@@ -1,0 +1,173 @@
+//! Footer geometry: how tall the footer is, where each cell and hairline sits at a given
+//! width, and how the card's height is split between the thread and the footer.
+//! Pure numbers, so every rule here runs in a fast headless test.
+
+/// Height of the footer strip when it has any option.
+pub const FOOTER_H: f64 = 31.0;
+/// Width of one chevron cell (and of the Apply cell).
+pub const CHEVRON_W: f64 = 32.0;
+/// Width of a divider hairline.
+pub const HAIRLINE: f64 = 1.0;
+/// The card's body font size in points: bubbles and footer labels both use it.
+pub const BODY_FONT_PT: f64 = 12.0;
+
+/// What a cell of the footer is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cell { Prev, Next, Label, Option(usize), Back, Input, Apply }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed { pub cell: Cell, pub x: f64, pub w: f64 }
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Layout {
+    pub cells: Vec<Placed>,
+    /// Left edge of each 1 px divider.
+    pub dividers: Vec<f64>,
+}
+
+impl Layout {
+    /// The cell under local x, if any.
+    pub fn cell_at(&self, x: f64) -> Option<Cell> {
+        self.cells.iter().find(|c| x >= c.x && x < c.x + c.w).map(|c| c.cell)
+    }
+}
+
+/// Footer height: nothing without options, 31 points with one or more.
+pub fn footer_height(options: usize) -> f64 { if options == 0 { 0.0 } else { FOOTER_H } }
+
+/// The select footer: equal cells for one or two options, `[ ‹ | label n/N | › ]` for three or more.
+pub fn select_layout(options: usize, width: f64) -> Layout {
+    match options {
+        0 => Layout::default(),
+        1 => Layout { cells: vec![Placed { cell: Cell::Option(0), x: 0.0, w: width }], dividers: Vec::new() },
+        2 => {
+            let w = (width - HAIRLINE) / 2.0;
+            Layout {
+                cells: vec![Placed { cell: Cell::Option(0), x: 0.0, w }, Placed { cell: Cell::Option(1), x: w + HAIRLINE, w }],
+                dividers: vec![w],
+            }
+        }
+        _ => chevron_row(width, Cell::Prev, Cell::Label, Cell::Next),
+    }
+}
+
+/// The type footer: `[ ‹ | text input | Apply ↵ ]`.
+pub fn type_layout(width: f64) -> Layout { chevron_row(width, Cell::Back, Cell::Input, Cell::Apply) }
+
+fn chevron_row(width: f64, left: Cell, mid: Cell, right: Cell) -> Layout {
+    let edge = CHEVRON_W + HAIRLINE;
+    Layout {
+        cells: vec![
+            Placed { cell: left, x: 0.0, w: CHEVRON_W },
+            Placed { cell: mid, x: edge, w: width - 2.0 * edge },
+            Placed { cell: right, x: width - CHEVRON_W, w: CHEVRON_W },
+        ],
+        dividers: vec![CHEVRON_W, width - edge],
+    }
+}
+
+/// Rough count of body characters that fit in a cell `width` points wide, with 8 pt of padding each side.
+pub fn char_budget(width: f64) -> usize { ((width - 16.0).max(0.0) / (BODY_FONT_PT * 0.56)).floor() as usize }
+
+/// `Label n/N`, with the label cut to end in an ellipsis so the whole text stays within `max_chars`.
+/// The counter is never cut.
+pub fn label_with_counter(label: &str, index: usize, count: usize, max_chars: usize) -> String {
+    let counter = format!("{}/{}", index + 1, count);
+    let room = max_chars.saturating_sub(counter.chars().count() + 1);
+    format!("{} {counter}", cut(label, room))
+}
+
+/// `text` cut to at most `max` characters, ending in an ellipsis when something was removed.
+pub fn cut(text: &str, max: usize) -> String {
+    if text.chars().count() <= max { return text.to_string(); }
+    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{}\u{2026}", kept.trim_end())
+}
+
+/// The card's height: strip, thread and footer, capped at `max_h`, never under `floor` plus the footer.
+pub fn card_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor: f64) -> f64 {
+    (strip + content_h + footer_h).min(max_h).max(floor + footer_h)
+}
+
+/// The thread viewport's height: what the card leaves after the strip and the footer.
+pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - strip - footer_h).max(0.0) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: f64 = 348.0;
+    const STRIP: f64 = 30.0;
+
+    /// AC-001: "footer height is zero with no options and 31 with any"
+    #[test]
+    fn footer_height_is_zero_with_no_options_and_31_with_any() {
+        assert_eq!(footer_height(0), 0.0);
+        for n in [1, 2, 3, 12] { assert_eq!(footer_height(n), 31.0, "{n} options"); }
+        let (plain, with) = (card_height(STRIP, 100.0, 0.0, 600.0, 60.0), card_height(STRIP, 100.0, 31.0, 600.0, 60.0));
+        assert_eq!(with, plain + 31.0, "the card grows by the footer");
+        assert_eq!(view_height(with, STRIP, 31.0), view_height(plain, STRIP, 0.0), "the thread keeps its room");
+        assert_eq!(STRIP + view_height(with, STRIP, 31.0), with - 31.0, "the viewport ends where the footer starts");
+        println!("footer height is zero with no options and 31 with any: ok");
+    }
+
+    /// AC-002: "one or two options split the width evenly with a hairline"
+    #[test]
+    fn one_or_two_options_split_the_width_evenly_with_a_hairline() {
+        let one = select_layout(1, W);
+        assert_eq!(one.cells, vec![Placed { cell: Cell::Option(0), x: 0.0, w: W }]);
+        assert!(one.dividers.is_empty());
+        let two = select_layout(2, W);
+        assert_eq!(two.cells[0].w, two.cells[1].w, "equal cells");
+        assert_eq!(two.dividers.len(), 1);
+        assert_eq!(two.cells[0].x + two.cells[0].w, two.dividers[0], "the hairline follows the first cell");
+        assert_eq!(two.dividers[0] + HAIRLINE, two.cells[1].x, "the hairline is 1 px wide");
+        assert_eq!(two.cells[1].x + two.cells[1].w, W, "the cells fill the width");
+        println!("one or two options split the width evenly with a hairline: ok");
+    }
+
+    /// AC-003: "three or more options show chevrons a label and a counter"
+    #[test]
+    fn three_or_more_options_show_chevrons_a_label_and_a_counter() {
+        for n in [3, 4, 12] {
+            let l = select_layout(n, W);
+            let cells: Vec<Cell> = l.cells.iter().map(|c| c.cell).collect();
+            assert_eq!(cells, vec![Cell::Prev, Cell::Label, Cell::Next]);
+            assert_eq!((l.cells[0].w, l.cells[2].w), (32.0, 32.0), "chevron cells are 32 px");
+            assert_eq!(l.dividers, vec![32.0, W - 33.0], "dividers are 1 px");
+            assert_eq!(l.cells[1].x, 33.0);
+            assert_eq!(l.cells[1].x + l.cells[1].w, W - 33.0);
+            assert_eq!(l.cell_at(10.0), Some(Cell::Prev));
+            assert_eq!(l.cell_at(W - 1.0), Some(Cell::Next));
+        }
+        // The counter is always visible: the label gives way to it, ending in an ellipsis.
+        let long = "A very long label that cannot fit in the middle cell at all";
+        let shown = label_with_counter(long, 1, 4, 20);
+        assert!(shown.ends_with("2/4"), "{shown}");
+        assert!(shown.contains('\u{2026}') && shown.chars().count() <= 20, "{shown}");
+        assert_eq!(label_with_counter("Short", 0, 3, 40), "Short 1/3");
+        let typing = type_layout(W);
+        assert_eq!(typing.cells.iter().map(|c| c.cell).collect::<Vec<_>>(), vec![Cell::Back, Cell::Input, Cell::Apply]);
+        println!("three or more options show chevrons a label and a counter: ok");
+    }
+
+    /// AC-018: "the footer stays visible at the smallest and largest card"
+    #[test]
+    fn the_footer_stays_visible_at_the_smallest_and_largest_card() {
+        // Smallest: an empty thread still leaves the footer inside the card.
+        let small = card_height(STRIP, 0.0, FOOTER_H, 600.0, 60.0);
+        assert!(small >= 60.0 + FOOTER_H, "{small}");
+        assert!(small - FOOTER_H >= STRIP, "the footer never overlaps the strip");
+        assert!(view_height(small, STRIP, FOOTER_H) >= 60.0 - STRIP);
+        // Largest: a huge thread is cut to the cap, and the footer still has its 31 points.
+        for cap in [120.0, 300.0, 900.0] {
+            let big = card_height(STRIP, 50_000.0, FOOTER_H, cap, 60.0);
+            assert_eq!(big, cap.max(60.0 + FOOTER_H));
+            assert!(big - FOOTER_H >= STRIP, "{cap}: the footer sits under the strip");
+            assert!(view_height(big, STRIP, FOOTER_H) > 0.0, "{cap}: the thread keeps a viewport");
+        }
+        // The labels use the card's body font size.
+        assert_eq!(BODY_FONT_PT, 12.0);
+        println!("the footer stays visible at the smallest and largest card: ok");
+    }
+}

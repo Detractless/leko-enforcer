@@ -32,6 +32,9 @@ impl App {
                 self.ctrl.key(v.get("name").and_then(Value::as_str).unwrap_or("cancel"), now_ms());
                 self.refresh();
             }
+            // The footer's keys (arrows, Enter, Escape by key code) and a typed answer, without a real keyboard.
+            "footer_key" => { out["used"] = json!(self.footer_key(num("code") as u16)); self.refresh(); }
+            "footer_text" => { self.typer.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
             "terms" => {
                 if let Some(on) = v.get("enabled").and_then(Value::as_bool) { self.card.set_terms(on); self.refresh(); }
@@ -69,7 +72,8 @@ impl App {
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
             "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),
             "menu": { "open": menu.open, "muted": menu.muted, "hot": hot, "rows": rows },
-            "layers": self.card.report(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
+            "layers": self.card.report(), "footer": self.card.footer_report(&self.ctrl.footer),
+            "key_window": self.panel.window.isKeyWindow(), "can_be_key": self.panel.window.canBecomeKeyWindow(), "typing_field": self.typer.is_open(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
             "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()),
             "clipboard": clipboard::read(), "has_reply": has_reply })
     }

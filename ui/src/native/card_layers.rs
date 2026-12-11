@@ -3,6 +3,9 @@
 //! newest message. Text is measured with Core Text inside an autorelease pool.
 
 use super::card_flow::CardFlow;
+use super::footer::footer_layers::FooterLayers;
+use super::footer::layout::{card_height, view_height};
+use super::footer::mode::FooterState;
 use super::palette::{think_pulse, Gray, Palette};
 use super::Rect;
 use super::pill_layers::{cg, named, rect, slide_in};
@@ -29,7 +32,7 @@ const FADE_LEAD: f64 = 4.0;
 const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query }
+pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64) }
 
 pub struct CardLayers {
     card: Retained<CALayer>,
@@ -44,6 +47,9 @@ pub struct CardLayers {
     fade_key: Option<(bool, bool, i64)>,
     tab_rect: Option<(f64, f64, f64, f64)>,
     live_bottom: f64,
+    pub footer: FooterLayers,
+    /// Height of the footer under the thread, set before `layout`; 0 without options.
+    pub footer_h: f64,
     /// Debug pill only: (time, scroll) at every drawn frame, so a test can see the glide.
     pub trace: Option<Vec<(f64, f64)>>,
     pub card_h: f64,
@@ -72,9 +78,10 @@ impl CardLayers {
         viewport.addSublayer(&content);
         let capsule = CornerCapsule::new(&card, 2.0);
         let bubbles = BubbleLayers::new(&content);
+        let footer = FooterLayers::new(&card, 2.0);
         CardLayers {
             card, viewport, fade, content, bubbles, capsule, glide: Glide::default(), seen_serial: 0, built: None,
-            fade_key: None, tab_rect: None, live_bottom: 0.0, trace: None, card_h: 0.0, content_h: 0.0, scroll: 0.0,
+            fade_key: None, tab_rect: None, live_bottom: 0.0, footer, footer_h: 0.0, trace: None, card_h: 0.0, content_h: 0.0, scroll: 0.0,
             card_x: 0.0, card_y: 0.0, scale: 2.0,
         }
     }
@@ -84,6 +91,7 @@ impl CardLayers {
         for l in [&*self.card, &*self.viewport, &**self.fade, &*self.content] { l.setContentsScale(scale); }
         self.bubbles.set_scale(scale);
         self.capsule.set_scale(scale);
+        self.footer.set_scale(scale);
         self.built = None;
     }
 
@@ -93,6 +101,8 @@ impl CardLayers {
         self.bubbles.hints.free();
         self.bubbles.clear();
         self.capsule.clear();
+        self.footer.hide();
+        self.footer_h = 0.0;
         self.glide.reset();
         (self.built, self.tab_rect, self.scroll, self.seen_serial, self.live_bottom, self.content_h) = (None, None, 0.0, 0, 0.0, 0.0);
         self.card.setHidden(true);
@@ -123,12 +133,12 @@ impl CardLayers {
 
     fn fit(&mut self, max_h: f64, menu_open: bool) -> f64 {
         let floor = if menu_open { MENU_CARD_MIN_H } else { 60.0 };
-        self.card_h = (STRIP_H + self.content_h).min(max_h).max(floor);
+        self.card_h = card_height(STRIP_H, self.content_h, self.footer_h, max_h, floor);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.card_h
     }
 
-    fn view_h(&self) -> f64 { self.card_h - STRIP_H }
+    fn view_h(&self) -> f64 { view_height(self.card_h, STRIP_H, self.footer_h) }
 
     fn max_scroll(&self) -> f64 { (self.content_h - self.view_h()).max(0.0) }
 
@@ -207,6 +217,22 @@ impl CardLayers {
         if entering { slide_in(&self.card, if card_y < slot_y { ENTER_RISE } else { -ENTER_RISE }); }
     }
 
+    /// Draws the footer along the card's bottom edge, or hides it when it has no options.
+    pub fn render_footer(&mut self, state: &FooterState, p: &Palette) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        self.footer.render(state, p, self.card_h - self.footer_h, CARD_W);
+        CATransaction::commit();
+    }
+
+    /// The footer's place and words for a probe, with the card's top-left in window points.
+    pub fn footer_report(&self, state: &FooterState) -> serde_json::Value {
+        let mut out = self.footer.report(state, self.card_h - self.footer_h);
+        out["card_h"] = serde_json::json!(self.card_h);
+        out["footer_h"] = serde_json::json!(self.footer_h);
+        out
+    }
+
     pub fn take_trace(&mut self) -> Vec<(f64, f64)> { self.trace.as_mut().map(std::mem::take).unwrap_or_default() }
 
     /// True while the glide to the newest message still moves, so frames keep running.
@@ -229,7 +255,7 @@ impl CardLayers {
     /// thread itself (not the strip, a menu or the Show more tab); anything else hides the tooltip.
     pub fn hover_terms(&mut self, lp: Option<(f64, f64)>, win: (f64, f64), p: &Palette, screen: Rect, primary_h: f64) {
         let at = lp.map(|(x, y)| (x - self.card_x, y - self.card_y))
-            .filter(|&(cx, cy)| cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < self.card_h)
+            .filter(|&(cx, cy)| cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < STRIP_H + self.view_h())
             .map(|(cx, cy)| (cx, cy - STRIP_H + self.scroll));
         let to_global = self.to_global(win);
         self.bubbles.hints.hover(at, to_global, p, screen, primary_h, self.scale);
@@ -257,6 +283,7 @@ impl CardLayers {
             None => {}
         }
         if menu_open { return row_at(cx, cy).map_or(CardHit::Card, CardHit::Row); }
+        if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h { return CardHit::Footer(cx); }
         let sy = cy - STRIP_H + self.scroll;
         if let Some((qx, qy, qw, qh)) = self.tab_rect {
             if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }

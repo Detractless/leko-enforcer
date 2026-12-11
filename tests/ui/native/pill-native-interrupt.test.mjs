@@ -155,6 +155,7 @@ test('the hand cursor code cannot stop the pill from starting and only touches t
   assert.match(hand, /let real = mouse_location\(primary_h\);\s+if \(real\.0 - at\.0\)\.abs\(\) > 2\.0 \|\| \(real\.1 - at\.1\)\.abs\(\) > 2\.0 \{ return; \}/, 'the cursor is set only when the real pointer is at that spot');
   assert.ok(!/NSTrackingArea|addCursorRect|resetCursorRects/.test(panel), 'no tracking area or cursor rect: hover stays poll free');
   const app = source('app.rs');
-  assert.match(app, /matches!\(over, CardHit::Menu \| CardHit::Close \| CardHit::Row\(_\)\)/);
+  // native-pill-flush-footer: the footer's buttons show the hand too.
+  assert.match(app, /matches!\(over, CardHit::Menu \| CardHit::Close \| CardHit::Row\(_\) \| CardHit::Footer\(_\)\)/);
   assert.ok(app.indexOf('panel::point_hand(') > app.indexOf('fn refresh'), 'the hand is decided in the one refresh step, with click-through');
 });

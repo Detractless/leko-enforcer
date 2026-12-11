@@ -5,11 +5,13 @@
 //! and starts listening at once; letting go within 200 ms only stops.
 
 use super::card_flow::CardFlow;
+use super::footer::mode::FooterState;
 use super::palette::BarAnimator;
 use super::thread::Thread;
 use serde_json::Value;
 
 mod thread_actions;
+mod speech_rest;
 
 pub const HOLD_CAP_MS: f64 = 300_000.0;
 pub const WATCHDOG_MS: f64 = 250.0;
@@ -34,6 +36,7 @@ pub struct Controller {
     pub posts: Vec<String>,
     pub hold_source: Option<Source>,
     pub thread: Thread,
+    pub footer: FooterState,
     /// Set by the view while the scroll glides, so frames run until it lands.
     pub scroll_busy: bool,
     local: Option<(f64, Local)>,
@@ -66,10 +69,7 @@ impl Controller {
     fn post(&mut self, action: &str) { self.posts.push(action.to_string()); }
 
     pub fn take_posts(&mut self) -> Vec<String> { std::mem::take(&mut self.posts) }
-    pub fn visual_state(&self) -> &str {
-        let resting = self.state == "idle" || self.state == "timer";
-        if self.card.hold_spoken && self.card.active && self.card.speech_done && resting { "speaking" } else { &self.state }
-    }
+    /// What the pill draws. It rests as soon as speech ends, even while the card stays open.
 
     pub fn reactive(&self) -> bool { matches!(self.state.as_str(), "listening" | "held" | "speaking") }
 
@@ -107,6 +107,7 @@ impl Controller {
         self.local = None;
         self.state = next.to_string();
         self.state_since = now;
+        if matches!(next, "held" | "listening" | "thinking") { self.footer.barge_in(); }
         if self.move_mode && matches!(next, "held" | "listening" | "thinking" | "speaking") {
             self.post(if self.keyboard_move { "move_key_interrupt" } else { "move_toggle" });
             self.move_mode = false;
@@ -134,7 +135,7 @@ impl Controller {
 
     fn dismiss_card(&mut self, now: f64) {
         let mut p = Vec::new();
-        (self.card.dismiss(now, &mut p), self.posts.extend(p), self.thread.clear());
+        (self.card.dismiss(now, &mut p), self.posts.extend(p), self.thread.clear(), self.footer.clear());
     }
 
     pub fn release_hold(&mut self, force: bool, now: f64) {
@@ -302,6 +303,7 @@ impl Controller {
             return;
         }
         self.thread.menu.close();
+        self.footer.on_reply(event);
         if !self.card.thinking { self.next_turn(); }
         if self.move_mode { self.move_mode = false; self.keyboard_move = false; self.post("move_toggle"); }
         let speaking = self.state == "speaking";

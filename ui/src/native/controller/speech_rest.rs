@@ -1,0 +1,41 @@
+//! The pill rests as soon as speech ends, even while the reply card stays open. `hold_spoken`
+//! keeps the card open for its dismiss fade, but no longer holds the pill at "speaking".
+
+use super::Controller;
+
+impl Controller {
+    /// The look the pill draws: the live state, never held at "speaking" by an open card.
+    pub fn visual_state(&self) -> &str { &self.state }
+}
+
+#[cfg(test)]
+mod tests {
+use super::super::*;
+use serde_json::json;
+
+/// AC-014: "the pill stops animating when speech ends and the card stays open"
+#[test]
+fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
+    let mut c = Controller::new(false);
+    c.handle_message(&json!({"state": "speaking"}), 1000.0);
+    c.handle_message(&json!({"type": "reply_card", "text": "Here is the answer."}), 1010.0);
+    assert!(c.card.active, "the card opens with the reply");
+    assert!(c.animating(), "the pill animates while she speaks");
+    c.handle_message(&json!({"state": "idle"}), 2000.0);
+    c.advance(2100.0);
+    assert!(c.card.active, "the card stays open after speech");
+    assert!(c.card.speech_done);
+    assert_eq!(c.visual_state(), "idle", "the pill rests");
+    assert!(!c.animating(), "no 30 fps animation once speech ends");
+    assert_eq!(c.size(), (54.0, 16.0));
+    assert_eq!(c.bar_count(), 0);
+    // The dismiss fade still works: the card fades for 300 ms, then the dismiss goes out.
+    c.take_posts();
+    c.handle_message(&json!({"type": "card_dismiss"}), 3000.0);
+    assert!(c.card.fading, "the card fades out");
+    assert_eq!(c.next_deadline(), Some(3300.0));
+    c.advance(3300.0);
+    assert!(c.take_posts().iter().any(|p| p == "card_dismiss"));
+    println!("the pill stops animating when speech ends and the card stays open: ok");
+}
+}

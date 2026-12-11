@@ -1,0 +1,197 @@
+//! What the footer is doing: which option shows, whether the type input is open, and how a
+//! click, key, wheel or new reply changes that. Pure state; the window glue calls it.
+
+use super::layout::footer_height;
+use super::payload::{Choice, Footer, Mode, Question};
+
+/// Trackpad points that move the footer by one option.
+pub const WHEEL_STEP: f64 = 24.0;
+
+/// What a click or Enter on an option asks the window to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Write this line to leko-voice.
+    Send(String),
+    /// The type input opened for this option.
+    EnterType,
+    /// Open the file picker for this option.
+    PickFile(usize),
+    Nothing,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FooterState {
+    pub question: Option<Question>,
+    /// The option the label cell shows.
+    pub index: usize,
+    /// The option whose text input is open.
+    pub typing: Option<usize>,
+    wheel: f64,
+}
+
+impl FooterState {
+    pub fn count(&self) -> usize { self.question.as_ref().map_or(0, |q| q.footer.options.len()) }
+
+    pub fn height(&self) -> f64 { footer_height(self.count()) }
+
+    pub fn is_typing(&self) -> bool { self.typing.is_some() }
+
+    pub fn current(&self) -> Option<&Choice> { self.question.as_ref()?.footer.options.get(self.index) }
+
+    pub fn options(&self) -> &[Choice] { self.question.as_ref().map_or(&[], |q| &q.footer.options) }
+
+    /// A new reply: a new question that starts on option 1, with type mode closed.
+    pub fn show(&mut self, footer: Option<Footer>) {
+        *self = FooterState { question: footer.map(Question::new), ..FooterState::default() };
+    }
+
+    /// A `reply_card` event: shows its footer. A broken footer shows the card without one and logs one line.
+    pub fn on_reply(&mut self, event: &serde_json::Value) {
+        match super::payload::parse(event) {
+            super::payload::Parsed::Shown(f) => self.show(Some(f)),
+            super::payload::Parsed::Absent => self.show(None),
+            super::payload::Parsed::Broken(why) => { eprintln!("[leko-pill] footer ignored: {why}"); self.show(None); }
+        }
+    }
+
+    /// The card closed.
+    pub fn clear(&mut self) { self.show(None); }
+
+    /// A barge-in or a new spoken turn: type mode closes, the options stay.
+    pub fn barge_in(&mut self) { self.typing = None; }
+
+    /// Moves `delta` options and wraps both ways. Does nothing in type mode or with one option.
+    pub fn cycle(&mut self, delta: i64) -> bool {
+        let n = self.count() as i64;
+        if n < 2 || self.typing.is_some() { return false; }
+        self.index = (self.index as i64 + delta).rem_euclid(n) as usize;
+        true
+    }
+
+    /// A wheel event. A notch moves one option; a trackpad moves one per `WHEEL_STEP` points.
+    pub fn wheel(&mut self, dy: f64, precise: bool) -> bool {
+        if !precise { return dy != 0.0 && self.cycle(if dy > 0.0 { -1 } else { 1 }); }
+        self.wheel += dy;
+        let steps = (self.wheel / WHEEL_STEP).trunc();
+        self.wheel -= steps * WHEEL_STEP;
+        steps != 0.0 && self.cycle(-(steps as i64))
+    }
+
+    /// Click or Enter on option `i`.
+    pub fn activate(&mut self, i: usize) -> Action {
+        let Some(question) = self.question.as_mut().filter(|q| !q.sent()) else { return Action::Nothing };
+        match question.footer.options.get(i).map(|o| o.mode) {
+            Some(Mode::Select | Mode::Say) => question.pick(i).map_or(Action::Nothing, Action::Send),
+            Some(Mode::Type) => { self.typing = Some(i); Action::EnterType }
+            Some(Mode::Upload) => Action::PickFile(i),
+            None => Action::Nothing,
+        }
+    }
+
+    /// Enter or Apply in type mode. Empty text sends nothing and stays open.
+    pub fn submit(&mut self, text: &str) -> Option<String> {
+        let i = self.typing?;
+        let line = self.question.as_mut()?.text(i, text)?;
+        self.typing = None;
+        Some(line)
+    }
+
+    /// Escape or the back chevron in type mode: back to the options, nothing sent.
+    pub fn cancel(&mut self) -> bool { self.typing.take().is_some() }
+
+    /// A file was chosen for option `i`.
+    pub fn file(&mut self, i: usize, path: &str) -> Option<String> { self.question.as_mut()?.file(i, path) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn state(n: usize, typed: bool) -> FooterState {
+        let options: Vec<_> = (0..n).map(|i| json!({"id": format!("o{i}"), "label": format!("Option {i}"), "mode": if typed && i == n - 1 { "type" } else { "select" }})).collect();
+        let mut s = FooterState::default();
+        s.on_reply(&json!({"footer": {"node": "q", "options": options}}));
+        s
+    }
+
+    /// AC-004: "cycling moves one step and wraps both ways"
+    #[test]
+    fn cycling_moves_one_step_and_wraps_both_ways() {
+        let mut s = state(4, false);
+        assert!(s.cycle(1) && s.index == 1);
+        assert!(s.cycle(-1) && s.index == 0);
+        assert!(s.cycle(-1) && s.index == 3, "back from the first wraps to the last");
+        assert!(s.cycle(1) && s.index == 0, "forward from the last wraps to the first");
+        // A notch moves one option whatever its size; scrolling up goes back.
+        assert!(s.wheel(-30.0, false) && s.index == 1);
+        assert!(s.wheel(5.0, false) && s.index == 0);
+        // A trackpad moves one option per 24 points and keeps the remainder.
+        let mut t = state(4, false);
+        assert!(!t.wheel(-23.0, true) && t.index == 0, "under 24 points moves nothing");
+        assert!(t.wheel(-2.0, true) && t.index == 1, "the remainder adds up to one step");
+        assert!(t.wheel(-100.0, true) && t.index == 1, "100 points is four steps and wraps once");
+        assert!(t.wheel(30.0, true) && t.index == 0, "the other way goes back");
+        // One option or none has nothing to cycle.
+        assert!(!state(1, false).cycle(1) && !state(0, false).cycle(1));
+        println!("cycling moves one step and wraps both ways: ok");
+    }
+
+    /// AC-008: "type mode submits on enter and returns on escape"
+    #[test]
+    fn type_mode_submits_on_enter_and_returns_on_escape() {
+        let mut s = state(3, true);
+        assert_eq!(s.activate(0), Action::Send(r#"{"action":"footer_pick","node":"q","id":"o0"}"#.into()));
+        let mut s = state(3, true);
+        assert_eq!(s.activate(2), Action::EnterType);
+        assert!(s.is_typing() && !s.cycle(1), "arrows belong to the input while typing");
+        // Escape or the back chevron returns without sending.
+        assert!(s.cancel() && !s.is_typing());
+        assert!(!s.question.as_ref().unwrap().sent());
+        // An empty box sends nothing and stays open.
+        assert_eq!(s.activate(2), Action::EnterType);
+        assert_eq!(s.submit("   "), None);
+        assert!(s.is_typing());
+        // Enter or Apply sends one footer_text line and returns.
+        let line = s.submit("reddit.com").expect("a line");
+        assert_eq!(line, r#"{"action":"footer_text","node":"q","id":"o2","text":"reddit.com"}"#);
+        assert!(!s.is_typing());
+        assert_eq!(s.submit("again"), None);
+        assert_eq!(s.activate(2), Action::Nothing, "the question is answered");
+        // Upload asks for the picker; the chosen path goes out once.
+        let mut u = state(3, false);
+        u.question.as_mut().unwrap().footer.options[1].mode = Mode::Upload;
+        assert_eq!(u.activate(1), Action::PickFile(1));
+        assert_eq!(u.file(1, "/tmp/a.csv").as_deref(), Some(r#"{"action":"footer_file","node":"q","id":"o1","path":"/tmp/a.csv"}"#));
+        assert_eq!(u.file(1, "/tmp/b.csv"), None);
+        println!("type mode submits on enter and returns on escape: ok");
+    }
+
+    /// AC-011: "a new reply resets the footer and barge in closes type mode"
+    #[test]
+    fn a_new_reply_resets_the_footer_and_barge_in_closes_type_mode() {
+        let mut s = state(4, true);
+        s.cycle(2);
+        assert_eq!(s.index, 2);
+        // A barge-in closes type mode and gives key focus up, but keeps the options.
+        s.activate(3);
+        assert!(s.is_typing());
+        s.barge_in();
+        assert!(!s.is_typing() && s.count() == 4 && s.index == 2);
+        // A new reply starts on option 1 with a fresh question.
+        s.question.as_mut().unwrap().pick(0);
+        let fresh = state(3, false).question.unwrap().footer;
+        s.show(Some(fresh));
+        assert_eq!((s.index, s.count(), s.is_typing()), (0, 3, false));
+        assert!(!s.question.as_ref().unwrap().sent());
+        // A reply without a footer, or closing the card, clears it.
+        s.show(None);
+        assert_eq!((s.count(), s.height()), (0, 0.0));
+        let mut s = state(4, true);
+        assert_eq!(s.height(), 31.0);
+        s.activate(3);
+        s.clear();
+        assert!(s.question.is_none() && !s.is_typing() && s.height() == 0.0);
+        println!("a new reply resets the footer and barge in closes type mode: ok");
+    }
+}

@@ -4,6 +4,7 @@
 //! context. `hush` only kills the live turn. A turn result is taken only when it comes from the
 //! live turn of the live conversation; anything else is dropped and writes nothing.
 
+pub mod footer;
 pub mod mute_setting;
 pub mod pill_actions;
 

@@ -144,7 +144,7 @@ fn the_thread_and_menu_feature_keeps_every_size_folder_dash_and_protected_path_r
     let folders = [
         "voice_rs/src", "voice_rs/src/conversation", "voice_rs/tests/conversation", "voice_rs/tests/bluetooth_output",
         "voice_rs/src/dialog/candidates", "voice_rs/tests/site_candidates",
-        "ui/src", "ui/src/native", "ui/src/native/thread", "ui/src/pill_probes",
+        "ui/src", "ui/src/native", "ui/src/native/thread", "ui/src/native/footer", "ui/src/native/controller", "ui/src/pill_probes",
     ];
     let mut checked = Vec::new();
     for folder in folders {
@@ -164,4 +164,47 @@ fn the_thread_and_menu_feature_keeps_every_size_folder_dash_and_protected_path_r
         assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{} has an em or en dash", file.display());
     }
     println!("the thread and menu feature keeps every size, folder, dash and protected path rule: {} files ok", checked.len());
+}
+
+/// AC-019: "code layout and protected paths hold"
+#[test]
+fn code_layout_and_protected_paths_hold() {
+    let root = repo_root();
+    assert_protected_paths_and_lock_unchanged(&root);
+    let untouched = git(&root, &["diff", "--name-only", "main", "--", "src/page-regions/regions.mjs", "enforcers", "src/blocker-extension"]);
+    assert!(untouched.trim().is_empty(), "protected paths changed: {untouched}");
+
+    // New pill code lives only in native/footer/ and native/controller/; the few files that already
+    // existed may hold their small hooks.
+    let hooks = ["ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/controller.rs", "ui/src/native/mod.rs", "ui/src/pill_probes/debug_hooks.rs"];
+    let changed = git(&root, &["diff", "--name-only", "main", "--", "ui/src"]);
+    let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
+    for file in changed.lines().chain(added.lines()) {
+        let home = file.starts_with("ui/src/native/footer/") || file.starts_with("ui/src/native/controller/") || hooks.contains(&file);
+        assert!(home, "{file} is pill code outside footer/ and controller/");
+    }
+
+    // card_flow.rs and voice main.rs do not grow past main.
+    let lines = |text: &str| text.lines().count();
+    for file in ["ui/src/native/card_flow.rs", "voice_rs/src/main.rs"] {
+        let (now, before) = (lines(&fs::read_to_string(root.join(file)).unwrap()), lines(&git(&root, &["show", &format!("main:{file}")])));
+        assert!(now <= before, "{file} grew from {before} to {now} lines");
+    }
+
+    // At most 349 lines a file and 8 code files a folder, in every folder the footer touches.
+    let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
+    let folders = ["ui/src/native", "ui/src/native/footer", "ui/src/native/controller", "voice_rs/src/conversation/footer", "voice_rs/tests/pill_footer_bridge"];
+    let mut checked = vec![root.join("tests/ui/native/pill-native-footer.test.mjs"), root.join("tests/ui/test-pill-mono-palette.mjs")];
+    for folder in folders {
+        let files: Vec<PathBuf> = fs::read_dir(root.join(folder)).unwrap().flatten().map(|e| e.path()).filter(|p| code(p)).collect();
+        assert!(files.len() <= 8, "{folder} holds {} code files (more than 8)", files.len());
+        checked.extend(files);
+    }
+    assert!(checked.iter().any(|p| p.ends_with("ui/src/native/footer/layout.rs")), "the footer folder was not scanned");
+    for file in &checked {
+        let text = fs::read_to_string(file).unwrap_or_else(|_| panic!("{} is missing", file.display()));
+        assert!(text.lines().count() <= 349, "{} has {} lines", file.display(), text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{} has an em or en dash", file.display());
+    }
+    println!("code layout and protected paths hold: ok");
 }

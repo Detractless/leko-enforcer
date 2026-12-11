@@ -32,6 +32,7 @@ const KEY_SPACE: u16 = 49;
 
 #[path = "../pill_probes/debug_hooks.rs"]
 mod debug_hooks;
+#[path = "footer/footer_window.rs"] mod footer_window;
 
 fn with_app(f: impl FnOnce(&mut App)) {
     APP.with(|cell| {
@@ -47,6 +48,7 @@ pub struct App {
     panel: Panel,
     pill: PillLayers,
     card: CardLayers,
+    typer: super::footer::type_field::TypeField,
     ctrl: Controller,
     palette: &'static Palette,
     anchor: String,
@@ -137,7 +139,7 @@ impl App {
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
         let (above, below) = move_mode::card_space(self.slot, screen);
-        if self.ctrl.card.active { self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
+        if self.ctrl.card.active { self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
         let placed = visible.then(|| move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP));
         let (win, card) = placed.map_or((move_mode::panel_window(self.slot), None), |(win, card, _)| (win, Some(card)));
         self.card_win = card;
@@ -156,13 +158,13 @@ impl App {
         }
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
-        panel::allow_key_focus(self.keyboard_start.is_some() || visible);
+        self.sync_footer(visible);
         let p = self.mouse();
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
             self.keyboard_start.is_some(), visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
-        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_)), p, self.primary_h);
+        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Footer(_)), p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now);
         self.route_posts();
@@ -237,6 +239,7 @@ impl App {
                     CardHit::Menu => self.ctrl.menu_toggle(),
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
+                    CardHit::Footer(x) => self.footer_click(x),
                     CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
@@ -250,10 +253,10 @@ impl App {
             self.ctrl.right_click();
         } else if kind == NSEventType::ScrollWheel && local && self.ctrl.card.visible() {
             let step = if event.hasPreciseScrollingDeltas() { 1.0 } else { 10.0 };
-            swallow = self.card.scroll_by(event.scrollingDeltaY() * step);
+            swallow = self.footer_wheel(event, p) || self.card.scroll_by(event.scrollingDeltaY() * step);
         } else if kind == NSEventType::KeyDown && local {
             let key = match event.keyCode() { 123 => "left", 124 => "right", 126 => "up", 125 => "down", 36 | 76 => "commit", 53 => "cancel", _ => "" };
-            if !key.is_empty() { self.ctrl.key(key, now); swallow = true; }
+            if self.footer_key(event.keyCode()) { swallow = true; } else if !key.is_empty() { self.ctrl.key(key, now); swallow = true; }
         }
         self.refresh();
         swallow
@@ -322,7 +325,7 @@ pub fn run() {
         move_mode::Hotkeys::register(on_hotkey).map_err(|e| eprintln!("[leko-pill] hotkeys unavailable: {e}")).ok()
     };
     let app = App {
-        mtm, panel, pill, card, ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
+        mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         drag: None, keyboard_start: None, wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,

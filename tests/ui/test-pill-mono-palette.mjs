@@ -103,7 +103,7 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
       assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb/, `${path} builds a color by hand`);
       assert.deepEqual((text.match(/NSColor::\w+/g) || []).filter((c) => c !== 'NSColor::clearColor'), [], `${path} uses a system color`);
     }
-    if (!/(pill|card|bubble)_layers\.rs$|\/term_hints\//.test(path)) continue;
+    if (!/(pill|card|bubble)_layers\.rs$|\/(term_hints|footer)\//.test(path)) continue;
     for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
       assert.ok(field in both.dark, `${path} reads palette field ${field}, which the palette does not define`);
     }
@@ -122,6 +122,27 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
   for (const theme of ['dark', 'light']) {
     for (const r of render([{ theme, t: 0, move: true }, { theme, t: 100, move: false }])) assert.equal(r.render.non_gray, 0);
   }
+});
+
+test('the footer uses only palette colors', () => {
+  const both = themes();
+  const footer = nativeFiles().filter((p) => p.includes('/footer/') || p.startsWith('footer/'));
+  const names = footer.map((p) => p.split('/').pop());
+  for (const need of ['footer_layers.rs', 'type_field.rs', 'layout.rs', 'footer_window.rs']) assert.ok(names.includes(need), `the scan covers footer/${need}`);
+  let fields = 0;
+  for (const path of footer) {
+    const text = read(path).replace(/^\s*\/\/.*$/gm, '');
+    assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb|\b(hex|tint)\(/, `${path} builds a color by hand`);
+    assert.deepEqual((text.match(/NSColor::\w+/g) || []), [], `${path} uses a system color`);
+    for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
+      fields += 1;
+      assert.ok(field in both.dark && field in both.light, `${path} reads palette field ${field}, which the palette does not define`);
+    }
+    // A color reaches the screen only as a palette gray: the layers go through cg(), the input through one gray.
+    for (const [, arg] of text.matchAll(/\bcg\(([^)]*)\)/g)) assert.match(arg, /^(if \w+ \{ p\.\w+ \} else \{ p\.\w+ \}|p\.\w+)$/, `${path} cg(${arg}) is not a palette color`);
+  }
+  assert.ok(fields >= 4, `the scan saw only ${fields} palette reads in footer/`);
+  console.log('the footer uses only palette colors: ok');
 });
 
 test('only_color_values_change_from_main', () => {

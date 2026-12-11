@@ -4,6 +4,7 @@
 
 pub mod card_flow;
 pub mod controller;
+pub mod footer;
 pub mod palette;
 pub mod reveal;
 pub mod term_hints;
@@ -41,6 +42,13 @@ pub fn support_dir() -> PathBuf {
 pub fn emit(action: &str) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{{\"action\":\"{action}\"}}");
+    let _ = out.flush();
+}
+
+/// One ready-made JSON line to leko-voice (a footer answer).
+pub fn emit_line(line: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}");
     let _ = out.flush();
 }
 

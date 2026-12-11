@@ -278,7 +278,8 @@ impl TurnSignal {
     }
 }
 
-struct SilentTts;
+/// A speaker that says nothing: the reply is spoken later by the main loop.
+pub struct SilentTts;
 impl TtsBackend for SilentTts {
     fn speak(&self, _text: &str) -> Result<(), String> { Ok(()) }
     fn is_loaded(&self) -> bool { false }

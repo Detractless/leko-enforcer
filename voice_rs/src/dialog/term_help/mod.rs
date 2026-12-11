@@ -11,7 +11,7 @@ pub mod urge_reply;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::block_step::plain;
-use crate::replies::{REPLY_COACHING, REPLY_TERM};
+use crate::dialog::spec;
 
 use explain::Asked;
 
@@ -48,10 +48,10 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
             Some(Asked::Term(term)) => explain::explain(term, &snap, &input.now),
             _ => match terms::mentioned(&said).into_iter().next() {
                 Some(term) => explain::explain(term, &snap, &input.now),
-                None => REPLY_TERM.to_string(),
+                None => spec::say("terms.menu", &[]),
             },
         },
         "practical_focus_help" => focus_offer::offer(frame, &snap),
-        _ => REPLY_COACHING.to_string(),
+        _ => spec::say("general.coaching", &[]),
     }
 }

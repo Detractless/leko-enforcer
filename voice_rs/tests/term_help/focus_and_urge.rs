@@ -3,7 +3,7 @@
 
 use leko_core::models::{Target, TimeBasedSchedule};
 use leko_voice::dialog::actions::PendingQuestion;
-use leko_voice::replies::{REPLY_CANCEL, REPLY_COACHING, REPLY_FOCUS_HELP};
+use leko_voice::dialog::spec;
 
 use crate::{at, sites, youtube_hour, Thread};
 
@@ -25,7 +25,7 @@ fn focus_help_offers_a_concrete_action_from_the_setup() {
     for text in ["Can you help me focus?", "I keep getting distracted"] {
         let mut empty = Thread::open();
         let offer = empty.say(text);
-        assert_eq!(offer, REPLY_FOCUS_HELP, "{text}");
+        assert_eq!(offer, spec::node_say("focus_block", &[("sites", "YouTube and Reddit")]), "{text}");
         let sites_wanted = vec!["youtube.com".to_string(), "reddit.com".to_string()];
         assert_eq!(empty.ctx.dialog.frame.pending_question, Some(PendingQuestion::FocusBlock { sites: sites_wanted.clone() }));
         assert!(empty.saved().is_empty(), "the offer saves nothing");
@@ -48,7 +48,7 @@ fn focus_help_offers_a_concrete_action_from_the_setup() {
     // No keeps everything as it was.
     let mut declined = Thread::with(vec![off.clone()]);
     declined.say("I keep getting distracted");
-    assert_eq!(declined.say("no"), REPLY_CANCEL);
+    assert_eq!(declined.say("no"), spec::say("general.cancel", &[]));
     assert_eq!(declined.saved(), vec![off]);
 
     // Sites already blocked are skipped.
@@ -62,7 +62,7 @@ fn focus_help_offers_a_concrete_action_from_the_setup() {
     assert_eq!(sites_of(&free.saved()[0]), vec!["youtube.com".to_string()]);
 
     let said = thread.said.lock().unwrap().clone();
-    assert!(said.iter().all(|line| !line.contains("Take a breath") && line != REPLY_COACHING), "{said:?}");
+    assert!(said.iter().all(|line| !line.contains("Take a breath") && *line != spec::say("general.coaching", &[])), "{said:?}");
     println!("focus help offers a concrete action from the setup: ok");
 }
 

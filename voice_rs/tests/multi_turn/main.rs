@@ -9,7 +9,7 @@ mod topic_switch;
 use leko_glide::{route_turn, Prompter};
 use leko_voice::conversation::Conversation;
 use leko_voice::dialog::history::MAX_TURNS;
-use leko_voice::dialog::{block_draft, Dialog};
+use leko_voice::dialog::{spec, Dialog};
 use leko_voice::spoken_to_written::normalize_written_text;
 use scripted_router::{ScriptedRouter, Thread};
 use std::path::Path;
@@ -17,7 +17,7 @@ use std::process::Command;
 
 pub(crate) fn thread_with_draft() -> Thread {
     let mut thread = Thread::open();
-    assert_eq!(thread.say("I want to block something"), block_draft::ASK_START);
+    assert_eq!(thread.say("I want to block something"), spec::node_say("ask_target_kind", &[]));
     thread.say("YouTube Shorts for two hours");
     thread
 }
@@ -26,7 +26,7 @@ pub(crate) fn thread_with_draft() -> Thread {
 #[test]
 fn a_follow_up_fills_the_site_and_length_of_the_pending_block() {
     let mut thread = Thread::open();
-    assert_eq!(thread.say("I want to block something"), block_draft::ASK_START);
+    assert_eq!(thread.say("I want to block something"), spec::node_say("ask_target_kind", &[]));
     assert!(thread.draft().sites.is_empty() && thread.draft().minutes.is_none());
     let reply = thread.say("YouTube Shorts for two hours");
     let draft = thread.draft();

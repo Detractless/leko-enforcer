@@ -10,10 +10,8 @@ use super::turn_off::host_of;
 use super::{capitalized, joined, rule_targets, DialogueFrame, PendingQuestion};
 use crate::dialog::block_sites::{named_sites, say_site};
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
-use crate::seal_gate::UNREADABLE;
+use crate::dialog::spec::{self, dialogue_flow::ask};
 
-pub const NO_RULES: &str = "You have no rules yet. Want me to make one?";
-pub const NONE_ON: &str = "You have no rules on right now. Want me to make one?";
 const RULE_WORDS: &[&str] = &["rule", "rules", "blocks", "setup"];
 
 fn on_host(site: &str, host: &str) -> bool {
@@ -30,58 +28,66 @@ fn minutes_left(view: &RuleView, now: &ProofNow) -> Option<i64> {
 /// "Is YouTube blocked?" for one site.
 pub fn is_blocked(site: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> String {
     if snap.unreadable {
-        return UNREADABLE.to_string();
+        return spec::say("errors.unreadable", &[]);
     }
     let host = host_of(site);
     let said = say_site(host);
     let covering = snap.covering(host);
     let live: Vec<&&RuleView> = covering.iter().filter(|v| v.enabled && v.active_now).collect();
     if let Some((view, left)) = live.iter().find_map(|v| minutes_left(v, now).map(|m| (v, m))) {
-        let unit = if left == 1 { "minute" } else { "minutes" };
-        return format!("{said} is open for {left} more {unit} on a pass from {}.", view.name);
+        let unit = spec::say(if left == 1 { "status.unit_minute" } else { "status.unit_minutes" }, &[]);
+        let left = left.to_string();
+        return spec::say("status.pass_open", &[("site", &said), ("left", &left), ("unit", &unit), ("rule", &view.name)]);
     }
     if let Some(view) = live.iter().find(|v| v.sites.iter().any(|s| on_host(s, host))) {
-        return format!("All of {said} is blocked by {}.", view.name);
+        return spec::say("status.blocked_all", &[("site", &said), ("rule", &view.name)]);
     }
     if let Some(view) = live.first() {
         let sections: Vec<String> = view.sections.iter().filter(|s| on_host(s, host)).map(|s| say_site(s)).collect();
-        return format!("Only {} is blocked, by {}. The rest of {said} is open.", joined(&sections), view.name);
+        return spec::say("status.blocked_section", &[("sections", &joined(&sections)), ("rule", &view.name), ("site", &said)]);
     }
     if let Some(view) = covering.iter().find(|v| v.enabled) {
-        return format!("{} covers {said}, but its schedule is not active right now.", view.name);
+        return spec::say("status.schedule_inactive", &[("rule", &view.name), ("site", &said)]);
     }
     if let Some(view) = covering.first() {
-        return format!("{} covers {said}, but it is off.", view.name);
+        return spec::say("status.rule_off", &[("rule", &view.name), ("site", &said)]);
     }
-    format!("Nothing blocks {said} right now.")
+    spec::say("status.nothing_blocks", &[("site", &said)])
 }
 
-fn sealed_words(view: &RuleView) -> &'static str {
-    if view.sealed_now {
-        "sealed"
-    } else {
-        "not sealed"
-    }
+fn sealed_words(view: &RuleView) -> String {
+    spec::say(if view.sealed_now { "status.state_sealed" } else { "status.state_unsealed" }, &[])
 }
 
 /// "What rules do I have?": up to three rules that are on, each with its target and seal,
 /// then the count of the rest. With none it offers to make one.
 pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
     if snap.unreadable {
-        return UNREADABLE.to_string();
+        return spec::say("errors.unreadable", &[]);
     }
     let on: Vec<&RuleView> = snap.rules.iter().filter(|r| r.enabled).collect();
     if on.is_empty() {
         frame.pending_question = Some(PendingQuestion::OfferStart);
-        return if snap.rules.is_empty() { NO_RULES } else { NONE_ON }.to_string();
+        let node = if snap.rules.is_empty() { "offer_first_rule" } else { "offer_rule_none_on" };
+        return ask(frame, node, &[]);
     }
-    let count = if on.len() == 1 { "1 rule".to_string() } else { format!("{} rules", on.len()) };
-    let mut items: Vec<String> =
-        on.iter().take(3).map(|v| format!("{} blocks {}, {}", v.name, rule_targets(v, snap), sealed_words(v))).collect();
+    let count = if on.len() == 1 {
+        spec::say("status.count_one", &[])
+    } else {
+        spec::say("status.count_many", &[("n", &on.len().to_string())])
+    };
+    let mut items: Vec<String> = on
+        .iter()
+        .take(3)
+        .map(|v| {
+            let (target, state) = (rule_targets(v, snap), sealed_words(v));
+            spec::say("status.list_item", &[("name", &v.name), ("target", &target), ("state", &state)])
+        })
+        .collect();
     if on.len() > 3 {
-        items.push(format!("plus {} more", on.len() - 3));
+        items.push(spec::say("status.list_more", &[("more", &(on.len() - 3).to_string())]));
     }
-    format!("You have {count} on. {}.", capitalized(&items.join("; ")))
+    spec::say("status.list_header", &[("count", &count), ("items", &capitalized(&items.join("; ")))])
 }
 
 /// An inspect turn: pack and custom rule lists first, then a named site, then the rule list.

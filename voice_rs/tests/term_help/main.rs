@@ -20,7 +20,8 @@ use leko_voice::dialog::actions::turn_clock::ScriptedClock;
 use leko_voice::dialog::setup::running_apps::FixedRunning;
 use leko_voice::dialog::setup::AppCatalog;
 use leko_voice::dialog::term_help::terms;
-use leko_voice::replies::{handle_voice_turn_with_paths, CAPABILITY_ACTIONS, REPLY_CAPABILITY};
+use leko_voice::dialog::spec;
+use leko_voice::replies::handle_voice_turn_with_paths;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::workers::{SttBackend, TtsBackend};
 
@@ -254,20 +255,22 @@ fn an_unknown_word_is_not_explained_with_a_made_up_meaning() {
 /// AC-004: "the capability reply names real actions and a real rule"
 #[test]
 fn the_capability_reply_names_real_actions_and_a_real_rule() {
+    let actions = spec::say("general.capability_actions", &[]);
     for action in ["block a site", "an app", "a policy pack", "for a set time", "seal a block", "check or list your rules"] {
-        assert!(CAPABILITY_ACTIONS.contains(action), "{action}");
+        assert!(actions.contains(action), "{action}");
     }
+    let capability = spec::say("general.capability", &[]);
     let mut empty = Thread::open();
-    assert_eq!(empty.say("What can you do?"), REPLY_CAPABILITY);
-    assert!(REPLY_CAPABILITY.starts_with(CAPABILITY_ACTIONS));
+    assert_eq!(empty.say("What can you do?"), capability);
+    assert!(capability.starts_with(&actions));
 
     let mut with_site = Thread::with(vec![youtube_hour()]);
     assert_eq!(
         with_site.say("What can you do?"),
-        format!("{CAPABILITY_ACTIONS} Your Block YouTube rule is on, so try asking me if YouTube is blocked.")
+        format!("{actions} Your Block YouTube rule is on, so try asking me if YouTube is blocked.")
     );
     let mut with_pack = Thread::with(vec![social_pack()]);
-    assert_eq!(with_pack.say("How can you help?"), format!("{CAPABILITY_ACTIONS} For example, ask me to list your rules, such as Social media."));
+    assert_eq!(with_pack.say("How can you help?"), format!("{actions} For example, ask me to list your rules, such as Social media."));
     println!("the capability reply names real actions and a real rule: ok");
 }
 

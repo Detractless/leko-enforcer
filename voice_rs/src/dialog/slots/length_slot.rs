@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, Timelike, Utc};
 use leko_core::Moment;
 
 use crate::dialog::setup::rule_view::clock_time;
+use crate::dialog::spec;
 use crate::dialog::spoken_length::{parse_length, say_minutes, Length};
 use leko_core::domain::ProofNow;
 
@@ -75,9 +76,11 @@ pub fn say_span(span: Span, now: &ProofNow) -> String {
     match span {
         Span::Minutes(m) => {
             let end = now.moment.utc + Duration::minutes(i64::from(m));
-            format!("for {}, until {}", say_minutes(m), clock_time(end, now))
+            spec::say("rules.span.for_until", &[("minutes", &say_minutes(m)), ("time", &clock_time(end, now))])
         }
-        Span::Until(at) => format!("until {}", clock_time(at.with_nanosecond(0).unwrap_or(at), now)),
-        _ => "until you turn it off".to_string(),
+        Span::Until(at) => {
+            spec::say("rules.span.until", &[("time", &clock_time(at.with_nanosecond(0).unwrap_or(at), now))])
+        }
+        _ => spec::say("rules.span.always", &[]),
     }
 }

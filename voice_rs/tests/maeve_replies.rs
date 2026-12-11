@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 use leko_glide::scoring::Scorer;
 use leko_glide::{ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult};
 use leko_voice::replies::{
-    handle_voice_turn, REPLY_ACK, REPLY_CANCEL, REPLY_GIBBERISH, REPLY_GREETING, REPLY_UNSUPPORTED,
+    handle_voice_turn,
 };
+use leko_voice::dialog::spec;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::workers::{SttBackend, TtsBackend};
 
@@ -67,19 +68,19 @@ fn calm_maeve_non_action_replies_hold() {
     let mut ctx = TurnContext::default();
 
     let g = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "hey maeve").unwrap();
-    assert_eq!(g.speech.as_deref(), Some(REPLY_GREETING));
+    assert_eq!(g.speech.as_deref(), Some(spec::say("general.greeting", &[]).as_str()));
 
     let a = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "thanks").unwrap();
-    assert_eq!(a.speech.as_deref(), Some(REPLY_ACK));
+    assert_eq!(a.speech.as_deref(), Some(spec::say("general.ack", &[]).as_str()));
 
     let u = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "what's the weather").unwrap();
-    assert_eq!(u.speech.as_deref(), Some(REPLY_UNSUPPORTED));
+    assert_eq!(u.speech.as_deref(), Some(spec::say("general.unsupported", &[]).as_str()));
 
     let gib = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[0.1; 1600], "asdf").unwrap();
-    assert_eq!(gib.speech.as_deref(), Some(REPLY_GIBBERISH));
+    assert_eq!(gib.speech.as_deref(), Some(spec::say("general.gibberish", &[]).as_str()));
 
     let c = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "never mind").unwrap();
-    assert_eq!(c.speech.as_deref(), Some(REPLY_CANCEL));
+    assert_eq!(c.speech.as_deref(), Some(spec::say("general.cancel", &[]).as_str()));
 
     let abort = handle_voice_turn(
         &MockScorer,
@@ -117,8 +118,8 @@ fn website_rule_and_pack_replies_are_short_plain_and_dash_free() {
     leko_core::store::atomic::save(&path, &leko_core::store::native_json::NativeStore { version: 1, rules }).unwrap();
 
     let mut replies = vec![
-        leko_voice::custom_rules::ASK_TOPIC.to_string(),
-        leko_voice::custom_rules::UNKNOWN_PACK.to_string(),
+        spec::say("custom.ask_topic", &[]),
+        spec::say("packs.unknown", &[]),
     ];
     let phrases = [
         "block websites about sports streaming",

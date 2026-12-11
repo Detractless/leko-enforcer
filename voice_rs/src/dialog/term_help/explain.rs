@@ -9,6 +9,7 @@ use super::terms::{self, Term, TERM_LIST};
 use crate::dialog::actions::{capitalized, joined, rule_targets};
 use crate::dialog::setup::rule_view::{clock_time, pack_words, with_article};
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
+use crate::dialog::spec;
 
 /// Question shapes where any word may follow; an unknown word gets the term list.
 const OPEN_ASKS: &[(&str, &str)] = &[
@@ -99,42 +100,44 @@ pub fn example(id: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Option<Str
             let mut sites = view.sites.clone();
             sites.extend(view.sections.iter().cloned());
             let what = if view.kind == "websites" { joined(&sites) } else { rule_targets(view, snap) };
-            Some(format!("Your {} rule's target is {what}.", short(view)))
+            Some(spec::say("terms.example_target", &[("rule", &short(view)), ("target", &what)]))
         }
         "schedule" => {
             let view = first(snap, |_| true)?;
             let when = match (view.schedule_kind, view.ends_at) {
-                ("one_time", Some(end)) => format!("ends at {}", clock_time(end, now)),
-                ("routine", _) => "is a weekly routine".to_string(),
-                ("pomodoro", _) => "is a Pomodoro".to_string(),
-                _ => "is always on".to_string(),
+                ("one_time", Some(end)) => spec::say("terms.when_ends", &[("time", &clock_time(end, now))]),
+                ("routine", _) => spec::say("terms.when_routine", &[]),
+                ("pomodoro", _) => spec::say("terms.when_pomodoro", &[]),
+                _ => spec::say("terms.when_always", &[]),
             };
-            Some(format!("Your {} rule's schedule {when}.", short(view)))
+            Some(spec::say("terms.example_schedule", &[("rule", &short(view)), ("when", &when)]))
         }
         "seal" => {
             let view = first(snap, |v| v.seal_kind != "no seal")?;
-            Some(format!("Your {} rule has {}.", short(view), with_article(view.seal_kind)))
+            Some(spec::say("terms.example_seal", &[("rule", &short(view)), ("seal", &with_article(view.seal_kind))]))
         }
         "pass" => {
             if let Some(view) = first(snap, |v| v.pass_ends.is_some()) {
                 let end = view.pass_ends.map(|t| clock_time(t, now)).unwrap_or_default();
-                return Some(format!("Your {} rule is on a pass until {end}.", short(view)));
+                return Some(spec::say("terms.example_pass_active", &[("rule", &short(view)), ("time", &end)]));
             }
             let view = first(snap, |v| v.rule.pass != Pass::NoPass)?;
-            Some(format!("Your {} rule lets you earn a pass.", short(view)))
+            Some(spec::say("terms.example_pass_earn", &[("rule", &short(view))]))
         }
         "policy_pack" => {
             let view = first(snap, |v| v.kind == "pack")?;
-            let state = if view.enabled { "on" } else { "off" };
-            Some(format!("Your {} policy pack is {state}.", pack_words(view.pack.as_deref().unwrap_or(""))))
+            let state = spec::say(if view.enabled { "terms.state_on" } else { "terms.state_off" }, &[]);
+            let pack = pack_words(view.pack.as_deref().unwrap_or(""));
+            Some(spec::say("terms.example_pack", &[("pack", &pack), ("state", &state)]))
         }
         "custom_rule" => {
             let view = first(snap, |v| v.kind == "custom")?;
-            Some(format!("Your {} custom rule blocks anything about {}.", view.name, view.custom.as_deref().unwrap_or("")))
+            let topic = view.custom.as_deref().unwrap_or("");
+            Some(spec::say("terms.example_custom", &[("rule", &view.name), ("topic", topic)]))
         }
         "pomodoro" => {
             let view = first(snap, |v| v.schedule_kind == "pomodoro")?;
-            Some(format!("Your {} rule runs on a Pomodoro schedule.", short(view)))
+            Some(spec::say("terms.example_pomodoro", &[("rule", &short(view))]))
         }
         _ => None,
     }

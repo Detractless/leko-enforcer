@@ -15,6 +15,8 @@ use leko_core::models::Seal;
 use leko_core::store::proof_state::{load_proof_state, proof_state_path, update_proof_state};
 use leko_core::{Moment, TechnologyManagementRule};
 
+use crate::dialog::spec;
+
 /// `moment` with this Mac's uptime and boot, so a wall clock jump never shortens a wait.
 pub fn proof_now(moment: &Moment) -> ProofNow {
     ProofNow { moment: moment.clone(), uptime_ms: uptime_ms(), boot: boot_id() }
@@ -46,27 +48,25 @@ pub fn start(rule: &TechnologyManagementRule, rules_path: &Path, now: &ProofNow)
     }
     let Some(wait) = countdown_wait(&rule.seal) else {
         if needs_challenge(&rule.seal) {
-            return format!("{name} has a seal that needs a typed check, a password or a verifier, so unlock it in the leko app. Nothing changed.");
+            return spec::say("unlock.needs_challenge", &[("name", name)]);
         }
-        return format!("{name} has no countdown seal, so there is nothing to start. Nothing changed.");
+        return spec::say("unlock.no_countdown_changed", &[("name", name)]);
     };
     let result = update_proof_state(&proof_state_path(rules_path), |state| {
         let outcome = start_unseal(state, &rule.id, &rule.seal, now);
         Ok((outcome, countdown_state(state.unseal_requests.get(&rule.id), wait, now)))
     });
     let Ok((outcome, state)) = result else {
-        return "I couldn't read your proof file, so no unlock was started.".to_string();
+        return spec::say("unlock.proof_unreadable", &[]);
     };
     match (outcome, state) {
-        (StartOutcome::NoCountdown, _) => format!("{name} has no countdown seal, so there is nothing to start."),
-        (StartOutcome::ClockBehind, _) => {
-            "The Mac clock is behind the last time Leko checked it, so no unlock was started.".to_string()
-        }
-        (StartOutcome::Started, _) => format!("Unlock started for {name}. It opens in {} minutes.", minutes(wait)),
+        (StartOutcome::NoCountdown, _) => spec::say("unlock.no_countdown", &[("name", name)]),
+        (StartOutcome::ClockBehind, _) => spec::say("unlock.clock_behind", &[]),
+        (StartOutcome::Started, _) => spec::say("unlock.started", &[("name", name), ("n", &minutes(wait).to_string())]),
         (StartOutcome::AlreadyStarted(_), CountdownState::Waiting { remaining_seconds }) => {
-            format!("Unlock already started for {name}. It opens in {} minutes.", minutes(remaining_seconds))
+            spec::say("unlock.already_started", &[("name", name), ("n", &minutes(remaining_seconds).to_string())])
         }
-        (StartOutcome::AlreadyStarted(_), _) => format!("Unlock for {name} is ready now."),
+        (StartOutcome::AlreadyStarted(_), _) => spec::say("unlock.ready", &[("name", name)]),
     }
 }
 
@@ -78,9 +78,9 @@ fn start_restart(rule: &TechnologyManagementRule, rules_path: &Path, now: &Proof
         Ok((outcome, restart_ready(&rule.id, &rule.seal, state, now)))
     });
     match result {
-        Err(_) => "I couldn't read your proof file, so no unlock was started.".to_string(),
-        Ok((_, true)) => format!("Unlock for {name} is ready now."),
-        Ok((StartOutcome::Started, false)) => format!("Unlock started for {name}. Restart your Mac to finish it."),
-        Ok((_, false)) => format!("Unlock already started for {name}. Restart your Mac to finish it."),
+        Err(_) => spec::say("unlock.proof_unreadable", &[]),
+        Ok((_, true)) => spec::say("unlock.ready", &[("name", name)]),
+        Ok((StartOutcome::Started, false)) => spec::say("unlock.restart_started", &[("name", name)]),
+        Ok((_, false)) => spec::say("unlock.restart_already", &[("name", name)]),
     }
 }

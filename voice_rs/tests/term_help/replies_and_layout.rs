@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use leko_voice::dialog::actions::PendingQuestion;
 use leko_voice::dialog::block_step::plain;
 use leko_voice::dialog::term_help::terms;
-use leko_voice::replies::{REPLY_CAPABILITY, REPLY_FOCUS_HELP, REPLY_TERM};
+use leko_voice::dialog::spec;
 use serde_json::Value;
 
 use crate::{assert_plain, gossip, reddit_pomodoro, sites, social_pack, youtube_hour, Thread, TERM_LIST};
@@ -73,7 +73,7 @@ pub fn check_term_file() {
 
 /// The terms a reply may use: its own term and the words its definition uses.
 fn allowed(reply: &str) -> Vec<&'static str> {
-    if reply == REPLY_TERM || reply.contains(" is not a Leko word.") {
+    if reply == spec::say("terms.menu", &[]) ||reply.contains(" is not a Leko word.") {
         return IDS.to_vec();
     }
     if reply.starts_with("I can block a site") {
@@ -90,8 +90,9 @@ fn allowed(reply: &str) -> Vec<&'static str> {
 }
 
 pub fn check_help_replies() {
-    let mut replies = vec![REPLY_TERM.to_string(), REPLY_CAPABILITY.to_string(), REPLY_FOCUS_HELP.to_string()];
-    assert!(REPLY_TERM.contains(TERM_LIST));
+    let menu = spec::say("terms.menu", &[]);
+    let mut replies = vec![menu.clone(), spec::say("general.capability", &[]), spec::node_say("focus_block", &[("sites", "YouTube and Reddit")])];
+    assert!(menu.contains(TERM_LIST));
     let mut off = sites("rd", "Block Reddit", &["reddit.com"]);
     off.enabled = false;
     let setups = [vec![], vec![youtube_hour(), social_pack(), gossip(), reddit_pomodoro()], vec![off], vec![sites("yt", "Block YouTube", &["youtube.com"])]];

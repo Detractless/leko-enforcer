@@ -3,9 +3,8 @@
 
 use leko_core::models::{Pass, PassCap, PassLength, PassRequirement, Seal};
 use leko_core::services::pass_state;
-use leko_voice::dialog::actions::setup_answers::{NONE_ON, NO_RULES};
 use leko_voice::dialog::actions::PendingQuestion;
-use leko_voice::dialog::block_draft::ASK_HOW_LONG;
+use leko_voice::dialog::spec;
 
 use crate::{ends_after, site_rule, start_now, timed, youtube, Thread, COUNTDOWN};
 
@@ -16,7 +15,7 @@ fn turn_off_youtube_answers_from_the_real_setup_in_all_three_cases() {
     let mut none = Thread::with(vec![site_rule("rd", "Block Reddit", &["reddit.com"], Seal::NoSeal)]);
     assert_eq!(none.say("Turn off YouTube."), "You have no YouTube rule on. Did you want to block YouTube?");
     assert_eq!(none.saved().len(), 1, "the offer saves nothing");
-    assert_eq!(none.say("yes"), ASK_HOW_LONG);
+    assert_eq!(none.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     assert_eq!(none.say("for an hour"), "Blocked YouTube for 1 hour, until 3:42 PM.");
     let made = none.saved().into_iter().find(|r| r.id != "rd").expect("a YouTube block");
     assert_eq!((crate::sites_of(&made), ends_after(&made)), (vec!["youtube.com".to_string()], 3600));
@@ -88,13 +87,13 @@ fn is_youtube_blocked_tells_a_full_block_from_a_section_block() {
 #[test]
 fn the_rule_list_reply_names_real_rules_and_their_seals() {
     let mut empty = Thread::open();
-    assert_eq!(empty.say("What rules do I have?"), NO_RULES);
+    assert_eq!(empty.say("What rules do I have?"), spec::node_say("offer_first_rule", &[]));
     assert_eq!(empty.ctx.dialog.frame.pending_question, Some(PendingQuestion::OfferStart));
 
     let mut off = youtube(Seal::NoSeal);
     off.enabled = false;
     let mut none_on = Thread::with(vec![off.clone()]);
-    assert_eq!(none_on.say("What rules do I have?"), NONE_ON);
+    assert_eq!(none_on.say("What rules do I have?"), spec::node_say("offer_rule_none_on", &[]));
 
     let rules = vec![
         youtube(COUNTDOWN),

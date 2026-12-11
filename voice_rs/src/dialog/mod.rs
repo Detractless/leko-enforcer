@@ -12,6 +12,7 @@ pub mod block_step;
 pub mod history;
 pub mod setup;
 pub mod slots;
+pub mod spec;
 pub mod spoken_length;
 pub mod term_help;
 

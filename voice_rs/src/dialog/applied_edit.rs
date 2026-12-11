@@ -10,11 +10,12 @@ use leko_core::models::{QueuedEdit, Seal, Target, TimeBasedSchedule};
 use leko_core::store::native_json::NativeStore;
 use leko_core::{Moment, TechnologyManagementRule};
 
-use super::block_draft::{BlockDraft, Said, ASK_LENGTH_AGAIN};
+use super::block_draft::{BlockDraft, Said};
 use super::block_sites::say_sites;
+use super::spec;
 use super::spoken_length::{say_minutes, Length};
 use crate::seal_gate::unlock_start::passive;
-use crate::seal_gate::{load_rules, UNSAVED};
+use crate::seal_gate::{load_rules, unsaved_reply};
 
 /// `start` plus `minutes`, as RFC 3339. The step is built from two parsed times so this crate
 /// needs no date library of its own.
@@ -67,78 +68,97 @@ fn proposal(old: &TechnologyManagementRule, said: &Said, at: &Moment) -> Option<
         new.enabled = false;
     }
     let (direction, verb) = if shorter {
-        (ChangeDirection::Weaken, "shortening")
+        (ChangeDirection::Weaken, "rules.verbs.shortening")
     } else if fewer {
-        (ChangeDirection::Weaken, "removing sites from")
+        (ChangeDirection::Weaken, "rules.verbs.removing_sites_from")
     } else if !new.enabled {
-        (ChangeDirection::Pause, "turning off")
+        (ChangeDirection::Pause, "rules.verbs.turning_off")
     } else {
-        (ChangeDirection::Tighten, "changing")
+        (ChangeDirection::Tighten, "rules.verbs.changing")
     };
     Some((new, direction, verb))
 }
 
 fn summary(rule: &TechnologyManagementRule, at: &Moment) -> String {
     match timed_block(rule, at) {
-        Some((sites, _, minutes)) => format!("{} for {}", say_sites(&sites), say_minutes(minutes)),
+        Some((sites, _, minutes)) => {
+            spec::say("edit.summary", &[("sites", &say_sites(&sites)), ("minutes", &say_minutes(minutes))])
+        }
         None => rule.name.clone(),
     }
 }
 
 fn save(store: &NativeStore, rules_path: &Path) -> Option<String> {
-    leko_core::store::atomic::save(rules_path, store).err().map(|_| UNSAVED.to_string())
+    leko_core::store::atomic::save(rules_path, store).err().map(|_| unsaved_reply())
+}
+
+/// What a follow up did: the reply, and whether the seal stopped the change.
+pub struct EditResult {
+    pub reply: String,
+    pub sealed: bool,
+}
+
+impl EditResult {
+    fn said(reply: String) -> Self {
+        EditResult { reply, sealed: false }
+    }
 }
 
 /// Applies the sentence to the applied block through the edit gate and returns Maeve's reply.
 /// The draft follows the rule only when the edit went through.
-pub fn run(draft: &mut BlockDraft, said: &Said, rules_path: &Path, at: &ProofNow) -> String {
+pub fn run(draft: &mut BlockDraft, said: &Said, rules_path: &Path, at: &ProofNow) -> EditResult {
     if said.length == Length::Unclear {
-        return ASK_LENGTH_AGAIN.to_string();
+        return EditResult::said(spec::say("errors.ask_length_again", &[]));
     }
     let mut store = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return reply.to_string(),
+        Err(reply) => return EditResult::said(reply),
     };
     let id = draft.applied_rule_id.clone().unwrap_or_default();
     let Some(index) = store.rules.iter().position(|rule| rule.id == id) else {
         *draft = BlockDraft::default();
-        return "That block is gone, so nothing changed.".to_string();
+        return EditResult::said(spec::say("edit.block_gone", &[]));
     };
     let old = store.rules[index].clone();
     let Some((new, direction, verb)) = proposal(&old, said, &at.moment) else {
-        return format!("I can only change timed site blocks, so I left {} as it is.", old.name);
+        return EditResult::said(spec::say("edit.only_timed", &[("name", &old.name)]));
     };
     if new == old {
-        return format!("Nothing changed. {} stays as it is.", summary(&old, &at.moment));
+        return EditResult::said(spec::say("edit.nothing_changed", &[("summary", &summary(&old, &at.moment))]));
     }
+    let verb = spec::say(verb, &[]);
     let field = if new.enabled != old.enabled { "enabled" } else if new.target != old.target { "target" } else { "schedule" };
     let edit = ProposedEdit { field: field.to_string(), direction };
     let proof = passive(&old, rules_path, at);
     match allow_edit(&old, &edit, &at.moment, &proof) {
-        EditDecision::Blocked => format!("The seal blocks {verb} {}, so nothing changed.", old.name),
+        EditDecision::Blocked => EditResult {
+            reply: spec::say("rules.seal_blocks", &[("verb", &verb), ("name", &old.name)]),
+            sealed: true,
+        },
         EditDecision::Queued => {
             if let Seal::QueuedDelaySeal { pending_edits, .. } = &mut store.rules[index].seal {
                 let value = serde_json::to_string(&new.target).unwrap_or_default();
                 pending_edits.push(QueuedEdit { key: field.to_string(), value, requested_at: at.moment.utc.to_rfc3339(), cancelled: false });
             }
-            save(&store, rules_path).unwrap_or_else(|| format!("Queued {verb} {}. It waits for the seal's delay.", old.name))
+            let queued = || spec::say("rules.queued", &[("verb", &verb), ("name", &old.name)]);
+            EditResult::said(save(&store, rules_path).unwrap_or_else(queued))
         }
         EditDecision::Allowed => {
             let mut new = new;
             new.updated_at = at.moment.utc.to_rfc3339();
             store.rules[index] = new.clone();
             if let Some(failed) = save(&store, rules_path) {
-                return failed;
+                return EditResult::said(failed);
             }
             if let Some((sites, _, minutes)) = timed_block(&new, &at.moment) {
                 draft.sites = sites;
                 draft.minutes = Some(minutes);
             }
-            if new.enabled {
-                format!("Done. Blocking {}.", summary(&new, &at.moment))
+            EditResult::said(if new.enabled {
+                spec::say("edit.done_blocking", &[("summary", &summary(&new, &at.moment))])
             } else {
-                format!("Done. {} is now off.", old.name)
-            }
+                spec::say("edit.done_off", &[("name", &old.name)])
+            })
         }
     }
 }

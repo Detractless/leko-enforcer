@@ -82,7 +82,7 @@ pub fn event_speaking(text: &str, duration_ms: Option<u64>) -> Value {
         "type": "state",
         "state": "speaking",
         "text": text,
-        "label": "Maeve Speaking...",
+        "label": crate::dialog::spec::say("pill.speaking_label", &[]),
     });
     if let Some(ms) = duration_ms {
         obj["duration_ms"] = json!(ms);
@@ -104,7 +104,7 @@ pub fn event_draft(id: &str, name: &str, kind: &str, description: &str, intent: 
 }
 
 pub fn event_reply_card(text: &str) -> Value {
-    json!({ "type": "reply_card", "text": text })
+    json!({ "type": "reply_card", "text": text, "footer": crate::dialog::spec::current_footer() })
 }
 
 pub fn event_reset() -> Value {

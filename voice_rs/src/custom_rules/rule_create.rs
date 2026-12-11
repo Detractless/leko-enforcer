@@ -6,9 +6,8 @@ use leko_core::store::native_json::NativeStore;
 use leko_core::{Moment, TechnologyManagementRule};
 
 use super::pack_change::{custom_text, short_topic};
+use crate::dialog::spec;
 
-/// The reply when a custom rule was asked for with no topic.
-pub const ASK_TOPIC: &str = "What topic should I block? Nothing was saved.";
 const ID_WORDS: usize = 6;
 const ID_CHARS: usize = 48;
 const REPLY_WORDS: usize = 8;
@@ -43,7 +42,7 @@ fn free_id(store: &NativeStore, base: &str) -> String {
 pub fn create(store: &mut NativeStore, topic: &str, now: &Moment) -> (String, bool) {
     let topic = topic.trim();
     if topic.is_empty() {
-        return (ASK_TOPIC.to_string(), false);
+        return (spec::say("custom.ask_topic", &[]), false);
     }
     let spoken = short_topic(topic, REPLY_WORDS);
     let same = store
@@ -51,7 +50,7 @@ pub fn create(store: &mut NativeStore, topic: &str, now: &Moment) -> (String, bo
         .iter()
         .any(|rule| custom_text(rule).is_some_and(|text| text.trim().to_lowercase() == topic.to_lowercase()));
     if same {
-        return (format!("A rule for {spoken} already exists, so nothing changed."), false);
+        return (spec::say("custom.already_exists", &[("topic", &spoken)]), false);
     }
     let stamp = now.utc.to_rfc3339();
     let rule = TechnologyManagementRule {
@@ -67,8 +66,8 @@ pub fn create(store: &mut NativeStore, topic: &str, now: &Moment) -> (String, bo
         updated_at: stamp,
     };
     if rule.validate().is_err() {
-        return ("I couldn't make that rule, so nothing was saved.".to_string(), false);
+        return (spec::say("custom.not_made", &[]), false);
     }
     store.rules.push(rule);
-    (format!("Saved a rule blocking sites about {spoken}."), true)
+    (spec::say("custom.saved", &[("topic", &spoken)]), true)
 }

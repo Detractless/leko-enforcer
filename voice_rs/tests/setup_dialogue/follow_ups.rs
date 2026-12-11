@@ -2,9 +2,7 @@
 //! add or remove a site, and undo, each through the seal check.
 
 use leko_core::models::Seal;
-use leko_voice::dialog::actions::confirm_steps::NOTHING_TO_SEAL;
-use leko_voice::dialog::actions::undo_step::{CHANGED_SINCE, NOTHING};
-use leko_voice::replies::REPLY_CANCEL;
+use leko_voice::dialog::spec;
 
 use crate::{ends_after, save_rules, site_rule, sites_of, youtube, Thread, COUNTDOWN};
 
@@ -23,7 +21,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
     let mut declined = Thread::open();
     declined.say("Block YouTube for 1 hour");
     declined.say("Seal that");
-    assert_eq!(declined.say("no"), REPLY_CANCEL);
+    assert_eq!(declined.say("no"), spec::say("general.cancel", &[]));
     assert_eq!(declined.saved()[0].seal, Seal::NoSeal, "no leaves it unsealed");
 
     let mut always = Thread::with(vec![site_rule("rd", "Block Reddit", &["reddit.com"], Seal::NoSeal)]);
@@ -35,7 +33,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
     assert_eq!(always.saved()[0].seal, Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None });
 
     let mut nothing = Thread::open();
-    assert_eq!(nothing.say("Seal that"), NOTHING_TO_SEAL);
+    assert_eq!(nothing.say("Seal that"), spec::say("seal.nothing_to_seal", &[]));
     assert!(nothing.saved().is_empty());
     println!("seal that asks first and names what is at stake: ok");
 }
@@ -45,7 +43,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
 fn delete_asks_first_and_a_sealed_rule_is_kept() {
     let mut open = Thread::with(vec![youtube(Seal::NoSeal)]);
     assert_eq!(open.say("Delete the YouTube rule"), "Delete the YouTube rule? YouTube will be open again right away.");
-    assert_eq!(open.say("no"), REPLY_CANCEL);
+    assert_eq!(open.say("no"), spec::say("general.cancel", &[]));
     assert_eq!(open.saved().len(), 1, "no keeps it");
     open.say("Delete the YouTube rule");
     open.say("yes");
@@ -101,13 +99,13 @@ fn make_it_three_hours_and_add_reddit_too_change_the_last_rule_through_the_seal_
 #[test]
 fn undo_that_restores_the_earlier_state_and_respects_seals() {
     let mut fresh = Thread::open();
-    assert_eq!(fresh.say("Undo that"), NOTHING);
+    assert_eq!(fresh.say("Undo that"), spec::say("undo.nothing", &[]));
 
     let mut created = Thread::open();
     created.say("Block YouTube for 1 hour");
     assert_eq!(created.say("Undo that"), "Undone. I removed Block YouTube.");
     assert!(created.saved().is_empty());
-    assert_eq!(created.say("Undo that"), NOTHING, "undo works once per change");
+    assert_eq!(created.say("Undo that"), spec::say("undo.nothing", &[]), "undo works once per change");
 
     let mut edited = Thread::open();
     edited.say("Block YouTube for 1 hour");
@@ -126,14 +124,14 @@ fn undo_that_restores_the_earlier_state_and_respects_seals() {
     let mut maker = Thread::open();
     maker.say("Block YouTube for 1 hour");
     let mut other = Thread::sharing(&maker);
-    assert_eq!(other.say("Undo that"), NOTHING);
+    assert_eq!(other.say("Undo that"), spec::say("undo.nothing", &[]));
     assert_eq!(maker.saved().len(), 1);
 
     // A change made in the app in between is never wiped.
     let mut rules = maker.saved();
     rules[0].name = "Renamed in the app".into();
     save_rules(&maker.rules, rules.clone());
-    assert_eq!(maker.say("Undo that"), CHANGED_SINCE);
+    assert_eq!(maker.say("Undo that"), spec::say("undo.changed_since", &[]));
     assert_eq!(maker.saved(), rules);
 
     // Undo is no back door around a seal.

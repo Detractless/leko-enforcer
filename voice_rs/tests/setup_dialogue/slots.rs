@@ -2,7 +2,7 @@
 //! custom rule text, and spoken lengths on the scripted clock.
 
 use leko_core::models::{policy_pack, Target, TimeBasedSchedule, POLICY_PACKS};
-use leko_voice::dialog::block_draft::{ASK_HOW_LONG, ASK_LENGTH_AGAIN};
+use leko_voice::dialog::spec;
 
 use crate::{ends_after, sites_of, start_now, time, Thread};
 
@@ -85,13 +85,13 @@ fn spoken_lengths_become_one_time_schedules() {
     // An unclear length is asked about once and never defaulted.
     let mut unclear = Thread::open();
     let ask = unclear.say("Block YouTube for a while");
-    assert!(ask.ends_with('?') || ask == ASK_LENGTH_AGAIN, "{ask}");
+    assert!(ask.ends_with('?') || ask == spec::say("errors.ask_length_again", &[]),"{ask}");
     assert!(unclear.saved().is_empty(), "an unclear length saves nothing");
     assert_eq!(unclear.say("for two hours"), "Blocked YouTube for 2 hours, until 4:42 PM.");
 
     // No length at all: one question, and "until I turn it off" is always on.
     let mut absent = Thread::open();
-    assert_eq!(absent.say("Block YouTube"), ASK_HOW_LONG);
+    assert_eq!(absent.say("Block YouTube"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     assert!(absent.saved().is_empty());
     let reply = absent.say("until I turn it off");
     assert_eq!(reply, "Blocked YouTube until you turn it off.");

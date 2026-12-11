@@ -17,7 +17,6 @@ pub enum Ask {
 
 const STATUS_PHRASES: &[&str] = &["is my browser protected", "are my browsers protected", "browser protection status"];
 const FIX_PHRASES: &[&str] = &["fix browser protection"];
-const REPAIR_FAILED: &str = "I could not fix browser protection. Please try again.";
 
 /// Which browser protection phrase a sentence holds, if any.
 pub fn ask_kind(text: &str) -> Option<Ask> {
@@ -41,7 +40,7 @@ pub fn reply(text: &str, support: &Path, home: &Path, now_ms: i64) -> Option<Str
         }
         Ask::Fix => match repair_host_manifests(home, &host_binary_path(home), now_ms) {
             Ok(results) => repair_summary(&results),
-            Err(_) => REPAIR_FAILED.to_string(),
+            Err(_) => crate::dialog::spec::say("browser.repair_failed", &[]),
         },
     })
 }

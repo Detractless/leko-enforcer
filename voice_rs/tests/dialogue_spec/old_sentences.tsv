@@ -1,0 +1,237 @@
+general.greeting	replies.rs:18 REPLY_GREETING	I'm here. What do you need?
+general.ack	replies.rs:19 REPLY_ACK	Anytime. Let me know if you need anything else.
+general.unsupported	replies.rs:20 REPLY_UNSUPPORTED	I can't do that yet. I can help with blocking rules, schedules, timers, and passes.
+general.gibberish	replies.rs:22 REPLY_GIBBERISH	I didn't quite catch that. Try again whenever you're ready.
+general.cancel	replies.rs:23 REPLY_CANCEL	Got it. No changes made.
+general.done	replies.rs:220	Done.
+general.all_clear	replies.rs:223	Everything looks clear right now.
+general.timed_out	dialog/actions/mod.rs:22 TIMED_OUT	That offer timed out. Tell me again what you want.
+general.capability_actions	replies.rs:25 CAPABILITY_ACTIONS	I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.
+general.capability	replies.rs:27 REPLY_CAPABILITY	{capability_actions} Try saying block YouTube for an hour.
+general.capability_with_site	dialog/term_help/capability.rs:27	{capability_actions} Your {rule} rule is on, so try asking me if {site} is blocked.
+general.capability_with_rule	dialog/term_help/capability.rs:30	{capability_actions} For example, ask me to list your rules, such as {rule}.
+general.coaching	replies.rs:28 REPLY_COACHING	Take a breath. Your current rules are still holding, and we can adjust them when you're ready.
+general.and_word	dialog/actions/mod.rs:100 and others	and
+pill.theme_light	turn_context.rs:121	Switched the pill to light theme.
+pill.theme_dark	turn_context.rs:124	Switched the pill to dark theme.
+pill.quiet_timer_on	turn_context.rs:128	Quiet timer is now on.
+pill.quiet_timer_off	turn_context.rs:128	Quiet timer is now off.
+pill.anchor_moved	turn_context.rs:136	Moved the pill anchor to {corner}.
+rules.not_made	dialog/actions/apply_block.rs:20 NOT_MADE	I couldn't make that block, so nothing was saved.
+rules.created_site	seal_gate/mod.rs:153	Created a rule blocking {site}.
+rules.nothing_to_delete	dialog/actions/confirm_steps.rs:20 NOTHING_TO_DELETE	There's no rule to delete right now.
+rules.delete_opened	dialog/actions/confirm_steps.rs:81	{Target} will be open again right away.
+rules.removed	seal_gate/gated_change.rs:69	Removed {name}.
+rules.is_already_off	seal_gate/gated_change.rs:29	{name} is already off.
+rules.is_already_on	seal_gate/gated_change.rs:30	{name} is already on.
+rules.is_now_off	seal_gate/gated_change.rs:75	{name} is now off.
+rules.is_now_on	seal_gate/gated_change.rs:76	{name} is now on.
+rules.seal_blocks	seal_gate/gated_change.rs:88	The seal blocks {verb} {name}.
+rules.delete_blocked	seal_gate/gated_change.rs:86	No matching unsealed rule was deleted: the seal blocks deleting {name}.
+rules.queued	seal_gate/gated_change.rs:63	Queued {verb} {name}. It waits for the seal's delay.
+rules.name_sites	dialog/actions/apply_block.rs:82	Block {sites}
+rules.name_apps	dialog/actions/apply_block.rs:91	Block the {apps} app
+rules.phrase_app	dialog/actions/mod.rs:114	the {app} app
+rules.phrase_custom	dialog/actions/mod.rs:120	anything about {topic}
+rules.phrase_subreddit	dialog/block_sites.rs:69	the {name} subreddit
+rules.verbs.turning_off	seal_gate/gated_change.rs:36	turning off
+rules.verbs.turning_on	seal_gate/gated_change.rs:40	turning on
+rules.verbs.sealing	seal_gate/gated_change.rs:44	sealing
+rules.verbs.deleting	seal_gate/gated_change.rs:46	deleting
+rules.verbs.removing	custom_rules/pack_change.rs:37	removing
+rules.verbs.shortening	dialog/applied_edit.rs:70	shortening
+rules.verbs.removing_sites_from	dialog/applied_edit.rs:71	removing sites from
+rules.verbs.changing	dialog/applied_edit.rs:76	changing
+rules.duration.hour	dialog/spoken_length.rs:114	{n} hour
+rules.duration.hours	dialog/spoken_length.rs:114	{n} hours
+rules.duration.minute	dialog/spoken_length.rs:115	{n} minute
+rules.duration.minutes	dialog/spoken_length.rs:115	{n} minutes
+rules.duration.hours_and_minutes	dialog/spoken_length.rs:119	{hours} and {minutes}
+rules.span.for_until	dialog/slots/length_slot.rs:78	for {minutes}, until {time}
+rules.span.until	dialog/slots/length_slot.rs:80	until {time}
+rules.span.always	dialog/slots/length_slot.rs:81	until you turn it off
+rules.site_names.x.com/explore	dialog/block_sites.rs:6	the Explore page on X
+rules.site_names.youtube.com/shorts	dialog/block_sites.rs:7	YouTube Shorts
+rules.site_names.instagram.com/reels	dialog/block_sites.rs:8	Instagram Reels
+rules.site_names.news.ycombinator.com	dialog/block_sites.rs:9	Hacker News
+rules.site_names.youtube.com	dialog/block_sites.rs:10	YouTube
+rules.site_names.reddit.com	dialog/block_sites.rs:11	Reddit
+rules.site_names.x.com	dialog/block_sites.rs:12	X
+rules.site_names.instagram.com	dialog/block_sites.rs:13	Instagram
+rules.site_names.tiktok.com	dialog/block_sites.rs:14	TikTok
+rules.site_names.facebook.com	dialog/block_sites.rs:15	Facebook
+rules.site_names.netflix.com	dialog/block_sites.rs:16	Netflix
+rules.site_names.twitch.tv	dialog/block_sites.rs:17	Twitch
+rules.site_names.discord.com	dialog/block_sites.rs:18	Discord
+status.list_header	dialog/actions/setup_answers.rs:84 and turn_context.rs:189	You have {count} on. {items}.
+status.list_none_plain	turn_context.rs:187	You have no rules on right now.
+status.count_one	dialog/actions/setup_answers.rs:78	1 rule
+status.count_many	dialog/actions/setup_answers.rs:78	{n} rules
+status.list_item	dialog/actions/setup_answers.rs:80	{name} blocks {target}, {state}
+status.state_sealed	dialog/actions/setup_answers.rs:61	sealed
+status.state_unsealed	dialog/actions/setup_answers.rs:63	not sealed
+status.list_more	dialog/actions/setup_answers.rs:82	plus {more} more
+status.pass_open	dialog/actions/setup_answers.rs:41	{site} is open for {left} more {unit} on a pass from {rule}.
+status.unit_minute	dialog/actions/setup_answers.rs:40	minute
+status.unit_minutes	dialog/actions/setup_answers.rs:40	minutes
+status.blocked_all	dialog/actions/setup_answers.rs:44	All of {site} is blocked by {rule}.
+status.blocked_section	dialog/actions/setup_answers.rs:48	Only {sections} is blocked, by {rule}. The rest of {site} is open.
+status.schedule_inactive	dialog/actions/setup_answers.rs:51	{rule} covers {site}, but its schedule is not active right now.
+status.rule_off	dialog/actions/setup_answers.rs:54	{rule} covers {site}, but it is off.
+status.nothing_blocks	dialog/actions/setup_answers.rs:56	Nothing blocks {site} right now.
+seal.nothing_to_seal	dialog/actions/confirm_steps.rs:19 NOTHING_TO_SEAL	There's no rule to seal right now.
+seal.already_sealed	dialog/actions/confirm_steps.rs:51, 95	{name} is already sealed, so I left its seal as it is.
+seal.sealed_until	dialog/actions/confirm_steps.rs:99	Sealed {name} until {time}.
+seal.sealed_until_end	dialog/actions/confirm_steps.rs:100	Sealed {name} until its schedule ends.
+seal.sealed_countdown	dialog/actions/confirm_steps.rs:102	Sealed {name} with a 10 minute countdown seal.
+seal.sealed_countdown	seal_gate/gated_change.rs:77	Sealed {name} with a 5-minute countdown.
+seal.seal_failed	dialog/actions/confirm_steps.rs:107	I couldn't seal that rule, so nothing changed.
+seal.sealed_reply	dialog/actions/turn_off.rs:31	{name} has {seal}, so {outcome}. {step}
+seal.outcome_kept	dialog/actions/confirm_steps.rs:77, 129	I kept it
+seal.outcome_stays_on	dialog/actions/turn_off.rs:57	it stays on
+seal.kinds.no_seal	dialog/setup/rule_view.rs:42	no seal
+seal.kinds.countdown	dialog/setup/rule_view.rs:43	countdown seal
+seal.kinds.queued_delay	dialog/setup/rule_view.rs:44	delay seal
+seal.kinds.typing	dialog/setup/rule_view.rs:45	typing seal
+seal.kinds.task	dialog/setup/rule_view.rs:46	task seal
+seal.kinds.edit_window	dialog/setup/rule_view.rs:47	edit window seal
+seal.kinds.active_schedule	dialog/setup/rule_view.rs:48	active schedule seal
+seal.kinds.partner_password	dialog/setup/rule_view.rs:49	partner password seal
+seal.kinds.restart	dialog/setup/rule_view.rs:50	restart seal
+seal.kinds.verifier	dialog/setup/rule_view.rs:51	verifier seal
+undo.nothing	dialog/actions/undo_step.rs:17 NOTHING	There's nothing to undo in this thread.
+undo.changed_since	dialog/actions/undo_step.rs:18 CHANGED_SINCE	That rule changed since, so I left it as it is.
+undo.refused	dialog/actions/undo_step.rs:71	{name} has {seal}, so I can't undo that yet. {step}
+undo.done_removed	dialog/actions/undo_step.rs:126	Undone. I removed {names}.
+undo.done_restored	dialog/actions/undo_step.rs:127	Undone. {names} is back as it was.
+undo.done_both	dialog/actions/undo_step.rs:128	Undone. I removed {removed} and put back {restored}.
+edit.block_gone	dialog/applied_edit.rs:105	That block is gone, so nothing changed.
+edit.only_timed	dialog/applied_edit.rs:109	I can only change timed site blocks, so I left {name} as it is.
+edit.nothing_changed	dialog/applied_edit.rs:112	Nothing changed. {summary} stays as it is.
+edit.summary	dialog/applied_edit.rs:83	{sites} for {minutes}
+edit.done_blocking	dialog/applied_edit.rs:138	Done. Blocking {summary}.
+edit.done_off	dialog/applied_edit.rs:140	Done. {name} is now off.
+pass.count	turn_context.rs:184	You have {count} recorded passes.
+pass.no_pass	seal_gate/pass_grant.rs:18	{name} has no pass, so none was recorded.
+pass.usage_unreadable	seal_gate/pass_grant.rs:24	I couldn't read your usage file, so no pass was recorded.
+pass.needs_focus	seal_gate/pass_grant.rs:28	No pass for {name} yet: it needs {required} focus seconds and {done} are done.
+pass.not_yet	seal_gate/pass_grant.rs:32	No pass for {name} yet: {reason}
+pass.file_unreadable	seal_gate/pass_grant.rs:37	I couldn't read your pass file, so I left it unchanged.
+pass.refused	seal_gate/pass_grant.rs:41	No pass for {name}: {error}.
+pass.save_failed	seal_gate/pass_grant.rs:44	I couldn't save your pass file, so no pass was recorded.
+pass.recorded	seal_gate/pass_grant.rs:52	Recorded a pass for {name}.
+pass.reason_countdown	seal_gate/pass_grant.rs:63	its {seconds} second countdown has to run in the leko app.
+pass.reason_other	seal_gate/pass_grant.rs:68	its requirement has to be done in the leko app.
+unlock.needs_challenge	seal_gate/unlock_start.rs:49	{name} has a seal that needs a typed check, a password or a verifier, so unlock it in the leko app. Nothing changed.
+unlock.no_countdown_changed	seal_gate/unlock_start.rs:51	{name} has no countdown seal, so there is nothing to start. Nothing changed.
+unlock.no_countdown	seal_gate/unlock_start.rs:61	{name} has no countdown seal, so there is nothing to start.
+unlock.proof_unreadable	seal_gate/unlock_start.rs:58, 81	I couldn't read your proof file, so no unlock was started.
+unlock.clock_behind	seal_gate/unlock_start.rs:63	The Mac clock is behind the last time Leko checked it, so no unlock was started.
+unlock.started	seal_gate/unlock_start.rs:65	Unlock started for {name}. It opens in {n} minutes.
+unlock.already_started	seal_gate/unlock_start.rs:67	Unlock already started for {name}. It opens in {n} minutes.
+unlock.ready	seal_gate/unlock_start.rs:69, 82	Unlock for {name} is ready now.
+unlock.restart_started	seal_gate/unlock_start.rs:83	Unlock started for {name}. Restart your Mac to finish it.
+unlock.restart_already	seal_gate/unlock_start.rs:84	Unlock already started for {name}. Restart your Mac to finish it.
+unlock.step_running	dialog/setup/rule_view.rs:156	Its unlock opens in {n} minutes.
+unlock.step_countdown	dialog/setup/rule_view.rs:160	Say start unlock for {rule}, then wait {n} minutes.
+unlock.step_restart	dialog/setup/rule_view.rs:162	Say start unlock for {rule}, then restart your Mac.
+unlock.step_schedule_time	dialog/setup/rule_view.rs:164	It opens at {time}.
+unlock.step_schedule_end	dialog/setup/rule_view.rs:165	It opens when its schedule ends.
+unlock.step_delay	dialog/setup/rule_view.rs:168	Changes to it wait {n} minutes before they apply.
+unlock.step_fallback	dialog/setup/rule_view.rs:170, dialog/actions/undo_step.rs:69	Unlock it in the leko app.
+pomodoro.not_pomodoro	seal_gate/pomodoro_start.rs:27	{name} doesn't have a Pomodoro schedule. Nothing changed.
+pomodoro.already_running	seal_gate/pomodoro_start.rs:29	A Pomodoro session is already running for {name}: {phase}. Nothing changed.
+pomodoro.started	core/src/domain/schedule_eval.rs:231	Pomodoro started for {name}: {work} of work, then a {break_minutes} minute break, {cycles}.
+pomodoro.phase_not_started	core/src/domain/schedule_eval.rs:215	not started
+pomodoro.phase_finished	core/src/domain/schedule_eval.rs:216	finished
+pomodoro.phase_work	core/src/domain/schedule_eval.rs:217	work, {left} left, cycle {cycle} of {cycles}
+pomodoro.phase_break	core/src/domain/schedule_eval.rs:220	break, {left} left, cycle {cycle} of {cycles}
+custom.ask_topic	custom_rules/rule_create.rs:11 ASK_TOPIC	What topic should I block? Nothing was saved.
+custom.already_exists	custom_rules/rule_create.rs:54	A rule for {topic} already exists, so nothing changed.
+custom.not_made	custom_rules/rule_create.rs:70	I couldn't make that rule, so nothing was saved.
+custom.saved	custom_rules/rule_create.rs:73	Saved a rule blocking sites about {topic}.
+custom.unknown_rule	custom_rules/pack_change.rs:20 UNKNOWN_RULE	I couldn't find that custom rule, so nothing changed.
+custom.many_match	custom_rules/pack_change.rs:125	{count} custom rules match, so nothing changed. Which one: {first} or {second}?
+custom.phrase_rule	custom_rules/pack_change.rs:138	the {topic} rule
+custom.list_none	custom_rules/list_reply.rs:9	Nothing is on. You have no custom rules turned on.
+custom.list_on	custom_rules/list_reply.rs:11	Custom rules on: {rules}.
+custom.list_and_more	custom_rules/list_reply.rs:40	{names} and {more} more
+packs.unknown	custom_rules/pack_change.rs:19 UNKNOWN_PACK	I don't know a pack by that name, so nothing changed.
+packs.many	custom_rules/mod.rs:47	I heard {packs}. Please name one pack at a time.
+packs.allow_only	custom_rules/pack_change.rs:47	{name} only lets sites through. Say turn it on or off.
+packs.not_saved	custom_rules/pack_change.rs:71	{name} isn't saved, so nothing changed.
+packs.seal_on_other	custom_rules/pack_change.rs:73	The seal on {other} blocks {verb} {name}.
+packs.phrase_pack	custom_rules/pack_change.rs:25	the {pack} pack
+packs.list_none	custom_rules/list_reply.rs:18	Nothing is on. No policy packs are turned on.
+packs.list_on	custom_rules/list_reply.rs:20	Policy packs on: {packs}.
+terms.menu	replies.rs:30 REPLY_TERM	I can explain target, schedule, seal, pass, policy pack, custom rule and Pomodoro. Which one?
+terms.term_list	dialog/term_help/terms.rs:12 TERM_LIST	target, schedule, seal, pass, policy pack, custom rule and Pomodoro
+terms.unknown_word	dialog/term_help/explain.rs:71	{Word} is not a Leko word. I can explain {term_list}.
+terms.example_target	dialog/term_help/explain.rs:102	Your {rule} rule's target is {target}.
+terms.example_schedule	dialog/term_help/explain.rs:112	Your {rule} rule's schedule {when}.
+terms.when_ends	dialog/term_help/explain.rs:107	ends at {time}
+terms.when_routine	dialog/term_help/explain.rs:108	is a weekly routine
+terms.when_pomodoro	dialog/term_help/explain.rs:109	is a Pomodoro
+terms.when_always	dialog/term_help/explain.rs:110	is always on
+terms.example_seal	dialog/term_help/explain.rs:116	Your {rule} rule has {seal}.
+terms.example_pass_active	dialog/term_help/explain.rs:121	Your {rule} rule is on a pass until {time}.
+terms.example_pass_earn	dialog/term_help/explain.rs:124	Your {rule} rule lets you earn a pass.
+terms.example_pack	dialog/term_help/explain.rs:129	Your {pack} policy pack is {state}.
+terms.state_on	dialog/term_help/explain.rs:128	on
+terms.state_off	dialog/term_help/explain.rs:128	off
+terms.example_custom	dialog/term_help/explain.rs:133	Your {rule} custom rule blocks anything about {topic}.
+terms.example_pomodoro	dialog/term_help/explain.rs:137	Your {rule} rule runs on a Pomodoro schedule.
+focus.covered	dialog/term_help/focus_offer.rs:28 COVERED	Your rules already block the usual distractions. Pick one small task and give it 25 minutes.
+focus.turned_on	dialog/term_help/focus_offer.rs:99	{name} is on for 1 hour, until {time}.
+urge.calm	dialog/term_help/urge_reply.rs:20 CALM	That pull is real, and it fades if you ride it out.
+urge.wait_ten	dialog/term_help/urge_reply.rs:33	{calm} Give it ten minutes before you decide.
+urge.still_blocked_until	dialog/term_help/urge_reply.rs:45	{calm} {site} stays blocked by {rule} for {left} more minutes, until {time}.
+urge.still_blocked	dialog/term_help/urge_reply.rs:47	{calm} {site} stays blocked by {rule}.
+errors.unreadable	seal_gate/mod.rs:22 UNREADABLE	I couldn't read your rules file, so I left it unchanged.
+errors.unsaved	seal_gate/mod.rs:23 UNSAVED	I couldn't save your rules file, so nothing changed.
+errors.clock	seal_gate/mod.rs:48	I couldn't read the clock, so nothing changed.
+errors.which_rule	seal_gate/mod.rs:92, 119, seal_gate/pomodoro_start.rs:19	Which rule? Say its site or its name. Nothing changed.
+errors.no_rule_matches	seal_gate/mod.rs:91	No rule matches {site}, so nothing changed.
+errors.by_voice_limits	seal_gate/mod.rs:83	By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app.
+errors.gone	dialog/actions/confirm_steps.rs:21 GONE	That rule is gone, so nothing changed.
+errors.ask_length_again	dialog/block_draft.rs:15 ASK_LENGTH_AGAIN	I couldn't read that length. Say two hours or 90 minutes.
+errors.ask_anything	dialog/block_draft.rs:17 ASK_ANYTHING	I didn't catch a site or a length. Try YouTube for two hours.
+errors.unknown_app	dialog/actions/turn_steps.rs:223 (reworded)	I don't know {name}. Which app did you mean?
+browser.repair_failed	browser_guard_voice/status_reply.rs:20 REPAIR_FAILED	I could not fix browser protection. Please try again.
+browser.warning	core/.../guard_speech.rs:39	{browser} is not protected by Leko. It will close in {seconds} seconds unless the Leko extension is on.
+browser.closed	core/.../guard_speech.rs:43	{browser} was closed because the Leko extension was not on.
+browser.browser_fallback	core/.../guard_speech.rs:17-21	a browser
+browser.cannot_check	core/.../guard_speech.rs:59	I cannot check browser protection right now. The Leko enforcer is not running.
+browser.none_running	core/.../guard_speech.rs:62	No browsers are running right now.
+browser.protected_one	core/.../guard_speech.rs:72	{browsers} is protected.
+browser.protected_many	core/.../guard_speech.rs:72	{browsers} are protected.
+browser.unprotected_one	core/.../guard_speech.rs:75	{browsers} is not protected.
+browser.unprotected_many	core/.../guard_speech.rs:75	{browsers} are not protected.
+browser.starting_one	core/.../guard_speech.rs:78	{browsers} is starting up.
+browser.starting_many	core/.../guard_speech.rs:78	{browsers} are starting up.
+browser.repair_none	core/.../guard_speech.rs:86	No supported browsers are installed, so there was nothing to fix.
+browser.repair_already	core/.../guard_speech.rs:87	Browser protection was already set up for {browsers}.
+browser.repair_fixed	core/.../guard_speech.rs:88	Fixed browser protection for {browsers}.
+browser.repair_fixed_and_already	core/.../guard_speech.rs:90	Fixed browser protection for {written}. It was already set up for {unchanged}.
+option_sets.yes_no (yes)	dialog/block_step.rs:6 YES	Yes (hears: yes, yes please, yep, yeah, confirm, go ahead, do it, sounds good, yes confirm)
+option_sets.yes_no (no)	dialog/block_step.rs:7 NO	No (hears: no, nope, no thanks, cancel, cancel that, never mind, forget it, scratch that)
+node.offer_first_rule	dialog/actions/setup_answers.rs:15 NO_RULES	You have no rules yet. Want me to make one?
+node.offer_rule_none_on	dialog/actions/setup_answers.rs:16 NONE_ON	You have no rules on right now. Want me to make one?
+node.confirm_block	dialog/block_draft.rs:133	Block {sites} for {minutes}? Say yes to confirm.
+node.offer_block	dialog/actions/turn_off.rs:89	You have no {sites} rule on. Did you want to block {sites}?
+node.clash	dialog/actions/turn_steps.rs:87	The {app} app, the {site} website, or both?
+node.confirm_seal_until	dialog/actions/confirm_steps.rs:57	Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.
+node.confirm_seal_countdown	dialog/actions/confirm_steps.rs:61	Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait.
+node.confirm_delete	dialog/actions/confirm_steps.rs:81	Delete the {target} rule? {Target} will be open again right away.
+node.focus_turn_on	dialog/term_help/focus_offer.rs:43	{name} is off. Want me to turn it on for an hour so you can focus?
+node.focus_block	replies.rs:32 REPLY_FOCUS_HELP, dialog/term_help/focus_offer.rs:59	Want me to block {sites} for an hour so you can focus?
+node.urge_offer_site	dialog/term_help/focus_offer.rs:67	Nothing blocks {site} right now. Want me to block it for an hour?
+node.ask_target_kind	ASK_START, ASK_TARGET (retired), new	What target should I use?
+node.pick_site	ASK_SITE (retired), new	Which website should I block?
+node.ask_schedule	ASK_LENGTH, ASK_HOW_LONG (retired), new	What schedule should I use for {target}?
+node.rule_applied	dialog/actions/apply_block.rs:107	Blocked {targets} {span}.
+(retired)	dialog/block_draft.rs:12 ASK_START	Sure. Which site should I block, and for how long?
+(retired)	dialog/block_draft.rs:13 ASK_SITE	Which site should I block?
+(retired)	dialog/block_draft.rs:14 ASK_LENGTH	How long should I block it? Say two hours or 90 minutes.
+(retired)	dialog/block_draft.rs:16 ASK_HOW_LONG	For how long, or until you turn it off?
+(retired)	dialog/actions/mod.rs:23 ASK_TARGET	What target should I block?

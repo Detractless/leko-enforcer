@@ -1,6 +1,5 @@
 use leko_core::models::{Penalty, Seal, Target};
-use leko_voice::custom_rules::ASK_TOPIC;
-use leko_voice::seal_gate::UNREADABLE;
+use leko_voice::dialog::spec;
 
 use crate::{assert_plain, rules_file, saved, say};
 
@@ -35,7 +34,7 @@ fn voice_creates_custom_website_rules_from_plain_speech() {
     let settled = std::fs::read(&path).unwrap();
     for text in ["Block websites about", "Add a custom website rule", "block sites about please"] {
         let reply = say(text, &path);
-        assert_eq!(reply, ASK_TOPIC, "{text}");
+        assert_eq!(reply, spec::say("custom.ask_topic", &[]), "{text}");
         assert_eq!(std::fs::read(&path).unwrap(), settled, "{text:?} saved a blank rule");
     }
     for text in ["Block websites about sports streaming", "Add a custom website rule to block Celebrity Gossip"] {
@@ -48,7 +47,7 @@ fn voice_creates_custom_website_rules_from_plain_speech() {
     for broken in ["{not json", ""] {
         std::fs::write(&path, broken).unwrap();
         let reply = say("Block websites about knitting", &path);
-        assert_eq!(reply, UNREADABLE);
+        assert_eq!(reply, spec::say("errors.unreadable", &[]));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "a broken rules file was overwritten");
     }
 

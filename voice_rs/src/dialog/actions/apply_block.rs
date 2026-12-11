@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
-use leko_core::domain::ProofNow;
-use leko_core::models::{Pass, Penalty, Schedule, Seal, Target, TimeBasedSchedule};
+use leko_core::domain::{pack_rule, ProofNow};
+use leko_core::models::{pack_rule_id, policy_pack, Pass, Penalty, Schedule, Seal, Target, TimeBasedSchedule};
 use leko_core::store::native_json::NativeStore;
 use leko_core::TechnologyManagementRule as Rule;
 
@@ -15,9 +15,9 @@ use super::{joined, DialogueFrame};
 use crate::dialog::block_draft::BlockDraft;
 use crate::dialog::block_sites::say_sites;
 use crate::dialog::slots::{say_span, Span};
+use crate::dialog::spec::{self, dialogue_flow::ask};
+use crate::custom_rules::create_custom;
 use crate::seal_gate::load_rules;
-
-pub const NOT_MADE: &str = "I couldn't make that block, so nothing was saved.";
 
 /// A free rule id in the `rule-N` style the other voice rules use.
 pub fn free_id(store: &NativeStore) -> String {
@@ -46,8 +46,69 @@ pub fn draft_targets(draft: &BlockDraft) -> String {
     if !draft.sites.is_empty() {
         items.push(say_sites(&draft.sites));
     }
-    items.extend(draft.apps.iter().map(|app| format!("the {} app", app.name)));
+    items.extend(draft.apps.iter().map(|app| spec::say("rules.phrase_app", &[("app", &app.name)])));
+    for id in &draft.packs {
+        let spoken = policy_pack(id).map_or(id.as_str(), |pack| pack.spoken);
+        items.push(spec::say("packs.phrase_pack", &[("pack", spoken)]));
+    }
+    items.extend(draft.topics.iter().map(|topic| spec::say("rules.phrase_custom", &[("topic", topic)])));
     joined(&items)
+}
+
+/// The next question for a draft that is not complete: the schedule when a target is known,
+/// else the website question.
+pub fn ask_missing(frame: &mut DialogueFrame, draft: &BlockDraft) -> String {
+    if draft.has_target() {
+        ask(frame, "ask_schedule", &[("target", &draft_targets(draft))])
+    } else {
+        ask(frame, "pick_site", &[])
+    }
+}
+
+/// The schedule a draft asks for: Pomodoro, else its length starting at `now`.
+fn draft_schedule(draft: &BlockDraft, now: &ProofNow) -> Option<TimeBasedSchedule> {
+    if draft.pomodoro {
+        return Some(TimeBasedSchedule::PomodoroSchedule {
+            work_minutes: 25,
+            break_minutes: 5,
+            cycles: 4,
+            started_at: Some(now.moment.utc.to_rfc3339()),
+        });
+    }
+    schedule_for(draft.span(), now)
+}
+
+/// Adds the draft's policy pack and custom topic rules, each on `time_based`. A pack that already
+/// has an unsealed rule is switched on with the new schedule; a sealed one is left alone.
+fn add_pack_and_topic_rules(after: &mut NativeStore, draft: &BlockDraft, time_based: &TimeBasedSchedule, now: &ProofNow) -> Vec<String> {
+    let stamp = now.moment.utc.to_rfc3339();
+    let mut ids = Vec::new();
+    for id in &draft.packs {
+        let Some(pack) = policy_pack(id) else { continue };
+        let rule_id = pack_rule_id(id);
+        match after.rules.iter_mut().find(|rule| rule.id == rule_id) {
+            Some(rule) if rule.seal == Seal::NoSeal => {
+                rule.enabled = true;
+                rule.schedule.time_based = time_based.clone();
+                rule.updated_at = stamp.clone();
+            }
+            Some(_) => continue,
+            None => {
+                let mut rule = pack_rule(id, pack.spoken, &stamp);
+                rule.schedule.time_based = time_based.clone();
+                after.rules.push(rule);
+            }
+        }
+        ids.push(rule_id);
+    }
+    for topic in &draft.topics {
+        let (_, changed) = create_custom(after, topic, &now.moment);
+        if let (true, Some(rule)) = (changed, after.rules.last_mut()) {
+            rule.schedule.time_based = time_based.clone();
+            ids.push(rule.id.clone());
+        }
+    }
+    ids
 }
 
 fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSchedule, now: &ProofNow) -> Rule {
@@ -71,15 +132,17 @@ fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSched
 pub fn apply(frame: &mut DialogueFrame, mut draft: BlockDraft, rules_path: &Path, now: &ProofNow) -> String {
     let before = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return reply.to_string(),
+        Err(reply) => return reply,
     };
-    let Some(time_based) = schedule_for(draft.span(), now) else {
-        return draft.ask_missing().to_string();
+    let Some(time_based) = draft_schedule(&draft, now) else {
+        let reply = ask_missing(frame, &draft);
+        frame.draft = Some(draft);
+        return reply;
     };
     let mut after = before.clone();
     let mut ids = Vec::new();
     if !draft.sites.is_empty() {
-        let name = format!("Block {}", say_sites(&draft.sites));
+        let name = spec::say("rules.name_sites", &[("sites", &say_sites(&draft.sites))]);
         let target = Target::SpecificWebsites { sites: draft.sites.clone() };
         let rule = new_rule(free_id(&after), name, target, time_based.clone(), now);
         ids.push(rule.id.clone());
@@ -88,21 +151,23 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: BlockDraft, rules_path: &Path
     if !draft.apps.is_empty() {
         let names: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
         let target = Target::SpecificApps { apps: draft.apps.iter().map(|app| app.bundle_id.clone()).collect() };
-        let rule = new_rule(free_id(&after), format!("Block the {} app", joined(&names)), target, time_based, now);
+        let name = spec::say("rules.name_apps", &[("apps", &joined(&names))]);
+        let rule = new_rule(free_id(&after), name, target, time_based.clone(), now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
+    ids.extend(add_pack_and_topic_rules(&mut after, &draft, &time_based, now));
     if ids.is_empty() || after.rules.iter().any(|rule| ids.contains(&rule.id) && rule.validate().is_err()) {
-        return NOT_MADE.to_string();
+        return spec::say("rules.not_made", &[]);
     }
     if let Err(reply) = save_noted(frame, rules_path, &before, &after) {
-        return reply.to_string();
+        return reply;
     }
     let targets = draft_targets(&draft);
-    let span = say_span(draft.span(), now);
+    let span = if draft.pomodoro { spec::say("rules.span.pomodoro", &[]) } else { say_span(draft.span(), now) };
     draft.applied_rule_id = ids.first().cloned();
     frame.last_rule_id = ids.first().cloned();
     frame.draft = Some(draft);
     frame.pending_question = None;
-    format!("Blocked {targets} {span}.")
+    ask(frame, "rule_applied", &[("targets", &targets), ("span", &span)])
 }

@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 use leko_core::Moment;
 
 pub use list_reply::ListKind;
-pub use pack_change::UNKNOWN_PACK;
-pub use rule_create::ASK_TOPIC;
+pub use pack_change::unknown_pack;
+pub use rule_create::create as create_custom;
 
+use crate::dialog::spec;
 use crate::seal_gate::rule_match::words;
-use crate::seal_gate::{load_rules, UNREADABLE, UNSAVED};
+use crate::seal_gate::{load_rules, unsaved_reply};
 use resolve::Intent;
 
 /// The rules file the daemon reads: `LEKO_RULES_PATH`, else core's `rules_path_in` for the
@@ -40,11 +41,11 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
     }
     let intent = resolve::parse(&said, verb)?;
     let early = match &intent {
-        Intent::UnknownPack => Some(UNKNOWN_PACK.to_string()),
-        Intent::Create(topic) if topic.trim().is_empty() => Some(ASK_TOPIC.to_string()),
+        Intent::UnknownPack => Some(unknown_pack()),
+        Intent::Create(topic) if topic.trim().is_empty() => Some(spec::say("custom.ask_topic", &[])),
         Intent::ManyPacks(ids) => {
             let names: Vec<String> = ids.iter().map(|id| pack_change::pack_name(id)).collect();
-            Some(format!("I heard {}. Please name one pack at a time.", names.join(" and ")))
+            Some(spec::say("packs.many", &[("packs", &names.join(" and "))]))
         }
         _ => None,
     };
@@ -53,7 +54,7 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
     }
     let mut store = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return Some(reply.to_string()),
+        Err(reply) => return Some(reply),
     };
     let (reply, changed) = match intent {
         Intent::Create(topic) => rule_create::create(&mut store, &topic, now),
@@ -62,7 +63,7 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
         _ => return None,
     };
     if changed && leko_core::store::atomic::save(rules_path, &store).is_err() {
-        return Some(UNSAVED.to_string());
+        return Some(unsaved_reply());
     }
     Some(reply)
 }
@@ -86,6 +87,6 @@ pub fn list(text: &str, rules_path: &Path) -> Option<String> {
 fn list_with(kind: ListKind, rules_path: &Path) -> String {
     match load_rules(rules_path) {
         Ok(store) => list_reply::reply(kind, &store),
-        Err(_) => UNREADABLE.to_string(),
+        Err(reply) => reply,
     }
 }

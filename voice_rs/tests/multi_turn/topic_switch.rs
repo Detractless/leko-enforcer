@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 
 use leko_glide::scoring::Scorer;
 use leko_glide::{route_turn, ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult, Prompter};
-use leko_voice::dialog::{block_draft, BlockDraft, Dialog, FRAME_CHARS};
-use leko_voice::replies::{REPLY_CANCEL, REPLY_CAPABILITY, REPLY_COACHING, REPLY_FOCUS_HELP, REPLY_TERM};
+use leko_voice::dialog::{spec, BlockDraft, Dialog, FRAME_CHARS};
 
 use crate::scripted_router::{ScriptedRouter, Thread};
 use crate::thread_with_draft;
@@ -14,8 +13,8 @@ use crate::thread_with_draft;
 /// A block still being built: the site is known and the length is not.
 fn thread_building() -> Thread {
     let mut thread = Thread::open();
-    assert_eq!(thread.say("I want to block something"), block_draft::ASK_START);
-    assert_eq!(thread.say("YouTube Shorts"), block_draft::ASK_HOW_LONG);
+    assert_eq!(thread.say("I want to block something"), spec::node_say("ask_target_kind", &[]));
+    assert_eq!(thread.say("YouTube Shorts"), spec::node_say("ask_schedule", &[("target", "YouTube Shorts")]));
     thread
 }
 
@@ -74,14 +73,15 @@ fn first_turn_prompts(text: &str) -> Vec<String> {
 #[test]
 fn help_sub_labels_reach_their_own_reply_branch() {
     let mut replies = Vec::new();
-    for (sub, want) in [("explain_term", REPLY_TERM), ("ask_capability", REPLY_CAPABILITY), ("practical_focus_help", REPLY_FOCUS_HELP)] {
+    let focus_help = spec::node_say("focus_block", &[("sites", "YouTube and Reddit")]);
+    for (sub, want) in [("explain_term", spec::say("terms.menu", &[])), ("ask_capability", spec::say("general.capability", &[])), ("practical_focus_help", focus_help)] {
         let router = Picks::new(&["in_scope_blocker_or_habits", "conversation_or_help", sub], 0.8);
         let mut thread = Thread::open();
         let result = thread.turn_with(&router, "Help me out with this please");
         let speech = result.speech.unwrap_or_default();
         assert_eq!(result.predicted, "conversation_or_help", "{sub}");
         assert_eq!(speech, want, "{sub} reaches its own branch");
-        assert_ne!(speech, REPLY_COACHING, "{sub} no longer gets the Take a breath reply");
+        assert_ne!(speech, spec::say("general.coaching", &[]),"{sub} no longer gets the Take a breath reply");
         replies.push(speech);
     }
     replies.dedup();
@@ -179,20 +179,20 @@ fn a_topic_switch_routes_with_first_turn_prompts_and_changes_nothing_pending() {
 #[test]
 fn plain_yes_no_and_length_answers_skip_stage_0() {
     let mut thread = Thread::open();
-    assert_eq!(thread.say("I want to block something"), block_draft::ASK_START);
+    assert_eq!(thread.say("I want to block something"), spec::node_say("ask_target_kind", &[]));
     thread.say("YouTube");
     assert_eq!(thread.draft().sites, vec!["youtube.com"]);
     let calls = thread.router.seen.lock().unwrap().len();
     // Rewritten by setup-aware-dialogue-and-actions: the length question offers "until you turn
     // it off", and a plain length completes the block and applies it at once.
-    assert_eq!(thread.say("yes"), block_draft::ASK_HOW_LONG, "a yes on an unfinished draft asks for the rest");
+    assert_eq!(thread.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]),"a yes on an unfinished draft asks for the rest");
     assert!(thread.say("for two hours").starts_with("Blocked YouTube for 2 hours, until "));
     assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "no model call for yes or a length");
 
     for text in ["no", "cancel"] {
         let mut thread = thread_building();
         let calls = thread.router.seen.lock().unwrap().len();
-        assert_eq!(thread.say(text), REPLY_CANCEL);
+        assert_eq!(thread.say(text), spec::say("general.cancel", &[]));
         assert!(thread.ctx.dialog.frame.draft.is_none(), "{text} drops the draft");
         assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "{text}: no model call");
     }

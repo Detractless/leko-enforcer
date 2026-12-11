@@ -11,37 +11,40 @@ use leko_core::services::{
 };
 use leko_core::{Moment, TechnologyManagementRule};
 
+use crate::dialog::spec;
+
 /// Records a pass for `rule` when its requirement is met and its cap allows one more.
 pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -> String {
     let name = &rule.name;
     let Pass::EarnPass { requirement, .. } = &rule.pass else {
-        return format!("{name} has no pass, so none was recorded.");
+        return spec::say("pass.no_pass", &[("name", name)]);
     };
     let usage_path = usage_state_path(rules_path);
     let mut usage = None;
     if let PassRequirement::EngagementPass { required_seconds, .. } = requirement {
         let Ok(state) = load_usage_state(&usage_path) else {
-            return "I couldn't read your usage file, so no pass was recorded.".to_string();
+            return spec::say("pass.usage_unreadable", &[]);
         };
         let done = state.rules.get(&rule.id).map(|entry| entry.engagement_seconds).unwrap_or(0);
         if done < *required_seconds {
-            return format!("No pass for {name} yet: it needs {required_seconds} focus seconds and {done} are done.");
+            let (required, done) = (required_seconds.to_string(), done.to_string());
+            return spec::say("pass.needs_focus", &[("name", name), ("required", &required), ("done", &done)]);
         }
         usage = Some(state);
     } else if let Err(reason) = met_without_waiting(requirement) {
-        return format!("No pass for {name} yet: {reason}");
+        return spec::say("pass.not_yet", &[("name", name), ("reason", &reason)]);
     }
 
     let pass_path = pass_state_path(rules_path);
     let Ok(mut state) = load_pass_state(&pass_path) else {
-        return "I couldn't read your pass file, so I left it unchanged.".to_string();
+        return spec::say("pass.file_unreadable", &[]);
     };
     let window_key = now.utc.with_timezone(&now.zone).format("%Y-%m-%d").to_string();
     if let Err(error) = record_pass(&mut state, rule, now, window_key) {
-        return format!("No pass for {name}: {error}.");
+        return spec::say("pass.refused", &[("name", name), ("error", &error.to_string())]);
     }
     if save_pass_state(&pass_path, &state).is_err() {
-        return "I couldn't save your pass file, so no pass was recorded.".to_string();
+        return spec::say("pass.save_failed", &[]);
     }
     if let Some(mut usage) = usage {
         if usage.rules.contains_key(&rule.id) {
@@ -49,7 +52,7 @@ pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -
             let _ = save_usage_state(&usage_path, &usage);
         }
     }
-    format!("Recorded a pass for {name}.")
+    spec::say("pass.recorded", &[("name", name)])
 }
 
 /// Voice cannot wait out a countdown, watch a task or run a verifier, so a requirement counts
@@ -60,11 +63,11 @@ fn met_without_waiting(requirement: &PassRequirement) -> Result<(), String> {
             let mut sleeper = RecordingSleeper::default();
             wait_for_requirement(requirement, &mut sleeper).map_err(|error| error.to_string())?;
             if sleeper.waited_ms() > 0 {
-                Err(format!("its {wait_seconds} second countdown has to run in the leko app."))
+                Err(spec::say("pass.reason_countdown", &[("seconds", &wait_seconds.to_string())]))
             } else {
                 Ok(())
             }
         }
-        _ => Err("its requirement has to be done in the leko app.".to_string()),
+        _ => Err(spec::say("pass.reason_other", &[])),
     }
 }

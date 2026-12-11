@@ -8,16 +8,17 @@ use std::path::Path;
 
 use leko_core::domain::ProofNow;
 
-use super::{apply_block, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion, ASK_TARGET, TIMED_OUT};
+use super::{apply_block, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
 use crate::dialog::applied_edit;
-use crate::dialog::block_draft::{BlockDraft, Said, ASK_HOW_LONG, ASK_LENGTH_AGAIN, ASK_START};
+use crate::dialog::block_draft::{BlockDraft, Said};
 use crate::dialog::block_sites::named_sites;
 use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
 use crate::dialog::setup::rule_view::unlock_step;
 use crate::dialog::setup::{snapshot, AppCatalog, LiveSetupSnapshot};
 use crate::dialog::slots::{read_aim, read_span, Span};
+use crate::dialog::spec::{self, dialogue_flow};
+use crate::dialog::spec::dialogue_flow::ask;
 use crate::dialog::term_help::focus_offer;
-use crate::replies::REPLY_CANCEL;
 
 const DELEGATE: &[&str] = &[
     "start unlock", "start unseal", "start the unlock", "start an unlock", "start pomodoro", "start a pomodoro",
@@ -55,26 +56,28 @@ fn finish(frame: &mut DialogueFrame, draft: BlockDraft, input: &TurnIn) -> Strin
     if draft.is_complete() {
         return apply_block::apply(frame, draft, input.rules_path, &input.now);
     }
-    let ask = draft.ask_missing().to_string();
+    let reply = apply_block::ask_missing(frame, &draft);
     frame.draft = Some(draft);
-    ask
+    reply
 }
 
 /// A plain "yes" to the waiting question does exactly what was asked.
 fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &TurnIn) -> String {
     match question {
         PendingQuestion::OfferBlock { sites } => {
-            frame.draft = Some(BlockDraft { sites, ..BlockDraft::default() });
-            ASK_HOW_LONG.to_string()
+            let draft = BlockDraft { sites, ..BlockDraft::default() };
+            let reply = apply_block::ask_missing(frame, &draft);
+            frame.draft = Some(draft);
+            reply
         }
         PendingQuestion::OfferStart => {
             frame.draft = Some(BlockDraft::default());
-            ASK_START.to_string()
+            ask(frame, "ask_target_kind", &[])
         }
         PendingQuestion::Clash { app, site, span } => {
-            let ask = clash_question(&app.name, &site);
+            let reply = clash_question(frame, &app.name, &site);
             frame.pending_question = Some(PendingQuestion::Clash { app, site, span });
-            ask
+            reply
         }
         PendingQuestion::Seal { rule_id, seal } => confirm_steps::seal_now(frame, &rule_id, seal, input.rules_path, &input.now),
         PendingQuestion::Delete { rule_id } => confirm_steps::delete_now(frame, &rule_id, &input.snap(), input.rules_path, &input.now),
@@ -83,8 +86,8 @@ fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &Turn
     }
 }
 
-fn clash_question(app: &str, site: &str) -> String {
-    format!("The {app} app, the {site} website, or both?")
+fn clash_question(frame: &mut DialogueFrame, app: &str, site: &str) -> String {
+    ask(frame, "clash", &[("app", app), ("site", site)])
 }
 
 /// "The app", "the website" or "both" after a clash question.
@@ -107,16 +110,19 @@ fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &T
 /// Before routing. Returns Maeve's reply when a plain answer settles the turn.
 pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
+    if let Some(reply) = dialogue_flow::answer(frame, input) {
+        return Some(reply);
+    }
     let timed_out = std::mem::take(&mut frame.timed_out);
     if timed_out && is_yes(&said) && !frame.is_open() {
-        return Some(TIMED_OUT.to_string());
+        return Some(spec::say("general.timed_out", &[]));
     }
     if let Some(question) = frame.pending_question.take() {
         if is_yes(&said) {
             return Some(answer_yes(frame, question, input));
         }
         if is_no(&said) {
-            return Some(REPLY_CANCEL.to_string());
+            return Some(spec::say("general.cancel", &[]));
         }
         if let Some(reply) = answer_clash(frame, &question, input) {
             return Some(reply);
@@ -125,7 +131,7 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     let draft = frame.draft.clone().filter(|d| !d.is_applied())?;
     if is_no(&said) {
         frame.draft = None;
-        return Some(REPLY_CANCEL.to_string());
+        return Some(spec::say("general.cancel", &[]));
     }
     if is_yes(&said) {
         return Some(finish(frame, draft, input));
@@ -136,7 +142,7 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
         return None;
     }
     if span == Span::Unclear {
-        return Some(ASK_LENGTH_AGAIN.to_string());
+        return Some(spec::say("errors.ask_length_again", &[]));
     }
     let mut draft = draft;
     draft.set_span(span);
@@ -159,14 +165,15 @@ fn follow_up(frame: &mut DialogueFrame, input: &TurnIn) -> String {
     let mut said = Said::read(input.text);
     said.add = !said.remove;
     let before = crate::seal_gate::load_rules(input.rules_path).ok();
-    let mut reply = applied_edit::run(&mut draft, &said, input.rules_path, &input.now);
+    let result = applied_edit::run(&mut draft, &said, input.rules_path, &input.now);
+    let mut reply = result.reply;
     if let (Some(before), Ok(after)) = (before, crate::seal_gate::load_rules(input.rules_path)) {
         let step = undo_step::diff(&before, &after);
         if !step.changes.is_empty() {
             frame.undo = Some(step);
         }
     }
-    if reply.starts_with("The seal blocks") {
+    if result.sealed {
         let snap = input.snap();
         if let Some(view) = draft.applied_rule_id.as_deref().and_then(|id| snap.rule(id)) {
             reply = format!("{} {}", reply, unlock_step(view, &input.now));
@@ -192,7 +199,7 @@ fn edit_draft(frame: &mut DialogueFrame, mut draft: BlockDraft, input: &TurnIn) 
     }
     if span == Span::Unclear {
         frame.draft = Some(draft);
-        return ASK_LENGTH_AGAIN.to_string();
+        return spec::say("errors.ask_length_again", &[]);
     }
     draft.set_span(span);
     finish(frame, draft, input)
@@ -206,30 +213,29 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return crate::custom_rules::handle(input.text, input.rules_path, &input.now.moment);
     }
     if let Some((app, site)) = aim.clash.clone() {
-        let ask = clash_question(&app.name, &site);
+        let reply = clash_question(frame, &app.name, &site);
         frame.pending_question = Some(PendingQuestion::Clash { app, site, span });
-        return Some(ask);
+        return Some(reply);
     }
     if !aim.is_empty() {
         let mut draft = BlockDraft { sites: aim.sites, apps: aim.apps, ..BlockDraft::default() };
         if span == Span::Unclear {
             frame.draft = Some(draft);
-            return Some(ASK_LENGTH_AGAIN.to_string());
+            return Some(spec::say("errors.ask_length_again", &[]));
         }
         draft.set_span(span);
         return Some(finish(frame, draft, input));
     }
     if let Some(name) = aim.unknown {
-        return Some(format!("I don't know {name}. Which app or site did you mean?"));
+        return Some(spec::say("errors.unknown_app", &[("name", &name)]));
     }
     let words = input.words();
     if words.iter().any(|w| w == "block") {
         let lower = plain(input.text);
         if VAGUE.iter().any(|v| lower.contains(v)) {
             frame.draft = Some(BlockDraft::default());
-            return Some(ASK_START.to_string());
         }
-        return Some(ASK_TARGET.to_string());
+        return Some(ask(frame, "ask_target_kind", &[]));
     }
     None
 }
@@ -263,7 +269,7 @@ fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return Some(follow_up(frame, input));
     }
     if length_only && !has("block") {
-        return Some(ASK_TARGET.to_string());
+        return Some(ask(frame, "ask_target_kind", &[]));
     }
     new_block(frame, input).or_else(|| delegate(input))
 }

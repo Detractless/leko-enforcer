@@ -16,11 +16,9 @@ use leko_core::models::Seal;
 use super::block_draft::BlockDraft;
 use super::block_sites::say_sites;
 use super::setup::{InstalledApp, LiveSetupSnapshot, RuleView};
+use super::spec;
 use super::slots::Span;
 pub use undo_step::UndoStep;
-
-pub const TIMED_OUT: &str = "That offer timed out. Tell me again what you want.";
-pub const ASK_TARGET: &str = "What target should I block?";
 
 /// The one question Maeve is waiting on. Each has a real yes and no.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,6 +61,12 @@ pub struct DialogueFrame {
     pub undo: Option<UndoStep>,
     /// Set when the timer dropped something, so a late yes gets the timed out reply.
     pub timed_out: bool,
+    /// The question node the last reply left open, for the footer and for picks.
+    pub open: Option<String>,
+    /// The node the turn in progress asked; it becomes `open` when the turn speaks.
+    pub next_open: Option<String>,
+    /// How many times the open guided question was asked again after an answer that fit no option.
+    pub misses: u8,
 }
 
 impl DialogueFrame {
@@ -74,6 +78,9 @@ impl DialogueFrame {
     /// The 50 second timer ran out.
     pub fn expire(&mut self) {
         let dropped = self.pending_question.take().is_some();
+        self.open = None;
+        self.next_open = None;
+        self.misses = 0;
         let unapplied = self.draft.as_ref().is_some_and(|d| !d.is_applied());
         if unapplied {
             self.draft = None;
@@ -111,13 +118,13 @@ pub fn rule_targets(view: &RuleView, snap: &LiveSetupSnapshot) -> String {
     }
     for id in &view.apps {
         let name = snap.apps.iter().find(|a| &a.bundle_id == id).map_or(id.as_str(), |a| a.name.as_str());
-        items.push(format!("the {name} app"));
+        items.push(spec::say("rules.phrase_app", &[("app", name)]));
     }
     if let Some(pack) = &view.pack {
         items.push(super::setup::rule_view::pack_words(pack));
     }
     if let Some(text) = &view.custom {
-        items.push(format!("anything about {text}"));
+        items.push(spec::say("rules.phrase_custom", &[("topic", text)]));
     }
     if items.is_empty() {
         return view.name.clone();

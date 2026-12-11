@@ -6,8 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use leko_core::enforcement::browser_guard::guard_speech::status_line;
-use leko_voice::dialog::actions::setup_answers::NO_RULES;
-use leko_voice::seal_gate::{UNREADABLE, UNSAVED};
+use leko_voice::dialog::spec;
 
 use crate::{assert_plain, config_root, youtube, Thread};
 
@@ -57,14 +56,14 @@ fn saves_are_atomic_and_a_broken_rules_file_is_reported_and_left_alone() {
         let mut broken = Thread::open();
         std::fs::write(&broken.rules, bytes).unwrap();
         for text in ["What rules do I have?", "Block YouTube for 1 hour", "Turn off YouTube"] {
-            assert_eq!(broken.say(text), UNREADABLE, "{text}");
+            assert_eq!(broken.say(text), spec::say("errors.unreadable", &[]),"{text}");
             assert_eq!(std::fs::read(&broken.rules).unwrap(), bytes, "{text}: left alone");
         }
     }
 
     // A missing file is an empty setup, never an error.
     let mut missing = Thread::open();
-    assert_eq!(missing.say("What rules do I have?"), NO_RULES);
+    assert_eq!(missing.say("What rules do I have?"), spec::node_say("offer_first_rule", &[]));
 
     // A save that cannot finish leaves the old file whole and says so.
     let mut locked = Thread::with(vec![youtube(leko_core::models::Seal::NoSeal)]);
@@ -73,7 +72,7 @@ fn saves_are_atomic_and_a_broken_rules_file_is_reported_and_left_alone() {
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
     let reply = locked.say("Block Reddit for 1 hour");
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(reply, UNSAVED);
+    assert_eq!(reply, spec::say("errors.unsaved", &[]));
     assert_eq!(std::fs::read(&locked.rules).unwrap(), before, "the old file is whole");
     let leftovers: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
     assert_eq!(leftovers, vec![locked.rules.clone()], "no temp file left behind");

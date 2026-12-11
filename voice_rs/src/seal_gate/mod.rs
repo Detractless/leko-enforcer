@@ -15,12 +15,10 @@ use leko_core::models::{Pass, Penalty, Schedule, Seal, Target};
 use leko_core::store::native_json::NativeStore;
 use leko_core::{Clock, Moment, TechnologyManagementRule};
 
-pub use gated_change::Change;
-use rule_match::{has_any, named_rules, words};
+use crate::dialog::spec;
 
-/// The reply when the rules file exists but cannot be read; the file is left as it is.
-pub const UNREADABLE: &str = "I couldn't read your rules file, so I left it unchanged.";
-pub const UNSAVED: &str = "I couldn't save your rules file, so nothing changed.";
+pub use gated_change::{Change, VOICE_SEAL_SECONDS};
+use rule_match::{has_any, named_rules, words};
 
 const DELETE: &[&str] = &["delete", "remove"];
 const SEAL: &[&str] = &["seal", "lock"];
@@ -32,8 +30,14 @@ const START_UNLOCK: &[&str] = &["start unlock", "start unseal", "start the unloc
 const START_POMODORO: &[&str] = &["start pomodoro", "start a pomodoro", "start the pomodoro", "start my pomodoro"];
 
 /// Loads the rules file: a missing file is an empty store, an unreadable one is an error.
-pub fn load_rules(rules_path: &Path) -> Result<NativeStore, &'static str> {
-    leko_core::store::atomic::load(rules_path).map_err(|_| UNREADABLE)
+/// The error is the reply to speak: the file exists but cannot be read, and is left as it is.
+pub fn load_rules(rules_path: &Path) -> Result<NativeStore, String> {
+    leko_core::store::atomic::load(rules_path).map_err(|_| spec::say("errors.unreadable", &[]))
+}
+
+/// The reply when the rules file cannot be saved.
+pub fn unsaved_reply() -> String {
+    spec::say("errors.unsaved", &[])
 }
 
 fn now() -> Option<Moment> {
@@ -45,7 +49,7 @@ fn now() -> Option<Moment> {
 /// names, if any.
 pub fn run(text: &str, site: Option<String>, rules_path: &Path) -> Option<String> {
     let Some(now) = now() else {
-        return Some("I couldn't read the clock, so nothing changed.".to_string());
+        return Some(spec::say("errors.clock", &[]));
     };
     run_at(text, site, rules_path, &unlock_start::proof_now(&now))
 }
@@ -56,7 +60,7 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
     let said = words(text);
     let mut store = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return Some(reply.to_string()),
+        Err(reply) => return Some(reply),
     };
     let now = at.moment.clone();
     if has_any(&said, START_UNLOCK) {
@@ -80,7 +84,7 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
     } else if has_any(&said, ON) {
         Some(Change::TurnOn)
     } else if has_any(&said, NOT_BY_VOICE) {
-        return Some("By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app.".to_string());
+        return Some(spec::say("errors.by_voice_limits", &[]));
     } else {
         return create(&mut store, site, rules_path, &now);
     };
@@ -88,8 +92,8 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
     let named = named_rules(&store.rules, &said, site.as_deref());
     if named.is_empty() {
         return Some(match site {
-            Some(site) => format!("No rule matches {site}, so nothing changed."),
-            None => "Which rule? Say its site or its name. Nothing changed.".to_string(),
+            Some(site) => spec::say("errors.no_rule_matches", &[("site", &site)]),
+            None => spec::say("errors.which_rule", &[]),
         });
     }
     let Some(change) = change else {
@@ -107,7 +111,7 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
     }
     replies.reverse();
     if changed && leko_core::store::atomic::save(rules_path, &store).is_err() {
-        return Some(UNSAVED.to_string());
+        return Some(unsaved_reply());
     }
     Some(replies.join(" "))
 }
@@ -116,7 +120,7 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
 fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rules_path: &Path, at: &ProofNow) -> String {
     let named = named_rules(&store.rules, said, site.as_deref());
     if named.is_empty() {
-        return "Which rule? Say its site or its name. Nothing changed.".to_string();
+        return spec::say("errors.which_rule", &[]);
     }
     let replies: Vec<String> = named.iter().map(|&index| unlock_start::start(&store.rules[index], rules_path, at)).collect();
     replies.join(" ")
@@ -126,7 +130,7 @@ fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rul
 /// other rule has.
 fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now: &Moment) -> Option<String> {
     let Some(site) = site else {
-        return Some(crate::dialog::actions::ASK_TARGET.to_string());
+        return Some(spec::node_say("ask_target_kind", &[]));
     };
     let mut number = store.rules.len() + 1;
     while store.rules.iter().any(|rule| rule.id == format!("rule-{number}")) {
@@ -148,7 +152,7 @@ fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now:
     rule.validate().ok()?;
     store.rules.push(rule);
     if leko_core::store::atomic::save(rules_path, store).is_err() {
-        return Some(UNSAVED.to_string());
+        return Some(unsaved_reply());
     }
-    Some(format!("Created a rule blocking {site}."))
+    Some(spec::say("rules.created_site", &[("site", &site)]))
 }

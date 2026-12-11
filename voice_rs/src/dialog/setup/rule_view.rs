@@ -9,6 +9,8 @@ use leko_core::models::{pack_id_of, policy_pack, Pass, PassLength, Seal, Target,
 use leko_core::store::proof_state::ProofState;
 use leko_core::TechnologyManagementRule;
 
+use crate::dialog::spec;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuleView {
     pub id: String,
@@ -152,21 +154,23 @@ pub fn pack_words(id: &str) -> String {
 /// The one sentence that tells the user how to unlock a sealed rule.
 pub fn unlock_step(view: &RuleView, now: &ProofNow) -> String {
     let name = &view.name;
+    let minutes = |secs: u64| secs.div_ceil(60).max(1).to_string();
     if let Some(left) = view.unlock_left_secs {
-        return format!("Its unlock opens in {} minutes.", left.div_ceil(60).max(1));
+        return spec::say("unlock.step_running", &[("n", &minutes(left))]);
     }
     match &view.rule.seal {
         Seal::CountdownSeal { wait_seconds, .. } => {
-            format!("Say start unlock for {name}, then wait {} minutes.", wait_seconds.div_ceil(60).max(1))
+            spec::say("unlock.step_countdown", &[("rule", name), ("n", &minutes(*wait_seconds))])
         }
-        seal if is_restart(seal) => format!("Say start unlock for {name}, then restart your Mac."),
+        seal if is_restart(seal) => spec::say("unlock.step_restart", &[("rule", name)]),
         Seal::ActiveScheduleSeal { buffer_minutes } => match view.ends_at {
-            Some(end) => format!("It opens at {}.", clock_time(end + Duration::minutes(i64::from(*buffer_minutes)), now)),
-            None => "It opens when its schedule ends.".to_string(),
+            Some(end) => {
+                let time = clock_time(end + Duration::minutes(i64::from(*buffer_minutes)), now);
+                spec::say("unlock.step_schedule_time", &[("time", &time)])
+            }
+            None => spec::say("unlock.step_schedule_end", &[]),
         },
-        Seal::QueuedDelaySeal { delay_seconds, .. } => {
-            format!("Changes to it wait {} minutes before they apply.", delay_seconds.div_ceil(60).max(1))
-        }
-        _ => "Unlock it in the leko app.".to_string(),
+        Seal::QueuedDelaySeal { delay_seconds, .. } => spec::say("unlock.step_delay", &[("n", &minutes(*delay_seconds))]),
+        _ => spec::say("unlock.step_fallback", &[]),
     }
 }

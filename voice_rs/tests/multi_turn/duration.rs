@@ -2,7 +2,7 @@
 
 use crate::scripted_router::Thread;
 use crate::thread_with_draft;
-use leko_voice::dialog::block_draft::ASK_LENGTH_AGAIN;
+use leko_voice::dialog::spec;
 use leko_voice::dialog::spoken_length::{parse_length, say_minutes, Length};
 
 /// "spoken lengths are read and unknown lengths are asked again"
@@ -34,11 +34,11 @@ fn spoken_lengths_are_read_and_unknown_lengths_are_asked_again() {
 
     // In a thread, an unreadable length asks again and changes nothing.
     let mut thread = thread_with_draft();
-    assert_eq!(thread.say("make it for a while"), ASK_LENGTH_AGAIN);
+    assert_eq!(thread.say("make it for a while"), spec::say("errors.ask_length_again", &[]));
     assert_eq!(thread.draft().minutes, Some(120), "the old length is kept, nothing is guessed");
     let mut fresh = Thread::open();
     fresh.say("I want to block something");
-    assert_eq!(fresh.say("YouTube Shorts for a few hours"), ASK_LENGTH_AGAIN);
+    assert_eq!(fresh.say("YouTube Shorts for a few hours"), spec::say("errors.ask_length_again", &[]));
     assert_eq!(fresh.draft().minutes, None, "an unclear length never becomes a default block");
     assert!(!fresh.rules.exists());
 

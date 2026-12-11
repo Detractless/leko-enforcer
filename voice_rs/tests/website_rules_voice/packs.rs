@@ -1,7 +1,7 @@
 use leko_core::models::{Seal, Target};
 use leko_core::{Clock, Moment};
-use leko_voice::custom_rules::{handle, UNKNOWN_PACK};
-use leko_voice::seal_gate::UNREADABLE;
+use leko_voice::custom_rules::handle;
+use leko_voice::dialog::spec;
 
 use crate::{assert_plain, custom_rule, pack, pack_on, rules_file, saved, say, LONG_SEAL};
 
@@ -73,7 +73,7 @@ fn voice_turning_packs_and_custom_rules_off_never_gets_around_a_seal() {
         ("Remove the sports streaming rule", "The seal blocks removing the sports streaming rule."),
         ("turn off the sports streaming rule", "The seal blocks turning off the sports streaming rule."),
         ("enable email sites", "The seal on the social media pack blocks turning on the email pack."),
-        ("Turn off the knitting pack", UNKNOWN_PACK),
+        ("Turn off the knitting pack", spec::say("packs.unknown", &[]).as_str()),
         ("remove the custom rule about knitting", "I couldn't find that custom rule, so nothing changed."),
         ("remove the celebrity rule", "2 custom rules match, so nothing changed. Which one: celebrity gossip or celebrity news?"),
     ] {
@@ -102,7 +102,7 @@ fn voice_turning_packs_and_custom_rules_off_never_gets_around_a_seal() {
     for broken in ["{not json", ""] {
         std::fs::write(&path, broken).unwrap();
         for text in ["Turn off the social media pack", "Remove the sports streaming rule", "Block social media"] {
-            assert_eq!(say(text, &path), UNREADABLE, "{text}");
+            assert_eq!(say(text, &path), spec::say("errors.unreadable", &[]), "{text}");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "{text:?} overwrote a broken file");
         }
     }

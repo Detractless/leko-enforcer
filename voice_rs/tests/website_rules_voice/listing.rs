@@ -1,5 +1,5 @@
 use leko_core::models::{Seal, Target};
-use leko_voice::seal_gate::UNREADABLE;
+use leko_voice::dialog::spec;
 
 use crate::{ask, assert_plain, custom_rule, pack, rules_file, say, site_rule};
 
@@ -50,7 +50,7 @@ fn voice_lists_custom_rules_and_active_packs_briefly() {
     assert_eq!(std::fs::read(&full).unwrap(), before, "listing changed the rules file");
 
     std::fs::write(&full, "{not json").unwrap();
-    assert_eq!(ask("What policy packs are on?", &full), UNREADABLE);
-    assert_eq!(ask("List my custom rules", &full), UNREADABLE);
+    assert_eq!(ask("What policy packs are on?", &full), spec::say("errors.unreadable", &[]));
+    assert_eq!(ask("List my custom rules", &full), spec::say("errors.unreadable", &[]));
     assert_eq!(std::fs::read_to_string(&full).unwrap(), "{not json");
 }

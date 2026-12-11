@@ -11,7 +11,7 @@ use leko_core::services::{
 };
 use leko_core::store::native_json::NativeStore;
 use leko_core::{Clock, Moment, TechnologyManagementRule};
-use leko_voice::seal_gate::UNREADABLE;
+use leko_voice::dialog::spec;
 use leko_voice::spoken_to_written::normalize_written_text;
 use leko_voice::dialog::actions::PendingQuestion;
 use leko_voice::turn_context::{append_decision_log, TurnContext};
@@ -66,7 +66,7 @@ fn live_core_command_execution_pill_config_and_normalization_hold_headless() {
         &pill_cfg_path,
     )
     .expect("inspect rules");
-    assert!(inspect_msg.contains("1 active rules"));
+    assert!(inspect_msg.contains("You have 1 rule on."), "{inspect_msg}");
 
     let seal_msg = leko_voice::turn_context::execute_core_command(
         "change_state",
@@ -237,11 +237,11 @@ fn voice_seal_delete_and_pass_never_get_around_a_seal() {
 
     std::fs::write(&path, "{not json").unwrap();
     for text in ["turn off reddit.com", "block reddit.com", "pass for tiktok.com"] {
-        assert_eq!(say(text, &path), UNREADABLE, "{text}");
+        assert_eq!(say(text, &path), spec::say("errors.unreadable", &[]), "{text}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json", "{text} overwrote a corrupt file");
     }
     let inspect = leko_voice::turn_context::execute_core_command("inspect_state", "what rules", &path, Path::new(""));
-    assert_eq!(inspect.as_deref(), Some(UNREADABLE));
+    assert_eq!(inspect.as_deref(), Some(spec::say("errors.unreadable", &[]).as_str()));
 }
 
 #[test]
@@ -261,8 +261,8 @@ fn maeve_starts_a_countdown_unlock_and_refuses_challenge_seals() {
     let proofs = proof_state_path(&path);
 
     // A voice-made seal is a countdown that voice can start, not a permanent lock.
-    assert!(say("seal x.com", &path).contains("5-minute countdown"));
-    assert_eq!(say("start unlock for x.com", &path), "Unlock started for Block x.com. It opens in 5 minutes.");
+    assert!(say("seal x.com", &path).contains("10 minute countdown"));
+    assert_eq!(say("start unlock for x.com", &path), "Unlock started for Block x.com. It opens in 10 minutes.");
     let first = load_proof_state(&proofs).unwrap().unseal_requests["rule-1"].clone();
     assert!(say("start unlock for x.com", &path).contains("Unlock already started for Block x.com"));
     assert_eq!(load_proof_state(&proofs).unwrap().unseal_requests["rule-1"], first, "asking again keeps the first start");

@@ -1,0 +1,262 @@
+//! Checks on the default words: old sentences by key, sentence length, known slots, and the
+//! layout rules of the changed files.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use leko_voice::dialog::spec::{self, placeholders, DEFAULT_SOURCE};
+
+use crate::guardrail::rust_files;
+
+/// Old location, new key and the sentence as it was, one row per line (from the key map).
+const OLD_SENTENCES: &str = include_str!("old_sentences.tsv");
+
+/// Sentences the owner approved to change: (key, old sentence, new sentence).
+pub const APPROVED: &[(&str, &str, &str)] = &[
+    // FLAG 1: both voice seal paths use one 10 minute countdown (AC-019).
+    ("seal.sealed_countdown", "Sealed {name} with a 5-minute countdown.", "Sealed {name} with a 10 minute countdown seal."),
+    // AC-017: at most two sentences, so the three sentence reply is joined into two.
+    (
+        "errors.which_rule",
+        "Which rule? Say its site or its name. Nothing changed.",
+        "Which rule? Nothing changed, so say its site or its name.",
+    ),
+];
+
+pub fn crate_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn workspace() -> PathBuf {
+    crate_root().parent().unwrap().to_path_buf()
+}
+
+/// Keys of the default words whose sentence is not today's sentence and not an approved edit.
+pub fn old_sentence_problems() -> Vec<String> {
+    let words = spec::default_spec();
+    let mut problems = Vec::new();
+    let mut seen = 0;
+    for row in OLD_SENTENCES.lines() {
+        let [key, location, old] = row.splitn(3, '\t').collect::<Vec<_>>()[..] else {
+            problems.push(format!("bad row: {row}"));
+            continue;
+        };
+        seen += 1;
+        let wanted = APPROVED.iter().find(|(k, was, _)| *k == key && *was == old).map_or(old, |(_, _, new)| *new);
+        if let Some(id) = key.strip_prefix("node.") {
+            match words.nodes.get(id) {
+                Some(node) if node.say == wanted => {}
+                other => problems.push(format!("{key} ({location}): wanted `{wanted}`, the default says {:?}", other.map(|n| &n.say))),
+            }
+            continue;
+        }
+        if key == "(retired)" {
+            let alive = words.texts.values().chain(words.nodes.values().map(|n| &n.say)).any(|text| text == old);
+            if alive {
+                problems.push(format!("retired sentence is still in the default: {old}"));
+            }
+            continue;
+        }
+        if key.starts_with("option_sets.") {
+            continue;
+        }
+        match words.texts.get(key) {
+            Some(text) if text == wanted => {}
+            Some(text) => problems.push(format!("{key} ({location}): wanted `{wanted}`, the default says `{text}`")),
+            None => problems.push(format!("{key} ({location}) is missing from the default")),
+        }
+    }
+    for (key, old, new) in APPROVED {
+        if !OLD_SENTENCES.lines().any(|row| row.starts_with(&format!("{key}\t")) && row.ends_with(old)) {
+            problems.push(format!("approved edit {key} does not match a row of the old sentences"));
+        }
+        if words.texts.get(*key).map(String::as_str) != Some(new) {
+            problems.push(format!("approved edit {key} is not in the default"));
+        }
+    }
+    assert!(seen > 200, "only {seen} old sentences are in the table");
+    problems
+}
+
+/// How many sentences `text` has: a full stop, question mark or exclamation mark that ends a word.
+pub fn sentence_count(text: &str) -> usize {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| matches!(c, '.' | '?' | '!') && chars.get(i + 1).is_none_or(|next| next.is_whitespace()))
+        .count()
+}
+
+/// The slot names each key is filled with in `src`, for the call sites that list their slots.
+fn call_sites() -> BTreeMap<String, BTreeSet<String>> {
+    let mut files = Vec::new();
+    rust_files(&crate_root().join("src"), &mut files);
+    let sources: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    let words = spec::default_spec();
+    let names: Vec<&String> = words.texts.keys().chain(words.nodes.keys()).collect();
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for name in names {
+        let quoted = format!("\"{name}\"");
+        for source in &sources {
+            for (at, _) in source.match_indices(&quoted) {
+                let rest = source[at + quoted.len()..].trim_start_matches([',', ' ', '\n']);
+                let Some(list) = rest.strip_prefix("&[") else { continue };
+                let end = list.find("])").unwrap_or(list.len());
+                let slots = list[..end].split("(\"").skip(1).filter_map(|part| part.split('"').next()).map(str::to_string);
+                found.entry(name.clone()).or_default().extend(slots);
+            }
+        }
+    }
+    found
+}
+
+/// Every default reply that is too long, has a dash, or holds a placeholder the code never fills.
+pub fn reply_problems() -> Vec<String> {
+    let words = spec::default_spec();
+    let sites = call_sites();
+    let header = DEFAULT_SOURCE.split("\n[").next().unwrap_or_default();
+    let mut everything: BTreeSet<String> = sites.values().flatten().cloned().collect();
+    everything.extend(placeholders(header));
+    let mut problems = Vec::new();
+    let mut check = |name: &str, text: &str, extra: &[&str]| {
+        if sentence_count(text) > 2 {
+            problems.push(format!("{name}: more than 2 sentences: {text}"));
+        }
+        if text.contains('\u{2014}') || text.contains('\u{2013}') {
+            problems.push(format!("{name}: a dash in: {text}"));
+        }
+        let section = name.rsplit_once('.').map_or("", |(section, _)| section);
+        let known = sites.get(name).unwrap_or(&everything);
+        let unused = !sites.contains_key(name);
+        for slot in placeholders(text) {
+            let lower = format!("{}{}", slot[..1].to_lowercase(), &slot[1..]);
+            let sibling = words.texts.contains_key(&format!("{section}.{lower}"));
+            let documented = unused && everything.contains(&lower);
+            if !known.contains(&slot) && !known.contains(&lower) && !sibling && !documented && !extra.contains(&lower.as_str()) {
+                problems.push(format!("{name}: no code fills {{{slot}}}"));
+            }
+        }
+    };
+    for (key, text) in &words.texts {
+        check(key, text, &[]);
+    }
+    for (id, node) in &words.nodes {
+        check(id, &node.say, &[]);
+        for option in &node.options {
+            check(&format!("{id}.{}", option.id), &option.label, &["domain", "app", "pack"]);
+        }
+    }
+    problems
+}
+
+/// The default text with every sentence reworded and every placeholder kept, so a test can run the
+/// same talk on different words.
+pub fn reworded_source() -> String {
+    const KEPT: [&str; 13] = [
+        "id", "label", "mode", "next", "hears", "source", "value", "option_set", "yes_next", "no_next", "kind", "to_until", "to_countdown",
+    ];
+    let mut out = String::new();
+    for line in DEFAULT_SOURCE.lines() {
+        let reworded = line.split_once(" = \"").filter(|(key, value)| {
+            let bare = key.trim();
+            !line.trim_start().starts_with('#') && !KEPT.contains(&bare) && value.ends_with('"') && !value.ends_with("\\\"")
+        });
+        match reworded {
+            Some((key, value)) => {
+                let inner = &value[..value.len() - 1];
+                let slots: String = placeholders(inner).iter().map(|p| format!(" {{{p}}}")).collect();
+                out.push_str(&format!("{key} = \"Reworded here{slots}\"\n"));
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+fn git(args: &[&str]) -> String {
+    let output = Command::new("git").args(args).current_dir(workspace()).output().expect("git runs");
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+fn packages(lock: &str) -> usize {
+    lock.lines().filter(|line| *line == "[[package]]").count()
+}
+
+fn snake_case(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn files_under(folder: &Path, extensions: &[&str], out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        let path = entry.path();
+        let skip = path.file_name().is_some_and(|n| n == "target");
+        if path.is_dir() && !skip {
+            files_under(&path, extensions, out);
+        } else if path.extension().is_some_and(|e| extensions.contains(&e.to_str().unwrap_or(""))) {
+            out.push(path);
+        }
+    }
+}
+
+/// Everything that breaks the layout rules or touches a protected path.
+pub fn layout_problems() -> Vec<String> {
+    let root = crate_root();
+    let mut problems = Vec::new();
+    let mut code = Vec::new();
+    files_under(&root, &["rs"], &mut code);
+    let mut per_folder: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for file in &code {
+        let text = std::fs::read_to_string(file).unwrap();
+        let shown = file.strip_prefix(&root).unwrap().display().to_string();
+        if text.lines().count() > 349 {
+            problems.push(format!("{shown}: {} lines, at most 349", text.lines().count()));
+        }
+        let stem = file.file_stem().unwrap().to_str().unwrap();
+        if !snake_case(stem) {
+            problems.push(format!("{shown}: the name is not snake_case"));
+        }
+        *per_folder.entry(file.parent().unwrap().to_path_buf()).or_default() += 1;
+    }
+    for (folder, count) in &per_folder {
+        if *count > 8 {
+            problems.push(format!("{}: {count} code files, at most 8", folder.strip_prefix(&root).unwrap().display()));
+        }
+    }
+    if per_folder[&root.join("src")] != 8 {
+        problems.push(format!("voice_rs/src holds {} files, exactly 8 are kept", per_folder[&root.join("src")]));
+    }
+    let main_lines = std::fs::read_to_string(root.join("src/main.rs")).unwrap().lines().count();
+    if main_lines != 348 {
+        problems.push(format!("voice_rs/src/main.rs has {main_lines} lines, it stays at 348"));
+    }
+    for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
+        let path = line[3..].trim();
+        if !path.starts_with("voice_rs/src/dialog/spec/") {
+            problems.push(format!("{path}: new code lives in voice_rs/src/dialog/spec/"));
+        }
+    }
+    if packages(&std::fs::read_to_string(workspace().join("Cargo.lock")).unwrap()) != packages(&git(&["show", "HEAD:Cargo.lock"])) {
+        problems.push("Cargo.lock gained or lost a package".to_string());
+    }
+    let protected = ["src/blocker-extension", "src/page-regions/regions.mjs", "enforcers", "daemon"];
+    for path in protected {
+        let changed = git(&["status", "--porcelain", "--", path]);
+        if !changed.trim().is_empty() {
+            problems.push(format!("protected path {path} changed: {}", changed.trim()));
+        }
+    }
+    let mut text_files = Vec::new();
+    files_under(&root, &["rs", "md", "toml", "tsv"], &mut text_files);
+    for file in text_files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        if text.contains('\u{2014}') || text.contains('\u{2013}') {
+            problems.push(format!("{}: an em or en dash", file.strip_prefix(&root).unwrap().display()));
+        }
+    }
+    problems
+}

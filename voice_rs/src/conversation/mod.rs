@@ -9,8 +9,31 @@ pub mod pill_actions;
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use crate::dialog::setup::AppCatalog;
+use crate::dialog::spec;
 use crate::turn_context::TurnContext;
+
+/// How many installed apps a question offers.
+const APP_CHOICES: usize = 5;
+
+/// The footer of the question `ctx` has open: its options, with the generated lists filled in.
+/// Running apps come first.
+pub fn footer_of(ctx: &TurnContext) -> Value {
+    let items = |source: &str| -> Vec<String> {
+        match source {
+            "apps" => {
+                let mut apps = ctx.apps.apps().to_vec();
+                apps.sort_by_key(|app| !app.running);
+                apps.into_iter().take(APP_CHOICES).map(|app| app.name).collect()
+            }
+            "packs" => leko_core::models::POLICY_PACKS.iter().map(|pack| pack.spoken.to_string()).collect(),
+            _ => Vec::new(),
+        }
+    };
+    spec::footer_for(ctx.dialog.frame.open.as_deref(), &items)
+}
 
 /// The two numbers a turn carries from its start to its result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +59,7 @@ impl Conversation {
     /// Loads the mute flag from the pill config (voice on when it is missing or bad).
     /// The installed apps are scanned in the background, never on a turn.
     pub fn from_config(pill_config_path: &Path) -> Conversation {
+        spec::start_live();
         let mut conversation = Conversation::new(mute_setting::load(pill_config_path).muted);
         conversation.ctx.apps = AppCatalog::system();
         conversation.ctx.apps.refresh_in_background();
@@ -79,6 +103,8 @@ impl Conversation {
         if !self.accepts_tag(tag) {
             return false;
         }
+        spec::set_footer(footer_of(&fresh));
+        // The footer is set before the context moves in, so a card sent next carries it.
         self.ctx = fresh;
         self.live = None;
         true
@@ -97,6 +123,7 @@ impl Conversation {
         fresh.clock = self.ctx.clock.clone();
         fresh.apps = self.ctx.apps.clone();
         self.ctx = fresh;
+        spec::set_footer(spec::empty_footer());
         self.ctx.apps.refresh_in_background();
         self.number += 1;
     }

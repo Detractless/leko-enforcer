@@ -7,6 +7,7 @@ use crate::dialog::actions::DialogueFrame;
 use crate::dialog::block_sites::{named_sites, say_site};
 use crate::dialog::setup::rule_view::clock_time;
 use crate::dialog::setup::LiveSetupSnapshot;
+use crate::dialog::spec;
 use crate::dialog::term_help::focus_offer;
 
 const CRAVINGS: &[&str] = &[
@@ -17,7 +18,6 @@ const CRAVINGS: &[&str] = &[
 const REQUESTS: &[&str] = &[
     "block", "unblock", "pass", "turn off", "turn on", "disable", "pause", "seal", "delete", "remove", "unlock", "stop",
 ];
-const CALM: &str = "That pull is real, and it fades if you ride it out.";
 
 /// The urge reply, when the plain sentence is a craving for a named site.
 pub fn answer(frame: &mut DialogueFrame, plain: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Option<String> {
@@ -30,7 +30,7 @@ pub fn answer(frame: &mut DialogueFrame, plain: &str, snap: &LiveSetupSnapshot, 
     }
     let site = named_sites(plain).into_iter().next()?;
     if snap.unreadable {
-        return Some(format!("{CALM} Give it ten minutes before you decide."));
+        return Some(spec::say("urge.wait_ten", &[]));
     }
     let blocking = snap
         .covering(&site)
@@ -42,8 +42,11 @@ pub fn answer(frame: &mut DialogueFrame, plain: &str, snap: &LiveSetupSnapshot, 
     Some(match view.ends_at {
         Some(end) => {
             let left = ((end - now.moment.utc).num_seconds().max(60) + 59) / 60;
-            format!("{CALM} {name} stays blocked by {} for {left} more minutes, until {}.", view.name, clock_time(end, now))
+            let left = left.to_string();
+            let time = clock_time(end, now);
+            let slots = [("site", name.as_str()), ("rule", view.name.as_str()), ("left", left.as_str()), ("time", time.as_str())];
+            spec::say("urge.still_blocked_until", &slots)
         }
-        None => format!("{CALM} {name} stays blocked by {}.", view.name),
+        None => spec::say("urge.still_blocked", &[("site", &name), ("rule", &view.name)]),
     })
 }

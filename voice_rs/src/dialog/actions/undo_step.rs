@@ -12,10 +12,8 @@ use super::{joined, DialogueFrame};
 use crate::dialog::setup::rule_view::{unlock_step, with_article};
 use crate::dialog::setup::{snapshot, AppCatalog};
 use crate::seal_gate::unlock_start::passive;
-use crate::seal_gate::{load_rules, UNSAVED};
-
-pub const NOTHING: &str = "There's nothing to undo in this thread.";
-pub const CHANGED_SINCE: &str = "That rule changed since, so I left it as it is.";
+use crate::dialog::spec;
+use crate::seal_gate::{load_rules, unsaved_reply};
 
 /// One change: the rule id, its form before and its form after (None when it did not exist).
 pub type RuleChange = (String, Option<Rule>, Option<Rule>);
@@ -42,8 +40,8 @@ pub fn diff(before: &NativeStore, after: &NativeStore) -> UndoStep {
 }
 
 /// Saves `after` through the atomic save and, once it is on disk, keeps the undo step.
-pub fn save_noted(frame: &mut DialogueFrame, rules_path: &Path, before: &NativeStore, after: &NativeStore) -> Result<(), &'static str> {
-    leko_core::store::atomic::save(rules_path, after).map_err(|_| UNSAVED)?;
+pub fn save_noted(frame: &mut DialogueFrame, rules_path: &Path, before: &NativeStore, after: &NativeStore) -> Result<(), String> {
+    leko_core::store::atomic::save(rules_path, after).map_err(|_| unsaved_reply())?;
     let step = diff(before, after);
     if !step.changes.is_empty() {
         frame.undo = Some(step);
@@ -66,19 +64,19 @@ fn field(current: &Rule, wanted: &Rule) -> &'static str {
 /// The refusal for a rule whose seal blocks the undo.
 fn refused(current: &Rule, rules_path: &Path, now: &ProofNow) -> String {
     let snap = snapshot(rules_path, &AppCatalog::default(), now);
-    let step = snap.rule(&current.id).map_or_else(|| "Unlock it in the leko app.".to_string(), |v| unlock_step(v, now));
+    let step = snap.rule(&current.id).map_or_else(|| spec::say("unlock.step_fallback", &[]), |v| unlock_step(v, now));
     let kind = snap.rule(&current.id).map_or("seal", |v| v.seal_kind);
-    format!("{} has {}, so I can't undo that yet. {step}", current.name, with_article(kind))
+    spec::say("undo.refused", &[("name", &current.name), ("seal", &with_article(kind)), ("step", &step)])
 }
 
 /// Puts back the state from before the last change in this thread.
 pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> String {
     let Some(step) = frame.undo.clone() else {
-        return NOTHING.to_string();
+        return spec::say("undo.nothing", &[]);
     };
     let mut store = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return reply.to_string(),
+        Err(reply) => return reply,
     };
     let (mut removed, mut restored) = (Vec::new(), Vec::new());
     for (id, old, new) in &step.changes {
@@ -86,7 +84,7 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
         let current = at.map(|i| store.rules[i].clone());
         if current != *new {
             frame.undo = None;
-            return CHANGED_SINCE.to_string();
+            return spec::say("undo.changed_since", &[]);
         }
         let (Some(at), Some(current)) = (at, current) else {
             if let Some(old) = old {
@@ -114,7 +112,7 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
         }
     }
     if leko_core::store::atomic::save(rules_path, &store).is_err() {
-        return UNSAVED.to_string();
+        return unsaved_reply();
     }
     frame.undo = None;
     for (id, old, _) in &step.changes {
@@ -123,8 +121,8 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
         }
     }
     match (removed.is_empty(), restored.is_empty()) {
-        (false, true) => format!("Undone. I removed {}.", joined(&removed)),
-        (true, false) => format!("Undone. {} is back as it was.", joined(&restored)),
-        _ => format!("Undone. I removed {} and put back {}.", joined(&removed), joined(&restored)),
+        (false, true) => spec::say("undo.done_removed", &[("names", &joined(&removed))]),
+        (true, false) => spec::say("undo.done_restored", &[("names", &joined(&restored))]),
+        _ => spec::say("undo.done_both", &[("removed", &joined(&removed)), ("restored", &joined(&restored))]),
     }
 }

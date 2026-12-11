@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::dialog::actions::turn_clock::{SystemTurnClock, TurnClock};
 use crate::dialog::setup::AppCatalog;
+use crate::dialog::spec;
 
 pub const DEFAULT_TTL_SECS: u64 = 50;
 
@@ -118,14 +119,14 @@ fn update_pill_config(path: &Path, lower: &str) -> Option<String> {
     let mut msg = None;
     if lower.contains("light mode") || lower.contains("light theme") || lower.contains("light pill") {
         cfg["theme"] = json!("light");
-        msg = Some("Switched the pill to light theme.".to_string());
+        msg = Some(spec::say("pill.theme_light", &[]));
     } else if lower.contains("dark mode") || lower.contains("dark theme") || lower.contains("dark pill") {
         cfg["theme"] = json!("dark");
-        msg = Some("Switched the pill to dark theme.".to_string());
+        msg = Some(spec::say("pill.theme_dark", &[]));
     } else if lower.contains("quiet timer") {
         let on = !lower.contains("off") && !lower.contains("disable");
         cfg["quiet_timer"] = json!(on);
-        msg = Some(format!("Quiet timer is now {}.", if on { "on" } else { "off" }));
+        msg = Some(spec::say(if on { "pill.quiet_timer_on" } else { "pill.quiet_timer_off" }, &[]));
     } else {
         for (phrase, corner) in [
             ("top left", "top-left"), ("top right", "top-right"), ("top center", "top-center"),
@@ -133,7 +134,7 @@ fn update_pill_config(path: &Path, lower: &str) -> Option<String> {
         ] {
             if lower.contains(phrase) {
                 cfg["anchor"] = json!(corner);
-                msg = Some(format!("Moved the pill anchor to {corner}."));
+                msg = Some(spec::say("pill.anchor_moved", &[("corner", corner)]));
                 break;
             }
         }
@@ -175,18 +176,23 @@ pub fn execute_core_command(
         }
         let store = match crate::seal_gate::load_rules(rules_path) {
             Ok(store) => store,
-            Err(reply) => return Some(reply.to_string()),
+            Err(reply) => return Some(reply),
         };
         let pass_path = leko_core::services::pass_state::state_path(rules_path);
         let ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
         let active: Vec<&str> = store.rules.iter().filter(|r| r.enabled).map(|r| r.name.as_str()).collect();
         if lower.contains("pass") {
-            return Some(format!("You have {} recorded passes.", ps.passes.len()));
+            return Some(spec::say("pass.count", &[("count", &ps.passes.len().to_string())]));
         }
         if active.is_empty() {
-            return Some("You have no active rules right now.".to_string());
+            return Some(spec::say("status.list_none_plain", &[]));
         }
-        return Some(format!("You have {} active rules: {}.", active.len(), active.join(", ")));
+        let count = if active.len() == 1 {
+            spec::say("status.count_one", &[])
+        } else {
+            spec::say("status.count_many", &[("n", &active.len().to_string())])
+        };
+        return Some(spec::say("status.list_header", &[("count", &count), ("items", &active.join(", "))]));
     }
     None
 }

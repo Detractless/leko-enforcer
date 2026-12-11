@@ -3,7 +3,7 @@
 
 use crate::dialog::block_sites::say_site;
 use crate::dialog::setup::LiveSetupSnapshot;
-use crate::replies::{CAPABILITY_ACTIONS, REPLY_CAPABILITY};
+use crate::dialog::spec;
 
 const ASKS: &[&str] = &[
     "what can you do", "what can you help with", "what can you help me with", "what do you do", "what are you able to do",
@@ -20,14 +20,14 @@ pub fn asks(plain: &str) -> bool {
 /// The capability reply, with a real rule as the example when the setup has one.
 pub fn reply(snap: &LiveSetupSnapshot) -> String {
     if snap.unreadable {
-        return REPLY_CAPABILITY.to_string();
+        return spec::say("general.capability", &[]);
     }
     let on = || snap.rules.iter().filter(|v| v.enabled);
     if let Some((view, site)) = on().find_map(|v| v.sites.first().map(|s| (v, s))) {
-        return format!("{CAPABILITY_ACTIONS} Your {} rule is on, so try asking me if {} is blocked.", view.name, say_site(site));
+        return spec::say("general.capability_with_site", &[("rule", &view.name), ("site", &say_site(site))]);
     }
     match on().chain(snap.rules.iter()).next() {
-        Some(view) => format!("{CAPABILITY_ACTIONS} For example, ask me to list your rules, such as {}.", view.name),
-        None => REPLY_CAPABILITY.to_string(),
+        Some(view) => spec::say("general.capability_with_rule", &[("rule", &view.name)]),
+        None => spec::say("general.capability", &[]),
     }
 }

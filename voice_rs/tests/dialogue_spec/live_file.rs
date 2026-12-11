@@ -1,0 +1,249 @@
+//! The live dialogue file: created once, read on the next turn, and never allowed to break what
+//! Maeve says.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use leko_voice::dialog::spec::{self, ensure_created, LiveSpec, DEFAULT_SOURCE};
+
+use crate::scripted_thread::serial;
+
+const CANCEL: &str = r#"cancel = "Got it. No changes made.""#;
+const COUNTDOWN: &str = r#"sealed_countdown = "Sealed {name} with a 10 minute countdown seal.""#;
+const DEFAULT_COUNTDOWN: &str = "Sealed Block Reddit with a 10 minute countdown seal.";
+
+/// `DEFAULT_SOURCE` with the first `from` swapped for `to`.
+fn edited(from: &str, to: &str) -> String {
+    assert!(DEFAULT_SOURCE.contains(from), "the default no longer holds `{from}`");
+    DEFAULT_SOURCE.replacen(from, to, 1)
+}
+
+/// One live file in a temporary folder and the words read from it.
+struct Rig {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+    live: LiveSpec,
+}
+
+impl Rig {
+    fn start(text: &str) -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("maeve-dialogue.toml");
+        std::fs::write(&path, text).unwrap();
+        let live = LiveSpec::open(&path);
+        Rig { _dir: dir, path, live }
+    }
+
+    /// Saves `text` and runs the per turn check. Returns whether the file was read again.
+    fn save(&mut self, text: &str) -> bool {
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&self.path, text).unwrap();
+        self.live.refresh()
+    }
+
+    fn cancel(&self) -> String {
+        spec::say_in(&self.live.spec(), "general.cancel", &[])
+    }
+
+    fn countdown(&self) -> String {
+        spec::say_in(&self.live.spec(), "seal.sealed_countdown", &[("name", "Block Reddit")])
+    }
+
+    /// The log lines a save added, after the ones already there.
+    fn new_log(&self, before: usize) -> Vec<String> {
+        self.live.log[before..].to_vec()
+    }
+}
+
+/// One log line that names the file, a line number and the problem.
+fn assert_one_line(rig: &Rig, before: usize, problem: &str) {
+    let lines = rig.new_log(before);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let name = rig.path.display().to_string();
+    let rest = lines[0].strip_prefix(&format!("{name}:")).unwrap_or_else(|| panic!("no file name in `{}`", lines[0]));
+    let (number, why) = rest.split_once(": ").expect("a line number then the problem");
+    assert!(number.parse::<usize>().is_ok_and(|n| n >= 1), "line number `{number}`");
+    assert!(why.contains(problem), "`{why}` does not mention `{problem}`");
+}
+
+/// No sentence of the words in use shows a raw `{placeholder}` once its slots are filled.
+fn assert_no_raw_placeholder(rig: &Rig) {
+    let words = rig.live.spec();
+    for (key, text) in &words.texts {
+        let owned: Vec<(String, String)> = spec::placeholders(text).into_iter().map(|p| (p, "x".to_string())).collect();
+        let slots: Vec<(&str, &str)> = owned.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let spoken = spec::say_in(&words, key, &slots);
+        assert!(!spoken.contains('{') && !spoken.contains('}'), "{key} speaks a raw placeholder: {spoken}");
+    }
+}
+
+/// AC-004: "a missing live file is created once and an existing one is never overwritten"
+#[test]
+fn a_missing_live_file_is_created_once_and_an_existing_one_is_never_overwritten() {
+    let _lock = serial();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Leko/nested/maeve-dialogue.toml");
+    assert_eq!(ensure_created(&path, DEFAULT_SOURCE), Ok(true));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_SOURCE);
+    // The user edits it; the next start leaves it alone.
+    let mine = format!("# my words\n{}", edited(CANCEL, r#"cancel = "Fine, nothing changed.""#));
+    std::fs::write(&path, &mine).unwrap();
+    assert_eq!(ensure_created(&path, DEFAULT_SOURCE), Ok(false));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), mine, "an existing file is never overwritten");
+    // An empty file the user made is also theirs.
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(ensure_created(&path, DEFAULT_SOURCE), Ok(false));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+
+    // Eight starts at once make the file exactly once.
+    let racing = dir.path().join("race/maeve-dialogue.toml");
+    let made: usize = (0..8)
+        .map(|_| {
+            let racing = racing.clone();
+            std::thread::spawn(move || ensure_created(&racing, DEFAULT_SOURCE).unwrap())
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|handle| usize::from(handle.join().unwrap()))
+        .sum();
+    assert_eq!(made, 1, "one start made the file");
+    assert_eq!(std::fs::read_to_string(&racing).unwrap(), DEFAULT_SOURCE);
+
+    // App start uses LEKO_DIALOGUE_FILE and attaches what it finds.
+    let live = dir.path().join("start/maeve-dialogue.toml");
+    std::env::set_var("LEKO_DIALOGUE_FILE", &live);
+    spec::start_live();
+    spec::detach();
+    std::env::remove_var("LEKO_DIALOGUE_FILE");
+    assert_eq!(std::fs::read_to_string(&live).unwrap(), DEFAULT_SOURCE);
+    println!("a missing live file is created once and an existing one is never overwritten: ok");
+}
+
+/// AC-005: "an edit is used on the next turn and the unchanged check stays under 1 ms"
+#[test]
+fn an_edit_is_used_on_the_next_turn_and_the_unchanged_check_stays_under_1_ms() {
+    let _lock = serial();
+    let mut rig = Rig::start(DEFAULT_SOURCE);
+    assert_eq!(rig.cancel(), "Got it. No changes made.");
+    assert!(!rig.live.refresh(), "an untouched file is not read again");
+
+    let mut checks: Vec<Duration> = (0..1000)
+        .map(|_| {
+            let start = Instant::now();
+            let changed = rig.live.refresh();
+            let took = start.elapsed();
+            assert!(!changed);
+            took
+        })
+        .collect();
+    checks.sort();
+    let median = checks[500];
+    assert!(median <= Duration::from_millis(1), "median unchanged check {median:?}");
+
+    let text = edited(CANCEL, r#"cancel = "Okay, I changed nothing.""#);
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(&rig.path, &text).unwrap();
+    let start = Instant::now();
+    assert!(rig.live.refresh(), "the edit is read on the next check");
+    let reparse = start.elapsed();
+    assert!(reparse <= Duration::from_millis(10), "changed file re-parse {reparse:?}");
+    assert_eq!(rig.cancel(), "Okay, I changed nothing.");
+    println!("median of 1000 unchanged checks: {median:?}, changed file re-parse: {reparse:?}");
+    println!("an edit is used on the next turn and the unchanged check stays under 1 ms: ok");
+}
+
+/// AC-006: "a broken or half saved file keeps the last good words"
+#[test]
+fn a_broken_or_half_saved_file_keeps_the_last_good_words() {
+    let _lock = serial();
+    let good = edited(CANCEL, r#"cancel = "Okay, I changed nothing.""#);
+    let mut rig = Rig::start(&good);
+    assert_eq!(rig.cancel(), "Okay, I changed nothing.");
+    let words = rig.live.spec();
+
+    // A syntax error.
+    let before = rig.live.log.len();
+    assert!(rig.save(&format!("{good}\n[broken\n")));
+    assert_one_line(&rig, before, "last good words stay");
+    assert_eq!(*rig.live.spec(), *words);
+
+    // A half saved file, cut in the middle of a quoted sentence.
+    let cut = good.find("Okay, I changed").unwrap() + 8;
+    let before = rig.live.log.len();
+    assert!(rig.save(&good[..cut]));
+    assert_one_line(&rig, before, "last good words stay");
+    assert_eq!(*rig.live.spec(), *words);
+
+    // An unknown key is ignored and the rest of the file still applies.
+    let before = rig.live.log.len();
+    let unknown = good.replacen("greeting =", "bogus_key = \"hi\"\ngreeting =", 1);
+    assert!(rig.save(&unknown.replacen(CANCEL, r#"cancel = "Second edit.""#, 1).replacen("Okay, I changed nothing.", "Second edit.", 1)));
+    assert_one_line(&rig, before, "is not known, so it is ignored");
+    assert_eq!(rig.cancel(), "Second edit.");
+
+    // A bad or missing placeholder keeps the words in use for that key only.
+    assert!(rig.save(&good.replacen(COUNTDOWN, r#"sealed_countdown = "Sealed {name} for ten minutes.""#, 1)));
+    assert_eq!(rig.countdown(), "Sealed Block Reddit for ten minutes.");
+    for bad in [r#"sealed_countdown = "Sealed {nme} soon.""#, r#"sealed_countdown = "Sealed it soon.""#] {
+        let before = rig.live.log.len();
+        assert!(rig.save(&good.replacen(COUNTDOWN, bad, 1)));
+        assert_one_line(&rig, before, "seal.sealed_countdown");
+        assert_eq!(rig.countdown(), "Sealed Block Reddit for ten minutes.", "the last good words of that key stay");
+        assert_eq!(rig.cancel(), "Okay, I changed nothing.", "the rest of the file applies");
+        assert_no_raw_placeholder(&rig);
+    }
+
+    // A next that names no node, a next that loops back, and an option key nobody knows.
+    let node_before = rig.live.spec().nodes["ask_target_kind"].clone();
+    let loops = DEFAULT_SOURCE.replacen("id = \"type_sites\"\nlabel = \"Type websites…\"\nmode = \"type\"\nnext = \"ask_schedule\"", "id = \"type_sites\"\nlabel = \"Type websites…\"\nmode = \"type\"\nnext = \"pick_site\"", 1);
+    assert_ne!(loops, DEFAULT_SOURCE);
+    let cases = [
+        ("ask_target_kind", edited("next = \"pick_site\"", "next = \"nowhere\"")),
+        ("pick_site", loops),
+        ("ask_target_kind", edited("hears = [\"website\", \"site\", \"web page\"]", "hears = [\"website\"]\naction = \"open_browser\"")),
+    ];
+    for (node, text) in cases {
+        let before = rig.live.log.len();
+        assert!(rig.save(&text));
+        assert_one_line(&rig, before, &format!("node {node}"));
+        assert_eq!(rig.live.spec().nodes["ask_target_kind"], node_before, "{node} keeps its last good options");
+        assert_no_raw_placeholder(&rig);
+    }
+
+    // The file is deleted while Maeve runs: the words stay and nothing is logged.
+    assert!(rig.save(&good));
+    let before = rig.live.log.len();
+    std::fs::remove_file(&rig.path).unwrap();
+    assert!(!rig.live.refresh());
+    assert_eq!(rig.cancel(), "Okay, I changed nothing.");
+    assert!(rig.new_log(before).is_empty());
+
+    // An empty save keeps the words; the full save after it is used.
+    let before = rig.live.log.len();
+    assert!(rig.save(""));
+    assert_one_line(&rig, before, "holds no words");
+    assert_eq!(rig.cancel(), "Okay, I changed nothing.");
+    assert!(rig.save(&edited(CANCEL, r#"cancel = "Back again.""#)));
+    assert_eq!(rig.cancel(), "Back again.");
+    assert_no_raw_placeholder(&rig);
+    println!("a broken or half saved file keeps the last good words: ok");
+}
+
+/// AC-007: "a live file from an older build still loads and gains new keys from the default"
+#[test]
+fn a_live_file_from_an_older_build_still_loads_and_gains_new_keys_from_the_default() {
+    let _lock = serial();
+    let older = "[general]\ncancel = \"Old words, nothing changed.\"\n\n[retired]\nold_key = \"gone in this build\"\n\n";
+    let rig = Rig::start(older);
+    assert_eq!(rig.cancel(), "Old words, nothing changed.", "the file's own words are used");
+    assert_eq!(rig.countdown(), DEFAULT_COUNTDOWN, "a key the file lacks takes the default");
+    let words = rig.live.spec();
+    let default = spec::default_spec();
+    assert_eq!(words.texts.len(), default.texts.len(), "every default key is present");
+    assert_eq!(words.nodes.len(), default.nodes.len(), "every default node is present");
+    assert_eq!(words.nodes["pick_site"], default.nodes["pick_site"]);
+    assert_eq!(words.nodes["ask_target_kind"].options.len(), 4, "a question the file lacks takes the default");
+    assert_eq!(rig.live.log.len(), 1, "{:?}", rig.live.log);
+    assert!(rig.live.log[0].contains("`retired.old_key` is not known, so it is ignored"), "{:?}", rig.live.log);
+    println!("a live file from an older build still loads and gains new keys from the default: ok");
+}

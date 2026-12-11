@@ -5,6 +5,7 @@ use leko_core::models::{pack_id_of, POLICY_PACKS};
 use leko_core::store::native_json::NativeStore;
 
 use super::pack_change::{custom_text, short_topic};
+use crate::dialog::spec;
 use crate::seal_gate::rule_match::has_any;
 
 /// Which list a sentence asks for.
@@ -37,7 +38,8 @@ pub fn is_asking(said: &[String]) -> bool {
 /// "a", "a and b", "a, b and c", or the first five then "and N more".
 fn joined(names: &[String]) -> String {
     if names.len() > SHOWN {
-        return format!("{} and {} more", names[..SHOWN].join(", "), names.len() - SHOWN);
+        let more = (names.len() - SHOWN).to_string();
+        return spec::say("custom.list_and_more", &[("names", &names[..SHOWN].join(", ")), ("more", &more)]);
     }
     match names {
         [] => String::new(),
@@ -54,18 +56,18 @@ pub fn reply(kind: ListKind, store: &NativeStore) -> String {
             let names: Vec<String> =
                 enabled.filter_map(|rule| custom_text(rule)).map(|text| short_topic(text, TOPIC_WORDS)).collect();
             if names.is_empty() {
-                return "Nothing is on. You have no custom rules turned on.".to_string();
+                return spec::say("custom.list_none", &[]);
             }
-            format!("Custom rules on: {}.", joined(&names))
+            spec::say("custom.list_on", &[("rules", &joined(&names))])
         }
         ListKind::Packs => {
             let on: Vec<&str> = enabled.filter_map(|rule| pack_id_of(&rule.target)).collect();
             let names: Vec<String> =
                 POLICY_PACKS.iter().filter(|pack| on.contains(&pack.id)).map(|pack| pack.spoken.to_string()).collect();
             if names.is_empty() {
-                return "Nothing is on. No policy packs are turned on.".to_string();
+                return spec::say("packs.list_none", &[]);
             }
-            format!("Policy packs on: {}.", joined(&names))
+            spec::say("packs.list_on", &[("packs", &joined(&names))])
         }
     }
 }

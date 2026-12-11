@@ -3,9 +3,7 @@
 
 use std::path::Path;
 
-use leko_voice::dialog::actions::{ASK_TARGET, TIMED_OUT};
-use leko_voice::dialog::block_draft::{ASK_HOW_LONG, ASK_LENGTH_AGAIN};
-use leko_voice::replies::REPLY_CANCEL;
+use leko_voice::dialog::spec;
 
 use crate::{ends_after, saved, sites_of, youtube, Thread};
 
@@ -30,27 +28,27 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
     late.say("Turn off YouTube");
     assert!(late.ctx.dialog.frame.pending_question.is_some());
     late.clock.advance(51);
-    assert_eq!(late.say("yes"), TIMED_OUT);
+    assert_eq!(late.say("yes"), spec::say("general.timed_out", &[]));
     assert!(late.saved().is_empty() && late.ctx.dialog.frame.draft.is_none(), "nothing was started");
 
     // A yes inside the 50 seconds still counts.
     let mut early = Thread::open();
     early.say("Turn off YouTube");
     early.clock.advance(49);
-    assert_eq!(early.say("yes"), ASK_HOW_LONG);
+    assert_eq!(early.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
 
     // Every reply restarts the timer; an expired draft is dropped.
     let mut kept = Thread::open();
-    assert_eq!(kept.say("Block YouTube"), ASK_HOW_LONG);
+    assert_eq!(kept.say("Block YouTube"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     kept.clock.advance(40);
-    assert_eq!(kept.say("for hours"), ASK_LENGTH_AGAIN);
+    assert_eq!(kept.say("for hours"), spec::say("errors.ask_length_again", &[]));
     kept.clock.advance(40);
     assert!(kept.say("for an hour").starts_with("Blocked YouTube for 1 hour"), "the draft lived 80 seconds over two replies");
 
     let mut dropped = Thread::open();
     dropped.say("Block YouTube");
     dropped.clock.advance(51);
-    assert_eq!(dropped.say("for an hour"), ASK_TARGET, "the dropped draft is not applied");
+    assert_eq!(dropped.say("for an hour"), spec::node_say("ask_target_kind", &[]),"the dropped draft is not applied");
     assert!(dropped.saved().is_empty());
     println!("the frame expires fifty seconds after the last reply: ok");
 }
@@ -60,13 +58,13 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
 fn yes_and_no_answer_the_pending_question_and_a_new_request_never_runs_the_old_action() {
     let mut no = Thread::open();
     no.say("Turn off YouTube");
-    assert_eq!(no.say("no"), REPLY_CANCEL);
+    assert_eq!(no.say("no"), spec::say("general.cancel", &[]));
     assert_eq!(no.ctx.dialog.frame.pending_question, None);
     assert!(no.saved().is_empty());
 
     let mut drafts = Thread::open();
     drafts.say("Block YouTube");
-    assert_eq!(drafts.say("cancel"), REPLY_CANCEL);
+    assert_eq!(drafts.say("cancel"), spec::say("general.cancel", &[]));
     assert!(drafts.ctx.dialog.frame.draft.is_none() && drafts.saved().is_empty());
 
     // A new request drops the waiting delete; a later yes deletes nothing.
@@ -92,11 +90,11 @@ fn yes_and_no_answer_the_pending_question_and_a_new_request_never_runs_the_old_a
 fn a_create_with_no_target_asks_and_saves_nothing() {
     for text in ["Block it for an hour", "Create a block", "Block for two hours"] {
         let mut thread = Thread::open();
-        assert_eq!(thread.say(text), ASK_TARGET, "{text}");
+        assert_eq!(thread.say(text), spec::node_say("ask_target_kind", &[]), "{text}");
         assert!(!thread.rules.exists(), "{text}: nothing is saved");
     }
     let mut thread = Thread::open();
-    assert_eq!(thread.say("for two hours"), ASK_TARGET);
+    assert_eq!(thread.say("for two hours"), spec::node_say("ask_target_kind", &[]));
     assert!(!thread.rules.exists());
 
     // The old change path never invents a site either.

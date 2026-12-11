@@ -14,7 +14,8 @@ use crate::dialog::setup::rule_view::{unlock_step, with_article};
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
 use crate::seal_gate::gated_change::{apply, Change};
 use crate::seal_gate::unlock_start::passive;
-use crate::seal_gate::{load_rules, UNREADABLE};
+use crate::dialog::spec::{self, dialogue_flow::ask};
+use crate::seal_gate::load_rules;
 
 /// The host part of a site or section: `youtube.com/shorts` gives `youtube.com`.
 pub fn host_of(site: &str) -> &str {
@@ -27,8 +28,11 @@ pub fn holds(view: &RuleView) -> bool {
 }
 
 /// "Block YouTube has a 10 minute countdown seal, so it stays on. Say start unlock ..."
-pub fn sealed_reply(view: &RuleView, outcome: &str, now: &ProofNow) -> String {
-    format!("{} has {}, so {outcome}. {}", view.name, with_article(view.seal_kind), unlock_step(view, now))
+/// `outcome_key` is the key of the outcome phrase, such as `seal.outcome_stays_on`.
+pub fn sealed_reply(view: &RuleView, outcome_key: &str, now: &ProofNow) -> String {
+    let outcome = spec::say(outcome_key, &[]);
+    let (seal, step) = (with_article(view.seal_kind), unlock_step(view, now));
+    spec::say("seal.sealed_reply", &[("name", &view.name), ("seal", &seal), ("outcome", &outcome), ("step", &step)])
 }
 
 /// The rules that are on and cover one of `sites`, without repeats.
@@ -48,13 +52,13 @@ pub fn covering_on<'a>(snap: &'a LiveSetupSnapshot, sites: &[String]) -> Vec<&'a
 fn turn_off_ids(frame: &mut DialogueFrame, ids: &[String], snap: &LiveSetupSnapshot, rules_path: &Path, now: &ProofNow) -> String {
     let before = match load_rules(rules_path) {
         Ok(store) => store,
-        Err(reply) => return reply.to_string(),
+        Err(reply) => return reply,
     };
     let mut after = before.clone();
     let mut replies = Vec::new();
     for id in ids {
         if let Some(view) = snap.rule(id).filter(|v| holds(v)) {
-            replies.push(sealed_reply(view, "it stays on", now));
+            replies.push(sealed_reply(view, "seal.outcome_stays_on", now));
             continue;
         }
         let Some(index) = after.rules.iter().position(|r| &r.id == id) else { continue };
@@ -64,7 +68,7 @@ fn turn_off_ids(frame: &mut DialogueFrame, ids: &[String], snap: &LiveSetupSnaps
     }
     if after != before {
         if let Err(reply) = save_noted(frame, rules_path, &before, &after) {
-            return reply.to_string();
+            return reply;
         }
         frame.last_rule_id = ids.first().cloned();
     }
@@ -75,7 +79,7 @@ fn turn_off_ids(frame: &mut DialogueFrame, ids: &[String], snap: &LiveSetupSnaps
 /// there is none, so the usual change handling runs.
 pub fn turn_off(frame: &mut DialogueFrame, sites: &[String], snap: &LiveSetupSnapshot, rules_path: &Path, now: &ProofNow) -> Option<String> {
     if snap.unreadable {
-        return Some(UNREADABLE.to_string());
+        return Some(spec::say("errors.unreadable", &[]));
     }
     if sites.is_empty() {
         let id = frame.last_rule_id.clone()?;
@@ -86,7 +90,7 @@ pub fn turn_off(frame: &mut DialogueFrame, sites: &[String], snap: &LiveSetupSna
     if on.is_empty() {
         let said = say_sites(sites);
         frame.pending_question = Some(PendingQuestion::OfferBlock { sites: sites.to_vec() });
-        return Some(format!("You have no {said} rule on. Did you want to block {said}?"));
+        return Some(ask(frame, "offer_block", &[("sites", &said)]));
     }
     let ids: Vec<String> = on.iter().map(|v| v.id.clone()).collect();
     Some(turn_off_ids(frame, &ids, snap, rules_path, now))

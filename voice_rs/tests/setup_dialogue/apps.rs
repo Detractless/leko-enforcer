@@ -2,6 +2,7 @@
 //! app and a website is asked about; an unknown name is never guessed.
 
 use leko_core::models::Target;
+use leko_voice::dialog::spec;
 
 use crate::{sites_of, Thread};
 
@@ -59,7 +60,7 @@ fn installed_apps_become_app_rules_and_a_name_clash_is_asked_about() {
     let mut unknown = Thread::open();
     unknown.install(&[STEAM]);
     let reply = unknown.say("Block Zorblax for an hour");
-    assert!(reply.ends_with("Which app or site did you mean?") && reply.contains("Zorblax"), "{reply}");
+    assert_eq!(reply, spec::say("errors.unknown_app", &[("name", "Zorblax")]));
     assert!(unknown.saved().is_empty(), "nothing is saved for an unknown name");
     println!("installed apps become app rules and a name clash is asked about: ok");
 }

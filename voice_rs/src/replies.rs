@@ -7,6 +7,7 @@ use leko_glide::DecisionError;
 use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
+use crate::dialog::spec;
 use crate::dialog::term_help::{self, label_reply};
 use crate::dialog::actions::turn_steps::{self, TurnIn};
 use crate::spoken_to_written::normalize_written_text;
@@ -15,21 +16,6 @@ use crate::isolation::isolate_turn;
 use crate::ui_bridge::TurnRequest;
 use crate::workers::{SttBackend, TtsBackend};
 
-pub const REPLY_GREETING: &str = "I'm here. What do you need?";
-pub const REPLY_ACK: &str = "Anytime. Let me know if you need anything else.";
-pub const REPLY_UNSUPPORTED: &str =
-    "I can't do that yet. I can help with blocking rules, schedules, timers, and passes.";
-pub const REPLY_GIBBERISH: &str = "I didn't quite catch that. Try again whenever you're ready.";
-pub const REPLY_CANCEL: &str = "Got it. No changes made.";
-/// The real actions Maeve can take, named in every capability reply.
-pub const CAPABILITY_ACTIONS: &str =
-    "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.";
-pub const REPLY_CAPABILITY: &str = "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules. Try saying block YouTube for an hour.";
-pub const REPLY_COACHING: &str =
-    "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.";
-pub const REPLY_TERM: &str =
-    "I can explain target, schedule, seal, pass, policy pack, custom rule and Pomodoro. Which one?";
-pub const REPLY_FOCUS_HELP: &str = "Want me to block YouTube and Reddit for an hour so you can focus?";
 const UI_WORDS: [&str; 7] = ["light mode", "light theme", "light pill", "dark mode", "dark theme", "dark pill", "quiet timer"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,8 +98,29 @@ pub fn handle_voice_turn_cancellable(
     decision_log_path: &Path,
     cancel: Option<&AtomicBool>,
 ) -> Result<VoiceTurnResult, DecisionError> {
-    let res = turn_body(scorer, stt, tts, ctx, audio_16k, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)?;
+    let _ = (stt, audio_16k);
+    handle_text_turn(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)
+}
+
+/// Every step after speech to text: the one turn a spoken sentence, a typed one and a picked
+/// option all go through.
+#[allow(clippy::too_many_arguments)]
+pub fn handle_text_turn(
+    scorer: &dyn Scorer,
+    tts: &dyn TtsBackend,
+    ctx: &mut TurnContext,
+    initial_transcript: &str,
+    rules_path: &Path,
+    pill_config_path: &Path,
+    decision_log_path: &Path,
+    cancel: Option<&AtomicBool>,
+) -> Result<VoiceTurnResult, DecisionError> {
+    let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
+    let asked = ctx.dialog.frame.next_open.take();
+    if res.speech.is_some() {
+        ctx.dialog.frame.open = asked;
+    }
     if let Some(speech) = res.speech.as_deref() {
         let now = ctx.clock.instant();
         ctx.note_reply(speech, now);
@@ -121,14 +128,11 @@ pub fn handle_voice_turn_cancellable(
     Ok(res)
 }
 
-/// `_stt` and `_audio_16k` are kept so callers do not change; no second STT pass runs any more.
 #[allow(clippy::too_many_arguments)]
 fn turn_body(
     scorer: &dyn Scorer,
-    _stt: &dyn SttBackend,
     tts: &dyn TtsBackend,
     ctx: &mut TurnContext,
-    _audio_16k: &[f32],
     initial_transcript: &str,
     rules_path: &Path,
     pill_config_path: &Path,
@@ -138,13 +142,14 @@ fn turn_body(
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
+    spec::refresh_live();
     let started = ctx.clock.instant();
     ctx.expire_if_needed(started);
     let normalized = normalize_written_text(initial_transcript);
     let canned = if is_greeting(&normalized) {
-        Some(("greeting", REPLY_GREETING))
+        Some(("greeting", spec::say("general.greeting", &[])))
     } else if is_ack(&normalized) {
-        Some(("acknowledgment", REPLY_ACK))
+        Some(("acknowledgment", spec::say("general.ack", &[])))
     } else {
         None
     };
@@ -152,8 +157,8 @@ fn turn_body(
         if is_cancelled(cancel) {
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }
-        let _ = tts.speak(reply);
-        return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply.to_string()), draft_preserved: ctx.dialog.frame.is_open() });
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
     let lower_norm = normalized.to_lowercase();
     if UI_WORDS.iter().any(|w| lower_norm.contains(w)) {
@@ -217,17 +222,17 @@ fn turn_body(
     let speech = if help.is_some() { help } else { match out.predicted.as_str() {
         "change_state" => turn_steps::after_route(&mut ctx.dialog.frame, &out.stage0, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
-            .or_else(|| Some("Done.".to_string())),
+            .or_else(|| Some(spec::say("general.done", &[]))),
         "inspect_state" => turn_steps::inspect(&mut ctx.dialog.frame, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
-            .or_else(|| Some("Everything looks clear right now.".to_string())),
-        "unsupported_feature_request" => Some(REPLY_UNSUPPORTED.to_string()),
+            .or_else(|| Some(spec::say("general.all_clear", &[]))),
+        "unsupported_feature_request" => Some(spec::say("general.unsupported", &[])),
         "gibberish_or_aborted" => {
             if out.path == "standalone_cancel_immediate_exit" {
                 drop_waiting(ctx);
-                Some(REPLY_CANCEL.to_string())
+                Some(spec::say("general.cancel", &[]))
             } else {
-                Some(REPLY_GIBBERISH.to_string())
+                Some(spec::say("general.gibberish", &[]))
             }
         }
         "ask_capability" | "explain_term" | "coaching_or_venting" => Some(label_reply(&out.predicted, &mut ctx.dialog.frame, &input)),

@@ -3,7 +3,7 @@
 
 use super::model::{Node, OptionDef};
 
-fn words(text: &str) -> Vec<String> {
+pub(super) fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .filter(|w| !w.is_empty())
@@ -11,7 +11,7 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn contains_run(heard: &[String], phrase: &[String]) -> bool {
+pub(super) fn contains_run(heard: &[String], phrase: &[String]) -> bool {
     !phrase.is_empty() && heard.windows(phrase.len()).any(|window| window == phrase)
 }
 

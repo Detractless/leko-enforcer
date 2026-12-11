@@ -1,11 +1,13 @@
 //! "What does seal mean?": the term's spoken definition from the term file, then one short
 //! sentence naming a real example from the setup when there is one. A word that is not one of
-//! the seven gets a plain "not a Leko word" and the list, never a made up meaning.
+//! the term file gets a plain "not a Leko word" and the list, never a made up meaning.
 
 use leko_core::domain::ProofNow;
 use leko_core::models::Pass;
 
-use super::terms::{self, Term, TERM_LIST};
+use leko_core::models::{Penalty, UsageLimit};
+
+use super::terms::{self, Term};
 use crate::dialog::actions::{capitalized, joined, rule_targets};
 use crate::dialog::setup::rule_view::{clock_time, pack_words, with_article};
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
@@ -69,7 +71,7 @@ pub fn asked(plain: &str) -> Option<Asked> {
 
 /// "Flux is not a Leko word. I can explain target, schedule, ..."
 pub fn unknown(word: &str) -> String {
-    format!("{} is not a Leko word. I can explain {TERM_LIST}.", capitalized(word))
+    format!("{} is not a Leko word. I can explain {}.", capitalized(word), terms::term_list())
 }
 
 /// The definition, then one example from the setup when it has one.
@@ -87,6 +89,12 @@ fn short(view: &RuleView) -> &str {
 
 fn first<'a>(snap: &'a LiveSetupSnapshot, keep: impl Fn(&RuleView) -> bool) -> Option<&'a RuleView> {
     snap.rules.iter().filter(|v| keep(v)).min_by_key(|v| !v.enabled)
+}
+
+/// "Your Reddit rule uses it." for the first rule that `keep` accepts.
+fn uses(snap: &LiveSetupSnapshot, keep: impl Fn(&RuleView) -> bool) -> Option<String> {
+    let view = first(snap, keep)?;
+    Some(spec::say("terms.example_uses", &[("rule", short(view))]))
 }
 
 /// One short sentence about a real rule for `id`, or None when the setup has no example.
@@ -112,11 +120,12 @@ pub fn example(id: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Option<Str
             };
             Some(spec::say("terms.example_schedule", &[("rule", &short(view)), ("when", &when)]))
         }
+        "countdown_seal" => uses(snap, |v| v.seal_kind == "countdown seal"),
         "seal" => {
             let view = first(snap, |v| v.seal_kind != "no seal")?;
             Some(spec::say("terms.example_seal", &[("rule", &short(view)), ("seal", &with_article(view.seal_kind))]))
         }
-        "pass" => {
+        "pass" | "earn_pass" => {
             if let Some(view) = first(snap, |v| v.pass_ends.is_some()) {
                 let end = view.pass_ends.map(|t| clock_time(t, now)).unwrap_or_default();
                 return Some(spec::say("terms.example_pass_active", &[("rule", &short(view)), ("time", &end)]));
@@ -124,18 +133,31 @@ pub fn example(id: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Option<Str
             let view = first(snap, |v| v.rule.pass != Pass::NoPass)?;
             Some(spec::say("terms.example_pass_earn", &[("rule", &short(view))]))
         }
-        "policy_pack" => {
+        "penalty" | "force_close_penalty" => uses(snap, |v| v.rule.penalty == Some(Penalty::ForceClosePenalty)),
+        "whole_device" => uses(snap, |v| v.kind == "device"),
+        "time_based" => uses(snap, |_| true),
+        "usage_based" => uses(snap, |v| v.rule.schedule.usage_based.is_some()),
+        "time_limit" => uses(snap, |v| matches!(v.rule.schedule.usage_based, Some(UsageLimit::TimeLimit { .. }))),
+        "session_limit" => uses(snap, |v| matches!(v.rule.schedule.usage_based, Some(UsageLimit::SessionLimit { .. }))),
+        "specific_apps" => uses(snap, |v| v.kind == "apps"),
+        "allow_only_apps" => uses(snap, |v| v.kind == "allow_only_apps"),
+        "specific_websites" => uses(snap, |v| v.kind == "websites"),
+        "allow_only_websites" => uses(snap, |v| v.kind == "allow_only_websites"),
+        "always_on_schedule" => uses(snap, |v| v.schedule_kind == "always"),
+        "one_time_schedule" => uses(snap, |v| v.schedule_kind == "one_time"),
+        "routine_schedule" => uses(snap, |v| v.schedule_kind == "routine"),
+        "topic_detected_websites" => {
             let view = first(snap, |v| v.kind == "pack")?;
             let state = spec::say(if view.enabled { "terms.state_on" } else { "terms.state_off" }, &[]);
             let pack = pack_words(view.pack.as_deref().unwrap_or(""));
             Some(spec::say("terms.example_pack", &[("pack", &pack), ("state", &state)]))
         }
-        "custom_rule" => {
+        "custom_website_rule" => {
             let view = first(snap, |v| v.kind == "custom")?;
             let topic = view.custom.as_deref().unwrap_or("");
             Some(spec::say("terms.example_custom", &[("rule", &view.name), ("topic", topic)]))
         }
-        "pomodoro" => {
+        "pomodoro_schedule" => {
             let view = first(snap, |v| v.schedule_kind == "pomodoro")?;
             Some(spec::say("terms.example_pomodoro", &[("rule", &short(view))]))
         }

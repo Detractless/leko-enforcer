@@ -29,9 +29,34 @@ pub enum Target {
     },
 }
 
+impl DeviceAction {
+    /// The Title Case ladder name of this device action.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            DeviceAction::Lock => "Lock Screen",
+            DeviceAction::Logoff => "Log Off",
+            DeviceAction::Restart => "Restart",
+            DeviceAction::Shutdown => "Shut Down",
+        }
+    }
+}
+
 impl Target {
     pub fn is_whole_device(&self) -> bool {
         matches!(self, Target::WholeDevice { .. })
+    }
+
+    /// The Title Case ladder name of this kind of target.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            Target::SpecificApps { .. } => "Specific Apps",
+            Target::AllowOnlyApps { .. } => "Allow-Only Apps",
+            Target::SpecificWebsites { .. } => "Specific Websites",
+            Target::TopicDetectedWebsites { .. } => "Topic-Detected Websites",
+            Target::AllowOnlyWebsites { .. } => "Allow-Only Websites",
+            Target::WholeDevice { .. } => "Whole Device",
+            Target::CustomWebsiteRule { .. } => "Custom Website Rule",
+        }
     }
 }
 
@@ -81,6 +106,31 @@ pub const POLICY_PACKS: [PolicyPack; 17] = [
     allow("math", "math", &["games", "music"]),
     allow("language_arts", "language arts", &["games", "music"]),
 ];
+
+impl PolicyPack {
+    /// The Title Case ladder name of this pack. `spoken` stays the lowercase phrase.
+    pub fn display_name(&self) -> &'static str {
+        match self.id {
+            "games" => "Gaming",
+            "gambling" => "Gambling",
+            "music" => "Music",
+            "shopping" => "Shopping",
+            "food_delivery" => "Food Delivery",
+            "coding" => "Coding",
+            "social_media" => "Social Media",
+            "ai_chatbots" => "AI Chatbots",
+            "manga_comics" => "Manga and Comics",
+            "nsfw" => "Adult Content",
+            "streaming" => "Streaming",
+            "email" => "Email",
+            "news" => "News",
+            "work" => "Work",
+            "education" => "Education",
+            "math" => "Math",
+            _ => "Language Arts",
+        }
+    }
+}
 
 /// The catalog entry for a pack id, or None for any id outside the catalog.
 pub fn policy_pack(id: &str) -> Option<&'static PolicyPack> {

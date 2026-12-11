@@ -38,13 +38,13 @@ fn voice_lists_custom_rules_and_active_packs_briefly() {
     assert_plain(&custom);
     assert_eq!(
         custom,
-        "Custom rules on: sports streaming, celebrity gossip, crypto trading tips, true crime, horoscopes and 2 more."
+        "Custom Website Rules on: sports streaming, celebrity gossip, crypto trading tips, true crime, horoscopes and 2 more."
     );
     assert!(!custom.contains("custom-") && !custom.contains("knitting"), "{custom}");
 
     let packs = ask("What policy packs are on?", &full);
     assert_plain(&packs);
-    assert_eq!(packs, "Policy packs on: gaming and social media.");
+    assert_eq!(packs, "Topics on: gaming and social media.");
     assert_eq!(say("What policy packs are on?", &full), packs, "a change turn answers the same list");
     assert_eq!(say("list my custom rules", &full), custom);
     assert_eq!(std::fs::read(&full).unwrap(), before, "listing changed the rules file");

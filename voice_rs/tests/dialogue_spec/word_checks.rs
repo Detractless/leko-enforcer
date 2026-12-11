@@ -22,6 +22,22 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
         "Which rule? Say its site or its name. Nothing changed.",
         "Which rule? Nothing changed, so say its site or its name.",
     ),
+    // True ladder: rule names are the plain targets, and the results come from the ladder.
+    ("rules.name_sites", "Block {sites}", "{sites}"),
+    ("rules.name_apps", "Block the {apps} app", "{apps}"),
+    ("custom.list_on", "Custom rules on: {rules}.", "Custom Website Rules on: {rules}."),
+    ("packs.list_on", "Policy packs on: {packs}.", "Topics on: {packs}."),
+    ("node.pick_site", "Which website should I block?", "Which websites should I use?"),
+    ("node.rule_applied", "Blocked {targets} {span}.", "{result}"),
+    // The term list comes from the term file: the five pillars.
+    (
+        "terms.menu",
+        "I can explain target, schedule, seal, pass, policy pack, custom rule and Pomodoro. Which one?",
+        "I can explain target, schedule, penalty, pass and seal. Which one?",
+    ),
+    ("terms.term_list", "target, schedule, seal, pass, policy pack, custom rule and Pomodoro", "target, schedule, penalty, pass and seal"),
+    ("terms.example_pack", "Your {pack} policy pack is {state}.", "Your {pack} Topic-Detected Websites rule is {state}."),
+    ("terms.example_custom", "Your {rule} custom rule blocks anything about {topic}.", "Your {rule} Custom Website Rule blocks anything about {topic}."),
 ];
 
 pub fn crate_root() -> PathBuf {
@@ -71,7 +87,11 @@ pub fn old_sentence_problems() -> Vec<String> {
         if !OLD_SENTENCES.lines().any(|row| row.starts_with(&format!("{key}\t")) && row.ends_with(old)) {
             problems.push(format!("approved edit {key} does not match a row of the old sentences"));
         }
-        if words.texts.get(*key).map(String::as_str) != Some(new) {
+        let now = match key.strip_prefix("node.") {
+            Some(id) => words.nodes.get(id).map(|node| node.say.as_str()),
+            None => words.texts.get(*key).map(String::as_str),
+        };
+        if now != Some(new) {
             problems.push(format!("approved edit {key} is not in the default"));
         }
     }

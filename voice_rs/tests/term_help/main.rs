@@ -1,4 +1,4 @@
-//! term-help-and-pill-tooltips: Maeve explains the seven Leko words, says what she can do, offers
+//! term-help-and-pill-tooltips: Maeve explains the Leko ladder words, says what she can do, offers
 //! practical focus help and answers a craving calmly, all from the real setup. Every thread runs
 //! on a scripted clock with its rules file in a temporary config folder.
 
@@ -27,7 +27,6 @@ use leko_voice::workers::{SttBackend, TtsBackend};
 
 pub const START: &str = "2026-12-10T14:42:00Z";
 pub const COUNTDOWN: Seal = Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None };
-pub const TERM_LIST: &str = "target, schedule, seal, pass, policy pack, custom rule and Pomodoro";
 
 pub fn config_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -206,9 +205,9 @@ pub fn assert_plain(reply: &str) {
     assert!(!reply.contains('\u{2014}') && !reply.contains('\u{2013}'), "dash in: {reply}");
 }
 
-/// AC-002: "each of the seven terms is explained and a real example is added"
+/// AC-020: "each ladder term is explained and a real example is added"
 #[test]
-fn each_of_the_seven_terms_is_explained_and_a_real_example_is_added() {
+fn each_ladder_term_is_explained_and_a_real_example_is_added() {
     // No setup: the definition alone, for the singular and the plural.
     for term in terms::all() {
         for form in &term.forms {
@@ -219,8 +218,15 @@ fn each_of_the_seven_terms_is_explained_and_a_real_example_is_added() {
     let spoken = |id: &str| terms::by_id(id).unwrap().spoken.clone();
     let mut other = Thread::open();
     assert_eq!(other.say("What is a seal?"), spoken("seal"));
-    assert_eq!(other.say("Explain Pomodoro"), spoken("pomodoro"));
-    assert_eq!(other.say("What are policy packs?"), spoken("policy_pack"));
+    assert_eq!(other.say("Explain Pomodoro"), spoken("pomodoro_schedule"));
+    let pack = other.say("What are policy packs?");
+    assert_eq!(pack, spoken("topic_detected_websites"));
+    assert!(pack.contains("Topic-Detected Websites"), "{pack}");
+    assert_eq!(other.say("What is a custom rule?"), spoken("custom_website_rule"));
+    assert_eq!(other.say("What does penalty mean?"), spoken("penalty"));
+    // The list Maeve reads out is built from the term file, not kept by hand.
+    assert_eq!(spec::say("terms.term_list", &[]), terms::term_list());
+    assert_eq!(terms::all().len(), 23);
 
     // A real setup: one short second sentence names a real rule.
     let mut setup = Thread::with(vec![youtube_hour(), social_pack(), gossip(), reddit_pomodoro()]);
@@ -229,15 +235,28 @@ fn each_of_the_seven_terms_is_explained_and_a_real_example_is_added() {
         ("schedule", "Your YouTube rule's schedule ends at 3:42 PM."),
         ("seal", "Your YouTube rule has a countdown seal."),
         ("pass", "Your YouTube rule lets you earn a pass."),
-        ("policy_pack", "Your social media policy pack is on."),
-        ("custom_rule", "Your No gossip custom rule blocks anything about celebrity gossip."),
-        ("pomodoro", "Your Reddit rule runs on a Pomodoro schedule."),
+        ("earn_pass", "Your YouTube rule lets you earn a pass."),
+        ("topic_detected_websites", "Your social media Topic-Detected Websites rule is on."),
+        ("custom_website_rule", "Your No gossip Custom Website Rule blocks anything about celebrity gossip."),
+        ("pomodoro_schedule", "Your Reddit rule runs on a Pomodoro schedule."),
+        ("penalty", "Your YouTube rule uses this."),
+        ("force_close_penalty", "Your YouTube rule uses this."),
+        ("time_based", "Your YouTube rule uses this."),
+        ("specific_websites", "Your YouTube rule uses this."),
+        ("one_time_schedule", "Your YouTube rule uses this."),
+        ("always_on_schedule", "Your Social media rule uses this."),
+        ("countdown_seal", "Your YouTube rule uses this."),
     ] {
         let form = &terms::by_id(id).unwrap().forms[0];
         assert_eq!(setup.say(&format!("What does {form} mean?")), format!("{} {example}", spoken(id)), "{id}");
     }
+    // No rule uses these, so the definition stands alone.
+    for id in ["whole_device", "usage_based", "time_limit", "session_limit", "routine_schedule", "allow_only_apps"] {
+        let form = &terms::by_id(id).unwrap().forms[0];
+        assert_eq!(setup.say(&format!("What does {form} mean?")), spoken(id), "{id}");
+    }
     assert_eq!(setup.saved().len(), 4, "explaining changes nothing");
-    println!("each of the seven terms is explained and a real example is added: ok");
+    println!("each ladder term is explained and a real example is added: ok");
 }
 
 /// AC-003: "an unknown word is not explained with a made up meaning"
@@ -245,7 +264,7 @@ fn each_of_the_seven_terms_is_explained_and_a_real_example_is_added() {
 fn an_unknown_word_is_not_explained_with_a_made_up_meaning() {
     let mut thread = Thread::with(vec![youtube_hour()]);
     for (text, word) in [("What does flux mean?", "Flux"), ("What is the meaning of glimmer?", "Glimmer"), ("Define streak mode", "Streak mode")] {
-        assert_eq!(thread.say(text), format!("{word} is not a Leko word. I can explain {TERM_LIST}."), "{text}");
+        assert_eq!(thread.say(text), format!("{word} is not a Leko word. I can explain {}.", terms::term_list()), "{text}");
     }
     assert!(terms::all().iter().all(|t| !t.forms.iter().any(|f| f.eq_ignore_ascii_case("flux"))));
     assert_eq!(thread.saved(), vec![youtube_hour()], "nothing changed");
@@ -272,13 +291,6 @@ fn the_capability_reply_names_real_actions_and_a_real_rule() {
     let mut with_pack = Thread::with(vec![social_pack()]);
     assert_eq!(with_pack.say("How can you help?"), format!("{actions} For example, ask me to list your rules, such as Social media."));
     println!("the capability reply names real actions and a real rule: ok");
-}
-
-/// AC-001: "one term file holds seven short dash free definitions"
-#[test]
-fn one_term_file_holds_seven_short_dash_free_definitions() {
-    replies_and_layout::check_term_file();
-    println!("one term file holds seven short dash free definitions: ok");
 }
 
 /// AC-007: "help replies are short plain and dash free"

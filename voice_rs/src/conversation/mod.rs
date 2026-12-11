@@ -29,7 +29,11 @@ pub fn footer_of(ctx: &TurnContext) -> Value {
                 apps.sort_by_key(|app| !app.running);
                 apps.into_iter().take(APP_CHOICES).map(|app| app.name).collect()
             }
-            "packs" => leko_core::models::POLICY_PACKS.iter().map(|pack| pack.spoken.to_string()).collect(),
+            "packs" => leko_core::models::POLICY_PACKS
+                .iter()
+                .filter(|pack| pack.kind == leko_core::models::PackKind::Block)
+                .map(|pack| pack.display_name().to_string())
+                .collect(),
             tab => ctx.dialog.frame.candidates.domain_of(tab).map(str::to_string).into_iter().collect(),
         }
     };

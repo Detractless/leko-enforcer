@@ -1,58 +1,122 @@
-//! Reads the answer to ask_schedule and applies the rule for every target kind: a tapped option
-//! by its `value`, or a spoken length such as "two hours" or "until 5 pm".
+//! Reads the answers to the schedule questions (Schedule, Time-Based, Usage-Based, the kinds and
+//! the values) one rung at a time, and applies the rule once a value is chosen. A tapped option
+//! and a spoken or typed answer take the same path.
 
-use super::draft_of;
+use leko_core::models::{Period, UsageLimit, Window};
+
+use super::ladder::choose;
+use super::value_parse;
+use super::{ask, draft_of};
 use crate::dialog::actions::apply_block;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
+use crate::dialog::block_draft::BlockDraft;
 use crate::dialog::slots::{read_span, Span};
-use crate::dialog::spec::{self, dialogue_flow::ask, pick_option};
+use crate::dialog::spec;
 
-/// What the user chose: a length, Pomodoro, or nothing readable.
-enum Chosen {
+/// What the user chose.
+enum Fill {
     Span(Span),
     Pomodoro,
+    Routine(Vec<u32>, Window),
+    Usage(UsageLimit),
+    /// A kind was chosen: ask the question below it.
+    Step(&'static str),
+    /// A length that cannot be read: ask again.
     Unclear,
+    /// A typed value that cannot be read: ask again with this reply key.
+    Retry(&'static str),
     Nothing,
 }
 
-fn choice(input: &TurnIn) -> Chosen {
-    if let Some(node) = spec::node("ask_schedule") {
-        if let Some(value) = pick_option(&node, input.text).and_then(|option| option.value.clone()) {
-            return match value.as_str() {
-                "pomodoro" => Chosen::Pomodoro,
-                "always_on" => Chosen::Span(Span::AlwaysOn),
-                other => other
-                    .strip_prefix("minutes:")
-                    .and_then(|n| n.parse().ok())
-                    .map_or(Chosen::Nothing, |minutes| Chosen::Span(Span::Minutes(minutes))),
-            };
-        }
-    }
-    match read_span(input.text, &input.now.moment) {
-        Span::Absent => Chosen::Nothing,
-        Span::Unclear => Chosen::Unclear,
-        span => Chosen::Span(span),
+fn daily(minutes: u32) -> Fill {
+    Fill::Usage(UsageLimit::TimeLimit { minutes, period: Period::Daily })
+}
+
+fn sessions(max_sessions: u32) -> Fill {
+    Fill::Usage(UsageLimit::SessionLimit { max_sessions, period: Period::Daily })
+}
+
+fn nine_to_five(days: std::ops::RangeInclusive<u32>) -> Fill {
+    Fill::Routine(days.collect(), Window { start_minute: 540, end_minute: 1020 })
+}
+
+fn of_rung(rung: &str) -> Fill {
+    match rung {
+        "time_based" => Fill::Step("ask_time_kind"),
+        "usage_based" => Fill::Step("ask_usage_kind"),
+        "one_time_schedule" => Fill::Step("ask_one_time_length"),
+        "routine_schedule" => Fill::Step("ask_routine_hours"),
+        "time_limit" => Fill::Step("ask_time_limit"),
+        "session_limit" => Fill::Step("ask_session_limit"),
+        "always_on_schedule" => Fill::Span(Span::AlwaysOn),
+        "pomodoro_schedule" => Fill::Pomodoro,
+        "one_time_30_minutes" => Fill::Span(Span::Minutes(30)),
+        "one_time_1_hour" => Fill::Span(Span::Minutes(60)),
+        "one_time_2_hours" => Fill::Span(Span::Minutes(120)),
+        "routine_weekdays_9_to_5" => nine_to_five(1..=5),
+        "routine_every_day_9_to_5" => nine_to_five(1..=7),
+        "time_limit_30_minutes" => daily(30),
+        "time_limit_1_hour" => daily(60),
+        "session_limit_3" => sessions(3),
+        "session_limit_5" => sessions(5),
+        _ => Fill::Nothing,
     }
 }
 
-/// The answer to ask_schedule, or None after the second miss.
-pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
-    let mut draft = draft_of(frame);
-    let chosen = choice(input);
-    match chosen {
-        Chosen::Span(span) => draft.set_span(span),
-        Chosen::Pomodoro => draft.pomodoro = true,
-        Chosen::Unclear | Chosen::Nothing => {
-            frame.draft = Some(draft);
-            if matches!(chosen, Chosen::Unclear) {
-                frame.next_open = Some("ask_schedule".to_string());
-                return Some(spec::say("errors.ask_length_again", &[]));
-            }
-            // Nothing readable: the usual routing sees the words (a topic switch, a question).
-            return None;
-        }
+/// What a typed or spoken value says when it names no rung.
+fn typed(node: &str, input: &TurnIn) -> Fill {
+    let amount = |value: Option<Fill>| value.unwrap_or(Fill::Retry("errors.ask_amount_again"));
+    match node {
+        "ask_routine_hours" => value_parse::routine(input.text)
+            .map_or(Fill::Retry("errors.ask_routine_again"), |(days, window)| Fill::Routine(days, window)),
+        "ask_time_limit" => amount(value_parse::minutes(input.text).map(daily)),
+        "ask_session_limit" => amount(value_parse::sessions(input.text).map(sessions)),
+        "ask_schedule" | "ask_time_kind" | "ask_one_time_length" => match read_span(input.text, &input.now.moment) {
+            Span::Absent => Fill::Nothing,
+            Span::Unclear => Fill::Unclear,
+            span => Fill::Span(span),
+        },
+        _ => Fill::Nothing,
     }
+}
+
+/// Puts a chosen value in the draft; a new value replaces the one before it.
+fn store(draft: &mut BlockDraft, fill: Fill) {
+    (draft.pomodoro, draft.routine, draft.usage) = (false, None, None);
+    match fill {
+        Fill::Span(span) => draft.set_span(span),
+        Fill::Pomodoro => draft.pomodoro = true,
+        Fill::Routine(days, window) => draft.routine = Some((days, window)),
+        Fill::Usage(limit) => draft.usage = Some(limit),
+        _ => {}
+    }
+}
+
+/// The answer to a schedule question, or None when the sentence is something else.
+pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Option<String> {
+    let node = spec::node(node_id)?;
+    let fill = match choose(&node, node_id, input.text, 4) {
+        Some(rung) => of_rung(&rung),
+        None => typed(node_id, input),
+    };
+    let fill = if matches!(fill, Fill::Nothing) { typed(node_id, input) } else { fill };
+    match fill {
+        Fill::Step(next) => return Some(ask(frame, next, &[])),
+        Fill::Unclear => {
+            frame.next_open = Some(node_id.to_string());
+            return Some(spec::say("errors.ask_length_again", &[]));
+        }
+        Fill::Retry(key) => {
+            frame.next_open = Some(node_id.to_string());
+            return Some(spec::say(key, &[]));
+        }
+        // The usual routing sees the words (a topic switch, a question).
+        Fill::Nothing => return None,
+        _ => {}
+    }
+    let mut draft = draft_of(frame);
+    store(&mut draft, fill);
     frame.open = None;
     if !draft.has_target() {
         frame.draft = Some(draft);

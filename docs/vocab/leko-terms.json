@@ -16,19 +16,19 @@
         "schedule",
         "schedules"
       ],
-      "spoken": "A schedule is when a rule is active: always, for a set time, on a routine or during Pomodoro work.",
-      "tooltip": "When a rule is active: always, for a set time, on a routine or during Pomodoro work.",
+      "spoken": "A schedule is when a rule is active, on a clock or by how much you use something.",
+      "tooltip": "When a rule is active, on a clock or by how much you use something.",
       "doc_anchor": "When the rule is active"
     },
     {
-      "id": "seal",
+      "id": "penalty",
       "forms": [
-        "seal",
-        "seals"
+        "penalty",
+        "penalties"
       ],
-      "spoken": "A seal protects a rule from being weakened, paused or deleted until its condition is met.",
-      "tooltip": "Protects a rule from being weakened, paused or deleted until its condition is met.",
-      "doc_anchor": "How the rule is protected from weakening, pausing or deletion"
+      "spoken": "A penalty is what happens when a rule is broken, such as a blocked app closing again.",
+      "tooltip": "What happens when a rule is broken, such as a blocked app closing again.",
+      "doc_anchor": "What happens when it is breached, for apps and websites"
     },
     {
       "id": "pass",
@@ -41,34 +41,196 @@
       "doc_anchor": "A temporary bypass that never edits the rule"
     },
     {
-      "id": "policy_pack",
+      "id": "seal",
       "forms": [
+        "seal",
+        "seals"
+      ],
+      "spoken": "A seal is protection that keeps a rule from being weakened, paused or deleted.",
+      "tooltip": "Protection that keeps a rule from being weakened, paused or deleted.",
+      "doc_anchor": "How the rule is protected from weakening, pausing or deletion"
+    },
+    {
+      "id": "whole_device",
+      "forms": [
+        "whole device"
+      ],
+      "spoken": "A Whole Device target is an action on the whole computer: lock the screen, log off, restart or shut down.",
+      "tooltip": "An action on the whole computer: lock the screen, log off, restart or shut down.",
+      "doc_anchor": "Whole Device"
+    },
+    {
+      "id": "time_based",
+      "forms": [
+        "time-based",
+        "time based"
+      ],
+      "spoken": "A Time-Based schedule is when a rule runs by the clock: always, once, on a routine or in Pomodoro blocks.",
+      "tooltip": "When a rule runs by the clock: always, once, on a routine or in Pomodoro blocks.",
+      "doc_anchor": "Time-Based"
+    },
+    {
+      "id": "usage_based",
+      "forms": [
+        "usage-based",
+        "usage based"
+      ],
+      "spoken": "A Usage-Based schedule is a rule that allows only so much use, as a time limit or a session limit.",
+      "tooltip": "A rule that allows only so much use, as a time limit or a session limit.",
+      "doc_anchor": "Usage-Based"
+    },
+    {
+      "id": "specific_apps",
+      "forms": [
+        "specific apps"
+      ],
+      "spoken": "Specific Apps are the apps a rule blocks, named one by one.",
+      "tooltip": "The apps a rule blocks, named one by one.",
+      "doc_anchor": "Specific Apps"
+    },
+    {
+      "id": "allow_only_apps",
+      "forms": [
+        "allow-only apps",
+        "allow only apps"
+      ],
+      "spoken": "Allow-Only Apps are the only apps that stay open while a rule is on.",
+      "tooltip": "The only apps that stay open while a rule is on.",
+      "doc_anchor": "Allow-Only Apps"
+    },
+    {
+      "id": "specific_websites",
+      "forms": [
+        "specific websites"
+      ],
+      "spoken": "Specific Websites are the websites a rule blocks, named one by one.",
+      "tooltip": "The websites a rule blocks, named one by one.",
+      "doc_anchor": "Specific Websites"
+    },
+    {
+      "id": "topic_detected_websites",
+      "forms": [
+        "topic-detected websites",
+        "topic detected websites",
         "policy pack",
         "policy packs"
       ],
-      "spoken": "A policy pack is a ready made set of sites on one theme, such as social media, turned on as one rule.",
-      "tooltip": "A ready made set of sites on one theme, such as social media, turned on as one rule.",
-      "doc_anchor": "each saved as a `pack-ID` rule"
+      "spoken": "Topic-Detected Websites are sites on one theme, such as social media or games, blocked as one ready made topic.",
+      "tooltip": "Sites on one theme, such as social media or games, blocked as one ready made topic.",
+      "doc_anchor": "Topic-Detected Websites"
     },
     {
-      "id": "custom_rule",
+      "id": "allow_only_websites",
       "forms": [
+        "allow-only websites",
+        "allow only websites"
+      ],
+      "spoken": "Allow-Only Websites are the only websites that stay open while a rule is on.",
+      "tooltip": "The only websites that stay open while a rule is on.",
+      "doc_anchor": "Allow-Only Websites"
+    },
+    {
+      "id": "custom_website_rule",
+      "forms": [
+        "custom website rule",
+        "custom website rules",
         "custom rule",
         "custom rules"
       ],
-      "spoken": "A custom rule blocks websites about a topic you describe in your own words.",
-      "tooltip": "Blocks websites about a topic you describe in your own words.",
-      "doc_anchor": "a custom rule that blocks websites about a topic the user describes in their own words"
+      "spoken": "A Custom Website Rule is a rule that blocks websites about a topic you describe in your own words.",
+      "tooltip": "A rule that blocks websites about a topic you describe in your own words.",
+      "doc_anchor": "CustomWebsiteRule"
     },
     {
-      "id": "pomodoro",
+      "id": "always_on_schedule",
       "forms": [
-        "Pomodoro",
-        "Pomodoros"
+        "always on schedule",
+        "always-on schedule"
       ],
-      "spoken": "A Pomodoro schedule runs timed work blocks with short breaks, where the rule blocks only during work.",
-      "tooltip": "Timed work blocks with short breaks, where the rule blocks only during work.",
-      "doc_anchor": "active only during work"
+      "spoken": "An Always On Schedule is a schedule that keeps the rule on all the time.",
+      "tooltip": "A schedule that keeps the rule on all the time.",
+      "doc_anchor": "Always On Schedule"
+    },
+    {
+      "id": "one_time_schedule",
+      "forms": [
+        "one-time schedule",
+        "one time schedule"
+      ],
+      "spoken": "A One-Time Schedule is a schedule that runs the rule once, for a set length of time.",
+      "tooltip": "A schedule that runs the rule once, for a set length of time.",
+      "doc_anchor": "One-Time Schedule"
+    },
+    {
+      "id": "routine_schedule",
+      "forms": [
+        "routine schedule",
+        "routine schedules"
+      ],
+      "spoken": "A Routine Schedule is a schedule that repeats the rule on chosen days and hours each week.",
+      "tooltip": "A schedule that repeats the rule on chosen days and hours each week.",
+      "doc_anchor": "Routine Schedule"
+    },
+    {
+      "id": "pomodoro_schedule",
+      "forms": [
+        "pomodoro schedule",
+        "pomodoro schedules",
+        "pomodoro",
+        "pomodoros"
+      ],
+      "spoken": "A Pomodoro Schedule is a schedule of timed work blocks with short breaks, blocking only during work.",
+      "tooltip": "A schedule of timed work blocks with short breaks, blocking only during work.",
+      "doc_anchor": "Pomodoro Schedule"
+    },
+    {
+      "id": "time_limit",
+      "forms": [
+        "time limit",
+        "time limits"
+      ],
+      "spoken": "A Time Limit is how many minutes you may use a target each day before it is blocked.",
+      "tooltip": "How many minutes you may use a target each day before it is blocked.",
+      "doc_anchor": "Time Limit"
+    },
+    {
+      "id": "session_limit",
+      "forms": [
+        "session limit",
+        "session limits"
+      ],
+      "spoken": "A Session Limit is how many times you may open a target each day before it is blocked.",
+      "tooltip": "How many times you may open a target each day before it is blocked.",
+      "doc_anchor": "Session Limit"
+    },
+    {
+      "id": "force_close_penalty",
+      "forms": [
+        "force close penalty"
+      ],
+      "spoken": "A Force Close Penalty is a penalty that closes the blocked app or site again each time you reopen it.",
+      "tooltip": "A penalty that closes the blocked app or site again each time you reopen it.",
+      "doc_anchor": "Force Close Penalty"
+    },
+    {
+      "id": "earn_pass",
+      "forms": [
+        "earn pass",
+        "earn passes"
+      ],
+      "spoken": "An Earn Pass is a pass you earn by doing a small task first, such as typing or waiting.",
+      "tooltip": "A pass you earn by doing a small task first, such as typing or waiting.",
+      "doc_anchor": "Earn Pass"
+    },
+    {
+      "id": "countdown_seal",
+      "forms": [
+        "countdown seal",
+        "countdown seals"
+      ],
+      "spoken": "A Countdown Seal is a seal that makes you wait a set time before the rule can be weakened.",
+      "tooltip": "A seal that makes you wait a set time before the rule can be weakened.",
+      "doc_anchor": "Countdown Seal"
     }
   ]
 }

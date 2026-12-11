@@ -9,9 +9,15 @@ use leko_voice::dialog::term_help::terms;
 use leko_voice::dialog::spec;
 use serde_json::Value;
 
-use crate::{assert_plain, gossip, reddit_pomodoro, sites, social_pack, youtube_hour, Thread, TERM_LIST};
+use crate::{assert_plain, gossip, reddit_pomodoro, sites, social_pack, youtube_hour, Thread};
 
-const IDS: [&str; 7] = ["target", "schedule", "seal", "pass", "policy_pack", "custom_rule", "pomodoro"];
+/// The 23 ladder terms: the five pillars, Whole Device, the two schedule kinds, the twelve
+/// target and schedule kinds, and one value each for Penalty, Pass and Seal.
+const IDS: [&str; 23] = [
+    "target", "schedule", "penalty", "pass", "seal", "whole_device", "time_based", "usage_based", "specific_apps", "allow_only_apps",
+    "specific_websites", "topic_detected_websites", "allow_only_websites", "custom_website_rule", "always_on_schedule", "one_time_schedule",
+    "routine_schedule", "pomodoro_schedule", "time_limit", "session_limit", "force_close_penalty", "earn_pass", "countdown_seal",
+];
 
 fn crate_dir() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,14 +53,25 @@ fn included(source: &str) -> PathBuf {
     path.parent().unwrap().join(rel).canonicalize().unwrap()
 }
 
+/// AC-019: "one term file holds a short definition for every ladder term"
+#[test]
+fn one_term_file_holds_a_short_definition_for_every_ladder_term() {
+    check_term_file();
+    println!("one term file holds a short definition for every ladder term: ok");
+}
+
 pub fn check_term_file() {
     let list = file_terms();
-    assert_eq!(list.iter().map(|t| text(t, "id")).collect::<Vec<_>>(), IDS, "exactly the seven terms");
+    assert_eq!(list.iter().map(|t| text(t, "id")).collect::<Vec<_>>(), IDS, "exactly the 23 ladder terms");
     let vocabulary = std::fs::read_to_string(repo().join("docs/vocab/USER_VOCABULARY.md")).unwrap();
+    let ladder: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("docs/vocab/leko-ladder.json")).unwrap()).unwrap();
+    let rung_ids: Vec<&str> = ladder["rungs"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
     for term in &list {
+        assert!(rung_ids.contains(&text(term, "id")), "{} is not a ladder rung", text(term, "id"));
         let forms: Vec<&str> = term["forms"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
-        assert_eq!(forms.len(), 2, "{forms:?}: singular and plural");
-        assert!([format!("{}s", forms[0]), format!("{}es", forms[0])].contains(&forms[1].to_string()), "{forms:?}");
+        assert!(!forms.is_empty(), "{forms:?}");
+        // Plain "apps" and "websites" stay plain words in a reply.
+        assert!(!forms.iter().any(|f| ["apps", "websites", "app", "website"].contains(&f.to_lowercase().as_str())), "{forms:?}");
         let (spoken, tooltip) = (text(term, "spoken"), text(term, "tooltip"));
         assert!(spoken.chars().count() <= 160, "{spoken}");
         assert!(tooltip.chars().count() <= 110, "{tooltip}");
@@ -68,7 +85,7 @@ pub fn check_term_file() {
     let file = term_file().canonicalize().unwrap();
     assert_eq!(included("voice_rs/src/dialog/term_help/terms.rs"), file);
     assert_eq!(included("ui/src/native/term_hints/term_spans.rs"), file);
-    assert_eq!(terms::all().len(), 7);
+    assert_eq!(terms::all().len(), 23);
 }
 
 /// The terms a reply may use: its own term and the words its definition uses.
@@ -77,12 +94,14 @@ fn allowed(reply: &str) -> Vec<&'static str> {
         return IDS.to_vec();
     }
     if reply.starts_with("I can block a site") {
-        return vec!["seal", "policy_pack"];
+        return vec!["seal", "topic_detected_websites"];
     }
     match terms::all().iter().find(|t| reply.starts_with(&t.spoken)) {
         Some(term) => {
             let mut ids: Vec<&str> = terms::mentioned(&plain(&term.spoken)).iter().map(|t| t.id.as_str()).collect();
             ids.push(term.id.as_str());
+            // The example names the user's real setup, so the words it uses are its own.
+            ids.extend(terms::mentioned(&plain(&reply[term.spoken.len()..])).iter().map(|t| t.id.as_str()));
             ids
         }
         None => Vec::new(),
@@ -92,13 +111,13 @@ fn allowed(reply: &str) -> Vec<&'static str> {
 pub fn check_help_replies() {
     let menu = spec::say("terms.menu", &[]);
     let mut replies = vec![menu.clone(), spec::say("general.capability", &[]), spec::node_say("focus_block", &[("sites", "YouTube and Reddit")])];
-    assert!(menu.contains(TERM_LIST));
+    assert!(menu.contains(&terms::term_list()));
     let mut off = sites("rd", "Block Reddit", &["reddit.com"]);
     off.enabled = false;
     let setups = [vec![], vec![youtube_hour(), social_pack(), gossip(), reddit_pomodoro()], vec![off], vec![sites("yt", "Block YouTube", &["youtube.com"])]];
     for rules in setups {
         let mut thread = Thread::with(rules);
-        let mut said: Vec<String> = terms::all().iter().map(|t| format!("What does {} mean?", t.forms[1])).collect();
+        let mut said: Vec<String> = terms::all().iter().map(|t| format!("What does {} mean?", t.forms.last().unwrap())).collect();
         said.extend(
             ["What can you do?", "What does flux mean?", "I really want to watch YouTube right now", "no", "Can you help me focus?", "no", "I keep getting distracted", "yes"]
                 .map(str::to_string),

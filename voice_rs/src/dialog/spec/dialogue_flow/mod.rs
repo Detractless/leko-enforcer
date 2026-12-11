@@ -2,11 +2,18 @@
 //! node: the frame remembers it, and the turn's reply becomes `open` once it is spoken. `answer`
 //! reads what the user said or tapped for the open node and moves to the node it leads to.
 
+#[path = "true_ladder/add_pass.rs"]
+mod add_pass;
+#[path = "true_ladder/kind_answer.rs"]
+mod kind_answer;
+#[path = "true_ladder/ladder.rs"]
+pub mod ladder;
 mod schedule_answer;
 mod target_answer;
 pub mod text_turn;
+#[path = "true_ladder/value_parse.rs"]
+mod value_parse;
 
-use super::pick_option;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::block_draft::BlockDraft;
@@ -14,7 +21,11 @@ use crate::dialog::block_step::{is_no, plain};
 use crate::dialog::spec;
 
 /// The nodes this flow answers itself.
-const GUIDED: &[&str] = &["ask_target_kind", "pick_site", "pick_app", "pick_pack", "speak_custom", "ask_schedule"];
+const GUIDED: &[&str] = &[
+    "ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_site", "pick_app", "pick_topic",
+    "speak_custom", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
+    "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied",
+];
 
 /// Opens `node` and returns its words.
 pub fn ask(frame: &mut DialogueFrame, node: &str, slots: &[(&str, &str)]) -> String {
@@ -55,6 +66,9 @@ fn starts_command(said: &str) -> bool {
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let node_id = frame.open.clone().filter(|id| is_guided(id))?;
     let said = plain(input.text);
+    if node_id == "rule_applied" {
+        return add_pass::offer(frame, &said);
+    }
     if is_no(&said) {
         frame.open = None;
         frame.draft = None;
@@ -65,28 +79,15 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return None;
     }
     let reply = match node_id.as_str() {
-        "ask_target_kind" => kind_answer(frame, input),
-        "ask_schedule" => schedule_answer::answer(frame, input),
-        _ => target_answer::answer(frame, &node_id, input),
+        "ask_target_kind" | "ask_app_kind" | "ask_website_kind" | "ask_device_action" => kind_answer::answer(frame, &node_id, input),
+        "ask_pass_kind" => add_pass::answer(frame, input),
+        "pick_site" | "pick_app" | "pick_topic" | "speak_custom" => target_answer::answer(frame, &node_id, input),
+        _ => schedule_answer::answer(frame, &node_id, input),
     };
     if reply.is_some() {
         frame.misses = 0;
     }
     reply
-}
-
-/// "A website", "an app", "a policy pack" or "a custom rule".
-fn kind_answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
-    let node = spec::node("ask_target_kind")?;
-    let Some(next) = pick_option(&node, input.text).and_then(|option| option.next.clone()) else {
-        if target_answer::names_target(input) {
-            return None;
-        }
-        return miss(frame, "ask_target_kind", &[]);
-    };
-    let draft = draft_of(frame);
-    frame.draft = Some(draft);
-    Some(ask(frame, &next, &[]))
 }
 
 /// The slots `ask_schedule` needs for `draft`.

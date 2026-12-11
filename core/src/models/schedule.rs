@@ -56,6 +56,28 @@ impl TimeBasedSchedule {
     }
 }
 
+impl TimeBasedSchedule {
+    /// The Title Case ladder name of this kind of schedule.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            TimeBasedSchedule::AlwaysOnSchedule => "Always On Schedule",
+            TimeBasedSchedule::OneTimeSchedule { .. } => "One-Time Schedule",
+            TimeBasedSchedule::RoutineSchedule { .. } => "Routine Schedule",
+            TimeBasedSchedule::PomodoroSchedule { .. } => "Pomodoro Schedule",
+        }
+    }
+}
+
+impl UsageLimit {
+    /// The Title Case ladder name of this kind of usage limit.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            UsageLimit::TimeLimit { .. } => "Time Limit",
+            UsageLimit::SessionLimit { .. } => "Session Limit",
+        }
+    }
+}
+
 impl Default for TimeBasedSchedule {
     fn default() -> Self {
         TimeBasedSchedule::AlwaysOnSchedule

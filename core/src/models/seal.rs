@@ -56,6 +56,24 @@ pub enum Seal {
     },
 }
 
+impl Seal {
+    /// The Title Case ladder name of this kind of seal.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            Seal::NoSeal => "No Seal",
+            Seal::CountdownSeal { .. } => "Countdown Seal",
+            Seal::QueuedDelaySeal { .. } => "Queued Delay Seal",
+            Seal::TypingSeal { .. } => "Typing Seal",
+            Seal::TaskSeal { .. } => "Task Seal",
+            Seal::EditWindowSeal { .. } => "Edit Window Seal",
+            Seal::ActiveScheduleSeal { .. } => "Active Schedule Seal",
+            Seal::PartnerPasswordSeal { .. } => "Partner Password Seal",
+            Seal::RestartSeal => "Restart Seal",
+            Seal::CustomVerifier { .. } => "Custom Verifier Seal",
+        }
+    }
+}
+
 impl Default for Seal {
     fn default() -> Self {
         Seal::NoSeal

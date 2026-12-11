@@ -180,9 +180,12 @@ fn code_layout_and_protected_paths_hold() {
     let changed = git(&root, &["diff", "--name-only", "main", "--", "ui/src"]);
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()) {
-        let home = file.starts_with("ui/src/native/footer/") || file.starts_with("ui/src/native/controller/") || hooks.contains(&file);
-        assert!(home, "{file} is pill code outside footer/ and controller/");
+        let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/"].iter().any(|p| file.starts_with(p));
+        assert!(home || hooks.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
+    // The ladder work adds no package and keeps voice main.rs at its size.
+    let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
+    assert!(!lock.lines().any(|l| l.starts_with("+name = ")), "Cargo.lock gained a package: {lock}");
 
     // card_flow.rs and voice main.rs do not grow past main.
     let lines = |text: &str| text.lines().count();

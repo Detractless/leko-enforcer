@@ -3,6 +3,7 @@
 //! the rule so later follow ups go through core's edit gate.
 
 use chrono::{DateTime, Utc};
+use leko_core::models::{DeviceAction, UsageLimit, Window};
 
 use super::block_sites::named_sites;
 use super::setup::InstalledApp;
@@ -58,6 +59,14 @@ pub struct BlockDraft {
     pub topics: Vec<String>,
     /// A Pomodoro schedule instead of a length.
     pub pomodoro: bool,
+    /// Allow-Only Apps or Allow-Only Websites: the sites and apps are the allowed list.
+    pub allow_only: bool,
+    /// Whole Device: what the device does.
+    pub device: Option<DeviceAction>,
+    /// A Routine Schedule: its days and window.
+    pub routine: Option<(Vec<u32>, Window)>,
+    /// A Usage-Based limit, with an Always On Schedule.
+    pub usage: Option<UsageLimit>,
     /// The id of the rule once the block is applied; None while it is only a draft.
     pub applied_rule_id: Option<String>,
 }
@@ -68,11 +77,11 @@ impl BlockDraft {
     }
 
     pub fn is_complete(&self) -> bool {
-        self.has_target() && (self.pomodoro || self.span() != Span::Absent)
+        self.has_target() && (self.pomodoro || self.routine.is_some() || self.usage.is_some() || self.span() != Span::Absent)
     }
 
     pub fn has_target(&self) -> bool {
-        !self.sites.is_empty() || !self.apps.is_empty() || !self.packs.is_empty() || !self.topics.is_empty()
+        !self.sites.is_empty() || !self.apps.is_empty() || !self.packs.is_empty() || !self.topics.is_empty() || self.device.is_some()
     }
 
     /// The length the draft holds, `Span::Absent` when none was said yet.

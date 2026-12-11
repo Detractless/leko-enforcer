@@ -116,6 +116,74 @@ fn whole_device_rejects_a_penalty_and_apps_and_sites_require_one() {
     }
 }
 
+/// AC-001: "every ladder type has a title case display name"
+#[test]
+fn every_ladder_type_has_a_title_case_display_name() {
+    use leko_core::models::{pack_exempts, PassCap, PassLength, PassRequirement, Period, UsageLimit, POLICY_PACKS};
+    let _ = pack_exempts;
+    let spec = CustomVerifierSpec { addon_id: "c".into(), sha256: "ab".repeat(32), config: serde_json::json!({}) };
+    let mut names: Vec<&str> = vec![
+        DeviceAction::Lock.display_name(),
+        DeviceAction::Logoff.display_name(),
+        DeviceAction::Restart.display_name(),
+        DeviceAction::Shutdown.display_name(),
+        Penalty::ForceClosePenalty.display_name(),
+        Pass::NoPass.display_name(),
+        Pass::EarnPass { requirement: PassRequirement::TypingPass, length: PassLength::RestOfDayPass, cap: PassCap::UnlimitedPasses }.display_name(),
+        PassRequirement::PhysicalPass.display_name(),
+        PassRequirement::MentalPass.display_name(),
+        PassRequirement::CountdownPass { wait_seconds: 5 }.display_name(),
+        PassRequirement::TypingPass.display_name(),
+        PassRequirement::CustomVerifier(spec.clone()).display_name(),
+        PassRequirement::EngagementPass { targets: vec![], required_seconds: 1 }.display_name(),
+        PassLength::TimedPass { minutes: 5 }.display_name(),
+        PassLength::RestOfDayPass.display_name(),
+        PassCap::LimitedPasses { max_per_window: 1 }.display_name(),
+        PassCap::UnlimitedPasses.display_name(),
+        UsageLimit::TimeLimit { minutes: 5, period: Period::Daily }.display_name(),
+        UsageLimit::SessionLimit { max_sessions: 3, period: Period::Daily }.display_name(),
+        Seal::NoSeal.display_name(),
+        Seal::CountdownSeal { wait_seconds: 1, unseal_requested_at: None }.display_name(),
+        Seal::QueuedDelaySeal { delay_seconds: 1, pending_edits: vec![] }.display_name(),
+        Seal::TypingSeal { mode: TypingMode::ExactText, length: 1 }.display_name(),
+        Seal::TaskSeal { task_spec: "t".into() }.display_name(),
+        Seal::EditWindowSeal { days: vec![], windows: vec![] }.display_name(),
+        Seal::ActiveScheduleSeal { buffer_minutes: 1 }.display_name(),
+        Seal::PartnerPasswordSeal { password_hash: "h".into() }.display_name(),
+        Seal::RestartSeal.display_name(),
+        Seal::CustomVerifier { spec, fallback_seal: None }.display_name(),
+        Target::SpecificApps { apps: vec![] }.display_name(),
+        Target::AllowOnlyApps { allowed_apps: vec![] }.display_name(),
+        Target::SpecificWebsites { sites: vec![] }.display_name(),
+        Target::TopicDetectedWebsites { topics: vec![], policy_packs: vec![] }.display_name(),
+        Target::AllowOnlyWebsites { allowed_sites: vec![], allowed_topics: vec![] }.display_name(),
+        Target::WholeDevice { action: DeviceAction::Lock }.display_name(),
+        Target::CustomWebsiteRule { text: "t".into(), yes_description: None, no_description: None }.display_name(),
+        leko_core::models::TimeBasedSchedule::AlwaysOnSchedule.display_name(),
+        leko_core::models::TimeBasedSchedule::OneTimeSchedule { start_at: "a".into(), end_at: "b".into() }.display_name(),
+        leko_core::models::TimeBasedSchedule::RoutineSchedule { days: vec![], windows: vec![] }.display_name(),
+        leko_core::models::TimeBasedSchedule::PomodoroSchedule { work_minutes: 25, break_minutes: 5, cycles: 4, started_at: None }.display_name(),
+    ];
+    assert_eq!(names.len(), 40);
+    names.extend(POLICY_PACKS.iter().map(|p| p.display_name()));
+    for name in &names {
+        assert!(!name.is_empty() && !name.contains('_') && !name.contains('\u{2014}'), "{name}");
+        for word in name.split(' ') {
+            let first = word.chars().next().unwrap();
+            assert!(first.is_uppercase() || word == "and","{name}: {word} is not Title Case");
+        }
+    }
+    let mut unique = names[..40].to_vec();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 40, "display names are distinct");
+    // `spoken` is unchanged and stays lowercase.
+    assert_eq!(leko_core::models::policy_pack("games").unwrap().spoken, "gaming");
+    assert_eq!(leko_core::models::policy_pack("games").unwrap().display_name(), "Gaming");
+    assert_eq!(leko_core::models::policy_pack("nsfw").unwrap().spoken, "adult content");
+    println!("every ladder type has a title case display name: ok");
+}
+
 #[test]
 fn no_planned_stubs_and_no_overridable_flags() {
     fn scan(directory: &std::path::Path, hits: &mut Vec<String>) {

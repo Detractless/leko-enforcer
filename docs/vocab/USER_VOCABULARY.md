@@ -92,6 +92,65 @@ Fields: `addon_id`, `sha256`, `config`.
 
 A sealed add-on cannot be disabled, edited or deleted to bypass a rule. The hash is pinned, the runner snapshot is daemon-owned and read-only, and every attempt carries a fresh `nonce`. Evaluation is fail-closed: a missing runner, hash mismatch, invalid nonce or runtime error always means `NotSatisfied`.
 
+## Ladder names
+
+Every question Maeve asks and every label the pill shows walks this ladder one rung at a time. The rungs, their layers and their spoken aliases live in `docs/vocab/leko-ladder.json`; the display names below are the Title Case spelling that core, voice and the pill all use. A layer is the rung's depth: the pillars are layer 1, their kinds layer 2 or 3 and a kind's values layer 4.
+
+| Layer | Display name | Rust name |
+| --- | --- | --- |
+| 1 | Target | none |
+| 1 | Schedule | none |
+| 1 | Penalty | none |
+| 1 | Pass | none |
+| 1 | Seal | none |
+| 2 | Apps | none |
+| 2 | Websites | none |
+| 2 | Whole Device | `WholeDevice` |
+| 2 | Apps and Websites | none |
+| 3 | Specific Apps | `SpecificApps` |
+| 3 | Allow-Only Apps | `AllowOnlyApps` |
+| 3 | Specific Websites | `SpecificWebsites` |
+| 3 | Topic-Detected Websites | `TopicDetectedWebsites` |
+| 3 | Allow-Only Websites | `AllowOnlyWebsites` |
+| 3 | Custom Website Rule | `CustomWebsiteRule` |
+| 3 | Lock Screen | `Lock` |
+| 3 | Log Off | `Logoff` |
+| 3 | Restart | `Restart` |
+| 3 | Shut Down | `Shutdown` |
+| 2 | Time-Based | none |
+| 2 | Usage-Based | none |
+| 3 | Always On Schedule | `AlwaysOnSchedule` |
+| 3 | One-Time Schedule | `OneTimeSchedule` |
+| 3 | Routine Schedule | `RoutineSchedule` |
+| 3 | Pomodoro Schedule | `PomodoroSchedule` |
+| 3 | Time Limit | `TimeLimit` |
+| 3 | Session Limit | `SessionLimit` |
+| 2 | Force Close Penalty | `ForceClosePenalty` |
+| 2 | No Pass | `NoPass` |
+| 2 | Earn Pass | `EarnPass` |
+| 3 | Physical Pass | `PhysicalPass` |
+| 3 | Mental Pass | `MentalPass` |
+| 3 | Countdown Pass | `CountdownPass` |
+| 3 | Typing Pass | `TypingPass` |
+| 3 | Custom Verifier Pass | `CustomVerifier` |
+| 3 | Engagement Pass | `EngagementPass` |
+| 3 | Timed Pass | `TimedPass` |
+| 3 | Rest-Of-Day Pass | `RestOfDayPass` |
+| 3 | Limited Passes | `LimitedPasses` |
+| 3 | Unlimited Passes | `UnlimitedPasses` |
+| 2 | No Seal | `NoSeal` |
+| 2 | Countdown Seal | `CountdownSeal` |
+| 2 | Queued Delay Seal | `QueuedDelaySeal` |
+| 2 | Typing Seal | `TypingSeal` |
+| 2 | Task Seal | `TaskSeal` |
+| 2 | Edit Window Seal | `EditWindowSeal` |
+| 2 | Active Schedule Seal | `ActiveScheduleSeal` |
+| 2 | Partner Password Seal | `PartnerPasswordSeal` |
+| 2 | Restart Seal | `RestartSeal` |
+| 2 | Custom Verifier Seal | `CustomVerifier` |
+
+Apps and Websites is a pair marker: it only appears when a name is both an installed app and a website, and picking it makes two rules. The two kinds of custom verifier are told apart by their pillar, so their display names are Custom Verifier Pass and Custom Verifier Seal.
+
 ## Planned, not built
 
 `CommunityLinkedApps` and `CommunityLinkedWebsites` are `[PLANNED]`. They are not represented in code until implemented. `PomodoroSchedule` and `RestartSeal` are implemented.

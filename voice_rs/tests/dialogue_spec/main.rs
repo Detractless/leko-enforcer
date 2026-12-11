@@ -15,10 +15,12 @@ use leko_voice::dialog::spec::{self, DEFAULT_SOURCE};
 use scripted_thread::{serial, Thread};
 
 /// The nodes the default file must hold: every question Maeve can leave open.
-const NODES: [&str; 19] = [
+const NODES: [&str; 28] = [
     "offer_first_rule", "offer_rule_none_on", "confirm_block", "offer_block", "clash", "confirm_seal_until", "confirm_seal_countdown",
-    "confirm_delete", "focus_turn_on", "focus_block", "urge_offer_site", "ask_target_kind", "pick_site", "pick_app", "pick_pack",
-    "speak_custom", "ask_schedule", "rule_applied", "ask_seal",
+    "confirm_delete", "focus_turn_on", "focus_block", "urge_offer_site", "ask_target_kind", "ask_app_kind", "ask_website_kind",
+    "ask_device_action", "pick_site", "pick_app", "pick_topic", "speak_custom", "ask_schedule", "ask_time_kind",
+    "ask_one_time_length", "ask_routine_hours", "ask_usage_kind", "ask_time_limit", "ask_session_limit", "rule_applied",
+    "ask_pass_kind",
 ];
 
 /// Every quoted name that follows `marker` in the Rust code of `src`.

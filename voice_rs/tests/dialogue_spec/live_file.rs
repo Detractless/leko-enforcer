@@ -198,9 +198,9 @@ fn a_broken_or_half_saved_file_keeps_the_last_good_words() {
     let loops = DEFAULT_SOURCE.replacen("id = \"type_sites\"\nlabel = \"Type websites…\"\nmode = \"type\"\nnext = \"ask_schedule\"", "id = \"type_sites\"\nlabel = \"Type websites…\"\nmode = \"type\"\nnext = \"pick_site\"", 1);
     assert_ne!(loops, DEFAULT_SOURCE);
     let cases = [
-        ("ask_target_kind", edited("next = \"pick_site\"", "next = \"nowhere\"")),
+        ("ask_target_kind", edited("next = \"ask_app_kind\"", "next = \"nowhere\"")),
         ("pick_site", loops),
-        ("ask_target_kind", edited("hears = [\"website\", \"site\", \"web page\"]", "hears = [\"website\"]\naction = \"open_browser\"")),
+        ("ask_target_kind", edited("hears = [\"websites\", \"website\"]", "hears = [\"websites\"]\naction = \"open_browser\"")),
     ];
     for (node, text) in cases {
         let before = rig.live.log.len();
@@ -242,7 +242,7 @@ fn a_live_file_from_an_older_build_still_loads_and_gains_new_keys_from_the_defau
     assert_eq!(words.texts.len(), default.texts.len(), "every default key is present");
     assert_eq!(words.nodes.len(), default.nodes.len(), "every default node is present");
     assert_eq!(words.nodes["pick_site"], default.nodes["pick_site"]);
-    assert_eq!(words.nodes["ask_target_kind"].options.len(), 4, "a question the file lacks takes the default");
+    assert_eq!(words.nodes["ask_target_kind"].options.len(), 3, "a question the file lacks takes the default");
     assert_eq!(rig.live.log.len(), 1, "{:?}", rig.live.log);
     assert!(rig.live.log[0].contains("`retired.old_key` is not known, so it is ignored"), "{:?}", rig.live.log);
     println!("a live file from an older build still loads and gains new keys from the default: ok");

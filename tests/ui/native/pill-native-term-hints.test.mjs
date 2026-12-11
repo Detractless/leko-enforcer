@@ -11,7 +11,7 @@ const MB = 1024 * 1024;
 const TERMS = JSON.parse(readFileSync(join(ROOT, 'docs/vocab/leko-terms.json'), 'utf8')).terms;
 const said = (id) => TERMS.find((t) => t.id === id).tooltip;
 const LONGEST = TERMS.reduce((a, b) => (b.tooltip.length > a.tooltip.length ? b : a));
-const RICH = 'A policy pack is a set of sites on one theme. Every rule has a target and a schedule. A seal keeps a rule safe and a pass is a short break. You can write a custom rule in your own words or plan the day around a pomodoro.';
+const RICH = 'Topic-Detected Websites share one theme. Every rule has a target and a schedule. A penalty closes the app, a seal keeps it safe and a pass is a break. Write a Custom Website Rule in your words or plan around a Pomodoro Schedule.';
 const PLAIN = 'Sure. Here is the plan for the day: start with the first task, keep the second for after lunch, and leave the rest for tomorrow.';
 const ALT = ['a', 'an', 'the', 'one', 'some', 'every', 'another', 'two'];
 const wrapText = (k) => Array.from({ length: 16 }, (_, i) => `${ALT[(i * 3 + k) % 8]} policy pack and ${ALT[(i + k * 5) % 8]} custom rule`).join(' then ') + ' end';
@@ -104,7 +104,7 @@ test('underlines sit under their words and the bubble size does not change', { t
       const span = inkSpan(off, d.m);
       const [i0, i1] = span;
       // Letters with no descender sit on the baseline and leave the underline's row clear.
-      if (d.m.term === 'custom_rule') assert.ok(span.inked(d.m.baseline - 0.25) > 0 && span.inked(Math.floor(d.m.line_y * on.scale) / on.scale + 0.25) === 0, `${d.m.term} at y ${d.m.line_y}: the line sits right under the letters`);
+      if (d.m.term === 'custom_website_rule') assert.ok(span.inked(d.m.baseline - 0.25) > 0 && span.inked(Math.floor(d.m.line_y * on.scale) / on.scale + 0.25) === 0, `${d.m.term} at y ${d.m.line_y}: the line sits right under the letters`);
       assert.ok(Math.abs(u0 - i0) <= 1 && Math.abs(u1 - i1) <= 1,
         `${d.m.term} at y ${d.m.line_y}: underline ${u0.toFixed(1)}..${u1.toFixed(1)} lies under the word ${i0.toFixed(1)}..${i1.toFixed(1)} within 1 (pen ${d.m.rect[0].toFixed(1)}+${d.m.rect[2].toFixed(1)}, ink ${d.m.ink})`);
     }
@@ -115,7 +115,7 @@ test('underlines sit under their words and the bubble size does not change', { t
   });
 });
 
-test('hovering a term shows its definition and leaving hides it', { timeout: 120_000 }, async () => {
+test('every ladder term in a reply gets its own tooltip', { timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     await reply(pill, Array(20).fill(RICH).join('\n\n'), 'What can I do?', { settle: 700 });
@@ -123,7 +123,7 @@ test('hovering a term shows its definition and leaving hides it', { timeout: 120
     const marks = seen(t);
     const first = marks[0];
     const second = marks.find((m) => m.term !== first.term);
-    assert.ok(first && second, 'two different terms are in view');
+    assert.ok(first && second && ['penalty', 'custom_website_rule'].every((id) => marks.some((m) => m.term === id)), 'different terms are in view, Penalty and Custom Website Rule among them');
     await move(pill, centre(first));
     t = await hints(pill);
     assert.equal(t.tooltip?.shown, true, 'the tooltip shows on a term');
@@ -250,7 +250,7 @@ test('memory stays at or under 12 MB idle and 14 MB after thirty tooltips', { ti
     const pid = pill.child.pid;
     const idle = footprintBytes(pid);
     assert.ok(idle <= 12 * MB, `idle footprint ${(idle / MB).toFixed(2)} MB must be at most 12 MB`);
-    let shown = 0;
+    const missed = [];
     for (let n = 1; n <= 30; n += 1) {
       const query = `Question ${n}?`;
       pill.send({ type: 'state', state: 'thinking', query });
@@ -258,15 +258,15 @@ test('memory stays at or under 12 MB idle and 14 MB after thirty tooltips', { ti
       pill.send({ type: 'reply_card', text: `${n}. ${RICH}`, query, duration_ms: 60 });
       await sleep(160);
       pill.send({ type: 'state', state: 'idle' });
-      let t;
-      await waitFor(async () => (t = await hints(pill)).marks.length > 0, 10000);
+      let t, last = ''; // Hover only once the marks stop moving: a fresh card grows open first.
+      await waitFor(async () => { t = await hints(pill); const now = JSON.stringify([t.view, t.marks.map((m) => m.rect)]); const done = t.marks.length > 0 && now === last; last = now; return done; }, 10000, 150);
       const m = seen(t).at(-1) || t.marks.at(-1);
       await move(pill, centre(m));
-      if ((await hints(pill)).tooltip?.shown) shown += 1;
+      if (!(await hints(pill)).tooltip?.shown) missed.push(n);
       await move(pill, blank(t));
       if (n % 6 === 0) await closeCard(pill);
     }
-    assert.equal(shown, 30, 'thirty tooltips were shown and hidden');
+    assert.deepEqual(missed, [], 'thirty tooltips were shown and hidden (the list names the replies whose tooltip did not show)');
     await sleep(3000);
     const after = footprintBytes(pid);
     assert.ok(after <= 14 * MB, `footprint after 30 replies and 30 tooltips ${(after / MB).toFixed(2)} MB must be at most 14 MB`);

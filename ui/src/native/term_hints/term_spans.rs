@@ -90,17 +90,24 @@ mod tests {
         find(text).iter().map(|s| (&text[s.start..s.end], terms()[s.term].id.as_str())).collect()
     }
 
-    /// AC-008: "terms and plurals are found as whole words only"
+    /// AC-021: "terms and plurals are found as whole words only"
     #[test]
     fn terms_and_plurals_are_found_as_whole_words_only() {
-        assert_eq!(terms().len(), 7, "the term file parses");
+        let file: serde_json::Value = serde_json::from_str(TERM_FILE).unwrap();
+        assert_eq!(terms().len(), file["terms"].as_array().unwrap().len(), "the count comes from the file");
+        assert!(terms().len() >= 23, "every ladder term parses");
         assert_eq!(found("A Pass, two passes, and a Seal."), vec![("Pass", "pass"), ("passes", "pass"), ("Seal", "seal")]);
         assert_eq!(found("Your password and passport are targeted, sealed and passed."), vec![]);
         assert_eq!(found("Targets and SCHEDULES."), vec![("Targets", "target"), ("SCHEDULES", "schedule")]);
-        assert_eq!(found("Turn on a policy pack or two policy packs."), vec![("policy pack", "policy_pack"), ("policy packs", "policy_pack")]);
-        assert_eq!(found("A custom\nrule wraps, a customrule does not."), vec![("custom\nrule", "custom_rule")]);
-        assert_eq!(found("pomodoros (pomodoro)"), vec![("pomodoros", "pomodoro"), ("pomodoro", "pomodoro")]);
+        assert_eq!(
+            found("Turn on a policy pack or two policy packs."),
+            vec![("policy pack", "topic_detected_websites"), ("policy packs", "topic_detected_websites")]
+        );
+        assert_eq!(found("A custom\nrule wraps, a customrule does not."), vec![("custom\nrule", "custom_website_rule")]);
+        assert_eq!(found("pomodoros (pomodoro)"), vec![("pomodoros", "pomodoro_schedule"), ("pomodoro", "pomodoro_schedule")]);
         assert_eq!(found("a policy, a pack, encompass, bypass, subtarget"), vec![]);
+        assert_eq!(found("A Countdown Seal and a Time-Based Penalty."), vec![("Countdown Seal", "countdown_seal"), ("Time-Based", "time_based"), ("Penalty", "penalty")]);
+        assert_eq!(found("Blocking apps and websites, plain apps and websites."), vec![]);
         assert_eq!(found(""), vec![]);
         // UTF-16 offsets line up with Core Text after characters outside the basic plane.
         let text = "\u{1F600} é seal";

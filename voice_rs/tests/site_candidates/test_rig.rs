@@ -88,7 +88,8 @@ pub fn at_site_question() -> Thread {
     let mut thread = Thread::open();
     thread.say("Do I have any rules?");
     thread.say("Yes");
-    thread.say("a website");
+    thread.say("websites");
+    thread.say("specific websites");
     assert_eq!(thread.open_node().as_deref(), Some("pick_site"), "the website question is open");
     thread
 }

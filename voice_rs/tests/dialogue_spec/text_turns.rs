@@ -50,19 +50,20 @@ fn last_turn(thread: &Thread) -> (String, String) {
 fn a_picked_option_gives_the_same_reply_as_saying_it() {
     let _lock = serial();
     let (mut spoken, mut tapped) = (at_kind_question(), at_kind_question());
-    let by_voice = spoken.say("Website");
-    let by_tap = tapped.pick(Some("ask_target_kind"), "Website").expect("the node is open");
+    let by_voice = spoken.say("Websites");
+    let by_tap = tapped.pick(Some("ask_target_kind"), "Websites").expect("the node is open");
     assert_eq!(by_voice, by_tap);
     assert_eq!(tapped.open_node(), spoken.open_node());
-    assert_eq!(tapped.open_node().as_deref(), Some("pick_site"));
+    assert_eq!(tapped.open_node().as_deref(), Some("ask_website_kind"));
     // History gets a plain user turn: the label as tapped, Maeve's reply beside it.
-    assert_eq!(last_turn(&tapped), ("Website".to_string(), by_tap));
-    assert_eq!(last_turn(&spoken).0, "Website");
+    assert_eq!(last_turn(&tapped), ("Websites".to_string(), by_tap));
+    assert_eq!(last_turn(&spoken).0, "Websites");
 
     // Typed text takes the same road and lands in history as typed.
     let (mut said, mut typed) = (at_kind_question(), at_kind_question());
     for thread in [&mut said, &mut typed] {
-        thread.say("a website");
+        thread.say("websites");
+        thread.say("specific websites");
     }
     let by_voice = said.say("Reddit");
     let by_type = typed.pick(None, "Reddit").expect("typed text has no node");
@@ -89,13 +90,13 @@ fn a_pick_for_a_question_that_is_no_longer_open_changes_nothing() {
 
     // The user spoke first: the old question is gone, so its tap does nothing.
     let mut spoke = at_kind_question();
-    spoke.say("a website");
-    assert_eq!(spoke.pick(Some("ask_target_kind"), "App"), None);
-    assert_eq!(spoke.open_node().as_deref(), Some("pick_site"));
+    spoke.say("websites");
+    assert_eq!(spoke.pick(Some("ask_target_kind"), "Apps"), None);
+    assert_eq!(spoke.open_node().as_deref(), Some("ask_website_kind"));
 
     // A thread with nothing open ignores a node pick, too.
     let mut closed = Thread::open();
-    assert_eq!(closed.pick(Some("ask_target_kind"), "Website"), None);
+    assert_eq!(closed.pick(Some("ask_target_kind"), "Websites"), None);
     assert!(closed.ctx.dialog.history.is_empty());
     println!("a pick for a question that is no longer open changes nothing: ok");
 }
@@ -136,7 +137,7 @@ fn every_reply_card_carries_the_open_questions_options() {
     let footer = footer_of(&thread.ctx);
     assert_eq!(footer["node"], "ask_target_kind");
     let kinds = footer_ids(&footer);
-    assert_eq!(kinds.iter().map(|k| k.1.as_str()).collect::<Vec<_>>(), ["Website", "App", "Policy pack", "Custom rule"]);
+    assert_eq!(kinds.iter().map(|k| k.1.as_str()).collect::<Vec<_>>(), ["Apps", "Websites", "Whole Device"]);
     assert!(kinds.iter().all(|k| k.2 == "select" && !k.0.is_empty()));
     complete(&mut conv, 2, &mut thread);
     assert_eq!(event_reply_card("What target should I use?")["footer"]["node"], "ask_target_kind");

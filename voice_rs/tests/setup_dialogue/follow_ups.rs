@@ -15,7 +15,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
     timed.say("Block YouTube for 1 hour");
     assert_eq!(timed.say("Seal that"), SEAL_ASK);
     assert_eq!(timed.saved()[0].seal, Seal::NoSeal, "asking seals nothing");
-    assert_eq!(timed.say("yes"), "Sealed Block YouTube until 3:42 PM.");
+    assert_eq!(timed.say("yes"), "Sealed YouTube until 3:42 PM.");
     assert_eq!(timed.saved()[0].seal, Seal::ActiveScheduleSeal { buffer_minutes: 0 });
 
     let mut declined = Thread::open();
@@ -103,14 +103,14 @@ fn undo_that_restores_the_earlier_state_and_respects_seals() {
 
     let mut created = Thread::open();
     created.say("Block YouTube for 1 hour");
-    assert_eq!(created.say("Undo that"), "Undone. I removed Block YouTube.");
+    assert_eq!(created.say("Undo that"), "Undone. I removed YouTube.");
     assert!(created.saved().is_empty());
     assert_eq!(created.say("Undo that"), spec::say("undo.nothing", &[]), "undo works once per change");
 
     let mut edited = Thread::open();
     edited.say("Block YouTube for 1 hour");
     edited.say("Make it 3 hours");
-    assert_eq!(edited.say("Undo that"), "Undone. Block YouTube is back as it was.");
+    assert_eq!(edited.say("Undo that"), "Undone. YouTube is back as it was.");
     assert_eq!(ends_after(&edited.saved()[0]), 3600);
 
     let mut deleted = Thread::with(vec![youtube(Seal::NoSeal)]);
@@ -140,7 +140,7 @@ fn undo_that_restores_the_earlier_state_and_respects_seals() {
     sealed.say("Seal that");
     sealed.say("yes");
     let before = std::fs::read(&sealed.rules).unwrap();
-    assert_eq!(sealed.say("Undo that"), "Block YouTube has an active schedule seal, so I can't undo that yet. It opens at 3:42 PM.");
+    assert_eq!(sealed.say("Undo that"), "YouTube has an active schedule seal, so I can't undo that yet. It opens at 3:42 PM.");
     assert_eq!(std::fs::read(&sealed.rules).unwrap(), before);
     println!("undo that restores the earlier state and respects seals: ok");
 }

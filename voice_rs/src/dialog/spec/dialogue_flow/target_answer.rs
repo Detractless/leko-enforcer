@@ -1,7 +1,7 @@
 //! Reads the answer to pick_site, pick_app, pick_pack and speak_custom. A name said or typed
 //! answers exactly like a tapped option, and leads on to the schedule question.
 
-use leko_core::models::POLICY_PACKS;
+use leko_core::models::{PackKind, POLICY_PACKS};
 
 use super::{draft_of, miss, target_slot};
 use crate::dialog::actions::apply_block;
@@ -34,12 +34,17 @@ fn looks_like_name(text: &str) -> bool {
     (1..=4).contains(&words.len()) && !QUESTION_WORDS.contains(&first.as_str()) && text.chars().any(char::is_alphanumeric)
 }
 
-/// The policy pack ids named in `text`, by spoken name or id.
+/// The block pack ids named in `text`, by spoken name, display name or id.
 fn named_packs(text: &str) -> Vec<String> {
     let lower = text.to_lowercase();
     POLICY_PACKS
         .iter()
-        .filter(|pack| lower.contains(&pack.spoken.to_lowercase()) || lower.contains(&pack.id.replace('_', " ")))
+        .filter(|pack| pack.kind == PackKind::Block)
+        .filter(|pack| {
+            lower.contains(&pack.spoken.to_lowercase())
+                || lower.contains(&pack.display_name().to_lowercase())
+                || lower.contains(&pack.id.replace('_', " "))
+        })
         .map(|pack| pack.id.to_string())
         .collect()
 }
@@ -76,14 +81,17 @@ fn fill_draft(draft: &mut BlockDraft, node: &str, tabs: &Candidates, input: &Tur
             }
             found
         }
-        "pick_pack" => {
+        "pick_topic" => {
             let packs = named_packs(input.text);
             for pack in &packs {
                 if !draft.packs.contains(pack) {
                     draft.packs.push(pack.clone());
                 }
             }
-            !packs.is_empty()
+            if packs.is_empty() {
+                draft.topics.extend(topic_list::parse(input.text, true));
+            }
+            !packs.is_empty() || !draft.topics.is_empty()
         }
         _ => {
             draft.topics.extend(topic_list::parse(input.text, true));
@@ -114,13 +122,21 @@ pub fn answer(frame: &mut DialogueFrame, node: &str, input: &TurnIn) -> Option<S
     Some(finish(frame, draft, input, filled == Filled::Listed))
 }
 
-/// True when the sentence already names a site, an app or a pack ("YouTube Shorts for two
-/// hours"). Said while the kind question is open, it is a whole request: the usual routing
-/// takes it and fills the open draft.
-pub fn names_target(input: &TurnIn) -> bool {
-    let mut scratch = BlockDraft::default();
+/// The pick question a sentence already answers while `kind` is open ("Reddit", "YouTube
+/// Shorts for two hours"): a pack or site for websites, an app for apps, any of them for the
+/// target question. The answer then skips straight past the kind and pick rungs.
+pub fn named_pick(kind: &str, input: &TurnIn) -> Option<&'static str> {
+    let picks: &[&'static str] = match kind {
+        "ask_website_kind" => &["pick_topic", "pick_site"],
+        "ask_app_kind" => &["pick_app"],
+        "ask_target_kind" => &["pick_topic", "pick_site", "pick_app"],
+        _ => &[],
+    };
     let none = Candidates::default();
-    ["pick_site", "pick_app", "pick_pack"].iter().any(|node| fill_draft(&mut scratch, node, &none, input) != Filled::Nothing)
+    picks.iter().copied().find(|&node| match node {
+        "pick_topic" => !named_packs(input.text).is_empty(),
+        _ => fill_draft(&mut BlockDraft::default(), node, &none, input) != Filled::Nothing,
+    })
 }
 
 /// The target is known: apply when the sentence has a length, else ask for the schedule. A list

@@ -94,7 +94,7 @@ fn clash_question(frame: &mut DialogueFrame, app: &str, site: &str) -> String {
 fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &TurnIn) -> Option<String> {
     let PendingQuestion::Clash { app, site, span } = question else { return None };
     let words = input.words();
-    let has = |w: &str| words.iter().any(|x| x == w);
+    let has = |w: &str| words.iter().any(|x| x == w || x.strip_suffix('s') == Some(w));
     let (apps, sites) = match (has("both"), has("app"), has("website") || has("site")) {
         (true, _, _) | (false, true, true) => (vec![app.clone()], vec![site.clone()]),
         (false, true, false) => (vec![app.clone()], vec![]),

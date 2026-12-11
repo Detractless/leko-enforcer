@@ -5,3 +5,10 @@ use serde::{Deserialize, Serialize};
 pub enum Penalty {
     ForceClosePenalty,
 }
+
+impl Penalty {
+    /// The Title Case ladder name of this penalty.
+    pub fn display_name(&self) -> &'static str {
+        "Force Close Penalty"
+    }
+}

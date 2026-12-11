@@ -11,12 +11,14 @@ import { ROOT, click, debug, footprintBytes, outputLines, place, scratch, sleep,
 const MB = 1024 * 1024;
 const W = 348;
 const NODE = 'ask_target_kind';
-const FOUR = [
-  { id: 'website', label: 'A website', mode: 'select' },
-  { id: 'app', label: 'An app', mode: 'select' },
-  { id: 'list', label: 'A list of sites', mode: 'upload' },
-  { id: 'type', label: 'Something else', mode: 'type' },
-];
+const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
+/** The real options of one maeve.toml question, in order. */
+const realOptions = (node) => [...MAEVE.split(`[node.${node}]`)[1].split('\n[node.')[0].matchAll(/^id = "([^"]+)"\nlabel = "([^"]+)"\nmode = "([^"]+)"/gm)].map(([, id, label, mode]) => ({ id, label, mode }));
+const TARGET = realOptions(NODE);
+const LADDER = TARGET.map((o) => o.label);
+// The real target question is Apps, Websites and Whole Device; FOUR adds a type cell for the typing checks.
+const FOUR = [...TARGET, { id: 'type', label: 'Something else', mode: 'type' }];
+
 const UPLOAD = [{ id: 'list', label: 'Upload a list', mode: 'upload' }];
 const ASK = 'What do you want to block?';
 const front = () => spawnSync('lsappinfo', ['info', '-only', 'name', spawnSync('lsappinfo', ['front'], { encoding: 'utf8' }).stdout.trim()], { encoding: 'utf8' }).stdout.trim();
@@ -51,7 +53,7 @@ async function withEnvPill(env, body) {
   }
 }
 
-test('no buttons in bubbles and a picked answer is a plain bubble', { timeout: 120_000 }, async () => {
+test('the target question shows the real ladder labels', { timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     // The same two turns with no footer at all: the reference for what the bubbles must look like.
@@ -62,19 +64,24 @@ test('no buttons in bubbles and a picked answer is a plain bubble', { timeout: 1
     const plain = await snapshot(pill);
     await closeCard(pill);
 
-    const withFooter = await ask(pill, FOUR);
-    assert.equal(withFooter.footer.options, 4, 'the footer has its four options');
-    assert.equal(withFooter.footer.texts[1], 'A website 1/4', 'the middle cell shows the label and its counter');
+    const withFooter = await ask(pill, TARGET);
+    assert.equal(withFooter.footer.options, 3, 'the footer has the three real target options');
+    assert.deepEqual([LADDER, withFooter.footer.texts[1]], [['Apps', 'Websites', 'Whole Device'], 'Apps 1/3'], 'the ladder labels, the first with its counter');
+    await closeCard(pill);
+    const sites = await ask(pill, realOptions('ask_website_kind'));
+    await click(pill, cell(sites, W - 16));
+    const long = (await snapshot(pill)).footer.texts[1];
+    assert.ok(long === 'Topic-Detected Websites 2/4' || /^Topic.*… 2\/4$/.test(long), `a long label stays whole or ends in an ellipsis with its counter: ${long}`);
     // Like for like: one question on a fresh card, without and then with a footer.
     await closeCard(pill);
     const first = await ask(pill, null);
     await closeCard(pill);
-    const again = await ask(pill, FOUR);
+    const again = await ask(pill, TARGET);
     assert.equal(again.layers.bubbles, first.layers.bubbles, 'a footer adds no bubble and no button layer');
     assert.equal(again.content_h, first.content_h, 'a footer adds nothing to the thread');
 
     await click(pill, cell(again, W / 2));
-    const line = '{"action":"footer_pick","node":"ask_target_kind","id":"website"}';
+    const line = '{"action":"footer_pick","node":"ask_target_kind","id":"apps"}';
     await waitFor(() => rawLines(pill, 'footer_pick').length > 0, 3000);
     assert.deepEqual(rawLines(pill, 'footer_pick'), [line], 'one footer_pick line with the node and the id');
     await click(pill, cell(again, W / 2));

@@ -166,7 +166,7 @@ impl Controller {
         if !down { self.release_hold(false, now); }
     }
 
-    /// Escape: the menu first, then the card.
+    /// Escape: the menu first, then the card. Only Enter and Escape are named (see `key_word`).
     pub fn key(&mut self, key: &str, now: f64) {
         if key == "cancel" && self.card.active { self.escape(now); }
     }
@@ -311,4 +311,17 @@ impl Controller {
             }
         }
     }
+}
+
+/// The pill's name for a key, or "" for keys it leaves alone. Arrows stay unnamed so they move
+/// the caret in the text box instead of being caught.
+pub fn key_word(code: u16) -> &'static str {
+    match code { 36 | 76 => "commit", 53 => "cancel", _ => "" }
+}
+
+#[cfg(test)]
+#[test]
+fn arrow_keys_reach_the_text_box() {
+    assert_eq!((key_word(36), key_word(76), key_word(53)), ("commit", "commit", "cancel"));
+    assert!([123u16, 124, 125, 126].iter().all(|&c| key_word(c).is_empty()), "left, right, down, up pass through");
 }

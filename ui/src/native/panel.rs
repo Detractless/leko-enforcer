@@ -218,6 +218,33 @@ pub fn restore_previous_app(pid: i32) {
     }
 }
 
+/// A hidden main menu with the Edit items, so Cmd+Z, Shift+Cmd+Z, X, C, V and A reach the text
+/// box. The pill shows no menu bar, but AppKit still looks up key equivalents here.
+pub fn install_edit_menu(app: &NSApplication) {
+    let menu = |title: &str| -> Retained<AnyObject> {
+        let title = NSString::from_str(title);
+        unsafe { let alloc: Allocated<AnyObject> = msg_send![class!(NSMenu), alloc]; msg_send![alloc, initWithTitle: &*title] }
+    };
+    let edit = menu("Edit");
+    let items = [("Undo", sel!(undo:), "z"), ("Redo", sel!(redo:), "Z"), ("Cut", sel!(cut:), "x"),
+        ("Copy", sel!(copy:), "c"), ("Paste", sel!(paste:), "v"), ("Select All", sel!(selectAll:), "a")];
+    for (title, action, key) in items {
+        let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+        unsafe {
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSMenuItem), alloc];
+            let item: Retained<AnyObject> = msg_send![alloc, initWithTitle: &*title, action: action, keyEquivalent: &*key];
+            let _: () = msg_send![&*edit, addItem: &*item];
+        }
+    }
+    let bar = menu("");
+    unsafe {
+        let holder: Retained<AnyObject> = msg_send![class!(NSMenuItem), new];
+        let _: () = msg_send![&*holder, setSubmenu: &*edit];
+        let _: () = msg_send![&*bar, addItem: &*holder];
+        let _: () = msg_send![app, setMainMenu: &*bar];
+    }
+}
+
 /// Mouse events the pill listens to while it is not under the cursor.
 pub const GLOBAL_EVENTS: NSEventMask = NSEventMask(
     NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseUp.0 | NSEventMask::LeftMouseDragged.0,

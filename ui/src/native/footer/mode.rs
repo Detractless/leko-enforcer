@@ -39,6 +39,13 @@ pub fn join_text(typed: &str, added: &str) -> String {
     if added.is_empty() { typed.to_string() } else if typed.is_empty() { added.to_string() } else { format!("{typed} {added}") }
 }
 
+/// What the box holds after dictation: the words joined on, then one space, so the next words
+/// (spoken or typed) start clean. An empty result stays empty.
+pub fn fill_text(typed: &str, added: &str) -> String {
+    let joined = join_text(typed, added);
+    if joined.is_empty() { joined } else { format!("{joined} ") }
+}
+
 impl FooterState {
     pub fn count(&self) -> usize { self.question.as_ref().map_or(0, |q| q.footer.options.len()) }
 
@@ -206,6 +213,9 @@ mod tests {
         assert_eq!(join_text("", " hello "), "hello");
         assert_eq!(join_text("fix the ", "bug"), "fix the bug");
         assert_eq!(join_text("typed", "  "), "typed");
+        assert_eq!(fill_text("", "Hello there."), "Hello there. ", "one space after, ready for more");
+        assert_eq!(fill_text("Hello there. ", "And more."), "Hello there. And more. ", "never two spaces");
+        assert_eq!(fill_text("", " "), "");
         let mut s = state(2, false);
         s.add_transcript("one");
         s.add_transcript("two");

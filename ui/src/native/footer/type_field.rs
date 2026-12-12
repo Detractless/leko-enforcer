@@ -9,7 +9,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
 use objc2_app_kit::{NSFont, NSPanel};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize, NSString};
 
 #[derive(Default)]
 pub struct TypeField {
@@ -27,6 +27,9 @@ fn color(g: Gray) -> Retained<AnyObject> {
 
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
+
+    /// The field's height: one line of its font.
+    pub fn line_h(&self) -> f64 { self.line_h }
 
     /// Opens the input over `cell` (x, y, w, h in window top-left points). `enter` is the slide
     /// distance (window y-up points) when the card is entering, so the box slides and fades with it.
@@ -52,6 +55,12 @@ impl TypeField {
             let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];
             let _: () = msg_send![&*field, setPlaceholderString: &*hint];
             let _: () = msg_send![&*view, addSubview: &*field];
+            // The window's shared editor draws the caret once a click focuses the field: ink, not blue.
+            let editor: Option<Retained<AnyObject>> = msg_send![window, fieldEditor: Bool::YES, forObject: &*field];
+            if let Some(editor) = editor {
+                let _: () = msg_send![&*editor, setInsertionPointColor: &*color(p.ink)];
+                let _: () = msg_send![&*editor, setAllowsUndo: Bool::YES];
+            }
             // A layer-backed field can slide and fade with the card, like the card layers do.
             if let Some(rise) = enter {
                 let _: () = msg_send![&*field, setWantsLayer: Bool::YES];
@@ -76,17 +85,31 @@ impl TypeField {
         unsafe { let _: () = msg_send![&**field, setFrame: self.frame_for(win_h, cell)]; }
     }
 
-    /// Gives key focus to the open input, and paints its caret in the palette ink.
+    /// Gives key focus to the open input with the caret after the last letter (macOS would
+    /// select everything), and paints the caret in the palette ink.
     pub fn focus(&self, window: &NSPanel) {
         let Some(field) = &self.field else { return };
         unsafe {
             window.makeKeyWindow();
             let _: Bool = msg_send![window, makeFirstResponder: &**field];
-            let editor: Option<Retained<AnyObject>> = msg_send![&**field, currentEditor];
-            if let (Some(editor), Some(ink)) = (editor, self.ink) {
-                let _: () = msg_send![&*editor, setInsertionPointColor: &*color(ink)];
-            }
+            let Some(editor) = self.editor() else { return };
+            if let Some(ink) = self.ink { let _: () = msg_send![&*editor, setInsertionPointColor: &*color(ink)]; }
+            let value: Retained<NSString> = msg_send![&**field, stringValue];
+            let _: () = msg_send![&*editor, setSelectedRange: NSRange::new(value.length(), 0)];
         }
+    }
+
+    /// The field's live editor, only while it has focus.
+    fn editor(&self) -> Option<Retained<AnyObject>> {
+        let field = self.field.as_ref()?;
+        unsafe { msg_send![&**field, currentEditor] }
+    }
+
+    /// Takes focus off the field, keeping its text, so no caret blinks. False when it had none.
+    pub fn blur(&self, window: &NSPanel) -> bool {
+        if self.editor().is_none() { return false; }
+        unsafe { let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>]; }
+        true
     }
 
     /// Updates the placeholder text (e.g. `"Listening…"` while dictating).

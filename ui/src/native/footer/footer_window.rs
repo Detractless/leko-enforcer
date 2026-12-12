@@ -5,7 +5,7 @@ use super::*;
 use crate::native::{emit, emit_line};
 use crate::native::card_layers::ENTER_RISE;
 use crate::native::footer::layout::{composer_layout, field_rise, wants_hand, ComposerHit, BODY_FONT_PT};
-use crate::native::footer::mode::{join_text, Action};
+use crate::native::footer::mode::{fill_text, Action};
 use crate::native::footer::upload_panel;
 
 impl App {
@@ -34,19 +34,24 @@ impl App {
         }
     }
 
-    /// Dictated words waiting in the footer go into the open box (space-joined), and the box takes focus.
+    /// Dictated words waiting in the footer go into the open box (space-joined, one space after),
+    /// and the box takes focus with the caret at the end.
     fn take_dictation(&mut self) {
         let Some(words) = self.ctrl.footer.take_pending() else { return };
-        self.typer.set_text(&join_text(&self.typer.text(), &words));
+        self.typer.set_text(&fill_text(&self.typer.text(), &words));
         self.ctrl.footer.dictating = false;
         panel::allow_key_focus(true);
         self.typer.focus(&self.panel.window);
     }
 
-    /// A click on the composer area at footer-local `(x, y)`.
-    pub(super) fn footer_click(&mut self, x: f64, y: f64, _now: f64) {
+    /// A press on the composer area at footer-local `(x, y)`. Returns false when the press goes
+    /// on to the text field itself, so macOS places the caret, selects words and drags.
+    pub(super) fn footer_click(&mut self, x: f64, y: f64, _now: f64) -> bool {
         let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        match composer_layout(CARD_W, &labels).hit(x, y) {
+        let lay = composer_layout(CARD_W, &labels);
+        let hit = lay.hit(x, y);
+        if hit != ComposerHit::Input { self.blur_box(); }
+        match hit {
             ComposerHit::Chip(i) => self.footer_pick(i),
             ComposerHit::Send => self.footer_submit(),
             ComposerHit::Mic => {
@@ -54,12 +59,25 @@ impl App {
                 // Stopping the card mic fills the box instead of sending (the hotkey still sends).
                 emit(if self.ctrl.footer.dictating { "ptt_start" } else { "ptt_fill" });
             }
+            ComposerHit::Input if self.typer.is_open() && lay.on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating) => {
+                panel::allow_key_focus(true);
+                self.panel.window.makeKeyWindow();
+                return false;
+            }
             ComposerHit::Input => {
                 panel::allow_key_focus(true);
                 self.typer.focus(&self.panel.window);
             }
             ComposerHit::None => {}
         }
+        true
+    }
+
+    /// A press anywhere but the box: focus leaves the box (its text stays) and keys go back.
+    pub(super) fn blur_box(&mut self) {
+        if !self.typer.blur(&self.panel.window) { return; }
+        panel::allow_key_focus(false);
+        self.panel.resign();
     }
 
     /// Whether the pointer at footer-local `(x, y)` is over a button (chip, send, mic).

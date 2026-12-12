@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGMutablePath;
-use objc2_quartz_core::{kCAAlignmentCenter, kCAAlignmentLeft, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer};
+use objc2_quartz_core::{kCAAlignmentCenter, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer};
 use serde_json::{json, Value};
 
 fn build_mic_path() -> CFRetained<CGMutablePath> {
@@ -48,7 +48,6 @@ pub struct FooterLayers {
     send_bg: Retained<CALayer>,
     send_icon: Retained<CAShapeLayer>,
     wave_bars: [Retained<CALayer>; 5],
-    wave_label: Retained<CATextLayer>,
     shown: Vec<String>,
     /// Input cell in card coordinates while the card is open.
     pub input: Option<(f64, f64, f64, f64)>,
@@ -109,13 +108,8 @@ impl FooterLayers {
             card.addSublayer(&b);
             b
         });
-        let wave_font = NSFont::systemFontOfSize_weight(11.5, 0.0);
-        let wave_label = text_layer(card, &wave_font, scale);
-        wave_label.setWrapped(false);
-        wave_label.setAlignmentMode(unsafe { kCAAlignmentLeft });
-        set_text(&wave_label, "Listening\u{2026}");
 
-        let layers = FooterLayers { chip_bgs, chip_texts, composer_box, mic_bg, mic_icon, send_bg, send_icon, wave_bars, wave_label, shown: Vec::new(), input: None };
+        let layers = FooterLayers { chip_bgs, chip_texts, composer_box, mic_bg, mic_icon, send_bg, send_icon, wave_bars, shown: Vec::new(), input: None };
         layers.hide();
         layers
     }
@@ -124,7 +118,6 @@ impl FooterLayers {
         self.composer_box.setContentsScale(scale);
         self.mic_icon.setContentsScale(scale);
         self.send_icon.setContentsScale(scale);
-        self.wave_label.setContentsScale(scale);
         for t in &self.chip_texts { t.setContentsScale(scale); }
     }
 
@@ -135,7 +128,6 @@ impl FooterLayers {
         self.mic_bg.setHidden(true);
         self.send_bg.setHidden(true);
         for b in &self.wave_bars { b.setHidden(true); }
-        self.wave_label.setHidden(true);
     }
 
     /// Draws the quick-reply chips and always-on composer at `y` across `width`.
@@ -168,7 +160,9 @@ impl FooterLayers {
         self.composer_box.setBackgroundColor(Some(&cg(box_fill)));
         self.composer_box.setBorderColor(Some(&cg(box_border)));
 
-        self.input = Some((lay.input_rect.0, y + lay.input_rect.1, lay.input_rect.2, lay.input_rect.3));
+        // While dictating, the waves sit at the start of the text line and the field moves past them.
+        let field = lay.field_rect(state.dictating);
+        self.input = Some((field.0, y + field.1, field.2, field.3));
 
         self.mic_bg.setHidden(false);
         self.mic_bg.setFrame(rect(lay.mic_rect.0, y + lay.mic_rect.1, lay.mic_rect.2, lay.mic_rect.3));
@@ -194,12 +188,6 @@ impl FooterLayers {
                 bar.setBackgroundColor(Some(&cg(p.ink)));
             }
         }
-        self.wave_label.setHidden(!state.dictating);
-        if state.dictating {
-            self.wave_label.setFrame(rect(lay.wave_rect.0 + 30.0, y + lay.wave_rect.1 + 1.0, 90.0, 14.0));
-            self.wave_label.setForegroundColor(Some(&cg(p.muted)));
-        }
-        let _ = self.wave_label.isHidden();
     }
 
     pub fn report(&self, state: &FooterState, y: f64) -> Value {

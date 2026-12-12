@@ -95,6 +95,8 @@ pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - st
 pub const COMPOSER_H: f64 = 96.0;
 pub const CHIPS_H: f64 = 34.0;
 pub const BTN_SIZE: f64 = 32.0;
+/// How far the text moves right while dictating, to make room for the waves at the line's start.
+pub const WAVE_INDENT: f64 = 30.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposerHit { Chip(usize), Input, Mic, Send, None }
@@ -125,6 +127,21 @@ impl ComposerLayout {
         if contains(self.mic_rect, x, y) { return ComposerHit::Mic; }
         if contains(self.input_rect, x, y) || contains(self.box_rect, x, y) { return ComposerHit::Input; }
         ComposerHit::None
+    }
+
+    /// The text field's row: the whole input row, or past the waves while dictating.
+    pub fn field_rect(&self, dictating: bool) -> (f64, f64, f64, f64) {
+        let indent = if dictating { WAVE_INDENT } else { 0.0 };
+        let r = self.input_rect;
+        (r.0 + indent, r.1, (r.2 - indent).max(1.0), r.3)
+    }
+
+    /// True when a press lands on the text field itself (one `line_h` tall, centered in its row),
+    /// so it goes straight to the field and macOS places the caret, selects and drags.
+    pub fn on_field(&self, x: f64, y: f64, line_h: f64, dictating: bool) -> bool {
+        let r = self.field_rect(dictating);
+        let h = if line_h > 0.0 { line_h.min(r.3) } else { r.3 };
+        contains((r.0, r.1 + (r.3 - h) / 2.0, r.2, h), x, y)
     }
 }
 
@@ -158,7 +175,8 @@ pub fn composer_layout(width: f64, labels: &[&str]) -> ComposerLayout {
     let mic_x = send_x - 8.0 - BTN_SIZE;
     let send_rect = (send_x, bar_y, BTN_SIZE, BTN_SIZE);
     let mic_rect = (mic_x, bar_y, BTN_SIZE, BTN_SIZE);
-    let wave_rect = (26.0, bar_y + 8.0, (mic_x - 34.0).max(40.0), 16.0);
+    // The dictation waves sit at the start of the text line, top left, where "Listening..." shows.
+    let wave_rect = (input_rect.0, input_rect.1 + (input_rect.3 - 16.0) / 2.0, WAVE_INDENT - 6.0, 16.0);
     ComposerLayout { box_rect, input_rect, mic_rect, send_rect, wave_rect, chips }
 }
 
@@ -230,6 +248,30 @@ mod tests {
         assert!(wants_hand(&at(l.chips[0].1)));
         assert!(!wants_hand(&at(l.input_rect)), "the text box shows the I-beam");
         assert!(!wants_hand(&l.hit(1.0, 1000.0)));
+    }
+
+    /// While dictating, the waves sit top left on the text line and the field moves past them.
+    #[test]
+    fn the_waves_sit_top_left_and_the_field_moves_past_them() {
+        let l = composer_layout(W, &[]);
+        assert_eq!(l.field_rect(false), l.input_rect, "at rest the field fills its row");
+        let (w, f) = (l.wave_rect, l.field_rect(true));
+        assert!(w.1 >= l.input_rect.1 && w.1 + w.3 <= l.input_rect.1 + l.input_rect.3, "the waves are on the text line");
+        assert!(w.1 + w.3 < l.mic_rect.1, "nothing listens down in the button row");
+        assert!(w.0 + w.2 <= f.0 && f.0 + f.2 == l.input_rect.0 + l.input_rect.2, "the field starts past the waves");
+    }
+
+    /// Only a press on the text line itself goes to the field; the rest of the box is ours.
+    #[test]
+    fn a_press_on_the_text_line_goes_to_the_field() {
+        let l = composer_layout(W, &[]);
+        let r = l.input_rect;
+        let mid = r.1 + r.3 / 2.0;
+        assert!(l.on_field(r.0 + 40.0, mid, 17.0, false));
+        assert!(!l.on_field(r.0 + 40.0, r.1 + 1.0, 17.0, false), "the row's top margin is not the field");
+        assert!(!l.on_field(r.0 + 10.0, mid, 17.0, true), "the waves are not the field");
+        assert!(!l.on_field(l.box_rect.0 + 14.0, l.mic_rect.1 + 10.0, 17.0, false), "the box's bottom left is not the field");
+        assert!(!l.on_field(l.mic_rect.0 + 16.0, l.mic_rect.1 + 16.0, 17.0, false));
     }
 
     /// The box slides only with an entering card, and the opposite way to the y-down card.

@@ -5,7 +5,7 @@
 
 use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
 use super::thread::corner_menu::Hot;
-use super::controller::{Controller, Source};
+use super::controller::{key_word, Controller, Source};
 use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
 use super::pill_layers::PillLayers;
@@ -213,15 +213,17 @@ impl App {
             self.hover(p, now);
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
+            let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
+            if !matches!(hit, CardHit::Footer(..)) { self.blur_box(); }
             if inside(self.capsule(), p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
-                match self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) {
+                match hit {
                     CardHit::Close => self.ctrl.close_click(now),
                     CardHit::Menu => self.ctrl.menu_toggle(),
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
-                    CardHit::Footer(x, y) => self.footer_click(x, y, now),
+                    CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
@@ -238,7 +240,7 @@ impl App {
             let step = if event.hasPreciseScrollingDeltas() { 1.0 } else { 10.0 };
             swallow = self.footer_wheel(event, p) || self.card.scroll_by(event.scrollingDeltaY() * step);
         } else if kind == NSEventType::KeyDown && local {
-            let key = match event.keyCode() { 123 => "left", 124 => "right", 126 => "up", 125 => "down", 36 | 76 => "commit", 53 => "cancel", _ => "" };
+            let key = key_word(event.keyCode());
             if self.footer_key(event.keyCode()) { swallow = true; } else if !key.is_empty() { self.ctrl.key(key, now); swallow = true; }
         }
         self.refresh();
@@ -288,6 +290,7 @@ pub fn run() {
     let mtm = MainThreadMarker::new().expect("the pill must start on the main thread");
     let ns_app = NSApplication::sharedApplication(mtm);
     ns_app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    panel::install_edit_menu(&ns_app);
     let support = support_dir();
     let config = read_config(&support);
     let (screens, primary_h) = panel::screens(mtm);

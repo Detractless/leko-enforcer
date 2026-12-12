@@ -33,6 +33,16 @@ pub fn areas(bottom: f64) -> [Area; 2] {
     [(LEFT, y, THUMB_W, THUMB_H), (LEFT + THUMB_W + 2.0, y, THUMB_W, THUMB_H)]
 }
 
+/// Width of the note tag beside the thumbs; longer text is cut with "…".
+pub const TAG_W: f64 = 220.0;
+
+/// Where the note tag sits beside the thumbs of a reply that ends at `bottom`: past the
+/// thumbs down area, inside the row, so it never covers a thumb.
+pub fn tag_area(bottom: f64) -> Area {
+    let down = areas(bottom)[1];
+    (down.0 + down.2 + 6.0, down.1, TAG_W, THUMB_H)
+}
+
 /// The thumb at content point (x, sy) among the rows a build placed: (block, is up).
 pub fn thumb_at(rows: &[(usize, [Area; 2])], x: f64, sy: f64) -> Option<(usize, bool)> {
     rows.iter().find_map(|(block, pair)| {
@@ -69,27 +79,49 @@ pub use layers::ThumbRows;
 mod layers {
     use super::*;
     use crate::native::palette::Gray;
-    use crate::native::pill_layers::{as_path, cg, lines, named, shape};
+    use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, set_text, shape, text_layer};
     use objc2::rc::Retained;
-    use objc2_quartz_core::{kCALineJoinRound, CALayer, CAShapeLayer};
+    use objc2_app_kit::NSFont;
+    use objc2_quartz_core::{kCALineJoinRound, kCATruncationEnd, CALayer, CAShapeLayer, CATextLayer};
 
     /// Every thumbs row of one build, with its layers and the hovered thumb.
     #[derive(Default)]
     pub struct ThumbRows {
         pub rows: Vec<(usize, [Area; 2])>,
         layers: Vec<(usize, bool, bool, Retained<CAShapeLayer>)>,
+        pub tags: Vec<Retained<CATextLayer>>,
         hot: Option<(usize, bool)>,
     }
 
     impl ThumbRows {
         pub fn clear(&mut self) {
             for (.., l) in self.layers.drain(..) { l.removeFromSuperlayer(); }
+            for t in self.tags.drain(..) { t.removeFromSuperlayer(); }
             self.rows.clear();
             self.hot = None;
         }
 
-        /// Draws the row under block `block`, whose reply ends at `bottom`. Returns the row's bottom.
-        pub fn add(&mut self, content: &CALayer, block: usize, bottom: f64, rating: Rating, ink: Gray) -> f64 {
+        /// The faint note tag beside the thumbs, one line, cut with "…" when too long.
+        fn add_tag(&mut self, content: &CALayer, bottom: f64, text: &str, ink: Gray, scale: f64) {
+            let font = NSFont::systemFontOfSize_weight(11.0, 0.0);
+            let (x, y, w, h) = tag_area(bottom);
+            let th = measure(text, &font, 1.0e4).1;
+            let layer = text_layer(content, &font, scale);
+            layer.setWrapped(false);
+            layer.setTruncationMode(unsafe { kCATruncationEnd });
+            set_text(&layer, text);
+            layer.setForegroundColor(Some(&cg(ink)));
+            layer.setOpacity(FAINT);
+            layer.setFrame(rect(x, y + (h - th) / 2.0, w, th));
+            named(&layer, "note-tag");
+            self.tags.push(layer);
+        }
+
+        /// Draws the row under block `block`, whose reply ends at `bottom`, with its note tag.
+        /// Returns the row's bottom.
+        #[allow(clippy::too_many_arguments)]
+        pub fn add(&mut self, content: &CALayer, block: usize, bottom: f64, rating: Rating, tag: Option<&str>, ink: Gray, scale: f64) -> f64 {
+            if let Some(text) = tag { self.add_tag(content, bottom, text, ink, scale); }
             let pair = areas(bottom);
             for (&(x, y, w, h), up) in pair.iter().zip([true, false]) {
                 let chosen = rating == if up { Rating::Up } else { Rating::Down };
@@ -238,6 +270,46 @@ mod tests {
             assert_eq!(rows.len(), 1);
         }
         println!("a finished reply grows by one thumb row: ok");
+    }
+
+    /// reply-feedback AC-007: "the thumb row tags a note in progress and a saved note"
+    #[test]
+    fn the_thumb_row_tags_a_note_in_progress_and_a_saved_note() {
+        use super::super::{reply_notes::{tag, NoteAsk}, reply_ratings::Rated};
+        let line = r#"{"v":1,"rated_at_ms":5,"rating":"down","reply_id":"2000","query":"q","reply":"r","earlier":[]}"#;
+        let note = NoteAsk::after_rating(line, 0, String::new()).unwrap();
+        let (card, older) = (Rated { id: "2000".into(), rating: Rating::Down, noted: false }, Rated { id: "1000".into(), rating: Rating::Up, noted: true });
+        let writing = "Adding a note \u{b7} Esc to skip";
+        assert_eq!(tag(&card, Some(&note)), Some(writing));
+        assert_eq!(tag(&older, Some(&note)), Some("Note saved"), "another reply keeps its own tag");
+        assert_eq!(tag(&Rated { rating: Rating::None, ..older }, None), None, "a cleared rating shows no tag");
+        assert_eq!(tag(&Rated::default(), Some(&NoteAsk::default())), None, "a reply with no id");
+        for bottom in [40.0, 333.5] {
+            let t = tag_area(bottom);
+            for a in areas(bottom) { assert!(!overlaps(a, t), "the tag {t:?} covers a thumb {a:?}"); }
+            assert_eq!(thumb_at(&[(0, areas(bottom))], t.0 + 1.0, t.1 + t.3 / 2.0), None, "a click on the tag rates nothing");
+            assert!(t.1 + t.3 <= bottom + ROW_H, "the tag stays inside the row");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_quartz_core::{CALayer, CATransaction};
+            use real::{turn, Block, BubbleLayers};
+            assert!(tag_area(0.0).0 + TAG_W <= crate::native::thread::bubble_layers::CONTENT_W, "the tag fits the card");
+            let tagged = |tag| objc2::rc::autoreleasepool(|_| {
+                CATransaction::begin();
+                let content = CALayer::new();
+                let mut layers = BubbleLayers::new(&content);
+                let older = Block { tag: Some("Note saved"), ..turn("first", "first answer", false, Some(Rating::Up)) };
+                let built = layers.build(&[older, Block { tag, ..turn("q", "r", true, Some(Rating::Down)) }], crate::native::palette::palette("dark"), 2.0);
+                let out = (built.content_h, layers.thumbs.tags.len(), layers.thumbs.rows.len());
+                layers.clear();
+                CATransaction::commit();
+                out
+            });
+            let ((plain_h, one, rows), (tag_h, two, _)) = (tagged(None), tagged(Some(writing)));
+            assert_eq!((one, two, rows, plain_h), (1, 2, 2, tag_h), "one tag per tagged row, and the row does not grow");
+        }
+        println!("the thumb row tags a note in progress and a saved note: ok");
     }
 
     /// AC-008: "the thumbs work keeps the layout rules"

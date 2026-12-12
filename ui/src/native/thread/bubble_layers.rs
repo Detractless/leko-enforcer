@@ -38,6 +38,8 @@ pub struct Block {
     pub live: bool,
     /// A finished reply's rating, drawn as a thumbs row under it; none while it streams.
     pub thumbs: Option<Rating>,
+    /// A faint note tag beside the thumbs ("Adding a note", "Note saved").
+    pub tag: Option<&'static str>,
 }
 
 /// What a build learned: the content height, the Show more tab and where the live text sits.
@@ -87,7 +89,7 @@ impl BubbleLayers {
         for (i, b) in blocks.iter().enumerate() {
             if !b.query.is_empty() { y = self.user_bubble(b, p, y, &small, scale, &mut built); }
             y = self.reply(b, p, y, &small, scale);
-            if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, p.ink); }
+            if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, b.tag, p.ink, scale); }
             y += TURN_GAP;
         }
         built.content_h = y - TURN_GAP + PAD_BOTTOM;

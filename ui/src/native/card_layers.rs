@@ -13,7 +13,7 @@ use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::corner_capsule::CornerCapsule;
 use super::thread::corner_menu::{capsule_half, row_at, Hot, MENU_CARD_MIN_H, STRIP_H};
 use super::thread::glide_scroll::Glide;
-use super::thread::reply_thumbs::thumb_row::{shows_thumbs, thumb_hit};
+use super::thread::reply_thumbs::{reply_notes::tag, thumb_row::{shows_thumbs, thumb_hit}};
 use super::thread::turns::cut;
 use super::thread::Thread;
 use objc2::rc::Retained;
@@ -123,7 +123,7 @@ impl CardLayers {
     /// Every turn to draw: the earlier ones from the thread, then the one on the card.
     fn blocks(flow: &CardFlow, thread: &Thread) -> Vec<Block> {
         let mut out: Vec<Block> = thread.turns.iter()
-            .map(|t| Block { query: cut(&t.query), reply: t.reply.clone(), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: t.has_reply().then_some(t.rated.rating), ..Block::default() })
+            .map(|t| Block { query: cut(&t.query), reply: t.reply.clone(), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: t.has_reply().then_some(t.rated.rating), tag: tag(&t.rated, thread.note.as_ref()), ..Block::default() })
             .collect();
         let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
         out.push(Block {
@@ -136,6 +136,7 @@ impl CardLayers {
             rows: flow.rows.clone(),
             live: true,
             thumbs: finished.then_some(thread.live.rating),
+            tag: tag(&thread.live, thread.note.as_ref()),
         });
         out
     }

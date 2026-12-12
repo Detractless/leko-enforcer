@@ -34,6 +34,8 @@ impl Rating {
 pub struct Rated {
     pub id: String,
     pub rating: Rating,
+    /// A note for this reply was saved.
+    pub noted: bool,
 }
 
 /// Hands out reply ids: the millisecond a reply landed, with `-2`, `-3` added when that
@@ -94,9 +96,9 @@ pub fn append(path: &Path, line: &str) -> Result<(), String> {
 }
 
 /// Appends to `reply_ratings.jsonl` in `dir`; a failure is logged as one line and the
-/// thumb keeps showing the new rating.
-pub fn save_logged(dir: &Path, line: &str) {
-    if let Err(e) = append(&dir.join(FILE_NAME), line) { eprintln!("{e}"); }
+/// thumb keeps showing the new rating. True when the line was saved.
+pub fn save_logged(dir: &Path, line: &str) -> bool {
+    append(&dir.join(FILE_NAME), line).map_err(|e| eprintln!("{e}")).is_ok()
 }
 
 #[cfg(test)]

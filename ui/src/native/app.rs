@@ -5,7 +5,6 @@
 
 use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
 use super::thread::corner_menu::Hot;
-use super::thread::reply_thumbs::reply_ratings;
 use super::controller::{key_word, Controller, Source};
 use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
@@ -223,7 +222,7 @@ impl App {
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
-                    CardHit::Thumb(i, up) => if let Some(line) = self.ctrl.rate(i, up) { reply_ratings::save_logged(&support_dir(), &line); },
+                    CardHit::Thumb(i, up) => self.thumb_click(i, up),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
             }

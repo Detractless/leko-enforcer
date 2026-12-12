@@ -30,6 +30,9 @@ pub struct Thread {
     pub ids: ReplyIds,
     /// Counts thumb clicks, so the view redraws the thumbs.
     pub rating_rev: u64,
+    /// The note the message box is asking for after a thumb click. `clear` keeps it so the
+    /// window can still save a half-written note when the card closes.
+    pub note: Option<reply_thumbs::reply_notes::NoteAsk>,
 }
 
 impl Thread {

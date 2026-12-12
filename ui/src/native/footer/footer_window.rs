@@ -7,6 +7,7 @@ use crate::native::card_layers::ENTER_RISE;
 use crate::native::footer::layout::{composer_layout, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
 use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
+use crate::native::thread::reply_thumbs::{reply_notes, reply_ratings};
 use objc2_app_kit::NSEventModifierFlags;
 
 /// Draws again once AppKit has handled the current event, so a typed line is measured.
@@ -37,6 +38,7 @@ impl App {
 
     /// Draws the composer and keeps the passive input aligned with it.
     pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
+        if reply_notes::stale(&self.ctrl.thread, visible) { self.end_note(true); }
         if visible {
             let has_text = !self.typer.text().trim().is_empty() || !self.ctrl.footer.pending_text.is_empty();
             self.card.render_footer(&self.ctrl.footer, self.palette, has_text, now);
@@ -51,7 +53,7 @@ impl App {
                     self.typer.set_frame(self.win.3, at);
                 }
                 self.typer.set_theme(self.palette);
-                self.typer.set_placeholder(if self.ctrl.footer.dictating { "Listening\u{2026}" } else { "Type a message..." });
+                self.typer.set_placeholder(reply_notes::hint(self.ctrl.thread.note.as_ref(), self.ctrl.footer.dictating));
                 self.take_dictation();
                 self.fit_box();
             }
@@ -129,7 +131,30 @@ impl App {
         }
     }
 
+    /// A thumb click: an open note is saved first, then the rating. A set rating turns the box
+    /// into a note box for that reply, with any typed text set aside.
+    pub(super) fn thumb_click(&mut self, block: usize, up: bool) {
+        self.end_note(true);
+        let Some(line) = self.ctrl.rate(block, up) else { return };
+        reply_ratings::save_logged(&support_dir(), &line);
+        if !self.typer.is_open() || !reply_notes::ask(&mut self.ctrl.thread, &line, self.typer.text()) { return; }
+        self.typer.set_text("");
+        panel::allow_key_focus(true);
+        self.typer.focus(&self.panel.window);
+    }
+
+    /// Ends note mode, saving a non-blank note when `keep`, and puts the set-aside draft back.
+    /// False when no note was open.
+    fn end_note(&mut self, keep: bool) -> bool {
+        let typed = if self.typer.is_open() { self.typer.text() } else { String::new() };
+        let Some(draft) = reply_notes::end(&mut self.ctrl.thread, &support_dir(), &typed, keep, reply_ratings::wall_ms()) else { return false };
+        if self.typer.is_open() { self.typer.set_text(&draft); }
+        true
+    }
+
+    /// Return or the send button: a note box saves its note; otherwise the box is sent.
     fn footer_submit(&mut self) {
+        if self.end_note(true) { return; }
         let text = self.typer.text();
         if let Some(line) = self.ctrl.footer.submit_composer(&text) {
             self.typer.set_text("");
@@ -152,6 +177,7 @@ impl App {
             BoxKey::Send => { self.footer_submit(); Some(true) }
             BoxKey::NewLine => { refresh_soon(); Some(!focused) }
             BoxKey::Leave => {
+                self.end_note(false);
                 panel::allow_key_focus(false);
                 self.panel.resign();
                 Some(true)

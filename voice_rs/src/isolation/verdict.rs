@@ -57,6 +57,25 @@ pub fn rms(x: &[f32]) -> f32 {
     mean.sqrt()
 }
 
+/// A 20 ms frame at 16 kHz, the frame RMS that counts as speech, and the least speech a turn
+/// needs. Room noise in the lab clips sits under 0.002 RMS; the quietest of the 80 solo takes
+/// has 200 ms of frames at 0.004 or more.
+pub const SPEECH_FRAME: usize = 320;
+pub const SPEECH_RMS: f32 = 0.004;
+pub const MIN_SPEECH_MS: u32 = 120;
+
+/// Milliseconds of the raw recording (before the quiet speech gain) loud enough to be speech.
+pub fn speech_ms(raw: &[f32]) -> u32 {
+    let loud = raw.chunks_exact(SPEECH_FRAME).filter(|f| rms(f) >= SPEECH_RMS).count();
+    (loud * 20) as u32
+}
+
+/// False for a recording of room noise or a lone click: such a turn is dropped before the gain,
+/// the speaker gate and Kroko, so it can neither type nor send a made-up word.
+pub fn has_speech(raw: &[f32]) -> bool {
+    speech_ms(raw) >= MIN_SPEECH_MS
+}
+
 /// What the script decided for one turn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
@@ -129,6 +148,35 @@ mod tests {
         let r = judge(&input, &mut quiet);
         assert!(!r.matched && r.gated.is_empty());
         assert!(quiet.iter().all(|s| *s == 0.001));
+    }
+
+    fn tone(amp: f32, samples: usize) -> Vec<f32> {
+        (0..samples).map(|n| amp * (n as f32 * 0.35).sin()).collect()
+    }
+
+    #[test]
+    fn a_turn_of_room_noise_or_a_lone_click_has_no_speech() {
+        assert_eq!(speech_ms(&[]), 0);
+        assert!(!has_speech(&vec![0.0; 16_000]));
+        // The loudest silent hold in the live log peaked at 0.0036.
+        for peak in [0.0007, 0.0036] {
+            assert_eq!(speech_ms(&tone(peak, 16_000)), 0, "noise at peak {peak}");
+        }
+        let mut click = tone(0.0007, 16_000);
+        click[3_840..4_160].copy_from_slice(&tone(0.3, 320));
+        assert_eq!(speech_ms(&click), 20);
+        assert!(!has_speech(&click), "one loud click is not speech");
+        println!("a turn of room noise or a lone click has no speech: ok");
+    }
+
+    #[test]
+    fn a_short_spoken_word_has_speech() {
+        let mut word = tone(0.0007, 8_000);
+        word[1_920..4_480].copy_from_slice(&tone(0.02, 2_560));
+        assert_eq!(speech_ms(&word), 160);
+        assert!(has_speech(&word));
+        assert!(has_speech(&tone(0.006, 8_000)), "quiet speech just over the floor counts");
+        println!("a short spoken word has speech: ok");
     }
 
     #[test]

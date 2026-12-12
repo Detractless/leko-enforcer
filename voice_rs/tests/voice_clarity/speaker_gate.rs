@@ -45,6 +45,25 @@ fn the_timbre_gate_drops_other_voices_before_stt_and_logs_the_score() {
 }
 
 #[test]
+fn a_quiet_turn_is_dropped_before_the_gain_and_every_solo_take_goes_on() {
+    use leko_voice::isolation::verdict::{has_speech, speech_ms, MIN_SPEECH_MS};
+    let solo = solo_turns();
+    let least = solo.iter().map(|t| (speech_ms(&t.pcm), &t.id)).min().expect("solo takes");
+    println!("least speech in {} solo takes: {} ms ({})", solo.len(), least.0, least.1);
+    for t in &solo {
+        assert!(has_speech(&t.pcm), "{}: {} ms of speech, under {MIN_SPEECH_MS}", t.id, speech_ms(&t.pcm));
+    }
+    // A silent hold as the live log shows it: the room at the take's own noise level, no words.
+    let room: Vec<f32> = solo[0].pcm.iter().map(|&s| s * 0.0036 / solo[0].pcm.iter().fold(0.0f32, |m, v| m.max(v.abs()))).collect();
+    assert!(!has_speech(&room), "a hold that peaks at 0.0036 has {} ms of speech", speech_ms(&room));
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/replies.rs")).unwrap();
+    let floor = src.find("verdict::speech_ms(&req.pcm)").expect("run_turn measures the raw recording");
+    let gain = src.find("normalize_quiet_speech(&mut pcm)").expect("the quiet speech gain");
+    assert!(floor < gain, "the speech floor must run before the gain");
+    println!("a quiet turn is dropped before the gain and every solo take goes on: ok");
+}
+
+#[test]
 fn turns_shorter_than_the_timbre_minimum_follow_the_short_turn_rule() {
     let (mut e, _dir) = engine(true);
     let min = e.gate_min();

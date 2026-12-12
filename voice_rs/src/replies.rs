@@ -288,7 +288,17 @@ impl TtsBackend for SilentTts {
     fn unload(&self) {}
 }
 
+/// A card mic turn with less speech than this does not type a lone filler word.
+pub const FILL_FILLER_MS: u32 = 400;
+
 pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSignal>, turn_id: u64) -> TurnResult {
+    let speech_ms = crate::isolation::verdict::speech_ms(&req.pcm);
+    if speech_ms < crate::isolation::verdict::MIN_SPEECH_MS {
+        // Dropping the hold's feed ends its stream; nothing reaches the gain, the gate or Kroko.
+        drop(req.isolation_feed.lock().ok().and_then(|mut f| f.take()));
+        eprintln!("[leko-voice] quiet turn dropped speech_ms={speech_ms} samples={}", req.pcm.len());
+        return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };
+    }
     let mut pcm = req.pcm.clone();
     let gain = normalize_quiet_speech(&mut pcm);
     eprintln!("[leko-voice] turn gain {gain:.4}");
@@ -305,8 +315,13 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     crate::isolation::worker_client::client().send_text_verdict(crate::speaker_enrollment::ring::text_is_enrollable(&initial));
     let query = normalize_written_text(&initial);
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
+    eprintln!("[leko-voice] transcript words={} speech_ms={speech_ms}", query.split_whitespace().count());
     if query.trim().is_empty() { return TurnResult::Ignored; }
     if req.fill {
+        if speech_ms < FILL_FILLER_MS && crate::speaker_enrollment::ring::is_lone_filler(&query) {
+            eprintln!("[leko-voice] lone filler from a faint turn, not typed");
+            return TurnResult::Ignored;
+        }
         // The card mic fills the box: the words go to the pill, the AI is skipped, the pill rests.
         let _ = tx.send(TurnSignal::Transcript { turn_id, text: query });
         return TurnResult::Ignored;

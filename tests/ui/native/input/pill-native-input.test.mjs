@@ -7,40 +7,20 @@ import { debug, mid, msg, outputLines, place, replay, scratch, sleep, snapshot, 
 
 const center = (slot) => ({ x: slot[0] + slot[2] / 2, y: slot[1] + slot[3] / 2 });
 
-test('move mode, arrow keys and drag move and save the pill', () => {
+test('a drag moves and saves the pill, and never opens the card or talks', () => {
   const dir = scratch();
   const env = { LEKO_PILL_SUPPORT_DIR: dir };
-  const saved = () => JSON.parse(readFileSync(join(dir, 'pill-position.json'), 'utf8'));
-
-  const toggle = replay([{ t: 0, op: 'right_click' }, { t: 100, op: 'right_click' }], env);
-  assert.deepEqual([toggle[0].move_mode, toggle[0].posts], [true, ['move_toggle']], 'right click starts move mode');
-  assert.deepEqual([toggle[1].move_mode, toggle[1].posts], [false, ['move_toggle']], 'right click again ends it');
-
-  const keys = replay([
-    { t: 0, op: 'keyboard_move' },
-    { t: 10, op: 'key', key: 'left' }, { t: 20, op: 'key', key: 'left' }, { t: 30, op: 'key', key: 'up' },
-    { t: 40, op: 'key', key: 'commit' },
-    { t: 50, op: 'restart' },
-  ], env);
-  const start = keys[0].slot;
-  assert.deepEqual(keys[2].slot.slice(0, 2), [start[0] - 20, start[1]], 'each arrow moves one 10 point step');
-  assert.deepEqual(keys[3].slot.slice(0, 2), [start[0] - 20, start[1] - 10]);
-  assert.equal(keys[4].move_mode, false, 'Return drops the pill');
-  assert.equal(saved()[0], start[0] - 20, 'the spot is saved');
-  assert.deepEqual(keys[5].slot, keys[4].slot, 'and restored after a restart');
-
-  const p = center(keys[5].slot);
+  const start = replay([{ t: 0, op: 'query' }], env)[0].slot;
+  const p = center(start);
   const drag = replay([
-    { t: 0, op: 'right_click' },
     { t: 10, op: 'mouse', ...p }, { t: 20, op: 'down' },
-    { t: 30, op: 'mouse', x: p.x - 200, y: p.y - 300 }, { t: 40, op: 'up' },
-    { t: 50, op: 'right_click' }, { t: 60, op: 'restart' },
+    { t: 30, op: 'mouse', x: p.x - 200, y: p.y - 300 }, { t: 40, op: 'up' }, { t: 60, op: 'restart' },
   ], env);
-  assert.deepEqual(drag[2].posts, ['move_start'], 'a press in move mode starts a drag, not a voice turn');
-  assert.deepEqual(drag[3].slot.slice(0, 2), [keys[5].slot[0] - 200, keys[5].slot[1] - 300], 'the drag moves the pill');
-  assert.deepEqual(drag[4].posts, ['move_end']);
+  assert.deepEqual(drag[1].posts, [], 'a press alone posts nothing');
+  assert.deepEqual(drag[2].slot.slice(0, 2), [start[0] - 200, start[1] - 300], 'the drag moves the pill');
+  assert.equal(drag[3].card.active, false, 'a drag never opens the card');
   assert.ok(drag.every((r) => !r.posts.some((a) => a.startsWith('ptt_'))), 'no voice action while moving');
-  assert.deepEqual(drag[6].slot, drag[3].slot, 'the dragged spot survives a restart');
+  assert.deepEqual(drag[4].slot, drag[2].slot, 'the dragged spot survives a restart');
 
   // A saved spot on an unplugged display is pulled back onto the screen that is left.
   writeFileSync(join(dir, 'pill-position.json'), JSON.stringify([3000, 2000, 12]));

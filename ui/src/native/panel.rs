@@ -220,7 +220,7 @@ pub fn restore_previous_app(pid: i32) {
 
 /// Mouse events the pill listens to while it is not under the cursor.
 pub const GLOBAL_EVENTS: NSEventMask = NSEventMask(
-    NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseUp.0 | NSEventMask::LeftMouseDragged.0 | NSEventMask::RightMouseDown.0,
+    NSEventMask::MouseMoved.0 | NSEventMask::LeftMouseUp.0 | NSEventMask::LeftMouseDragged.0,
 );
 
 /// The pill's own windows hear every mouse event, including the button going down.

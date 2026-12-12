@@ -127,50 +127,33 @@ test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
   assert.match(src('native/card_layers.rs'), /think_pulse/, 'the thinking card text pulses');
 });
 
-test('right_click_does_not_start_or_interrupt_voice', () => {
-  const out = replayOps([
-    { t: 0, op: 'right_click' }, { t: 10, op: 'right_click' },
-    msg(20, { state: 'speaking' }), { t: 30, op: 'right_click' },
-  ]);
-  assert.deepEqual(out[0].posts, ['move_toggle']);
-  assert.ok(!posts(out).some((a) => a.startsWith('ptt_') || a === 'stop'), 'right click never talks or stops');
-  assert.equal(out[3].posts.length, 0, 'ignored while the pill speaks');
-  assert.equal(out[3].state, 'speaking');
-  assert.equal(out[3].move_mode, false);
+test('a_press_without_a_drag_is_a_click_that_opens_the_card_and_never_talks', () => {
+  const slot = replayOps([{ t: 0, op: 'noop' }])[0].slot;
+  const mid = { x: slot[0] + slot[2] / 2, y: slot[1] + slot[3] / 2 };
+  const out = replayOps([{ t: 0, op: 'mouse', ...mid }, { t: 10, op: 'down' }, { t: 20, op: 'up' }]);
+  assert.equal(out[1].card.active, false, 'a press alone opens nothing until it is released');
+  assert.equal(out[2].card.active, true, 'the release opens the card');
+  assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'a click never starts dictation');
 });
 
-test('move_mode_drag_does_not_trigger_voice', () => {
+test('a_drag_past_four_points_moves_the_robot_and_never_toggles_the_card', () => {
+  const slot = replayOps([{ t: 0, op: 'noop' }])[0].slot;
+  const mid = { x: slot[0] + slot[2] / 2, y: slot[1] + slot[3] / 2 };
   const out = replayOps([
-    { t: 0, op: 'right_click' }, { t: 10, op: 'down' }, { t: 20, op: 'up' }, { t: 30, op: 'right_click' },
+    { t: 0, op: 'mouse', ...mid }, { t: 10, op: 'down' }, { t: 20, op: 'mouse', x: mid.x - 80, y: mid.y }, { t: 30, op: 'up' },
   ]);
-  assert.deepEqual(posts(out), ['move_toggle', 'move_start', 'move_end', 'move_toggle']);
+  assert.equal(out[2].slot[0], slot[0] - 80, 'the robot follows the pointer');
+  assert.equal(out[3].card.active, false, 'a drag never toggles the card');
+  assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'a drag never talks');
+  const wiggle = replayOps([{ t: 0, op: 'mouse', ...mid }, { t: 10, op: 'down' }, { t: 20, op: 'mouse', x: mid.x + 3, y: mid.y }, { t: 30, op: 'up' }]);
+  assert.equal(wiggle[3].card.active, true, 'a wiggle under four points is still a click');
 });
 
-test('right_release_preserves_held_voice', () => {
-  const out = replayOps([{ t: 0, op: 'down' }, { t: 100, op: 'right_click' }, { t: 200, op: 'up' }]);
+test('the_push_to_talk_hotkey_still_holds_and_releases_without_move_mode', () => {
+  const out = replayOps([{ t: 0, op: 'hotkey_down' }, { t: 200, op: 'hotkey_up' }]);
   assert.deepEqual(out[0].posts, ['ptt_start']);
-  assert.deepEqual([out[1].state, out[1].posts, out[1].move_mode], ['held', [], false], 'a right click does not end the hold');
-  assert.deepEqual(out[2].posts, ['ptt_cancel']);
-  const app = src('native/app.rs');
-  assert.doesNotMatch(app, /RightMouseUp/, 'the right button release is not routed at all');
-  assert.match(app, /RightMouseDown && local && inside\(self\.slot, p\)/);
-});
-
-test('move_mode_opens_during_quiet_timer', () => {
-  const out = replayOps([
-    msg(0, { state: 'timer_start', timer: '01:00' }), { t: 10, op: 'right_click' },
-  ], ['--quiet-timer']);
-  assert.equal(out[0].state, 'timer');
-  assert.deepEqual([out[1].move_mode, out[1].posts], [true, ['move_toggle']]);
-});
-
-test('keyboard_move_routes_arrows_and_cancel_without_voice', () => {
-  const out = replayOps([
-    { t: 0, op: 'keyboard_move' }, { t: 10, op: 'key', key: 'left' }, { t: 20, op: 'key', key: 'cancel' },
-  ]);
-  assert.deepEqual(posts(out), ['move_keyboard_start', 'move_key_left', 'move_key_cancel']);
-  assert.deepEqual(out[0].slot.slice(0, 2), out[2].slot.slice(0, 2), 'cancel puts the pill back where it began');
-  assert.equal(out[2].move_mode, false);
+  assert.ok(out[1].posts.length > 0, 'the release ends the hold');
+  assert.ok(!src('native/app.rs').match(/HOTKEY_MOVE|RightMouseDown|move_key_/), 'move mode and right click are gone');
 });
 
 // native-pill-flush-footer AC-014: the pill rests the moment speech ends, while the card stays open.

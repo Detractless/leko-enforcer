@@ -1,5 +1,5 @@
 //! The controller's thread steps: earlier turns kept or dropped, the close paths with
-//! `stop` and `thread_end`, and the two corner menu rows. A child module of the
+//! `stop` and `thread_end`, and the corner menu row. A child module of the
 //! controller, so it reaches the controller's private state.
 
 use super::Controller;
@@ -56,10 +56,9 @@ impl Controller {
         if was_open { self.post("thread_end"); }
     }
 
-    /// A left press on the robot. In move mode it starts a drag. Otherwise it opens the card, empty
+    /// A left click on the robot, once the mouse is released without a drag. It opens the card, empty
     /// with the composer showing when there is no turn yet, or closes it. It never starts dictation.
     pub fn click_down(&mut self, now: f64) {
-        if self.move_mode { self.post("move_start"); return; }
         if self.card.active { self.close_thread(now); return; }
         self.thread.menu.close();
         if std::mem::take(&mut self.card.fading) { self.card.reset_reply(); }
@@ -100,22 +99,12 @@ impl Controller {
         if self.thread.menu.open { self.thread.menu.close(); } else if self.card.active { self.close_thread(now); }
     }
 
-    /// A click on menu row `row`: 0 mute, 1 move.
+    /// A click on menu row `row`: row 0 is mute.
     pub fn menu_row(&mut self, row: usize, now: f64) {
-        match row {
-            0 => {
-                self.thread.menu.muted = !self.thread.menu.muted;
-                let muted = self.thread.menu.muted;
-                self.post(if muted { "mute_on" } else { "mute_off" });
-                if muted && (self.state == "speaking" || self.card.speaking) { self.card.silence(now); self.card.arm_idle(now); self.rest(now); }
-            }
-            1 => {
-                self.close_thread(now);
-                self.local_pressed = false;
-                self.rest(now);
-                self.toggle_move(false);
-            }
-            _ => {}
-        }
+        if row != 0 { return; }
+        self.thread.menu.muted = !self.thread.menu.muted;
+        let muted = self.thread.menu.muted;
+        self.post(if muted { "mute_on" } else { "mute_off" });
+        if muted && (self.state == "speaking" || self.card.speaking) { self.card.silence(now); self.card.arm_idle(now); self.rest(now); }
     }
 }

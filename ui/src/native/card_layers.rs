@@ -26,7 +26,7 @@ pub const CARD_H: f64 = 560.0;
 /// Gap between the pill slot and the card.
 pub const CARD_GAP: f64 = 8.0;
 /// How far from its resting place a new card starts, on the pill's side.
-const ENTER_RISE: f64 = 32.0;
+pub const ENTER_RISE: f64 = 32.0;
 /// The fades: 22 pt at the top after a 4 pt clear lead-in, 26 pt at the bottom.
 const FADE_TOP: f64 = 22.0;
 const FADE_LEAD: f64 = 4.0;

@@ -123,7 +123,6 @@ pub fn run() {
             for m in v.get("msgs").and_then(Value::as_array).into_iter().flatten() { ctrl.handle_message(m, t); }
             ctrl.advance(t);
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
-            if v.get("move").and_then(Value::as_bool).unwrap_or(false) != ctrl.move_mode { ctrl.right_click(); }
             ctrl.advance(t);
             if v.get("menu").and_then(Value::as_bool).is_some_and(|open| open != ctrl.thread.menu.open) { ctrl.menu_toggle(); }
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some("menu") => Hot::Menu, Some("close") => Hot::Close, Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };

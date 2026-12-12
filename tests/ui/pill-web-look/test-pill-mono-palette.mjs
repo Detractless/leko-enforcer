@@ -113,14 +113,14 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
   }
   assert.match(read(`${NATIVE}/pill_layers.rs`), /CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/);
 
-  // Move mode and the close button hover are part of the pill too.
-  for (const name of ['move_fill', 'move_border', 'glow', 'close_hover_bg', 'close_hover_border', 'close_hover_ink']) {
+  // The close button hover is part of the pill too.
+  for (const name of ['close_hover_bg', 'close_hover_border', 'close_hover_ink']) {
     assert.ok(name in both.dark && name in both.light, `${name} is defined in both themes`);
   }
 
-  // Pixels agree: a move mode scene and a close hover scene draw only gray.
+  // Pixels agree: an idle scene draws only gray.
   for (const theme of ['dark', 'light']) {
-    for (const r of render([{ theme, t: 0, move: true }, { theme, t: 100, move: false }])) assert.equal(r.render.non_gray, 0);
+    for (const r of render([{ theme, t: 0 }, { theme, t: 100 }])) assert.equal(r.render.non_gray, 0);
   }
 });
 

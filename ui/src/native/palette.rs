@@ -38,9 +38,6 @@ pub struct Palette {
     pub user_border: Gray,
     pub bot_bubble: Gray,
     pub bot_border: Gray,
-    pub move_fill: Gray,
-    pub move_border: Gray,
-    pub glow: Gray,
 }
 
 pub const DARK: Palette = Palette {
@@ -65,9 +62,6 @@ pub const DARK: Palette = Palette {
     user_border: tint(1.0, 0.10),
     bot_bubble: tint(1.0, 0.04),
     bot_border: tint(1.0, 0.09),
-    move_fill: tint(28.0 / 255.0, 0.96),
-    move_border: tint(1.0, 0.62),
-    glow: tint(1.0, 0.14),
 };
 
 pub const LIGHT: Palette = Palette {
@@ -92,9 +86,6 @@ pub const LIGHT: Palette = Palette {
     user_border: tint(0.0, 0.09),
     bot_bubble: tint(0.0, 0.035),
     bot_border: tint(0.0, 0.08),
-    move_fill: tint(248.0 / 255.0, 0.96),
-    move_border: tint(0.0, 0.62),
-    glow: tint(0.0, 0.14),
 };
 
 /// Robot color overrides set in code: an svg color name (such as `antenna-cap`) and its red, green, blue.
@@ -106,10 +97,7 @@ pub fn palette(theme: &str) -> &'static Palette {
 }
 
 /// Colors of the pill body for one visual state: (fill, border, mark color).
-pub fn pill_colors(p: &Palette, state: &str, hovered: bool, move_mode: bool) -> (Gray, Gray, Gray) {
-    if move_mode {
-        return (p.move_fill, p.move_border, p.ink);
-    }
+pub fn pill_colors(p: &Palette, state: &str, hovered: bool) -> (Gray, Gray, Gray) {
     let fill = if hovered { p.hover } else { p.fill };
     match state {
         "listening" | "held" => (fill, p.listen_border, p.listen),
@@ -180,13 +168,6 @@ pub fn dot_pulse(index: usize, now: f64) -> (f64, f64) {
     let p = ((now - index as f64 * 180.0).rem_euclid(cycle)) / cycle;
     let k = if p < 0.4 { ease(p / 0.4) } else if p < 0.8 { 1.0 - ease((p - 0.4) / 0.4) } else { 0.0 };
     (0.8 + 0.45 * k, 0.35 + 0.65 * k)
-}
-
-/// Move mode glow: 1.8 s breathing loop. Returns (ring alpha scale, blur radius).
-pub fn move_glow(now: f64) -> (f64, f64) {
-    let p = (now.rem_euclid(1800.0)) / 1800.0;
-    let k = ease(if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 });
-    (1.0 + 0.45 * k, 20.0 + 10.0 * k)
 }
 
 /// Card thinking text pulse: 1.4 s loop between 0.48 and 0.95 opacity.

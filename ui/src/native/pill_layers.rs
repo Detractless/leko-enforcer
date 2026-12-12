@@ -1,9 +1,9 @@
-//! Core Animation layers for the robot character: its picture, the move mode glow and a
+//! Core Animation layers for the robot character: its picture, and a
 //! small antenna mark for the voice state. The picture is pinned to the slot and the mark
 //! is its child, so nothing slides when the window changes size. Drawing helpers live here too.
 
 use super::controller::Controller;
-use super::palette::{move_glow, Gray, Palette};
+use super::palette::{Gray, Palette};
 use super::robot_art::RobotArt;
 use super::Rect;
 use objc2::rc::{autoreleasepool, Retained};
@@ -126,82 +126,39 @@ pub fn set_text(layer: &CATextLayer, text: &str) {
     unsafe { layer.setString(Some(&s)) };
 }
 
-const HALO_STEPS: usize = 12;
-const GLOW_RADIUS: f64 = 24.0;
 const SLOT_W: f64 = 74.0;
 const SLOT_H: f64 = 97.0;
 
 pub struct PillLayers {
-    ring: Retained<CALayer>,
-    halo: Vec<Retained<CALayer>>,
     /// The robot, drawn from its svg. Its holder layer keeps the name "capsule" for the anchor probe.
     robot: RobotArt,
 }
 
 impl PillLayers {
     pub fn new(root: &CALayer) -> PillLayers {
-        // Move mode glow: a soft halo plus a thin ring around the robot.
-        // The halo is stacked rounded rectangles, not a layer shadow, so snapshots and the screen agree.
-        let halo: Vec<Retained<CALayer>> = (0..HALO_STEPS).map(|_| { let l = CALayer::new(); l.setHidden(true); named(&l, "halo"); root.addSublayer(&l); l }).collect();
-        let ring = CALayer::new();
-        ring.setHidden(true);
-        named(&ring, "ring");
-        root.addSublayer(&ring);
         let robot = RobotArt::new(SLOT_W, SLOT_H, 2.0);
         root.addSublayer(robot.root());
-        PillLayers { ring, halo, robot }
+        PillLayers { robot }
     }
 
     pub fn set_scale(&mut self, scale: f64) {
-        self.ring.setContentsScale(scale);
-        for l in &self.halo { l.setContentsScale(scale); }
         // The robot redraws itself only when the pixels per point really change.
         self.robot.set_scale(scale);
     }
 
     /// Draws one frame. `slot` is the 74x97 robot slot in window coordinates.
-    pub fn render(&mut self, ctrl: &mut Controller, p: &Palette, slot: Rect, now: f64) {
-        // Move mode shows its own glow, so the antenna cap rests then.
-        let state = if ctrl.move_mode { "idle".to_string() } else { ctrl.visual_state().to_string() };
+    pub fn render(&mut self, ctrl: &mut Controller, _p: &Palette, slot: Rect, _now: f64) {
         let (cx, cy) = (slot.0 + slot.2 / 2.0, slot.1 + slot.3 / 2.0);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.robot.root().setBounds(rect(0.0, 0.0, slot.2, slot.3));
         self.robot.root().setPosition(CGPoint::new(cx, cy));
-        self.robot.set_state(&state);
-        self.render_glow(ctrl.move_mode, p, (cx, cy, slot.2, slot.3), now);
+        self.robot.set_state(ctrl.visual_state());
         CATransaction::commit();
     }
 
     /// The robot, for tests and probes.
     pub fn robot(&self) -> &RobotArt { &self.robot }
-
-    /// CSS parity: `0 0 0 3px glow*.71, 0 0 20px 4px glow` breathing to
-    /// `0 0 0 5px glow*1.14, 0 0 30px 10px glow*1.43` over 1.8 s.
-    fn render_glow(&mut self, on: bool, p: &Palette, (cx, cy, w, h): (f64, f64, f64, f64), now: f64) {
-        self.ring.setHidden(!on);
-        for l in &self.halo { l.setHidden(!on); }
-        if !on { return; }
-        let (_, blur) = move_glow(now);
-        let k = (blur - 20.0) / 10.0;
-        let tone = |alpha: f64| Gray { level: p.glow.level, alpha: alpha.clamp(0.0, 1.0) };
-        let i = 3.0 + 2.0 * k;
-        self.ring.setFrame(rect(cx - w / 2.0 - i, cy - h / 2.0 - i, w + 2.0 * i, h + 2.0 * i));
-        self.ring.setCornerRadius(GLOW_RADIUS + i);
-        self.ring.setBackgroundColor(Some(&cg(tone(p.glow.alpha * (0.714 + 0.43 * k)))));
-        // CSS `0 0 blur spread`: the robot box grown by spread, faded by a Gaussian with sigma blur/2.
-        let (spread, sigma, alpha) = (1.6 + 2.4 * k, blur / 2.0, p.glow.alpha * (1.0 + 0.43 * k));
-        let fade = |t: f64| alpha / (1.0 + (1.702 * t / sigma).exp());
-        let step = 4.0 * sigma / HALO_STEPS as f64;
-        let edge = |j: usize| -2.0 * sigma + (j as f64 + 1.0) * step;
-        for (j, l) in self.halo.iter().enumerate() {
-            let a = fade(edge(j) - step / 2.0) - if j + 1 < HALO_STEPS { fade(edge(j + 1) - step / 2.0) } else { 0.0 };
-            let e = (spread + edge(j)).max(-w.min(h) / 2.0 + 0.5);
-            l.setFrame(rect(cx - w / 2.0 - e, cy - h / 2.0 - e, w + 2.0 * e, h + 2.0 * e));
-            l.setCornerRadius((GLOW_RADIUS + e).max(1.0));
-            l.setBackgroundColor(Some(&cg(tone(a))));
-        }
-    }
 }
 
 #[cfg(test)]

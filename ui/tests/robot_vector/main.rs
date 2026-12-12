@@ -4,6 +4,7 @@
 mod fidelity;
 mod parts;
 
+use leko_pill::move_mode;
 use leko_pill::native::controller::Controller;
 use leko_pill::native::palette::palette;
 use leko_pill::native::pill_layers::{canvas, rect, PillLayers};
@@ -118,9 +119,9 @@ fn the_robot_is_drawn_from_the_svg_and_no_robot_picture_ships() {
 }
 
 #[test]
-fn left_click_opens_the_card_and_right_click_still_moves_the_robot() {
+fn left_click_opens_the_card_and_a_drag_moves_the_robot() {
     let _g = serial();
-    let name = "left click opens the card and right click still moves the robot";
+    let name = "left click opens the card and a drag moves the robot";
     let mut ctrl = Controller::new(false);
     ctrl.click_down(10.0);
     assert!(ctrl.card.active, "a left click opens the card");
@@ -130,33 +131,27 @@ fn left_click_opens_the_card_and_right_click_still_moves_the_robot() {
     assert!(!ctrl.card.active, "a second left click closes the card");
     assert!(!ctrl.take_posts().iter().any(|p| p == "ptt_start"));
 
+    // A press that moves past the drag distance moves the robot and never opens the card.
+    let screens = [(0.0, 0.0, 1440.0, 900.0)];
+    let slot = (100.0, 50.0, SLOT_W, SLOT_H);
+    let mut press = move_mode::PressDrag::default();
+    press.press((120.0, 70.0), slot);
+    let moved = press.moved((220.0, 170.0), &screens).expect("a long move drags the robot");
+    assert_eq!((moved.0, moved.1), (200.0, 150.0), "the robot follows the pointer");
+    assert_eq!(press.release(), move_mode::Release::Dragged);
+    assert!(!ctrl.card.active, "a drag never toggles the card");
+    press.press((120.0, 70.0), slot);
+    assert_eq!(press.release(), move_mode::Release::Click, "a press without a move is a click");
+
+    // The pill draws only the robot now: no ring or glow layers.
     let root = CALayer::new();
     root.setFrame(rect(0.0, 0.0, 300.0, 200.0));
     let flipped = canvas(&root, 300.0, 200.0);
     let mut layers = PillLayers::new(&flipped);
-    let p = palette("dark");
-    let slot = (100.0, 50.0, SLOT_W, SLOT_H);
-    let glow_layers = |on: bool| {
-        let subs = unsafe { flipped.sublayers() }.expect("the canvas has layers");
-        let ring = subs.iter().find(|l| l.name().is_some_and(|n| n.to_string() == "ring")).expect("a ring layer");
-        assert_eq!(!ring.isHidden(), on, "move mode glow visibility");
-    };
-    layers.render(&mut ctrl, p, slot, 1000.0);
-    glow_layers(false);
-
-    ctrl.right_click();
-    assert!(ctrl.move_mode, "a right click turns move mode on");
-    assert!(ctrl.take_posts().iter().any(|p| p == "move_toggle"));
-    layers.render(&mut ctrl, p, slot, 1100.0);
-    glow_layers(true);
-    ctrl.click_down(1200.0);
-    assert!(!ctrl.card.active, "a left click in move mode drags, it does not open the card");
-    assert!(ctrl.take_posts().iter().any(|p| p == "move_start"));
-
-    ctrl.right_click();
-    assert!(!ctrl.move_mode, "a second right click turns move mode off");
-    layers.render(&mut ctrl, p, slot, 1300.0);
-    glow_layers(false);
+    layers.render(&mut ctrl, palette("dark"), slot, 1000.0);
+    let subs = unsafe { flipped.sublayers() }.expect("the canvas has layers");
+    let named = |what: &str| subs.iter().any(|l| l.name().is_some_and(|n| n.to_string() == what));
+    assert!(!named("ring") && !named("halo"), "the move mode glow layers are gone");
     ok(name);
 }
 

@@ -77,6 +77,11 @@ pub fn event_thinking(query: Option<&str>) -> Value {
     obj
 }
 
+/// What the card mic heard, for the pill's text box. It opens no bubble and is not spoken.
+pub fn event_transcript(text: &str) -> Value {
+    json!({ "type": "transcript", "text": text })
+}
+
 pub fn event_speaking(text: &str, duration_ms: Option<u64>) -> Value {
     let mut obj = json!({
         "type": "state",
@@ -193,6 +198,8 @@ pub struct TurnRequest {
     pub pcm: Vec<f32>,
     /// The hold's isolation stream, taken by the turn (dropping it stops the feeder).
     pub isolation_feed: Mutex<Option<HoldFeed>>,
+    /// The card mic's stop: send the words to the pill's box and skip the AI.
+    pub fill: bool,
 }
 
 /// Runs one turn on its own thread. A panic inside the turn still sends `Done` with an

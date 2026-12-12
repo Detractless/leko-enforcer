@@ -31,8 +31,6 @@ pub struct Controller {
     pub rule_label: String,
     pub quiet: bool,
     pub hovered: bool,
-    pub move_mode: bool,
-    pub keyboard_move: bool,
     pub bars: BarAnimator,
     pub card: CardFlow,
     pub posts: Vec<String>,
@@ -51,8 +49,7 @@ pub struct Controller {
 }
 
 /// Pill size for one visual state: (width, height).
-pub fn pill_size(state: &str, hovered: bool, move_mode: bool) -> (f64, f64) {
-    if move_mode { return (112.0, 30.0); }
+pub fn pill_size(state: &str, hovered: bool) -> (f64, f64) {
     match state {
         "idle" if hovered => (72.0, 24.0),
         "timer" => (68.0, 24.0),
@@ -76,14 +73,12 @@ impl Controller {
     pub fn reactive(&self) -> bool { matches!(self.state.as_str(), "listening" | "held" | "speaking") }
 
     pub fn bar_count(&self) -> usize {
-        if self.move_mode { return 0; }
         if matches!(self.visual_state(), "listening" | "held" | "speaking" | "stopped") { 7 } else { 0 }
     }
 
-    pub fn dash(&self) -> bool { self.move_mode || self.visual_state() == "idle" }
+    pub fn dash(&self) -> bool { self.visual_state() == "idle" }
 
     pub fn label(&self) -> String {
-        if self.move_mode { return String::new(); }
         match self.state.as_str() {
             "timer" => self.timer_text.clone(),
             "blocked" => self.rule_label.clone(),
@@ -92,7 +87,7 @@ impl Controller {
         }
     }
 
-    pub fn size(&self) -> (f64, f64) { pill_size(self.visual_state(), self.hovered, self.move_mode) }
+    pub fn size(&self) -> (f64, f64) { pill_size(self.visual_state(), self.hovered) }
 
     /// True while a press is held: the button watchdog runs only then.
     pub fn hold_active(&self) -> bool { self.local_pressed || self.state == "held" }
@@ -100,7 +95,7 @@ impl Controller {
     /// True while something moves on screen and needs 30 frames per second.
     pub fn animating(&self) -> bool {
         self.reactive() || self.visual_state() == "speaking" || self.state == "thinking"
-            || self.move_mode || (self.card.active && self.card.thinking) || self.scroll_busy
+            || (self.card.active && self.card.thinking) || self.scroll_busy
     }
 
     fn rest_state(&self) -> &'static str { if self.quiet && !self.timer_text.is_empty() { "timer" } else { "idle" } }
@@ -110,16 +105,9 @@ impl Controller {
         self.state = next.to_string();
         self.state_since = now;
         if matches!(next, "held" | "listening" | "thinking") { self.footer.barge_in(); }
-        if self.move_mode && matches!(next, "held" | "listening" | "thinking" | "speaking") {
-            self.post(if self.keyboard_move { "move_key_interrupt" } else { "move_toggle" });
-            self.move_mode = false;
-            self.keyboard_move = false;
-        }
     }
 
     fn rest(&mut self, now: f64) { let r = self.rest_state(); self.set_state(r, now); }
-
-    fn voice_busy(&self) -> bool { (self.state != "idle" && self.state != "timer") || self.card.active }
 
     fn stopped_guard(&self) -> bool { self.state == "stopped" && self.local.is_some() }
 
@@ -157,7 +145,6 @@ impl Controller {
     }
 
     pub fn pointer_down(&mut self, source: Source, now: f64) {
-        if self.move_mode { if source == Source::Mouse { self.post("move_start"); } return; }
         let posts = self.hold_plan(now);
         self.hold_source = Some(source);
         for action in posts.iter().filter(|a| **a != "ptt_start") { self.post(action); }
@@ -167,9 +154,7 @@ impl Controller {
         self.post("ptt_start");
     }
 
-    pub fn pointer_up(&mut self, now: f64) {
-        if self.move_mode { self.post("move_end") } else { self.release_hold(false, now) }
-    }
+    pub fn pointer_up(&mut self, now: f64) { self.release_hold(false, now); }
 
     /// A mouse-up anywhere on screen, or the hotkey release.
     pub fn global_up(&mut self, now: f64) { if self.hold_active() { self.release_hold(false, now); } }
@@ -181,42 +166,18 @@ impl Controller {
         if !down { self.release_hold(false, now); }
     }
 
-    pub fn right_click(&mut self) {
-        if !(self.keyboard_move || (self.voice_busy() && !self.move_mode)) { self.toggle_move(false); }
-    }
-
-    pub fn keyboard_move_shortcut(&mut self) {
-        if !(self.move_mode || self.voice_busy()) { self.toggle_move(true); }
-    }
-
-    fn toggle_move(&mut self, keyboard: bool) {
-        self.move_mode = !self.move_mode;
-        self.keyboard_move = keyboard && self.move_mode;
-        self.post(if self.keyboard_move { "move_keyboard_start" } else { "move_toggle" });
-    }
-
-    /// Arrow keys, Return and Escape. `key` is left, right, up, down, commit or cancel.
+    /// Escape: the menu first, then the card.
     pub fn key(&mut self, key: &str, now: f64) {
-        if self.keyboard_move {
-            self.post(&format!("move_key_{key}"));
-            if key == "commit" || key == "cancel" { self.keyboard_move = false; self.move_mode = false; }
-        }
         if key == "cancel" && self.card.active { self.escape(now); }
     }
 
     pub fn blur(&mut self, now: f64) {
-        if self.keyboard_move {
-            self.keyboard_move = false;
-            self.move_mode = false;
-            self.post("move_key_interrupt");
-        }
         if self.hold_active() { self.release_hold(true, now); }
         if self.card.can_dismiss_outside() && !self.card.hovered { self.close_thread(now); }
     }
 
     /// A click outside the card: the open menu closes first, then the card on the next one.
     pub fn outside_click(&mut self, now: f64) {
-        if self.keyboard_move { self.blur(now); return; }
         if self.thread.menu.open { self.thread.menu.close(); } else { self.close_thread(now); }
     }
 
@@ -234,6 +195,11 @@ impl Controller {
         let kind = event.get("type").and_then(Value::as_str);
         if kind == Some("audio_level") {
             if let Some(level) = event.get("level").and_then(Value::as_f64) { self.bars.set_level(level, now); }
+            return;
+        }
+        // Dictated words for the card's box: kept for it, no bubble, no state change, no post.
+        if kind == Some("transcript") {
+            if let Some(text) = event.get("text").and_then(Value::as_str) { self.footer.add_transcript(text); }
             return;
         }
         let raw = event.get("state").and_then(Value::as_str).or(kind).unwrap_or("");
@@ -309,7 +275,6 @@ impl Controller {
         self.thread.menu.close();
         self.footer.on_reply(event);
         if !self.card.thinking { self.next_turn(); }
-        if self.move_mode { self.move_mode = false; self.keyboard_move = false; self.post("move_toggle"); }
         let speaking = self.state == "speaking";
         self.card.open(now, event, &body, columns, rows, speaking);
     }

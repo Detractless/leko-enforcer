@@ -168,11 +168,6 @@ fn the_antenna_cap_shows_listening_thinking_and_speaking() {
     ctrl.state = "thinking".to_string();
     layers.render(&mut ctrl, palette("dark"), slot, 0.0);
     assert_eq!(layers.robot().cap_mode(), CapMode::Pulse);
-    ctrl.move_mode = true;
-    layers.render(&mut ctrl, palette("dark"), slot, 16.0);
-    assert_eq!(layers.robot().cap_mode(), CapMode::Idle, "move mode rests the cap");
-    assert!(!is_pulsing(layers.robot().part_layer("antenna-cap").unwrap()));
-    ctrl.move_mode = false;
     ctrl.state = "idle".to_string();
     layers.render(&mut ctrl, palette("dark"), slot, 32.0);
     assert_eq!(layers.robot().cap_mode(), CapMode::Idle);

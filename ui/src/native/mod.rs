@@ -81,8 +81,8 @@ pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
 pub fn inside(r: Rect, p: (f64, f64)) -> bool { p.0 >= r.0 && p.0 < r.0 + r.2 && p.1 >= r.1 && p.1 < r.1 + r.3 }
 
 /// Whether the panel takes clicks. Everywhere else clicks pass through to the apps behind.
-pub fn takes_clicks(in_slot: bool, holding: bool, dragging: bool, keyboard_move: bool, in_card: bool) -> bool {
-    in_slot || holding || dragging || keyboard_move || in_card
+pub fn takes_clicks(in_slot: bool, holding: bool, dragging: bool, in_card: bool) -> bool {
+    in_slot || holding || dragging || in_card
 }
 
 #[cfg(target_os = "macos")]

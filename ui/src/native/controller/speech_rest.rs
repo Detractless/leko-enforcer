@@ -13,6 +13,20 @@ mod tests {
 use super::super::*;
 use serde_json::json;
 
+/// A `transcript` event fills the box: no bubble, no state change, nothing posted.
+#[test]
+fn a_transcript_event_fills_the_box_without_a_bubble_or_a_post() {
+    let mut c = Controller::new(false);
+    c.handle_message(&json!({"type": "reply_card", "text": "Hi"}), 1000.0);
+    c.take_posts();
+    let (state, turns) = (c.state.clone(), c.thread.turns.len());
+    c.handle_message(&json!({"type": "transcript", "text": "open the pod bay doors"}), 1100.0);
+    c.handle_message(&json!({"type": "transcript", "text": ""}), 1110.0);
+    assert_eq!(c.footer.pending_text, "open the pod bay doors", "the words wait for the box");
+    assert!(c.take_posts().is_empty(), "nothing is posted");
+    assert!(!c.card.thinking && (c.state.clone(), c.thread.turns.len()) == (state, turns), "no thinking bubble, no new turn");
+}
+
 /// AC-014: "the pill stops animating when speech ends and the card stays open"
 #[test]
 fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
@@ -62,20 +76,6 @@ fn a_left_click_on_the_robot_toggles_the_empty_card_and_never_dictates() {
     assert!(!c.card.active, "the second click closes it");
     let posts = c.take_posts();
     assert!(!posts.iter().any(|p| p == "ptt_start" || p == "ptt_end" || p == "ptt_cancel"), "no dictation: {posts:?}");
-}
-
-#[test]
-fn a_right_click_on_the_robot_still_toggles_move_mode_and_a_left_press_then_drags() {
-    let mut c = Controller::new(false);
-    c.right_click();
-    assert!(c.move_mode);
-    c.click_down(1000.0);
-    c.pointer_up(1100.0);
-    assert!(!c.card.active, "in move mode a press drags and does not open the card");
-    let posts = c.take_posts();
-    assert_eq!(posts, vec!["move_toggle", "move_start", "move_end"]);
-    c.right_click();
-    assert!(!c.move_mode);
 }
 
 #[test]

@@ -17,7 +17,7 @@ impl App {
                 self.pointer = Some(p);
                 self.refresh();
                 out["through"] = json!(self.ignoring);
-                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("right") => NSEventType::RightMouseDown, _ => NSEventType::MouseMoved };
+                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("drag") => NSEventType::LeftMouseDragged, _ => NSEventType::MouseMoved };
                 if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
             }
             "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
@@ -67,7 +67,7 @@ impl App {
         let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Menu => "menu".into(), Hot::Close => "close".into(), Hot::Row(i) => format!("row{i}") };
         json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
-            "state": self.ctrl.visual_state(), "move": self.ctrl.move_mode, "width": w, "height": h,
+            "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
             "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),
             "menu": { "open": menu.open, "muted": menu.muted, "hot": hot, "rows": rows },

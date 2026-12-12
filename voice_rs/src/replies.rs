@@ -269,12 +269,14 @@ pub enum TurnResult {
 #[derive(Debug)]
 pub enum TurnSignal {
     Thinking { turn_id: u64, query: String },
+    /// Words for the pill's text box (a fill turn).
+    Transcript { turn_id: u64, text: String },
     Done { turn_id: u64, result: TurnResult },
 }
 
 impl TurnSignal {
     pub fn turn_id(&self) -> u64 {
-        match self { TurnSignal::Thinking { turn_id, .. } | TurnSignal::Done { turn_id, .. } => *turn_id }
+        match self { TurnSignal::Thinking { turn_id, .. } | TurnSignal::Transcript { turn_id, .. } | TurnSignal::Done { turn_id, .. } => *turn_id }
     }
 }
 
@@ -304,6 +306,11 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     let query = normalize_written_text(&initial);
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     if query.trim().is_empty() { return TurnResult::Ignored; }
+    if req.fill {
+        // The card mic fills the box: the words go to the pill, the AI is skipped, the pill rests.
+        let _ = tx.send(TurnSignal::Transcript { turn_id, text: query });
+        return TurnResult::Ignored;
+    }
     let _ = tx.send(TurnSignal::Thinking { turn_id, query: query.clone() });
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     let mut ctx = req.ctx.clone();

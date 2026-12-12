@@ -63,8 +63,7 @@ pub struct App {
     pointer: Option<(f64, f64)>,
     scale: f64,
     ignoring: bool,
-    drag: Option<((f64, f64), Rect)>,
-    keyboard_start: Option<(Rect, i32)>,
+    press: move_mode::PressDrag,
     wake: Option<(f64, u64)>,
     wake_gen: u64,
     _monitors: Vec<Retained<AnyObject>>,
@@ -99,31 +98,9 @@ impl App {
         for action in self.ctrl.take_posts() {
             match action.as_str() {
                 "hover_on" | "hover_off" | "check" => emit(&action),
-                "move_start" => { self.reload_screens(); self.drag = Some((self.mouse(), self.slot)); }
-                "move_end" => { if self.drag.take().is_some() { self.save(); } }
-                "move_toggle" => { self.drag = None; if !self.ctrl.move_mode { self.save(); } }
-                "move_keyboard_start" => {
-                    self.reload_screens();
-                    self.keyboard_start = Some((self.slot, panel::frontmost_pid()));
-                    panel::allow_key_focus(true);
-                    self.panel.focus(self.mtm);
-                }
-                a if a.starts_with("move_key_") => self.move_key(&a["move_key_".len()..]),
-                a if a.starts_with("card_") || a.starts_with("move_") => {}
+                a if a.starts_with("card_") => {}
                 a => write_action(a),
             }
-        }
-    }
-
-    fn move_key(&mut self, key: &str) {
-        let Some((start, pid)) = self.keyboard_start else { return };
-        self.slot = move_mode::key_step(self.slot, start, key, &self.screens);
-        if matches!(key, "commit" | "cancel" | "interrupt") {
-            if key == "commit" { self.save(); }
-            self.keyboard_start = None;
-            panel::allow_key_focus(false);
-            self.panel.resign();
-            if key != "interrupt" { panel::restore_previous_app(pid); }
         }
     }
 
@@ -137,6 +114,7 @@ impl App {
         if self.ctrl.card.active { self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
         let placed = visible.then(|| move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP));
         let (win, card) = placed.map_or((move_mode::panel_window(self.slot), None), |(win, card, _)| (win, Some(card)));
+        let entering = card.is_some() && self.card_win.is_none();
         self.card_win = card;
         // One layout step with implicit animations off: the window frame, the pill anchor and
         // the card change together, so the pill's screen center never drifts.
@@ -153,23 +131,28 @@ impl App {
         }
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
-        self.sync_footer(visible, now);
+        self.sync_footer(visible, entering, now);
         let p = self.mouse();
-        let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
-            self.keyboard_start.is_some(), visible && inside(self.card_rect(), p));
+        let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(),
+            visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
-        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Footer(_, _)), p, self.primary_h);
+        let hand = match over {
+            CardHit::Menu | CardHit::Close | CardHit::Row(_) => true,
+            CardHit::Footer(x, y) => self.footer_hand(x, y),
+            _ => false,
+        };
+        panel::point_hand(inside(self.capsule(), p) || hand, p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
         self.route_posts();
         self.schedule(now);
     }
 
-    /// The press watcher for other apps exists only while the card or menu is open, or while
-    /// keyboard move waits for a click elsewhere to end it. At rest there is none.
+    /// The press watcher for other apps exists only while the card or menu is open.
+    /// At rest there is none.
     fn sync_outside_watch(&mut self) {
-        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.open || self.ctrl.keyboard_move;
+        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.open;
         if wanted && self.outside.is_none() {
             self.outside = panel::add_outside_click_monitor(|event| with_app(|app| { app.on_event(event, false); }));
         } else if !wanted {
@@ -215,19 +198,23 @@ impl App {
         let now = now_ms();
         let kind = event.r#type();
         let pointer = matches!(kind, NSEventType::MouseMoved | NSEventType::LeftMouseDragged | NSEventType::LeftMouseDown
-            | NSEventType::LeftMouseUp | NSEventType::RightMouseDown);
+            | NSEventType::LeftMouseUp);
         let p = if pointer { panel::event_point(self.mtm, event, self.primary_h) } else { self.mouse() };
         let lp = (p.0 - self.win.0, p.1 - self.win.1);
         let mut swallow = false;
         if kind == NSEventType::MouseMoved || kind == NSEventType::LeftMouseDragged {
-            if let (Some((start, from)), true) = (self.drag, kind == NSEventType::LeftMouseDragged) {
-                self.slot = move_mode::drag_slot(from, start, p, &self.screens);
+            if kind == NSEventType::LeftMouseDragged && self.press.pressed() {
+                self.reload_screens();
+                if let Some(slot) = self.press.moved(p, &self.screens) {
+                    self.slot = slot;
+                    self.ctrl.close_menu();
+                }
             }
             self.hover(p, now);
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
             if inside(self.capsule(), p) {
-                self.ctrl.click_down(now);
+                self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
                 match self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) {
                     CardHit::Close => self.ctrl.close_click(now),
@@ -242,10 +229,11 @@ impl App {
         } else if kind == NSEventType::LeftMouseDown {
             self.ctrl.outside_click(now);
         } else if kind == NSEventType::LeftMouseUp {
-            if local && self.ctrl.move_mode { self.ctrl.pointer_up(now) } else { self.ctrl.global_up(now) }
-        } else if kind == NSEventType::RightMouseDown && local && inside(self.slot, p) {
-            swallow = true;
-            self.ctrl.right_click();
+            match self.press.release() {
+                move_mode::Release::Click => self.ctrl.click_down(now),
+                move_mode::Release::Dragged => self.save(),
+                move_mode::Release::Idle => self.ctrl.global_up(now),
+            }
         } else if kind == NSEventType::ScrollWheel && local && self.ctrl.card.visible() {
             let step = if event.hasPreciseScrollingDeltas() { 1.0 } else { 10.0 };
             swallow = self.footer_wheel(event, p) || self.card.scroll_by(event.scrollingDeltaY() * step);
@@ -259,9 +247,7 @@ impl App {
 
     fn hotkey(&mut self, id: u32, pressed: bool) {
         let now = now_ms();
-        if id == move_mode::HOTKEY_MOVE && !pressed {
-            self.ctrl.keyboard_move_shortcut();
-        } else if id == move_mode::HOTKEY_PTT && pressed {
+        if id == move_mode::HOTKEY_PTT && pressed {
             self.ctrl.pointer_down(Source::Hotkey, now);
         } else if id == move_mode::HOTKEY_PTT && self.ctrl.hold_source == Some(Source::Hotkey) {
             self.ctrl.global_up(now);
@@ -323,7 +309,7 @@ pub fn run() {
         mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
-        drag: None, keyboard_start: None, wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
+        press: Default::default(), wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; if app.debug { app.card.trace = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });

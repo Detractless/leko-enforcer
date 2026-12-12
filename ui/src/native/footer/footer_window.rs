@@ -3,32 +3,44 @@
 
 use super::*;
 use crate::native::{emit, emit_line};
-use crate::native::footer::layout::{composer_layout, ComposerHit, BODY_FONT_PT};
-use crate::native::footer::mode::Action;
+use crate::native::card_layers::ENTER_RISE;
+use crate::native::footer::layout::{composer_layout, field_rise, wants_hand, ComposerHit, BODY_FONT_PT};
+use crate::native::footer::mode::{join_text, Action};
 use crate::native::footer::upload_panel;
 
 impl App {
     /// Draws the composer and keeps the passive input aligned with it.
-    pub(super) fn sync_footer(&mut self, visible: bool, now: f64) {
+    pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
         if visible {
-            let has_text = !self.typer.text().trim().is_empty();
+            let has_text = !self.typer.text().trim().is_empty() || !self.ctrl.footer.pending_text.is_empty();
             self.card.render_footer(&self.ctrl.footer, self.palette, has_text, now);
             if let Some(cell) = self.card.footer.input {
                 let at = (self.card.card_x + cell.0, self.card.card_y + cell.1, cell.2, cell.3);
                 if !self.typer.is_open() {
-                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 1.5, false);
+                    let above = self.card_win.is_some_and(|c| c.1 < self.slot.1);
+                    let rise = field_rise(entering, above, ENTER_RISE);
+                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 1.5, false, rise);
                 } else {
                     self.typer.set_frame(self.win.3, at);
                 }
                 self.typer.set_placeholder(if self.ctrl.footer.dictating { "Listening\u{2026}" } else { "Type a message..." });
+                self.take_dictation();
             }
         } else if self.typer.is_open() {
             self.typer.close(&self.panel.window);
             self.ctrl.footer.dictating = false;
-            let keys = self.keyboard_start.is_some();
-            panel::allow_key_focus(keys);
-            if !keys { self.panel.resign(); }
+            panel::allow_key_focus(false);
+            self.panel.resign();
         }
+    }
+
+    /// Dictated words waiting in the footer go into the open box (space-joined), and the box takes focus.
+    fn take_dictation(&mut self) {
+        let Some(words) = self.ctrl.footer.take_pending() else { return };
+        self.typer.set_text(&join_text(&self.typer.text(), &words));
+        self.ctrl.footer.dictating = false;
+        panel::allow_key_focus(true);
+        self.typer.focus(&self.panel.window);
     }
 
     /// A click on the composer area at footer-local `(x, y)`.
@@ -39,7 +51,8 @@ impl App {
             ComposerHit::Send => self.footer_submit(),
             ComposerHit::Mic => {
                 self.ctrl.footer.dictating = !self.ctrl.footer.dictating;
-                emit(if self.ctrl.footer.dictating { "ptt_start" } else { "ptt_end" });
+                // Stopping the card mic fills the box instead of sending (the hotkey still sends).
+                emit(if self.ctrl.footer.dictating { "ptt_start" } else { "ptt_fill" });
             }
             ComposerHit::Input => {
                 panel::allow_key_focus(true);
@@ -47,6 +60,12 @@ impl App {
             }
             ComposerHit::None => {}
         }
+    }
+
+    /// Whether the pointer at footer-local `(x, y)` is over a button (chip, send, mic).
+    pub(super) fn footer_hand(&self, x: f64, y: f64) -> bool {
+        let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
+        wants_hand(&composer_layout(CARD_W, &labels).hit(x, y))
     }
 
     fn footer_pick(&mut self, i: usize) {
@@ -74,7 +93,7 @@ impl App {
 
     /// A key press (key code). Handles Enter to send and Escape to unfocus the composer.
     pub(super) fn footer_key(&mut self, code: u16) -> bool {
-        if !self.ctrl.card.visible() || self.keyboard_start.is_some() || !self.typer.is_open() { return false; }
+        if !self.ctrl.card.visible() || !self.typer.is_open() { return false; }
         match code {
             36 | 76 => { self.footer_submit(); true }
             53 => {

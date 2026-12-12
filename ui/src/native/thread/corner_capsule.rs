@@ -1,4 +1,4 @@
-//! The twin capsule in the card's top-right corner and the three-row menu under it. Both
+//! The twin capsule in the card's top-right corner and the one-row menu under it. Both
 //! sit above the scrolling area, so they never move with it. Neutral grays only.
 
 use super::corner_menu::{CornerMenu, Hot, CAP_H, CAP_W, CAP_X, CAP_Y, MENU_H, MENU_PAD, MENU_W, MENU_X, MENU_Y, ROW_H};
@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_quartz_core::{kCALineCapRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
-type Key = (usize, Hot, bool, [(&'static str, bool); 2]);
+type Key = (usize, Hot, bool, [(&'static str, bool); 1]);
 
 pub struct CornerCapsule {
     group: Retained<CALayer>,
@@ -19,8 +19,8 @@ pub struct CornerCapsule {
     dots: Retained<CAShapeLayer>,
     cross: Retained<CAShapeLayer>,
     menu: Retained<CAShapeLayer>,
-    lights: [Retained<CAShapeLayer>; 2],
-    labels: [Retained<CATextLayer>; 2],
+    lights: [Retained<CAShapeLayer>; 1],
+    labels: [Retained<CATextLayer>; 1],
     key: Option<Key>,
 }
 
@@ -59,13 +59,13 @@ impl CornerCapsule {
         menu.setFrame(rect(MENU_X, MENU_Y, MENU_W, MENU_H));
         named(&menu, "corner-menu");
         let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
-        let lights = [0, 1].map(|i| {
+        let lights = [0].map(|i| {
             let s = shape(&menu);
             s.setLineWidth(0.0);
             s.setPath(Some(as_path(&rounded_path(MENU_PAD, MENU_PAD + ROW_H * i as f64, MENU_W - 2.0 * MENU_PAD, ROW_H, [6.0; 4]))));
             s
         });
-        let labels = [0, 1].map(|i| {
+        let labels = [0].map(|i| {
             let t = text_layer(&menu, &font, scale);
             t.setFrame(rect(MENU_PAD + 10.0, MENU_PAD + ROW_H * i as f64 + 5.0, MENU_W - 2.0 * MENU_PAD - 20.0, 15.0));
             t

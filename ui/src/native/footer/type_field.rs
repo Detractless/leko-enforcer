@@ -3,6 +3,8 @@
 //! by name at run time, so this adds no AppKit feature and no package. Main thread only.
 
 use crate::native::palette::{Gray, Palette};
+use crate::native::pill_layers::slide_in;
+use objc2_quartz_core::CALayer;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -12,6 +14,10 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 #[derive(Default)]
 pub struct TypeField {
     field: Option<Retained<AnyObject>>,
+    /// The font's line height: the field is this tall, centered in its row.
+    line_h: f64,
+    /// The palette ink, used for the caret each time the field takes focus.
+    ink: Option<Gray>,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -22,17 +28,20 @@ fn color(g: Gray) -> Retained<AnyObject> {
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
-    /// Opens the input over `cell` (x, y, w, h in window top-left points).
+    /// Opens the input over `cell` (x, y, w, h in window top-left points). `enter` is the slide
+    /// distance (window y-up points) when the card is entering, so the box slides and fades with it.
     /// Only takes key focus when `auto_focus` is true so a passive card never steals focus.
-    pub fn open(&mut self, window: &NSPanel, win_h: f64, cell: (f64, f64, f64, f64), p: &Palette, font_pt: f64, auto_focus: bool) {
+    pub fn open(&mut self, window: &NSPanel, win_h: f64, cell: (f64, f64, f64, f64), p: &Palette, font_pt: f64, auto_focus: bool, enter: Option<f64>) {
         self.close(window);
         let Some(view) = window.contentView() else { return };
-        let frame = Self::frame_for(win_h, cell);
+        let font = NSFont::systemFontOfSize_weight(font_pt, 0.0);
+        self.line_h = (font.ascender() - font.descender() + font.leading()).ceil();
+        self.ink = Some(p.ink);
+        let frame = self.frame_for(win_h, cell);
         let field: Retained<AnyObject> = unsafe {
             let alloc: Allocated<AnyObject> = msg_send![class!(NSTextField), alloc];
             msg_send![alloc, initWithFrame: frame]
         };
-        let font = NSFont::systemFontOfSize_weight(font_pt, 0.0);
         let hint = NSString::from_str("Type a message...");
         unsafe {
             let _: () = msg_send![&*field, setBordered: Bool::NO];
@@ -43,30 +52,40 @@ impl TypeField {
             let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];
             let _: () = msg_send![&*field, setPlaceholderString: &*hint];
             let _: () = msg_send![&*view, addSubview: &*field];
-            if auto_focus {
-                window.makeKeyWindow();
-                let _: Bool = msg_send![window, makeFirstResponder: &*field];
+            // A layer-backed field can slide and fade with the card, like the card layers do.
+            if let Some(rise) = enter {
+                let _: () = msg_send![&*field, setWantsLayer: Bool::YES];
+                let layer: Option<Retained<CALayer>> = msg_send![&*field, layer];
+                if let Some(layer) = layer { slide_in(&layer, rise); }
             }
         }
         self.field = Some(field);
+        if auto_focus { self.focus(window); }
     }
 
-    fn frame_for(win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
-        NSRect::new(NSPoint::new(cell.0, win_h - (cell.1 + cell.3)), NSSize::new(cell.2.max(1.0), cell.3.max(1.0)))
+    /// The field's frame: one line tall, centered in its row, in window y-up points.
+    fn frame_for(&self, win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
+        let h = if self.line_h > 0.0 { self.line_h.min(cell.3) } else { cell.3 }.max(1.0);
+        let top = cell.1 + (cell.3 - h) / 2.0;
+        NSRect::new(NSPoint::new(cell.0, win_h - (top + h)), NSSize::new(cell.2.max(1.0), h))
     }
 
     /// Repositions the open input when the card or chip row moves.
     pub fn set_frame(&self, win_h: f64, cell: (f64, f64, f64, f64)) {
         let Some(field) = &self.field else { return };
-        unsafe { let _: () = msg_send![&**field, setFrame: Self::frame_for(win_h, cell)]; }
+        unsafe { let _: () = msg_send![&**field, setFrame: self.frame_for(win_h, cell)]; }
     }
 
-    /// Gives key focus to the open input when the user clicks inside the composer.
+    /// Gives key focus to the open input, and paints its caret in the palette ink.
     pub fn focus(&self, window: &NSPanel) {
         let Some(field) = &self.field else { return };
         unsafe {
             window.makeKeyWindow();
             let _: Bool = msg_send![window, makeFirstResponder: &**field];
+            let editor: Option<Retained<AnyObject>> = msg_send![&**field, currentEditor];
+            if let (Some(editor), Some(ink)) = (editor, self.ink) {
+                let _: () = msg_send![&*editor, setInsertionPointColor: &*color(ink)];
+            }
         }
     }
 

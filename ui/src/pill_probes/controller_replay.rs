@@ -1,6 +1,6 @@
 //! `--controller-probe`: replays input on a virtual clock through the same wake rule
 //! the app loop uses, so tests see posts, sizes, timeouts and idle wake counts. It also
-//! moves the pill slot with the app's own move rules; the spot is saved only when
+//! drags the pill slot with the app's own press and drag rule; the spot is saved only when
 //! `LEKO_PILL_SUPPORT_DIR` points at a test folder.
 
 use crate::move_mode;
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 struct Sim {
     ctrl: Controller, now: f64, mouse: bool, hotkey: bool, wakes: u64, quiet: bool,
     slot: Rect, screens: Vec<Rect>, path: Option<PathBuf>, point: (f64, f64),
-    drag: Option<((f64, f64), Rect)>, key_start: Option<Rect>,
+    press: move_mode::PressDrag,
 }
 
 fn rect_of(v: &Value) -> Option<Rect> {
@@ -45,13 +45,18 @@ impl Sim {
                 let raw = v.get("raw").and_then(Value::as_str).unwrap_or("");
                 if let Ok(m) = serde_json::from_str::<Value>(raw) { if m.is_object() { c.handle_message(&m, now); } }
             }
-            "down" => { self.mouse = true; c.click_down(now); }
-            "up" => { self.mouse = false; if c.move_mode { c.pointer_up(now) } else { c.global_up(now) } }
+            "down" => { self.mouse = true; self.press.press(self.point, self.slot); }
+            "up" => {
+                self.mouse = false;
+                match self.press.release() {
+                    move_mode::Release::Click => c.click_down(now),
+                    move_mode::Release::Dragged => { if let Some(path) = &self.path { let _ = move_mode::save(path, move_mode::slot_window(self.slot)); } }
+                    move_mode::Release::Idle => c.global_up(now),
+                }
+            }
             "lost_up" => self.mouse = false,
             "hotkey_down" => { self.hotkey = true; c.pointer_down(Source::Hotkey, now); }
             "hotkey_up" => { self.hotkey = false; if c.hold_source == Some(Source::Hotkey) { c.global_up(now); } }
-            "right_click" => c.right_click(),
-            "keyboard_move" => c.keyboard_move_shortcut(),
             "key" => c.key(v.get("key").and_then(Value::as_str).unwrap_or(""), now),
             "blur" => c.blur(now),
             "outside" => c.outside_click(now),
@@ -67,56 +72,31 @@ impl Sim {
             }
             "mouse" => {
                 self.point = (v.get("x").and_then(Value::as_f64).unwrap_or(0.0), v.get("y").and_then(Value::as_f64).unwrap_or(0.0));
-                if let Some((start, from)) = self.drag { self.slot = move_mode::drag_slot(from, start, self.point, &self.screens); }
+                if let Some(slot) = self.press.moved(self.point, &self.screens) { self.slot = slot; }
                 let hovered = inside(self.slot, self.point);
                 self.ctrl.set_hover(hovered);
             }
             "restart" => self.restart(v.get("anchor").and_then(Value::as_str).unwrap_or("bottom-center")),
             _ => {}
         }
-        self.route_moves();
     }
 
     fn restart(&mut self, anchor: &str) {
         self.ctrl = Controller::new(self.quiet);
-        (self.drag, self.key_start) = (None, None);
+        self.press = move_mode::PressDrag::default();
         let missing = PathBuf::from("/nonexistent/pill-position.json");
         self.slot = move_mode::restore_slot(anchor, self.path.as_deref().unwrap_or(&missing), &self.screens);
     }
 
-    fn save(&self) {
-        if let Some(path) = &self.path { let _ = move_mode::save(path, move_mode::slot_window(self.slot)); }
-    }
-
-    /// Applies move posts the way the app routes them; the posts still show in the report.
-    fn route_moves(&mut self) {
-        for action in self.ctrl.posts.clone() {
-            match action.as_str() {
-                "move_start" => self.drag = Some((self.point, self.slot)),
-                "move_end" => { if self.drag.take().is_some() { self.save(); } }
-                "move_toggle" => { self.drag = None; if !self.ctrl.move_mode { self.save(); } }
-                "move_keyboard_start" => self.key_start = Some(self.slot),
-                a if a.starts_with("move_key_") => {
-                    let Some(start) = self.key_start else { continue };
-                    let key = &a["move_key_".len()..];
-                    self.slot = move_mode::key_step(self.slot, start, key, &self.screens);
-                    if matches!(key, "commit" | "cancel" | "interrupt") { self.key_start = None; }
-                    if key == "commit" { self.save(); }
-                }
-                _ => {}
-            }
-        }
-    }
-
     fn report(&mut self) -> Value {
-        let clicks = takes_clicks(inside(self.slot, self.point), self.ctrl.hold_active(), self.drag.is_some(), self.key_start.is_some(), false);
+        let clicks = takes_clicks(inside(self.slot, self.point), self.ctrl.hold_active(), self.press.pressed(), false);
         let c = &mut self.ctrl;
         let (w, h) = c.size();
         let posts = c.take_posts();
         let out = json!({
             "t": self.now, "state": c.state, "visual": c.visual_state(), "size": [w, h],
             "label": c.label(), "bars": c.bar_count(), "bar_heights": c.bars.clone().step(self.now, c.reactive()).heights, "dash": c.dash(), "hold": c.hold_active(),
-            "move_mode": c.move_mode, "hovered": c.hovered, "posts": posts, "wakes": self.wakes,
+            "hovered": c.hovered, "posts": posts, "wakes": self.wakes,
             "next_wake": next_wake(c, self.now), "slot": [self.slot.0, self.slot.1, self.slot.2, self.slot.3],
             "click_through": !clicks,
             "thread": {
@@ -143,7 +123,7 @@ pub fn run() {
     let mut sim = Sim {
         ctrl: Controller::new(quiet), now: 0.0, mouse: false, hotkey: false, wakes: 0, quiet,
         slot: (0.0, 0.0, 0.0, 0.0), screens: vec![(0.0, 0.0, 1440.0, 900.0)], path, point: (-1.0, -1.0),
-        drag: None, key_start: None,
+        press: move_mode::PressDrag::default(),
     };
     sim.restart(&std::env::var("LEKO_PILL_ANCHOR").unwrap_or_else(|_| "bottom-center".into()));
     for line in std::io::stdin().lock().lines() {

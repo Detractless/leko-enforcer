@@ -28,7 +28,15 @@ pub struct FooterState {
     pub typing: Option<usize>,
     /// True while the composer mic button is dictating.
     pub dictating: bool,
+    /// Dictated words waiting for the input box to open. They survive `show` and `clear`.
+    pub pending_text: String,
     wheel: f64,
+}
+
+/// `added` appended to `typed`, joined by one space. Blank pieces change nothing.
+pub fn join_text(typed: &str, added: &str) -> String {
+    let (typed, added) = (typed.trim_end(), added.trim());
+    if added.is_empty() { typed.to_string() } else if typed.is_empty() { added.to_string() } else { format!("{typed} {added}") }
 }
 
 impl FooterState {
@@ -44,7 +52,16 @@ impl FooterState {
 
     /// A new reply: a new question that starts on option 1, with type mode closed.
     pub fn show(&mut self, footer: Option<Footer>) {
-        *self = FooterState { question: footer.map(Question::new), ..FooterState::default() };
+        let pending_text = std::mem::take(&mut self.pending_text);
+        *self = FooterState { question: footer.map(Question::new), pending_text, ..FooterState::default() };
+    }
+
+    /// A dictated transcript: kept until the input box is open to take it.
+    pub fn add_transcript(&mut self, text: &str) { self.pending_text = join_text(&self.pending_text, text); }
+
+    /// The waiting dictated text, if any, handed over once.
+    pub fn take_pending(&mut self) -> Option<String> {
+        (!self.pending_text.is_empty()).then(|| std::mem::take(&mut self.pending_text))
     }
 
     /// A `reply_card` event: shows its footer. A broken footer shows the card without one and logs one line.
@@ -181,6 +198,21 @@ mod tests {
         assert_eq!(u.file(1, "/tmp/a.csv").as_deref(), Some(r#"{"action":"footer_file","node":"q","id":"o1","path":"/tmp/a.csv"}"#));
         assert_eq!(u.file(1, "/tmp/b.csv"), None);
         println!("type mode submits on enter and returns on escape: ok");
+    }
+
+    /// Dictated text joins the box with one space and waits when the box is closed.
+    #[test]
+    fn dictated_text_joins_with_one_space_and_survives_a_new_reply() {
+        assert_eq!(join_text("", " hello "), "hello");
+        assert_eq!(join_text("fix the ", "bug"), "fix the bug");
+        assert_eq!(join_text("typed", "  "), "typed");
+        let mut s = state(2, false);
+        s.add_transcript("one");
+        s.add_transcript("two");
+        s.show(None);
+        s.clear();
+        assert_eq!(s.take_pending().as_deref(), Some("one two"));
+        assert_eq!(s.take_pending(), None);
     }
 
     /// AC-011: "a new reply resets the footer and barge in closes type mode"

@@ -15,7 +15,7 @@ use leko_voice::conversation::pill_actions::{show_muted_reply, silence, Silence}
 use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
-    event_reset, event_speaking, event_state, event_thinking, handoff_speech,
+    event_reset, event_speaking, event_state, event_thinking, event_transcript, handoff_speech,
     process_phys_footprint_bytes, TurnRequest, TurnRunner,
 };
 use leko_voice::workers::{GlideWorker, NativeOsTts, KrokoSttWorker};
@@ -226,7 +226,7 @@ fn run_ui_loop() {
                     emit_event(&sink, &event_reset());
                     emit_event(&sink, &event_state("idle", None));
                 }
-                "ptt_end" => {
+                "ptt_fill" | "ptt_end" => {
                     leko_voice::bluetooth_output::live().release();
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
                     let feed = hold_feed.take();
@@ -242,7 +242,7 @@ fn run_ui_loop() {
                         support_dir: support.clone(), rules_path: rules_path.clone(),
                         pill_config_path: pill_config_path.clone(), decision_log_path: decision_log_path.clone(),
                         stt: Arc::clone(&stt), glide: Arc::clone(&glide), ctx: conv.context().clone(), pcm,
-                        isolation_feed: Mutex::new(feed),
+                        isolation_feed: Mutex::new(feed), fill: action == "ptt_fill",
                     });
                     turn_tag = Some(conv.begin_turn(runner.last_started_id()));
                 }
@@ -276,6 +276,7 @@ fn run_ui_loop() {
             if !runner.is_current(signal.turn_id()) || !conv.accepts(signal.turn_id()) { continue; }
             match signal {
                 TurnSignal::Thinking { query, .. } => emit_event(&sink, &event_thinking(Some(&query))),
+                TurnSignal::Transcript { text, .. } => emit_event(&sink, &event_transcript(&text)),
                 TurnSignal::Done { result, .. } => {
                     glide.set_turn_cancel(None);
                     let tag = turn_tag.take().filter(|t| conv.accepts_tag(*t));

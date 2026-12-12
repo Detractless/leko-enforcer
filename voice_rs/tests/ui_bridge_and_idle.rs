@@ -109,7 +109,8 @@ fn ptt_start_opens_mic_first_and_voiceprint_keeps_quiet_onsets() {
     for src in [bridge, oneshot] {
         assert!(!src.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
     }
-    assert!(oneshot.contains("if co < 0.003"), "absolute frame gate retained");
+    // The absolute frame gate now lives in isolation/verdict.rs as GATE_RMS.
+    assert!(include_str!("../src/isolation/verdict.rs").contains("GATE_RMS: f32 = 0.003"), "absolute frame gate retained");
 }
 
 /// Mock `--stt-worker`: logs each spawn to `<script>.spawns`, waits `ready` s before its ready line,
@@ -195,4 +196,26 @@ fn a_block_handoff_speaks_the_daemon_speech_field() {
         assert_eq!(handoff_speech(&older), words, "fallback to {key}");
     }
     assert_eq!(handoff_speech(&serde_json::json!({"speech": 3})), "");
+}
+
+#[test]
+fn a_fill_turn_sends_a_transcript_skips_the_ai_and_ends_idle_while_ptt_end_still_sends() {
+    use leko_voice::ui_bridge::event_transcript;
+    assert_eq!(event_transcript("open it"), serde_json::json!({"type": "transcript", "text": "open it"}));
+    // The pill reads the stop word as given, so the fill word reaches the main loop untouched.
+    use leko_voice::conversation::footer::pill_lines::action_of;
+    assert_eq!(action_of(r#"{"action":"ptt_fill"}"#).as_deref(), Some("ptt_fill"));
+    assert_eq!(action_of(r#"{"action":"ptt_end"}"#).as_deref(), Some("ptt_end"));
+    // A fill turn answers with the words, then rests. The AI call sits after that early return.
+    let turn = include_str!("../src/replies.rs");
+    let fill = turn.find("if req.fill {").expect("the fill branch");
+    let ai = turn.find("handle_voice_turn_cancellable(req.glide").expect("the AI call");
+    let think = turn.find("TurnSignal::Thinking { turn_id, query: query.clone() }").expect("the thinking bubble");
+    assert!(fill < think && think < ai, "a fill turn must return before the thinking bubble and the AI");
+    let branch = &turn[fill..think];
+    assert!(branch.contains("TurnSignal::Transcript") && branch.contains("return TurnResult::Ignored"), "{branch}");
+    // Both stop words run the same turn; only the fill word sets the flag, and idle follows an ignored turn.
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("\"ptt_fill\" | \"ptt_end\" =>") && main.contains("fill: action == \"ptt_fill\""));
+    assert!(main.contains("TurnResult::Ignored => emit_event(&sink, &event_state(\"idle\", None))"));
 }

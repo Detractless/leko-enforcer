@@ -92,7 +92,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
   // Neutral grays only, in both themes, with each half and each menu row lit.
   const scenes = [];
   for (const theme of ['dark', 'light']) {
-    for (const hot of ['none', 'menu', 'close', 'row0', 'row1']) {
+    for (const hot of ['none', 'menu', 'close', 'row0']) {
       scenes.push({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot });
     }
   }
@@ -100,7 +100,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
   out.forEach((o, i) => assert.equal(o.render.non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit paints only neutral grays (${o.render.non_gray} tinted pixels)`));
 });
 
-test('the menu opens inside the card with exactly two rows and the pill does not move', { timeout: 60_000 }, async () => {
+test('the menu opens inside the card with exactly one row and the pill does not move', { timeout: 60_000 }, async () => {
   for (const where of ['bottom', 'top']) {
     await withDebugPill(async (pill) => {
       await place(pill, where);
@@ -110,12 +110,12 @@ test('the menu opens inside the card with exactly two rows and the pill does not
       await sleep(200);
       const s = await snapshot(pill);
       assert.equal(s.menu.open, true, `${where}: the dots open the menu`);
-      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Move robot'], 'exactly two rows, in order');
+      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice'], 'exactly one row');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
       const menuBg = s.at(c.rowRect(0)[0] + 2, c.rowRect(0)[1] + 2)[0];
-      for (const i of [0, 1]) {
+      for (const i of [0]) {
         const r = c.rowRect(i);
         assert.ok(r[1] + r[3] <= s.card[1] + s.card[3] - 3, `row ${i} lies inside the card`);
         assert.ok(r[0] >= s.win[0] && r[0] + r[2] <= s.win[0] + s.win[2] && r[1] + r[3] <= s.win[1] + s.win[3], `row ${i} lies inside the window, where clicks are taken`);
@@ -217,28 +217,13 @@ test('mute voice silences the reply at once and the row flips to unmute', { time
   }, { muteVoice: true });
 });
 
-test('move robot closes the thread and starts move mode', { timeout: 60_000 }, async () => {
+test('a row past the one menu row does nothing', { timeout: 60_000 }, () => {
   const out = replay([
     msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }),
     { t: 500, op: 'menu' }, { t: 510, op: 'menu_row', row: 1 },
   ]);
-  const moved = out.at(-1);
-  assert.equal(moved.move_mode, true, 'move mode starts while a card was open');
-  assert.equal(moved.card.active, false, 'the card closes');
-  assert.ok(moved.posts.includes('thread_end'), 'the conversation ends');
-  assert.ok(moved.posts.includes('move_toggle'), 'and the same move toggle a right click makes is posted');
-  assert.deepEqual(moved.thread.earlier, [], 'no old bubbles are left behind');
-  await withDebugPill(async (pill) => {
-    await place(pill, 'bottom');
-    const s = await reply(pill, SHORT, QUERY);
-    const c = corner(s);
-    const sent = actionCount(pill);
-    await click(pill, c.menuPt);
-    await click(pill, c.rowPt(1));
-    await sleep(500);
-    const after = await snapshot(pill);
-    assert.equal(after.card, null, 'the card is gone');
-    assert.equal(after.move, true, 'the pill is in move mode');
-    assert.ok(actionsFrom(pill, sent).includes('thread_end'), 'thread_end reached the voice');
-  });
+  const after = out.at(-1);
+  assert.equal(after.card.active, true, 'the card stays open');
+  assert.deepEqual(after.thread.rows.map((r) => r.label), ['Mute voice'], 'one row is left');
+  assert.ok(!after.posts.some((a) => a === 'thread_end' || a.startsWith('move_')), 'nothing ends the thread or starts a move');
 });

@@ -128,6 +128,18 @@ impl ComposerLayout {
     }
 }
 
+/// True when the pointer over `hit` shows the hand: only the chips, send and mic are buttons.
+pub fn wants_hand(hit: &ComposerHit) -> bool {
+    matches!(hit, ComposerHit::Chip(_) | ComposerHit::Send | ComposerHit::Mic)
+}
+
+/// How far the input box starts from its resting place in the window's y-up space, so it
+/// slides with the card. The card layers are y-down, so the sign is the negated card rise.
+/// None when the card is not entering: a box opened on a card already showing never slides.
+pub fn field_rise(entering: bool, card_above: bool, rise: f64) -> Option<f64> {
+    entering.then(|| if card_above { -rise } else { rise })
+}
+
 /// Geometry for the T3-style always-on composer card and optional quick-reply chips.
 pub fn composer_layout(width: f64, labels: &[&str]) -> ComposerLayout {
     let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
@@ -207,6 +219,25 @@ mod tests {
         let typing = type_layout(W);
         assert_eq!(typing.cells.iter().map(|c| c.cell).collect::<Vec<_>>(), vec![Cell::Back, Cell::Input, Cell::Apply]);
         println!("three or more options show chevrons a label and a counter: ok");
+    }
+
+    /// Only the mic, send and chip buttons ask for the hand cursor, not the text box.
+    #[test]
+    fn only_the_buttons_ask_for_the_hand_cursor() {
+        let l = composer_layout(W, &["Yes", "No"]);
+        let at = |r: (f64, f64, f64, f64)| l.hit(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+        assert!(wants_hand(&at(l.send_rect)) && wants_hand(&at(l.mic_rect)));
+        assert!(wants_hand(&at(l.chips[0].1)));
+        assert!(!wants_hand(&at(l.input_rect)), "the text box shows the I-beam");
+        assert!(!wants_hand(&l.hit(1.0, 1000.0)));
+    }
+
+    /// The box slides only with an entering card, and the opposite way to the y-down card.
+    #[test]
+    fn the_box_slides_only_with_an_entering_card() {
+        assert_eq!(field_rise(false, true, 32.0), None, "a first open on a showing card adds no slide");
+        assert_eq!(field_rise(true, true, 32.0), Some(-32.0), "card above: card starts 32 low, so the box starts 32 low in y-up");
+        assert_eq!(field_rise(true, false, 32.0), Some(32.0));
     }
 
     /// AC-018: "the footer stays visible at the smallest and largest card"

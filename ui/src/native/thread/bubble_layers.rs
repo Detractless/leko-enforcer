@@ -128,7 +128,7 @@ impl BubbleLayers {
         let line = shape(&self.content);
         line.setFillColor(None);
         line.setPath(Some(as_path(&edge)));
-        line.setStrokeColor(Some(&cg(Gray { level: p.glow.level, alpha: 0.2 })));
+        line.setStrokeColor(Some(&cg(Gray { level: p.user_bubble.level, alpha: 0.2 })));
         self.keep(&line);
         let text = text_layer(&self.content, &NSFont::systemFontOfSize_weight(11.0, 0.0), scale);
         set_text(&text, label);

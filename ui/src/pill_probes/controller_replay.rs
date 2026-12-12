@@ -45,7 +45,7 @@ impl Sim {
                 let raw = v.get("raw").and_then(Value::as_str).unwrap_or("");
                 if let Ok(m) = serde_json::from_str::<Value>(raw) { if m.is_object() { c.handle_message(&m, now); } }
             }
-            "down" => { self.mouse = true; c.pointer_down(Source::Mouse, now); }
+            "down" => { self.mouse = true; c.click_down(now); }
             "up" => { self.mouse = false; if c.move_mode { c.pointer_up(now) } else { c.global_up(now) } }
             "lost_up" => self.mouse = false,
             "hotkey_down" => { self.hotkey = true; c.pointer_down(Source::Hotkey, now); }

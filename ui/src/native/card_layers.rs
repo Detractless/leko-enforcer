@@ -4,7 +4,7 @@
 
 use super::card_flow::CardFlow;
 use super::footer::footer_layers::FooterLayers;
-use super::footer::layout::{card_height, view_height};
+use super::footer::layout::view_height;
 use super::footer::mode::FooterState;
 use super::palette::{think_pulse, Gray, Palette};
 use super::Rect;
@@ -21,7 +21,8 @@ use objc2_core_foundation::CFRetained;
 use objc2_foundation::{NSArray, NSNumber};
 use objc2_quartz_core::{CAGradientLayer, CALayer, CATransaction};
 
-pub const CARD_W: f64 = 348.0;
+pub const CARD_W: f64 = 600.0;
+pub const CARD_H: f64 = 560.0;
 /// Gap between the pill slot and the card.
 pub const CARD_GAP: f64 = 8.0;
 /// How far from its resting place a new card starts, on the pill's side.
@@ -32,7 +33,7 @@ const FADE_LEAD: f64 = 4.0;
 const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64) }
+pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64) }
 
 pub struct CardLayers {
     card: Retained<CALayer>,
@@ -133,7 +134,7 @@ impl CardLayers {
 
     fn fit(&mut self, max_h: f64, menu_open: bool) -> f64 {
         let floor = if menu_open { MENU_CARD_MIN_H } else { 60.0 };
-        self.card_h = card_height(STRIP_H, self.content_h, self.footer_h, max_h, floor);
+        self.card_h = CARD_H.min(max_h).max(floor + self.footer_h);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.card_h
     }
@@ -217,11 +218,11 @@ impl CardLayers {
         if entering { slide_in(&self.card, if card_y < slot_y { ENTER_RISE } else { -ENTER_RISE }); }
     }
 
-    /// Draws the footer along the card's bottom edge, or hides it when it has no options.
-    pub fn render_footer(&mut self, state: &FooterState, p: &Palette) {
+    /// Draws the always-on composer and optional quick-reply chips along the card's bottom edge.
+    pub fn render_footer(&mut self, state: &FooterState, p: &Palette, has_text: bool, now: f64) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        self.footer.render(state, p, self.card_h - self.footer_h, CARD_W);
+        self.footer.render(state, p, self.card_h - self.footer_h, CARD_W, has_text, now);
         CATransaction::commit();
     }
 
@@ -283,7 +284,7 @@ impl CardLayers {
             None => {}
         }
         if menu_open { return row_at(cx, cy).map_or(CardHit::Card, CardHit::Row); }
-        if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h { return CardHit::Footer(cx); }
+        if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h { return CardHit::Footer(cx, cy - (self.card_h - self.footer_h)); }
         let sy = cy - STRIP_H + self.scroll;
         if let Some((qx, qy, qw, qh)) = self.tab_rect {
             if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }

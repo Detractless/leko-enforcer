@@ -12,8 +12,8 @@ use objc2_app_kit::NSFont;
 use objc2_core_graphics::CGMutablePath;
 use objc2_quartz_core::{kCAAlignmentRight, kCALineCapRound, CALayer, CATextLayer};
 
-pub const PAD_LEFT: f64 = 16.0;
-pub const CONTENT_W: f64 = 294.0;
+pub const PAD_LEFT: f64 = 20.0;
+pub const CONTENT_W: f64 = 540.0;
 const BUBBLE_PAD: (f64, f64) = (6.0, 10.0);
 /// The user bubble keeps room under its text for the Show more tab.
 const QUERY_PAD_BOTTOM: f64 = 30.0;

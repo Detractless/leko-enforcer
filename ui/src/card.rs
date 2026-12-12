@@ -1,5 +1,6 @@
-pub const COMPACT_W: f64 = 160.0;
-pub const COMPACT_H: f64 = 120.0;
+/// The robot slot is 74 x 97 points; the compact window adds `CAPSULE_INSET` above and below.
+pub const COMPACT_W: f64 = 74.0;
+pub const COMPACT_H: f64 = SLOT_H + 2.0 * CAPSULE_INSET;
 pub const EXPANDED_W: f64 = 380.0;
 pub const EXPANDED_MIN_H: f64 = 292.0;
 #[cfg(test)]
@@ -7,8 +8,8 @@ pub const CARD_MAX_W: f64 = 348.0;
 #[cfg(test)]
 pub const CARD_H_PAD: f64 = 12.0;
 pub const EDGE_PAD: f64 = 16.0;
-pub const CAPSULE_INSET: f64 = 44.0;
-pub const SLOT_H: f64 = 32.0;
+pub const CAPSULE_INSET: f64 = 36.0;
+pub const SLOT_H: f64 = 97.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardState {
@@ -199,8 +200,9 @@ mod tests {
     #[test]
     fn compact_panel_has_room_for_move_glow() {
         let slot = pill_slot_rect("bottom-center", (0.0, 0.0, COMPACT_W, COMPACT_H));
-        assert_eq!(slot.1, 44.0);
-        assert_eq!(COMPACT_H - (slot.1 + slot.3), 44.0);
+        assert_eq!((slot.2, slot.3), (74.0, 97.0));
+        assert_eq!(slot.1, CAPSULE_INSET);
+        assert_eq!(COMPACT_H - (slot.1 + slot.3), CAPSULE_INSET);
     }
 
     #[test]

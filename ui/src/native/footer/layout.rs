@@ -92,6 +92,64 @@ pub fn card_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor:
 /// The thread viewport's height: what the card leaves after the strip and the footer.
 pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - strip - footer_h).max(0.0) }
 
+pub const COMPOSER_H: f64 = 96.0;
+pub const CHIPS_H: f64 = 34.0;
+pub const BTN_SIZE: f64 = 32.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ComposerHit { Chip(usize), Input, Mic, Send, None }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComposerLayout {
+    pub box_rect: (f64, f64, f64, f64),
+    pub input_rect: (f64, f64, f64, f64),
+    pub mic_rect: (f64, f64, f64, f64),
+    pub send_rect: (f64, f64, f64, f64),
+    pub wave_rect: (f64, f64, f64, f64),
+    pub chips: Vec<(usize, (f64, f64, f64, f64))>,
+}
+
+/// Height of the always-on composer plus the quick-reply chip row when options exist.
+pub fn composer_height(options: usize) -> f64 {
+    COMPOSER_H + if options > 0 { CHIPS_H } else { 0.0 }
+}
+
+fn contains(r: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
+    x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3
+}
+
+impl ComposerLayout {
+    pub fn hit(&self, x: f64, y: f64) -> ComposerHit {
+        if let Some((i, _)) = self.chips.iter().find(|(_, r)| contains(*r, x, y)) { return ComposerHit::Chip(*i); }
+        if contains(self.send_rect, x, y) { return ComposerHit::Send; }
+        if contains(self.mic_rect, x, y) { return ComposerHit::Mic; }
+        if contains(self.input_rect, x, y) || contains(self.box_rect, x, y) { return ComposerHit::Input; }
+        ComposerHit::None
+    }
+}
+
+/// Geometry for the T3-style always-on composer card and optional quick-reply chips.
+pub fn composer_layout(width: f64, labels: &[&str]) -> ComposerLayout {
+    let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
+    let mut chips = Vec::new();
+    let mut cx = 16.0;
+    for (i, label) in labels.iter().take(4).enumerate() {
+        let w = (label.chars().count() as f64 * 6.8 + 22.0).clamp(56.0, 180.0);
+        if cx + w > width - 16.0 { break; }
+        chips.push((i, (cx, 2.0, w, 24.0)));
+        cx += w + 6.0;
+    }
+    let box_rect = (14.0, chips_h, (width - 28.0).max(40.0), COMPOSER_H - 14.0);
+    let input_rect = (26.0, chips_h + 8.0, (width - 52.0).max(20.0), 30.0);
+    let bar_y = chips_h + box_rect.3 - 8.0 - BTN_SIZE;
+    let send_x = box_rect.0 + box_rect.2 - 10.0 - BTN_SIZE;
+    let mic_x = send_x - 8.0 - BTN_SIZE;
+    let send_rect = (send_x, bar_y, BTN_SIZE, BTN_SIZE);
+    let mic_rect = (mic_x, bar_y, BTN_SIZE, BTN_SIZE);
+    let wave_rect = (26.0, bar_y + 8.0, (mic_x - 34.0).max(40.0), 16.0);
+    ComposerLayout { box_rect, input_rect, mic_rect, send_rect, wave_rect, chips }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

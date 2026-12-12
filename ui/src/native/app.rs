@@ -89,11 +89,8 @@ impl App {
         self.visible.iter().copied().min_by(|a, b| dist(a).total_cmp(&dist(b))).unwrap_or((0.0, 25.0, 1440.0, 875.0))
     }
 
-    /// The pill capsule in global coordinates, centered in its slot.
-    fn capsule(&self) -> Rect {
-        let (w, h) = self.ctrl.size();
-        (self.slot.0 + (self.slot.2 - w) / 2.0, self.slot.1 + (self.slot.3 - h) / 2.0, w, h)
-    }
+    /// The robot in global coordinates: the whole slot.
+    fn capsule(&self) -> Rect { self.slot }
 
     fn card_rect(&self) -> Rect { self.card_win.unwrap_or((0.0, 0.0, 0.0, 0.0)) }
 
@@ -158,15 +155,15 @@ impl App {
         }
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
-        self.sync_footer(visible);
+        self.sync_footer(visible, now);
         let p = self.mouse();
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.drag.is_some(),
             self.keyboard_start.is_some(), visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
-        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Footer(_)), p, self.primary_h);
+        panel::point_hand(inside(self.capsule(), p) || matches!(over, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Footer(_, _)), p, self.primary_h);
         self.sync_outside_watch();
-        self.ctrl.scroll_busy = self.card.gliding(now);
+        self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
         self.route_posts();
         self.schedule(now);
     }
@@ -232,14 +229,14 @@ impl App {
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
             if inside(self.capsule(), p) {
-                self.ctrl.pointer_down(Source::Mouse, now);
+                self.ctrl.click_down(now);
             } else if self.ctrl.card.visible() {
                 match self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) {
                     CardHit::Close => self.ctrl.close_click(now),
                     CardHit::Menu => self.ctrl.menu_toggle(),
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
-                    CardHit::Footer(x) => self.footer_click(x),
+                    CardHit::Footer(x, y) => self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }

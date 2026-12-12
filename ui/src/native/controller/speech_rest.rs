@@ -49,4 +49,32 @@ fn the_native_pill_flashes_the_same_for_blocked_and_enforced() {
     assert_eq!(shown("blocked"), shown("enforced"));
     assert_eq!(shown("enforced"), ("blocked".to_string(), (92.0, 28.0), "Study is on".to_string()));
 }
+
+#[test]
+fn a_left_click_on_the_robot_toggles_the_empty_card_and_never_dictates() {
+    let mut c = Controller::new(false);
+    c.click_down(1000.0);
+    c.pointer_up(1050.0);
+    assert!(c.card.active && c.card.visible(), "the first click opens a card with no turn");
+    assert!(c.thread.turns.is_empty() && !c.card.has_query && !c.card.thinking);
+    assert_eq!(c.state, "idle");
+    c.click_down(2000.0);
+    assert!(!c.card.active, "the second click closes it");
+    let posts = c.take_posts();
+    assert!(!posts.iter().any(|p| p == "ptt_start" || p == "ptt_end" || p == "ptt_cancel"), "no dictation: {posts:?}");
+}
+
+#[test]
+fn a_right_click_on_the_robot_still_toggles_move_mode_and_a_left_press_then_drags() {
+    let mut c = Controller::new(false);
+    c.right_click();
+    assert!(c.move_mode);
+    c.click_down(1000.0);
+    c.pointer_up(1100.0);
+    assert!(!c.card.active, "in move mode a press drags and does not open the card");
+    let posts = c.take_posts();
+    assert_eq!(posts, vec!["move_toggle", "move_start", "move_end"]);
+    c.right_click();
+    assert!(!c.move_mode);
+}
 }

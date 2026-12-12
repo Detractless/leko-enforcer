@@ -1,45 +1,51 @@
-//! The footer's glue on the app: it draws the footer, opens and closes the type input together
-//! with the panel's key focus, and turns a click, key or wheel on the footer into one line for
-//! leko-voice. This file is a child module of `native/app.rs`, so it reaches the app's own state.
-//! The panel never activates the app: key focus is given only while the type input is open.
+//! The composer's glue on the app: keeps the always-on input aligned without stealing focus,
+//! routes chip clicks, mic dictation toggles, and circular send actions to `leko-voice`.
 
 use super::*;
-use crate::native::emit_line;
-use crate::native::footer::layout::{select_layout, type_layout, Cell, BODY_FONT_PT};
+use crate::native::{emit, emit_line};
+use crate::native::footer::layout::{composer_layout, ComposerHit, BODY_FONT_PT};
 use crate::native::footer::mode::Action;
 use crate::native::footer::upload_panel;
 
 impl App {
-    /// Draws the footer and keeps the type input and the panel's key focus in step with it.
-    pub(super) fn sync_footer(&mut self, visible: bool) {
-        if visible { self.card.render_footer(&self.ctrl.footer, self.palette); }
-        let typing = visible && self.ctrl.footer.is_typing();
-        if typing && !self.typer.is_open() {
+    /// Draws the composer and keeps the passive input aligned with it.
+    pub(super) fn sync_footer(&mut self, visible: bool, now: f64) {
+        if visible {
+            let has_text = !self.typer.text().trim().is_empty();
+            self.card.render_footer(&self.ctrl.footer, self.palette, has_text, now);
             if let Some(cell) = self.card.footer.input {
-                panel::allow_key_focus(true);
                 let at = (self.card.card_x + cell.0, self.card.card_y + cell.1, cell.2, cell.3);
-                self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT);
+                if !self.typer.is_open() {
+                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 1.5, false);
+                } else {
+                    self.typer.set_frame(self.win.3, at);
+                }
+                self.typer.set_placeholder(if self.ctrl.footer.dictating { "Listening\u{2026}" } else { "Type a message..." });
             }
-        } else if !typing && self.typer.is_open() {
+        } else if self.typer.is_open() {
             self.typer.close(&self.panel.window);
+            self.ctrl.footer.dictating = false;
+            let keys = self.keyboard_start.is_some();
+            panel::allow_key_focus(keys);
+            if !keys { self.panel.resign(); }
         }
-        let keys = self.keyboard_start.is_some() || self.typer.is_open();
-        panel::allow_key_focus(keys);
-        if !keys { self.panel.resign(); }
     }
 
-    /// A click on the footer at card-local `x`.
-    pub(super) fn footer_click(&mut self, x: f64) {
-        let f = &self.ctrl.footer;
-        let layout = if f.is_typing() { type_layout(CARD_W) } else { select_layout(f.count(), CARD_W) };
-        match layout.cell_at(x) {
-            Some(Cell::Prev) => { self.ctrl.footer.cycle(-1); }
-            Some(Cell::Next) => { self.ctrl.footer.cycle(1); }
-            Some(Cell::Option(i)) => self.footer_pick(i),
-            Some(Cell::Label) => self.footer_pick(self.ctrl.footer.index),
-            Some(Cell::Back) => { self.ctrl.footer.cancel(); }
-            Some(Cell::Apply) => self.footer_submit(),
-            Some(Cell::Input) | None => {}
+    /// A click on the composer area at footer-local `(x, y)`.
+    pub(super) fn footer_click(&mut self, x: f64, y: f64, _now: f64) {
+        let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
+        match composer_layout(CARD_W, &labels).hit(x, y) {
+            ComposerHit::Chip(i) => self.footer_pick(i),
+            ComposerHit::Send => self.footer_submit(),
+            ComposerHit::Mic => {
+                self.ctrl.footer.dictating = !self.ctrl.footer.dictating;
+                emit(if self.ctrl.footer.dictating { "ptt_start" } else { "ptt_end" });
+            }
+            ComposerHit::Input => {
+                panel::allow_key_focus(true);
+                self.typer.focus(&self.panel.window);
+            }
+            ComposerHit::None => {}
         }
     }
 
@@ -50,40 +56,39 @@ impl App {
                 let Some(path) = upload_panel::pick_file() else { return };
                 if let Some(line) = self.ctrl.footer.file(i, &path.to_string_lossy()) { emit_line(&line); }
             }
-            Action::EnterType | Action::Nothing => {}
+            Action::EnterType => {
+                panel::allow_key_focus(true);
+                self.typer.focus(&self.panel.window);
+            }
+            Action::Nothing => {}
         }
     }
 
     fn footer_submit(&mut self) {
         let text = self.typer.text();
-        if let Some(line) = self.ctrl.footer.submit(&text) { emit_line(&line); }
+        if let Some(line) = self.ctrl.footer.submit_composer(&text) {
+            self.typer.set_text("");
+            emit_line(&line);
+        }
     }
 
-    /// A key press (key code). True when the footer used it, so the card does not also act on it.
-    /// While typing only Enter and Escape are taken; every other key goes on to the input.
+    /// A key press (key code). Handles Enter to send and Escape to unfocus the composer.
     pub(super) fn footer_key(&mut self, code: u16) -> bool {
-        if !self.ctrl.card.visible() || self.keyboard_start.is_some() || self.ctrl.footer.count() == 0 { return false; }
-        if self.ctrl.footer.is_typing() {
-            match code {
-                36 | 76 => self.footer_submit(),
-                53 => { self.ctrl.footer.cancel(); }
-                _ => return false,
-            }
-            return true;
-        }
+        if !self.ctrl.card.visible() || self.keyboard_start.is_some() || !self.typer.is_open() { return false; }
         match code {
-            123 => self.ctrl.footer.cycle(-1),
-            124 => self.ctrl.footer.cycle(1),
-            36 | 76 => { self.footer_pick(self.ctrl.footer.index); true }
+            36 | 76 => { self.footer_submit(); true }
+            53 => {
+                panel::allow_key_focus(false);
+                self.panel.resign();
+                true
+            }
             _ => false,
         }
     }
 
-    /// A scroll over the footer cycles the options instead of scrolling the thread.
-    pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64)) -> bool {
+    /// A scroll over the footer area.
+    pub(super) fn footer_wheel(&mut self, _event: &NSEvent, p: (f64, f64)) -> bool {
         let over = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
-        if !matches!(over, CardHit::Footer(_)) { return false; }
-        self.ctrl.footer.wheel(event.scrollingDeltaY(), event.hasPreciseScrollingDeltas());
-        true
+        matches!(over, CardHit::Footer(_, _))
     }
 }

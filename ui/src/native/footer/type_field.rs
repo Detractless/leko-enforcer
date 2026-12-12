@@ -22,30 +22,59 @@ fn color(g: Gray) -> Retained<AnyObject> {
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
-    /// Opens the input over `cell` (x, y, w, h in window top-left points) and types into it.
-    /// The window becomes key without activating the app.
-    pub fn open(&mut self, window: &NSPanel, win_h: f64, cell: (f64, f64, f64, f64), p: &Palette, font_pt: f64) {
+    /// Opens the input over `cell` (x, y, w, h in window top-left points).
+    /// Only takes key focus when `auto_focus` is true so a passive card never steals focus.
+    pub fn open(&mut self, window: &NSPanel, win_h: f64, cell: (f64, f64, f64, f64), p: &Palette, font_pt: f64, auto_focus: bool) {
         self.close(window);
         let Some(view) = window.contentView() else { return };
-        let frame = NSRect::new(NSPoint::new(cell.0 + 6.0, win_h - (cell.1 + cell.3) + 6.0), NSSize::new((cell.2 - 12.0).max(1.0), (cell.3 - 12.0).max(1.0)));
+        let frame = Self::frame_for(win_h, cell);
         let field: Retained<AnyObject> = unsafe {
             let alloc: Allocated<AnyObject> = msg_send![class!(NSTextField), alloc];
             msg_send![alloc, initWithFrame: frame]
         };
         let font = NSFont::systemFontOfSize_weight(font_pt, 0.0);
-        let hint = NSString::from_str("Type your answer");
+        let hint = NSString::from_str("Type a message...");
         unsafe {
             let _: () = msg_send![&*field, setBordered: Bool::NO];
             let _: () = msg_send![&*field, setBezeled: Bool::NO];
             let _: () = msg_send![&*field, setDrawsBackground: Bool::NO];
             let _: () = msg_send![&*field, setFocusRingType: 1usize];
             let _: () = msg_send![&*field, setFont: &*font];
-            let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];            let _: () = msg_send![&*field, setPlaceholderString: &*hint];
+            let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];
+            let _: () = msg_send![&*field, setPlaceholderString: &*hint];
             let _: () = msg_send![&*view, addSubview: &*field];
-            window.makeKeyWindow();
-            let _: Bool = msg_send![window, makeFirstResponder: &*field];
+            if auto_focus {
+                window.makeKeyWindow();
+                let _: Bool = msg_send![window, makeFirstResponder: &*field];
+            }
         }
         self.field = Some(field);
+    }
+
+    fn frame_for(win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
+        NSRect::new(NSPoint::new(cell.0, win_h - (cell.1 + cell.3)), NSSize::new(cell.2.max(1.0), cell.3.max(1.0)))
+    }
+
+    /// Repositions the open input when the card or chip row moves.
+    pub fn set_frame(&self, win_h: f64, cell: (f64, f64, f64, f64)) {
+        let Some(field) = &self.field else { return };
+        unsafe { let _: () = msg_send![&**field, setFrame: Self::frame_for(win_h, cell)]; }
+    }
+
+    /// Gives key focus to the open input when the user clicks inside the composer.
+    pub fn focus(&self, window: &NSPanel) {
+        let Some(field) = &self.field else { return };
+        unsafe {
+            window.makeKeyWindow();
+            let _: Bool = msg_send![window, makeFirstResponder: &**field];
+        }
+    }
+
+    /// Updates the placeholder text (e.g. `"Listening…"` while dictating).
+    pub fn set_placeholder(&self, text: &str) {
+        let Some(field) = &self.field else { return };
+        let hint = NSString::from_str(text);
+        unsafe { let _: () = msg_send![&**field, setPlaceholderString: &*hint]; }
     }
 
     /// What is typed so far.

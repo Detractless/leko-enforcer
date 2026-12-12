@@ -57,6 +57,17 @@ impl Controller {
         if was_open { self.post("thread_end"); }
     }
 
+    /// A left press on the robot. In move mode it starts a drag. Otherwise it opens the card, empty
+    /// with the composer showing when there is no turn yet, or closes it. It never starts dictation.
+    pub fn click_down(&mut self, now: f64) {
+        if self.move_mode { self.post("move_start"); return; }
+        if self.card.active { self.close_thread(now); return; }
+        self.thread.menu.close();
+        self.card.fading = false;
+        self.card.active = true;
+        self.card.generation += 1;
+    }
+
     /// The voice reported an error: the card goes and the voice resets its context quietly.
     pub(super) fn end_after_error(&mut self, now: f64) {
         let was_open = self.card.active;

@@ -1,7 +1,7 @@
 //! What the footer is doing: which option shows, whether the type input is open, and how a
 //! click, key, wheel or new reply changes that. Pure state; the window glue calls it.
 
-use super::layout::footer_height;
+use super::layout::composer_height;
 use super::payload::{Choice, Footer, Mode, Question};
 
 /// Trackpad points that move the footer by one option.
@@ -26,13 +26,15 @@ pub struct FooterState {
     pub index: usize,
     /// The option whose text input is open.
     pub typing: Option<usize>,
+    /// True while the composer mic button is dictating.
+    pub dictating: bool,
     wheel: f64,
 }
 
 impl FooterState {
     pub fn count(&self) -> usize { self.question.as_ref().map_or(0, |q| q.footer.options.len()) }
 
-    pub fn height(&self) -> f64 { footer_height(self.count()) }
+    pub fn height(&self) -> f64 { composer_height(self.count()) }
 
     pub fn is_typing(&self) -> bool { self.typing.is_some() }
 
@@ -94,6 +96,20 @@ impl FooterState {
         let line = self.question.as_mut()?.text(i, text)?;
         self.typing = None;
         Some(line)
+    }
+
+    /// Always-on composer send: uses the open `type` option if present, otherwise `_composer`.
+    pub fn submit_composer(&mut self, text: &str) -> Option<String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() { return None; }
+        self.dictating = false;
+        if let Some(q) = self.question.as_mut().filter(|q| !q.sent()) {
+            if let Some(i) = q.footer.options.iter().position(|o| o.mode == Mode::Type) {
+                self.typing = None;
+                return q.text(i, trimmed);
+            }
+        }
+        Some(serde_json::json!({"action": "footer_text", "node": "_composer", "id": "_composer", "text": trimmed}).to_string())
     }
 
     /// Escape or the back chevron in type mode: back to the options, nothing sent.
@@ -184,14 +200,16 @@ mod tests {
         s.show(Some(fresh));
         assert_eq!((s.index, s.count(), s.is_typing()), (0, 3, false));
         assert!(!s.question.as_ref().unwrap().sent());
-        // A reply without a footer, or closing the card, clears it.
+        // A reply without a footer, or closing the card, keeps the always-on composer without chips.
         s.show(None);
-        assert_eq!((s.count(), s.height()), (0, 0.0));
+        assert_eq!((s.count(), s.height()), (0, 96.0));
         let mut s = state(4, true);
-        assert_eq!(s.height(), 31.0);
+        assert_eq!(s.height(), 130.0);
         s.activate(3);
         s.clear();
-        assert!(s.question.is_none() && !s.is_typing() && s.height() == 0.0);
+        assert!(s.question.is_none() && !s.is_typing() && s.height() == 96.0);
+        assert_eq!(s.submit_composer("hello"), Some(r#"{"action":"footer_text","node":"_composer","id":"_composer","text":"hello"}"#.into()));
+        assert_eq!(s.submit_composer("   "), None);
         println!("a new reply resets the footer and barge in closes type mode: ok");
     }
 }

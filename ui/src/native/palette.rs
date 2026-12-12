@@ -97,6 +97,10 @@ pub const LIGHT: Palette = Palette {
     glow: tint(0.0, 0.14),
 };
 
+/// Robot color overrides set in code: an svg color name (such as `antenna-cap`) and its red, green, blue.
+/// Empty means the robot uses the colors written in `ui/assets/robot.svg`.
+pub const ROBOT_COLORS: &[(&str, [u8; 3])] = &[];
+
 pub fn palette(theme: &str) -> &'static Palette {
     if theme == "light" { &LIGHT } else { &DARK }
 }

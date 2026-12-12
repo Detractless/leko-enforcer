@@ -2,7 +2,7 @@
 //! card's top-left is 0, 0). The capsule is 53 x 24 pt, 6 pt from the top and right edges.
 
 /// The card's width; a test below pins it to the one the layers use.
-const CARD_W: f64 = 348.0;
+const CARD_W: f64 = 600.0;
 
 pub const CAP_W: f64 = 53.0;
 pub const CAP_H: f64 = 24.0;

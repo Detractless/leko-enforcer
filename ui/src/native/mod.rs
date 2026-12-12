@@ -18,6 +18,8 @@ pub mod card_layers;
 pub mod panel;
 #[cfg(target_os = "macos")]
 pub mod pill_layers;
+#[cfg(target_os = "macos")]
+pub mod robot_art;
 
 use std::io::Write;
 use std::path::PathBuf;

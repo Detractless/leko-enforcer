@@ -15,24 +15,19 @@ pub fn clamp_displays(rect: Rect, screens: &[Rect]) -> Rect {
     }).unwrap_or(rect)
 }
 
-const PILL_WIDTH: f64 = 112.0;
-const PILL_HEIGHT: f64 = 30.0;
 const EDGE_GAP: f64 = 6.0;
 const TOP_GAP: f64 = 45.0;
 
+/// Keeps the whole robot slot on a screen, with a small gap at the edges and below the menu bar.
 pub fn clamp_pill_slot(slot: Rect, screens: &[Rect]) -> Rect {
-    let offset_x = (slot.2 - PILL_WIDTH) / 2.0;
-    let offset_y = (slot.3 - PILL_HEIGHT) / 2.0;
-    let pill = (slot.0 + offset_x, slot.1 + offset_y, PILL_WIDTH, PILL_HEIGHT);
-    let clipped = screens.iter().map(|s| {
+    screens.iter().map(|s| {
         let area = (s.0 + EDGE_GAP, s.1 + TOP_GAP,
             (s.2 - 2.0 * EDGE_GAP).max(0.0), (s.3 - TOP_GAP - EDGE_GAP).max(0.0));
-        clamp(pill, area)
+        clamp(slot, area)
     }).min_by(|a, b| {
-        let dist = |r: &Rect| (r.0 - pill.0).powi(2) + (r.1 - pill.1).powi(2);
+        let dist = |r: &Rect| (r.0 - slot.0).powi(2) + (r.1 - slot.1).powi(2);
         dist(a).total_cmp(&dist(b))
-    }).unwrap_or(pill);
-    (clipped.0 - offset_x, clipped.1 - offset_y, slot.2, slot.3)
+    }).unwrap_or(slot)
 }
 
 pub fn clamp_pill_window(rect: Rect, anchor: &str, screens: &[Rect]) -> Rect {
@@ -130,25 +125,27 @@ mod tests {
     use super::*;
     #[test]
     fn movement_clamps_and_anchors_card() {
-        let compact = clamp((-100.0, 850.0, 160.0, 120.0), (0.0, 0.0, 1000.0, 900.0));
-        assert_eq!(compact, (0.0, 780.0, 160.0, 120.0));
-        let slot = (compact.0, compact.1 + 44.0, 160.0, 32.0);
+        use crate::card::{CAPSULE_INSET, COMPACT_H, COMPACT_W, SLOT_H};
+        let compact = clamp((-100.0, 850.0, COMPACT_W, COMPACT_H), (0.0, 0.0, 1000.0, 900.0));
+        assert_eq!(compact, (0.0, 900.0 - COMPACT_H, COMPACT_W, COMPACT_H));
+        let slot = (compact.0, compact.1 + CAPSULE_INSET, COMPACT_W, SLOT_H);
         let (panel, card, side) = card_placement(slot, (348.0, 260.0), (0.0, 25.0, 1000.0, 875.0), 8.0);
         assert_eq!((side, card.0, card.1 + card.3), ("above", 0.0, slot.1 - 8.0), "near the bottom it opens above");
-        assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= slot.1 + slot.3 + 44.0, "the panel holds card and pill");
+        assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= slot.1 + slot.3 + CAPSULE_INSET, "the panel holds card and pill");
     }
     #[test]
     fn visible_pill_has_equal_side_and_bottom_gaps_without_moving_top() {
         let screen = [(0.0, 0.0, 1710.0, 1107.0)];
-        let rect = (0.0, 0.0, 160.0, 120.0);
+        use crate::card::{CAPSULE_INSET, COMPACT_H, COMPACT_W, SLOT_H};
+        let rect = (0.0, 0.0, COMPACT_W, COMPACT_H);
         let left = clamp_pill_window((-100.0, 300.0, rect.2, rect.3), "bottom-center", &screen);
         let right = clamp_pill_window((1800.0, 300.0, rect.2, rect.3), "bottom-center", &screen);
         let top = clamp_pill_window((500.0, -100.0, rect.2, rect.3), "bottom-center", &screen);
         let bottom = clamp_pill_window((500.0, 1200.0, rect.2, rect.3), "bottom-center", &screen);
-        assert_eq!(left.0 + 24.0, 6.0);
-        assert_eq!(1710.0 - (right.0 + 24.0 + 112.0), 6.0);
-        assert_eq!(top.1 + 45.0, 45.0);
-        assert_eq!(1107.0 - (bottom.1 + 45.0 + 30.0), 6.0);
+        assert_eq!(left.0, 6.0);
+        assert_eq!(1710.0 - (right.0 + COMPACT_W), 6.0);
+        assert_eq!(top.1 + CAPSULE_INSET, 45.0);
+        assert_eq!(1107.0 - (bottom.1 + CAPSULE_INSET + SLOT_H), 6.0);
     }
 
     #[test]
@@ -157,8 +154,8 @@ mod tests {
         for anchor in ["top-left", "bottom-right", "bottom-center"] {
             let moved = clamp_pill_window((1800.0, 1200.0, 380.0, 292.0), anchor, &screen);
             let slot = crate::card::pill_slot_rect(anchor, moved);
-            assert_eq!(1710.0 - (slot.0 + 24.0 + 112.0), 6.0);
-            assert_eq!(1107.0 - (slot.1 + 1.0 + 30.0), 6.0);
+            assert_eq!(1710.0 - (slot.0 + slot.2), 6.0);
+            assert_eq!(1107.0 - (slot.1 + slot.3), 6.0);
             assert_eq!(clamp_pill_slot(slot, &screen), slot);
         }
     }
@@ -167,19 +164,19 @@ mod tests {
     fn card_opens_above_by_default_and_below_only_near_the_top() {
         let visible = (0.0, 25.0, 1000.0, 875.0);
         for y in [700.0, 450.0, 340.0] {
-            let slot = (420.0, y, 160.0, 32.0);
+            let slot = (420.0, y, 74.0, 97.0);
             let (_, card, side) = card_placement(slot, (348.0, 292.0), visible, 8.0);
             assert_eq!((side, card.1 + card.3), ("above", y - 8.0));
             assert_eq!(card.0 + card.2 / 2.0, slot.0 + slot.2 / 2.0);
         }
-        let (_, card, side) = card_placement((420.0, 60.0, 160.0, 32.0), (348.0, 292.0), visible, 8.0);
-        assert_eq!((side, card.1), ("below", 100.0));
+        let (_, card, side) = card_placement((420.0, 60.0, 74.0, 97.0), (348.0, 292.0), visible, 8.0);
+        assert_eq!((side, card.1), ("below", 165.0));
     }
     #[test]
     fn legacy_position_preserves_pill_location() {
         let path = std::env::temp_dir().join(format!("leko-legacy-position-{}.json", std::process::id()));
         std::fs::write(&path, "[200,300]").unwrap();
-        let rect = restore_displays(&path, (0.0, 0.0, 160.0, 120.0), &[(0.0, 0.0, 1000.0, 900.0)]);
+        let rect = restore_displays(&path, (0.0, 0.0, crate::card::COMPACT_W, crate::card::COMPACT_H), &[(0.0, 0.0, 1000.0, 900.0)]);
         assert_eq!(rect.1 + crate::card::CAPSULE_INSET, 300.0);
         std::fs::remove_file(path).unwrap();
     }
@@ -204,17 +201,17 @@ mod tests {
     #[test]
     fn card_stays_inside_the_visible_frame() {
         let visible = (0.0, 25.0, 1000.0, 875.0);
-        let (_, card, side) = card_placement((-20.0, 200.0, 160.0, 32.0), (348.0, 400.0), visible, 8.0);
+        let (_, card, side) = card_placement((-20.0, 200.0, 74.0, 97.0), (348.0, 400.0), visible, 8.0);
         assert_eq!((side, card.0), ("below", 0.0));
         assert!(card.1 >= 25.0 && card.1 + card.3 <= 900.0);
-        let (_, card, _) = card_placement((900.0, 860.0, 160.0, 32.0), (348.0, 900.0), visible, 8.0);
+        let (_, card, _) = card_placement((900.0, 860.0, 74.0, 97.0), (348.0, 900.0), visible, 8.0);
         assert_eq!((card.0 + card.2, card.1), (1000.0, 25.0));
     }
     #[test]
     fn saved_position_restores_on_available_display() {
         let path = std::env::temp_dir().join(format!("leko-move-test-{}.json", std::process::id()));
         save(&path, (3000.0, 500.0, 160.0, 56.0)).unwrap();
-        assert_eq!(restore_displays(&path, (0.0, 0.0, 160.0, 56.0), &[(0.0, 0.0, 1000.0, 900.0)]), (858.0, 500.0, 160.0, 56.0));
+        assert_eq!(restore_displays(&path, (0.0, 0.0, 74.0, 56.0), &[(0.0, 0.0, 1000.0, 900.0)]), (920.0, 500.0, 74.0, 56.0));
         std::fs::remove_file(path).unwrap();
     }
     #[test]

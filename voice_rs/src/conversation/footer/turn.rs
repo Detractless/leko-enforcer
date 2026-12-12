@@ -41,7 +41,7 @@ pub fn run_line(
     decision_log_path: &Path,
     cancel: Option<&AtomicBool>,
 ) -> Result<Option<VoiceTurnResult>, DecisionError> {
-    let node = Some(line.node());
+    let node = (line.node() != "_composer").then(|| line.node());
     let text_turn = |text: &str, ctx: &mut TurnContext| {
         text_turn::run(scorer, tts, ctx, node, text, rules_path, pill_config_path, decision_log_path, cancel)
     };

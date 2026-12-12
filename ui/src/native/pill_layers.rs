@@ -1,10 +1,10 @@
-//! Core Animation layers for the pill capsule: body, idle dash, label, 7 bars and 3 dots.
-//! Colors come only from the gray palette, so every drawn pixel is gray. The capsule's
-//! center is pinned to the slot center and every mark is a child of the capsule, laid out
-//! around that center, so nothing slides when the window changes size.
+//! Core Animation layers for the robot character: its picture, the move mode glow and a
+//! small antenna mark for the voice state. The picture is pinned to the slot and the mark
+//! is its child, so nothing slides when the window changes size. Drawing helpers live here too.
 
 use super::controller::Controller;
-use super::palette::{dot_pulse, move_glow, pill_colors, Gray, Palette};
+use super::palette::{move_glow, Gray, Palette};
+use super::robot_art::RobotArt;
 use super::Rect;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
@@ -14,9 +14,7 @@ use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGP
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_core_text::CTFramesetter;
 use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
-use objc2_quartz_core::{
-    kCAAlignmentCenter, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction,
-};
+use objc2_quartz_core::{CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
@@ -128,94 +126,55 @@ pub fn set_text(layer: &CATextLayer, text: &str) {
     unsafe { layer.setString(Some(&s)) };
 }
 
-const BAR_W: f64 = 2.5;
-const BAR_GAP: f64 = 3.5;
-const DOT: f64 = 4.5;
-const DOT_GAP: f64 = 5.0;
 const HALO_STEPS: usize = 12;
+const GLOW_RADIUS: f64 = 24.0;
+const SLOT_W: f64 = 74.0;
+const SLOT_H: f64 = 97.0;
 
 pub struct PillLayers {
     ring: Retained<CALayer>,
     halo: Vec<Retained<CALayer>>,
-    capsule: Retained<CALayer>,
-    dash: Retained<CALayer>,
-    label: Retained<CATextLayer>,
-    bars: Vec<Retained<CALayer>>,
-    dots: Vec<Retained<CALayer>>,
-    last_size: (f64, f64),
-    last_label: String,
-    last_mono: Option<bool>,
+    /// The robot, drawn from its svg. Its holder layer keeps the name "capsule" for the anchor probe.
+    robot: RobotArt,
 }
 
 impl PillLayers {
     pub fn new(root: &CALayer) -> PillLayers {
-        // Move mode glow, as the old CSS drew it: a soft halo plus a thin ring.
-        // The halo is stacked capsules, not a layer shadow, so snapshots and the screen agree.
+        // Move mode glow: a soft halo plus a thin ring around the robot.
+        // The halo is stacked rounded rectangles, not a layer shadow, so snapshots and the screen agree.
         let halo: Vec<Retained<CALayer>> = (0..HALO_STEPS).map(|_| { let l = CALayer::new(); l.setHidden(true); named(&l, "halo"); root.addSublayer(&l); l }).collect();
         let ring = CALayer::new();
         ring.setHidden(true);
         named(&ring, "ring");
         root.addSublayer(&ring);
-        let capsule = CALayer::new();
-        capsule.setBorderWidth(1.0);
-        named(&capsule, "capsule");
-        root.addSublayer(&capsule);
-        // The marks are children of the capsule, so they can never part from it.
-        let dash = CALayer::new();
-        dash.setCornerRadius(1.0);
-        dash.setOpacity(0.6);
-        named(&dash, "dash");
-        capsule.addSublayer(&dash);
-        let label = CATextLayer::new();
-        label.setAlignmentMode(unsafe { kCAAlignmentCenter });
-        named(&label, "label");
-        capsule.addSublayer(&label);
-        let make = |n: usize, radius: f64| -> Vec<Retained<CALayer>> {
-            (0..n).map(|_| { let l = CALayer::new(); l.setCornerRadius(radius); capsule.addSublayer(&l); l }).collect()
-        };
-        let bars = make(7, BAR_W / 2.0);
-        let dots = make(3, DOT / 2.0);
-        for (group, name) in [(&bars, "bar"), (&dots, "dot")] { for l in group { named(l, name); } }
-        PillLayers { ring, halo, capsule, dash, label, bars, dots, last_size: (0.0, 0.0), last_label: String::new(), last_mono: None }
+        let robot = RobotArt::new(SLOT_W, SLOT_H, 2.0);
+        root.addSublayer(robot.root());
+        PillLayers { ring, halo, robot }
     }
 
-    pub fn set_scale(&self, scale: f64) {
-        for l in [&*self.ring, &*self.capsule, &*self.dash, &**self.label] { l.setContentsScale(scale); }
-        for l in self.bars.iter().chain(self.dots.iter()).chain(self.halo.iter()) { l.setContentsScale(scale); }
+    pub fn set_scale(&mut self, scale: f64) {
+        self.ring.setContentsScale(scale);
+        for l in &self.halo { l.setContentsScale(scale); }
+        // The robot redraws itself only when the pixels per point really change.
+        self.robot.set_scale(scale);
     }
 
-    /// Draws one frame. `slot` is the 160x32 pill slot in window coordinates.
+    /// Draws one frame. `slot` is the 74x97 robot slot in window coordinates.
     pub fn render(&mut self, ctrl: &mut Controller, p: &Palette, slot: Rect, now: f64) {
-        let (w, h) = ctrl.size();
-        let state = ctrl.visual_state().to_string();
-        let (fill, border, mark) = pill_colors(p, &state, ctrl.hovered, ctrl.move_mode);
+        // Move mode shows its own glow, so the antenna cap rests then.
+        let state = if ctrl.move_mode { "idle".to_string() } else { ctrl.visual_state().to_string() };
         let (cx, cy) = (slot.0 + slot.2 / 2.0, slot.1 + slot.3 / 2.0);
-        let resized = (w, h) != self.last_size;
-        self.last_size = (w, h);
-
-        // The center is pinned with animations off. Only the size may animate, and the
-        // bounds keep (0, 0) at the center, so the pill grows evenly around its spot.
         CATransaction::begin();
         CATransaction::setDisableActions(true);
-        self.capsule.setPosition(CGPoint::new(cx, cy));
-        self.render_glow(ctrl.move_mode, p, (cx, cy, w, h), now);
-        self.dash.setHidden(!ctrl.dash());
-        self.dash.setFrame(rect(-6.0, -1.0, 12.0, 2.0));
-        self.dash.setBackgroundColor(Some(&cg(mark)));
-        self.render_label(ctrl, mark);
-        self.render_bars(ctrl, mark, now);
-        self.render_dots(&state, ctrl.move_mode, mark, now);
-        CATransaction::commit();
-
-        CATransaction::begin();
-        CATransaction::setDisableActions(!resized);
-        CATransaction::setAnimationDuration(0.24);
-        self.capsule.setBounds(rect(-w / 2.0, -h / 2.0, w, h));
-        self.capsule.setCornerRadius(h / 2.0);
-        self.capsule.setBackgroundColor(Some(&cg(fill)));
-        self.capsule.setBorderColor(Some(&cg(border)));
+        self.robot.root().setBounds(rect(0.0, 0.0, slot.2, slot.3));
+        self.robot.root().setPosition(CGPoint::new(cx, cy));
+        self.robot.set_state(&state);
+        self.render_glow(ctrl.move_mode, p, (cx, cy, slot.2, slot.3), now);
         CATransaction::commit();
     }
+
+    /// The robot, for tests and probes.
+    pub fn robot(&self) -> &RobotArt { &self.robot }
 
     /// CSS parity: `0 0 0 3px glow*.71, 0 0 20px 4px glow` breathing to
     /// `0 0 0 5px glow*1.14, 0 0 30px 10px glow*1.43` over 1.8 s.
@@ -228,69 +187,56 @@ impl PillLayers {
         let tone = |alpha: f64| Gray { level: p.glow.level, alpha: alpha.clamp(0.0, 1.0) };
         let i = 3.0 + 2.0 * k;
         self.ring.setFrame(rect(cx - w / 2.0 - i, cy - h / 2.0 - i, w + 2.0 * i, h + 2.0 * i));
-        self.ring.setCornerRadius(h / 2.0 + i);
+        self.ring.setCornerRadius(GLOW_RADIUS + i);
         self.ring.setBackgroundColor(Some(&cg(tone(p.glow.alpha * (0.714 + 0.43 * k)))));
-        // CSS `0 0 blur spread`: the capsule grown by spread, faded by a Gaussian with sigma blur/2.
-        let (spread, sigma, alpha) = (4.0 + 6.0 * k, blur / 2.0, p.glow.alpha * (1.0 + 0.43 * k));
+        // CSS `0 0 blur spread`: the robot box grown by spread, faded by a Gaussian with sigma blur/2.
+        let (spread, sigma, alpha) = (1.6 + 2.4 * k, blur / 2.0, p.glow.alpha * (1.0 + 0.43 * k));
         let fade = |t: f64| alpha / (1.0 + (1.702 * t / sigma).exp());
         let step = 4.0 * sigma / HALO_STEPS as f64;
         let edge = |j: usize| -2.0 * sigma + (j as f64 + 1.0) * step;
         for (j, l) in self.halo.iter().enumerate() {
             let a = fade(edge(j) - step / 2.0) - if j + 1 < HALO_STEPS { fade(edge(j + 1) - step / 2.0) } else { 0.0 };
-            let e = (spread + edge(j)).max(-h / 2.0 + 0.5);
+            let e = (spread + edge(j)).max(-w.min(h) / 2.0 + 0.5);
             l.setFrame(rect(cx - w / 2.0 - e, cy - h / 2.0 - e, w + 2.0 * e, h + 2.0 * e));
-            l.setCornerRadius(h / 2.0 + e);
+            l.setCornerRadius((GLOW_RADIUS + e).max(1.0));
             l.setBackgroundColor(Some(&cg(tone(a))));
         }
     }
+}
 
-    fn render_label(&mut self, ctrl: &Controller, mark: Gray) {
-        let text = ctrl.label();
-        self.label.setHidden(text.is_empty());
-        if text.is_empty() { return; }
-        let mono = ctrl.state == "timer";
-        if self.last_mono != Some(mono) {
-            let font = if mono {
-                NSFont::monospacedDigitSystemFontOfSize_weight(11.0, 0.23)
-            } else {
-                NSFont::systemFontOfSize_weight(11.0, 0.23)
-            };
-            set_font(&self.label, &font);
-            self.last_mono = Some(mono);
-        }
-        if text != self.last_label { set_text(&self.label, &text); self.last_label = text; }
-        self.label.setForegroundColor(Some(&cg(mark)));
-        self.label.setFrame(rect(-44.0, -7.5, 88.0, 15.0));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_core_graphics::{kCGColorSpaceSRGB, CGBitmapContextGetData, CGColorSpace, CGContext, CGImageAlphaInfo};
+    use std::ffi::c_void;
+    use std::ptr::NonNull;
+
+    extern "C-unwind" {
+        fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, space: Option<&CGColorSpace>, info: u32) -> Option<NonNull<CGContext>>;
     }
 
-    fn render_bars(&mut self, ctrl: &mut Controller, mark: Gray, now: f64) {
-        let show = ctrl.bar_count() == 7;
-        let reactive = ctrl.reactive() || ctrl.visual_state() == "speaking";
-        let frame = if show { Some(ctrl.bars.step(now, reactive)) } else { None };
-        let total = 7.0 * BAR_W + 6.0 * BAR_GAP;
-        for (i, bar) in self.bars.iter().enumerate() {
-            bar.setHidden(!show);
-            let Some(f) = frame else { continue };
-            let bh = f.heights[i];
-            bar.setFrame(rect(-total / 2.0 + i as f64 * (BAR_W + BAR_GAP), -bh / 2.0, BAR_W, bh));
-            bar.setBackgroundColor(Some(&cg(mark)));
-            bar.setOpacity(f.opacity as f32);
-        }
+    /// Renders `root` (74 x 97 points) at 2x and returns the first row holding any visible pixel.
+    fn first_visible_row(root: &CALayer) -> Option<usize> {
+        let (w, h) = (148, 194);
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB })).unwrap();
+        let ctx = unsafe { CGBitmapContextCreate(std::ptr::null_mut(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0) }.unwrap();
+        let ctx = unsafe { CFRetained::from_raw(ctx) };
+        CGContext::scale_ctm(Some(&ctx), 2.0, 2.0);
+        root.renderInContext(&ctx);
+        let data = unsafe { std::slice::from_raw_parts(CGBitmapContextGetData(Some(&ctx)) as *const u8, w * h * 4) };
+        // The bitmap has row 0 at the bottom of the layer space only if the picture is upside down.
+        data.chunks(w * 4).position(|row| row.chunks(4).any(|px| px[3] > 8))
     }
 
-    fn render_dots(&mut self, state: &str, move_mode: bool, mark: Gray, now: f64) {
-        let show = state == "thinking" && !move_mode;
-        let total = 3.0 * DOT + 2.0 * DOT_GAP;
-        for (i, dot) in self.dots.iter().enumerate() {
-            dot.setHidden(!show);
-            if !show { continue; }
-            let (scale, opacity) = dot_pulse(i, now);
-            let d = DOT * scale;
-            let x = -total / 2.0 + i as f64 * (DOT + DOT_GAP) + DOT / 2.0;
-            dot.setFrame(rect(x - d / 2.0, -d / 2.0, d, d));
-            dot.setCornerRadius(d / 2.0);
-            dot.setBackgroundColor(Some(&cg(mark)));
-            dot.setOpacity(opacity as f32);
-        }
+    #[test]
+    fn the_robot_draws_upright_under_the_flipped_canvas() {
+        let root = CALayer::new();
+        root.setFrame(rect(0.0, 0.0, 74.0, 97.0));
+        let flipped = canvas(&root, 74.0, 97.0);
+        let layers = PillLayers::new(&flipped);
+        layers.robot.root().setBounds(rect(0.0, 0.0, 74.0, 97.0));
+        layers.robot.root().setPosition(CGPoint::new(37.0, 48.5));
+        let drawn = first_visible_row(&root).expect("the robot draws something");
+        assert!(drawn < 12, "the antenna should start at the top: first visible row {drawn}");
     }
 }

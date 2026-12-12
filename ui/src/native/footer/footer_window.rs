@@ -4,7 +4,7 @@
 use super::*;
 use crate::native::{emit, emit_line};
 use crate::native::card_layers::ENTER_RISE;
-use crate::native::footer::layout::{composer_layout, field_rise, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
+use crate::native::footer::layout::{composer_layout, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
 use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
 use objc2_app_kit::NSEventModifierFlags;
@@ -19,12 +19,16 @@ impl App {
         composer_layout(CARD_W, &labels, self.ctrl.footer.grow)
     }
 
-    /// Grows or shrinks the box to its typed lines; lays the card out again when that changes.
+    /// Grows or shrinks the box to its typed lines and lays the card out again right away when
+    /// that changes (the second pass finds the same height and stops). The scroll bar exists
+    /// only past the last line.
     fn fit_box(&mut self) {
-        let grow = text_grow(self.typer.line_count(), self.typer.line_h());
+        let lines = self.typer.line_count();
+        self.typer.set_overflow(needs_scroll(lines));
+        let grow = text_grow(lines, self.typer.line_h());
         if grow == self.ctrl.footer.grow { return; }
         self.ctrl.footer.grow = grow;
-        refresh_soon();
+        self.refresh();
     }
 
     /// Draws the composer and keeps the passive input aligned with it.

@@ -297,7 +297,9 @@ mod tests {
     /// The box grows one line at a time up to five lines, then stops; the scroll bar takes over.
     #[test]
     fn the_box_grows_with_its_lines_and_stops_at_five() {
-        use crate::native::footer::layout::{composer_layout, field_frame, text_grow, MAX_LINES};
+        use crate::native::footer::layout::{composer_layout, field_frame, needs_scroll, text_grow, MAX_LINES};
+        // No scroll bar exists (so none can flash) until the text passes the fifth line.
+        assert!(!(1..=5).any(needs_scroll) && needs_scroll(6) && needs_scroll(9));
         let line_h = 18.0;
         let heights: Vec<f64> = [1, 2, 3, 5, 9].iter().map(|&n| { let mut s = state(0, false); s.grow = text_grow(n, line_h); s.height() }).collect();
         assert_eq!(heights, vec![96.0, 114.0, 132.0, 168.0, 168.0]);

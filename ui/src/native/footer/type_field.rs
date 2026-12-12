@@ -26,6 +26,8 @@ pub struct TypeField {
     ink: Option<Gray>,
     /// The placeholder now shown, so it is rebuilt only when it changes.
     hint: String,
+    /// True while the text is past the box's last line and the scroll bar exists.
+    overflow: bool,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -63,8 +65,8 @@ impl TypeField {
             (scroll, msg_send![alloc, initWithFrame: inner])
         };
         unsafe {
-            // The scroll bar is the thin overlay kind and shows only when the text overflows.
-            let _: () = msg_send![&*scroll, setHasVerticalScroller: Bool::YES];
+            // The scroll bar is the thin overlay kind and exists only once the text overflows.
+            let _: () = msg_send![&*scroll, setHasVerticalScroller: Bool::NO];
             let _: () = msg_send![&*scroll, setHasHorizontalScroller: Bool::NO];
             let _: () = msg_send![&*scroll, setAutohidesScrollers: Bool::YES];
             let _: () = msg_send![&*scroll, setScrollerStyle: 1isize];
@@ -95,7 +97,7 @@ impl TypeField {
                 if let Some(layer) = layer { slide_in(&layer, rise); }
             }
         }
-        (self.scroll, self.field, self.font) = (Some(scroll), Some(field), Some(font));
+        (self.scroll, self.field, self.font, self.overflow) = (Some(scroll), Some(field), Some(font), false);
         self.set_theme(p);
         self.hint.clear();
         self.set_placeholder("Type a message...");
@@ -135,6 +137,25 @@ impl TypeField {
             let _: () = msg_send![&**scroll, setFrame: frame];
             let caret: NSRange = msg_send![&**field, selectedRange];
             let _: () = msg_send![&**field, scrollRangeToVisible: caret];
+        }
+    }
+
+    /// Adds the scroll bar once the text is past the box's last line and removes it after.
+    /// While the box still grows the text stays at the top, so a new line never scrolls it
+    /// (a scroll would flash the overlay scroll bar for a second).
+    pub fn set_overflow(&mut self, overflow: bool) {
+        let Some(scroll) = &self.scroll else { return };
+        unsafe {
+            if overflow != self.overflow {
+                let _: () = msg_send![&**scroll, setHasVerticalScroller: Bool::new(overflow)];
+                self.overflow = overflow;
+            }
+            if overflow { return; }
+            let Some(clip): Option<Retained<AnyObject>> = msg_send![&**scroll, contentView] else { return };
+            let seen: NSRect = msg_send![&*clip, bounds];
+            if seen.origin.y == 0.0 { return; }
+            let _: () = msg_send![&*clip, scrollToPoint: NSPoint::new(0.0, 0.0)];
+            let _: () = msg_send![&**scroll, reflectScrolledClipView: &*clip];
         }
     }
 

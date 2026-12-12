@@ -102,6 +102,9 @@ pub const ROW_H: f64 = 30.0;
 /// The box grows up to this many lines; past it the text scrolls inside the box.
 pub const MAX_LINES: usize = 5;
 
+/// True once the text is past the box's last line: only then the scroll bar exists.
+pub fn needs_scroll(lines: usize) -> bool { lines > MAX_LINES }
+
 /// How much taller than one line the text row is for `lines` lines of `line_h` points.
 pub fn text_grow(lines: usize, line_h: f64) -> f64 { (lines.clamp(1, MAX_LINES) - 1) as f64 * line_h.max(0.0) }
 

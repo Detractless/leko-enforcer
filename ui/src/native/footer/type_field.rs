@@ -33,6 +33,9 @@ fn color(g: Gray) -> Retained<AnyObject> {
     unsafe { msg_send![class!(NSColor), colorWithSRGBRed: g.level, green: g.level, blue: g.level, alpha: g.alpha] }
 }
 
+/// True for a dark theme: its ink is light.
+fn dark_ink(ink: Gray) -> bool { ink.level > 0.5 }
+
 /// AppKit's line and paragraph separators read as plain new lines.
 fn plain_lines(text: &str) -> String { text.replace(['\u{2028}', '\u{2029}', '\r'], "\n") }
 
@@ -50,7 +53,7 @@ impl TypeField {
         let Some(view) = window.contentView() else { return };
         let font = NSFont::systemFontOfSize_weight(font_pt, 0.0);
         self.line_h = (font.ascender() - font.descender() + font.leading()).ceil();
-        self.ink = Some(p.ink);
+        self.ink = None;
         let frame = self.frame_for(win_h, cell);
         let (scroll, field): (Retained<AnyObject>, Retained<AnyObject>) = unsafe {
             let alloc: Allocated<AnyObject> = msg_send![class!(NSScrollView), alloc];
@@ -71,8 +74,6 @@ impl TypeField {
             let _: () = msg_send![&*field, setImportsGraphics: Bool::NO];
             let _: () = msg_send![&*field, setDrawsBackground: Bool::NO];
             let _: () = msg_send![&*field, setFont: &*font];
-            let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];
-            let _: () = msg_send![&*field, setInsertionPointColor: &*color(p.ink)];
             let _: () = msg_send![&*field, setAllowsUndo: Bool::YES];
             // Text wraps at the box's width and the view grows down as lines are added.
             let _: () = msg_send![&*field, setVerticallyResizable: Bool::YES];
@@ -95,9 +96,26 @@ impl TypeField {
             }
         }
         (self.scroll, self.field, self.font) = (Some(scroll), Some(field), Some(font));
+        self.set_theme(p);
         self.hint.clear();
         self.set_placeholder("Type a message...");
         if auto_focus { self.focus(window); }
+    }
+
+    /// Paints the text and caret in the theme's ink, and gives the box the theme's light or dark
+    /// look so its hint, selection and scroll bar match. Does nothing until the theme changes.
+    pub fn set_theme(&mut self, p: &Palette) {
+        let (Some(scroll), Some(field)) = (&self.scroll, &self.field) else { return };
+        if self.ink == Some(p.ink) { return; }
+        self.ink = Some(p.ink);
+        let name = NSString::from_str(if dark_ink(p.ink) { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+        unsafe {
+            let look: Option<Retained<AnyObject>> = msg_send![class!(NSAppearance), appearanceNamed: &*name];
+            if let Some(look) = look { let _: () = msg_send![&**scroll, setAppearance: &*look]; }
+            let _: () = msg_send![&**field, setTextColor: &*color(p.ink)];
+            let _: () = msg_send![&**field, setInsertionPointColor: &*color(p.ink)];
+            let _: () = msg_send![&**field, setNeedsDisplay: Bool::YES];
+        }
     }
 
     /// The box's frame: its typed lines tall, centered in its row, in window y-up points.
@@ -209,4 +227,12 @@ impl TypeField {
 #[test]
 fn appkit_line_breaks_read_as_new_lines() {
     assert_eq!(plain_lines("a\u{2028}b\u{2029}c\rd\ne"), "a\nb\nc\nd\ne");
+}
+
+#[cfg(test)]
+#[test]
+fn the_box_looks_dark_only_in_the_dark_theme() {
+    use crate::native::palette::palette;
+    assert!(dark_ink(palette("dark").ink), "dark theme: light ink, dark look");
+    assert!(!dark_ink(palette("light").ink), "light theme: dark ink, light look");
 }

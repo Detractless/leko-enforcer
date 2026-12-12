@@ -41,6 +41,7 @@ impl App {
                 } else {
                     self.typer.set_frame(self.win.3, at);
                 }
+                self.typer.set_theme(self.palette);
                 self.typer.set_placeholder(if self.ctrl.footer.dictating { "Listening\u{2026}" } else { "Type a message..." });
                 self.take_dictation();
                 self.fit_box();

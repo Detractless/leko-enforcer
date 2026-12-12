@@ -54,7 +54,6 @@ impl CardFlow {
     }
 
     pub fn visible(&self) -> bool { self.active || self.fading }
-
     pub fn can_dismiss_outside(&self) -> bool { self.active && self.speech_done && self.text_done }
 
     pub fn body(&self) -> String {

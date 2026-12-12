@@ -6,6 +6,7 @@
 use crate::native::palette::{Gray, Palette};
 use crate::native::term_hints::TermHints;
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
+use super::reply_thumbs::{reply_ratings::Rating, thumb_row::ThumbRows};
 use objc2::rc::Retained;
 use objc2::Message;
 use objc2_app_kit::NSFont;
@@ -20,7 +21,7 @@ const QUERY_PAD_BOTTOM: f64 = 30.0;
 const TAB_H: f64 = 22.0;
 const TOP_PAD: f64 = 4.0;
 const TURN_GAP: f64 = 14.0;
-const PAD_BOTTOM: f64 = 25.0;
+pub const PAD_BOTTOM: f64 = 25.0;
 /// Room kept under the newest words so they clear the bottom fade.
 pub const FOLLOW_ROOM: f64 = 28.0;
 
@@ -35,6 +36,8 @@ pub struct Block {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
     pub live: bool,
+    /// A finished reply's rating, drawn as a thumbs row under it; none while it streams.
+    pub thumbs: Option<Rating>,
 }
 
 /// What a build learned: the content height, the Show more tab and where the live text sits.
@@ -54,17 +57,19 @@ pub struct BubbleLayers {
     /// The newest reply bubble's full text, frame and scale, underlined once fully revealed.
     live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
     pub hints: TermHints,
+    pub thumbs: ThumbRows,
     pub count: usize,
 }
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), count: 0 }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), count: 0 }
     }
 
     /// Frees every bubble layer and its text.
     pub fn clear(&mut self) {
         for l in self.layers.drain(..) { l.removeFromSuperlayer(); }
+        self.thumbs.clear();
         (self.live, self.live_font, self.live_hint, self.count) = (None, None, None, 0);
         self.last_body.clear();
         self.hints.clear_marks();
@@ -79,9 +84,10 @@ impl BubbleLayers {
         let small = NSFont::systemFontOfSize_weight(12.0, 0.0);
         let mut built = Built::default();
         let mut y = TOP_PAD;
-        for b in blocks {
+        for (i, b) in blocks.iter().enumerate() {
             if !b.query.is_empty() { y = self.user_bubble(b, p, y, &small, scale, &mut built); }
             y = self.reply(b, p, y, &small, scale);
+            if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, p.ink); }
             y += TURN_GAP;
         }
         built.content_h = y - TURN_GAP + PAD_BOTTOM;
@@ -184,8 +190,8 @@ impl BubbleLayers {
         bottom
     }
 
-    /// Shows the revealed words of the newest reply. Returns where they end, in content
-    /// coordinates, so the view can keep them in sight.
+    /// Shows the revealed words of the newest reply. Returns where they end (or its thumbs
+    /// row, once shown), in content coordinates, so the view can keep them in sight.
     pub fn show_body(&mut self, body: &str, ink: Gray, opacity: f32) -> Option<f64> {
         let (layer, font) = (self.live.as_ref()?, self.live_font.as_ref()?);
         if body != self.last_body {
@@ -199,7 +205,8 @@ impl BubbleLayers {
         layer.setForegroundColor(Some(&cg(ink)));
         layer.setOpacity(opacity);
         let (top, w, inset) = self.live_at;
-        Some(top + measure(body, font, w).1 + inset)
+        let row = self.thumbs.bottom(self.count.wrapping_sub(1)).unwrap_or(0.0);
+        Some((top + measure(body, font, w).1 + inset).max(row))
     }
 
     fn table(&mut self, b: &Block, p: &Palette, top: f64, scale: f64) -> f64 {

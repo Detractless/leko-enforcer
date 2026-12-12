@@ -13,6 +13,7 @@ use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::corner_capsule::CornerCapsule;
 use super::thread::corner_menu::{capsule_half, row_at, Hot, MENU_CARD_MIN_H, STRIP_H};
 use super::thread::glide_scroll::Glide;
+use super::thread::reply_thumbs::thumb_row::{shows_thumbs, thumb_hit};
 use super::thread::turns::cut;
 use super::thread::Thread;
 use objc2::rc::Retained;
@@ -33,7 +34,12 @@ const FADE_LEAD: f64 = 4.0;
 const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64) }
+pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool) }
+
+impl CardHit {
+    /// Whether the cursor shows a pointing hand here (the footer decides its own).
+    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..)) }
+}
 
 pub struct CardLayers {
     card: Retained<CALayer>,
@@ -44,7 +50,7 @@ pub struct CardLayers {
     capsule: CornerCapsule,
     glide: Glide,
     seen_serial: u64,
-    built: Option<(u64, u64, usize, usize)>,
+    built: Option<(u64, u64, usize, usize, u64)>,
     fade_key: Option<(bool, bool, i64)>,
     tab_rect: Option<(f64, f64, f64, f64)>,
     live_bottom: f64,
@@ -117,8 +123,9 @@ impl CardLayers {
     /// Every turn to draw: the earlier ones from the thread, then the one on the card.
     fn blocks(flow: &CardFlow, thread: &Thread) -> Vec<Block> {
         let mut out: Vec<Block> = thread.turns.iter()
-            .map(|t| Block { query: cut(&t.query), reply: t.reply.clone(), columns: t.columns.clone(), rows: t.rows.clone(), ..Block::default() })
+            .map(|t| Block { query: cut(&t.query), reply: t.reply.clone(), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: t.has_reply().then_some(t.rated.rating), ..Block::default() })
             .collect();
+        let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
         out.push(Block {
             query: if flow.has_query { flow.query_display() } else { String::new() },
             expanded: flow.query_expanded,
@@ -128,6 +135,7 @@ impl CardLayers {
             columns: flow.columns.clone(),
             rows: flow.rows.clone(),
             live: true,
+            thumbs: finished.then_some(thread.live.rating),
         });
         out
     }
@@ -145,7 +153,8 @@ impl CardLayers {
 
     /// Lays the card out for its current content and returns the card height, capped at `max_h`.
     pub fn layout(&mut self, flow: &CardFlow, thread: &Thread, p: &'static Palette, max_h: f64) -> f64 {
-        let key = (flow.generation, thread.serial, thread.turns.len(), p as *const Palette as usize);
+        let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
+        let key = (flow.generation, thread.serial, thread.turns.len(), p as *const Palette as usize, thread.rating_rev * 2 + finished as u64);
         if self.built == Some(key) { return self.fit(max_h, thread.menu.open); }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
@@ -288,7 +297,12 @@ impl CardLayers {
         if let Some((qx, qy, qw, qh)) = self.tab_rect {
             if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }
         }
-        CardHit::Card
+        thumb_hit(&self.bubbles.thumbs.rows, cx, cy, STRIP_H, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
+    }
+
+    /// Lights the thumb under the cursor, or none.
+    pub fn hot_thumb(&mut self, over: CardHit) {
+        self.bubbles.thumbs.set_hot(match over { CardHit::Thumb(i, up) => Some((i, up)), _ => None });
     }
 
     /// The layer tree facts a probe reports.

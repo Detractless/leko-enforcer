@@ -265,7 +265,7 @@ impl CardFlow {
 
     /// The turn on the card, to keep it as an earlier turn.
     pub fn take_turn(&self) -> Turn {
-        Turn { query: self.query.clone(), reply: self.raw_text.clone(), columns: self.columns.clone(), rows: self.rows.clone() }
+        Turn { query: self.query.clone(), reply: self.raw_text.clone(), columns: self.columns.clone(), rows: self.rows.clone(), ..Turn::default() }
     }
 
     /// Shows an earlier turn again, finished and silent.

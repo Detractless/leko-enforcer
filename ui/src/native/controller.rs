@@ -277,6 +277,7 @@ impl Controller {
         if !self.card.thinking { self.next_turn(); }
         let speaking = self.state == "speaking";
         self.card.open(now, event, &body, columns, rows, speaking);
+        self.thread.land(crate::native::thread::reply_thumbs::reply_ratings::wall_ms());
     }
 
     pub fn next_deadline(&self) -> Option<f64> {

@@ -4,11 +4,12 @@
 
 use super::Controller;
 use crate::native::thread::hold_rule::{self, Phase};
+use crate::native::thread::reply_thumbs::reply_ratings;
 
 impl Controller {
     /// Keeps the card's turn as an earlier turn and blanks the card for the next one.
     pub(super) fn archive_turn(&mut self) {
-        if self.card.has_reply() { self.thread.turns.push(self.card.take_turn()); }
+        if self.card.has_reply() { self.thread.archive(self.card.take_turn()); }
         self.card.query.clear();
         self.card.has_query = false;
     }
@@ -20,7 +21,7 @@ impl Controller {
 
     /// The unanswered follow-up goes; the turn before it comes back on the card.
     pub(super) fn drop_followup(&mut self, remember: bool) {
-        if let Some(previous) = self.thread.turns.pop_last() { self.card.restore_turn(previous); }
+        if let Some(previous) = self.thread.unarchive() { self.card.restore_turn(previous); }
         self.thread.cancelled = remember;
     }
 
@@ -89,6 +90,13 @@ impl Controller {
     pub fn menu_toggle(&mut self) {
         if !self.card.active { return; }
         if self.thread.menu.open { self.thread.menu.close(); } else { self.thread.menu.open = true; }
+    }
+
+    /// A thumb click under block `block` (earlier turns first, the card's turn last): toggles
+    /// that reply's rating and returns the line to save.
+    pub fn rate(&mut self, block: usize, up: bool) -> Option<String> {
+        let live = self.card.has_reply().then(|| self.card.take_turn());
+        reply_ratings::rate(&mut self.thread, live, block, up, reply_ratings::wall_ms())
     }
 
     /// A click on the card body or outside the menu closes only the menu.

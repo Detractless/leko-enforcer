@@ -1,6 +1,8 @@
 //! The earlier turns of one conversation. The newest turn lives in the card flow; every
 //! turn that came before it is kept here, at most eleven, so the thread holds twelve.
 
+use super::reply_thumbs::reply_ratings::Rated;
+
 pub const MAX_TURNS: usize = 12;
 /// Characters of a user bubble that an earlier turn shows before the ellipsis.
 pub const CUT_CHARS: usize = 105;
@@ -11,6 +13,8 @@ pub struct Turn {
     pub reply: String,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
+    /// The reply's id and thumb rating, carried along when the turn is archived.
+    pub rated: Rated,
 }
 
 impl Turn {
@@ -48,6 +52,7 @@ impl Turns {
     pub fn len(&self) -> usize { self.older.len() }
     pub fn is_empty(&self) -> bool { self.older.is_empty() }
     pub fn last(&self) -> Option<&Turn> { self.older.last() }
+    pub fn get_mut(&mut self, i: usize) -> Option<&mut Turn> { self.older.get_mut(i) }
     pub fn iter(&self) -> std::slice::Iter<'_, Turn> { self.older.iter() }
 }
 

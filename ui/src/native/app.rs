@@ -5,6 +5,7 @@
 
 use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
 use super::thread::corner_menu::Hot;
+use super::thread::reply_thumbs::reply_ratings;
 use super::controller::{key_word, Controller, Source};
 use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
@@ -137,11 +138,8 @@ impl App {
             visible && inside(self.card_rect(), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
-        let hand = match over {
-            CardHit::Menu | CardHit::Close | CardHit::Row(_) => true,
-            CardHit::Footer(x, y) => self.footer_hand(x, y),
-            _ => false,
-        };
+        let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
+        self.card.hot_thumb(over);
         panel::point_hand(inside(self.capsule(), p) || hand, p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
@@ -225,6 +223,7 @@ impl App {
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
+                    CardHit::Thumb(i, up) => if let Some(line) = self.ctrl.rate(i, up) { reply_ratings::save_logged(&support_dir(), &line); },
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
             }

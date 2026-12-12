@@ -228,17 +228,17 @@ impl CardFlow {
         if !self.speaking { self.grace_at = Some(now + 400.0); }
     }
 
+    /// Forgets the whole reply on the card, so a later open starts empty.
+    pub fn reset_reply(&mut self) { (self.query.clear(), self.raw_text.clear(), self.tokens.clear(), self.idx = 0, self.label = None, self.columns.clear(), self.rows.clear()); }
+
     pub fn dismiss(&mut self, now: f64, posts: &mut Vec<String>) {
         if !self.active { return; }
         let animate = self.hold_spoken && self.speech_done;
         self.clear_timers();
         (self.active, self.hovered, self.speaking, self.hold_spoken) = (false, false, false, false);
-        (self.text_done, self.speech_done) = (true, true);
-        (self.thinking, self.has_query) = (false, false);
-        self.query.clear();
-        self.raw_text.clear();
+        (self.text_done, self.speech_done, self.thinking, self.has_query) = (true, true, false, false);
         self.generation += 1;
-        if !animate { posts.push("card_dismiss".into()); return; }
+        if !animate { self.reset_reply(); posts.push("card_dismiss".into()); return; }
         self.fading = true;
         self.fade_at = Some(now + 300.0);
     }
@@ -340,7 +340,8 @@ impl CardFlow {
             if !self.hovered { self.idle_fired = true; }
         } else if self.fade_at == Some(at) {
             self.fade_at = None;
-            self.fading = false;
+            if !std::mem::take(&mut self.fading) { return true; } // reopened during the fade
+            self.reset_reply();
             self.generation += 1;
             posts.push("card_dismiss".into());
         }

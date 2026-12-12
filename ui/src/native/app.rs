@@ -3,7 +3,6 @@
 //! thread. Nothing is scheduled at idle: frames run only while something animates,
 //! and the button watchdog runs only while a hold is active.
 
-use super::thread::clipboard;
 use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
 use super::thread::corner_menu::Hot;
 use super::controller::{Controller, Source};
@@ -110,7 +109,6 @@ impl App {
                     self.panel.focus(self.mtm);
                 }
                 a if a.starts_with("move_key_") => self.move_key(&a["move_key_".len()..]),
-                "card_copy" => { clipboard::write(&self.ctrl.last_reply_text().unwrap_or_default()); }
                 a if a.starts_with("card_") || a.starts_with("move_") => {}
                 a => write_action(a),
             }

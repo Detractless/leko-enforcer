@@ -14,13 +14,15 @@ use serde_json::{json, Value};
 
 fn build_mic_path() -> CFRetained<CGMutablePath> {
     let p = CGMutablePath::new();
-    let r = super::super::pill_layers::rounded_path(13.5, 7.0, 5.0, 9.5, [2.5; 4]);
+    let r = super::super::pill_layers::rounded_path(13.0, 6.0, 6.0, 11.5, [3.0; 4]);
     unsafe {
         CGMutablePath::add_path(Some(&p), std::ptr::null(), Some(&r));
-        CGMutablePath::move_to_point(Some(&p), std::ptr::null(), 11.0, 14.5);
-        CGMutablePath::add_arc(Some(&p), std::ptr::null(), 16.0, 14.5, 5.0, std::f64::consts::PI, 0.0, false);
-        CGMutablePath::move_to_point(Some(&p), std::ptr::null(), 16.0, 19.5);
-        CGMutablePath::add_line_to_point(Some(&p), std::ptr::null(), 16.0, 23.0);
+        CGMutablePath::move_to_point(Some(&p), std::ptr::null(), 9.5, 14.0);
+        CGMutablePath::add_arc(Some(&p), std::ptr::null(), 16.0, 14.0, 6.5, std::f64::consts::PI, 0.0, true);
+        CGMutablePath::move_to_point(Some(&p), std::ptr::null(), 16.0, 20.5);
+        CGMutablePath::add_line_to_point(Some(&p), std::ptr::null(), 16.0, 24.5);
+        CGMutablePath::move_to_point(Some(&p), std::ptr::null(), 12.5, 24.5);
+        CGMutablePath::add_line_to_point(Some(&p), std::ptr::null(), 19.5, 24.5);
     }
     p
 }

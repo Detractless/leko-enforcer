@@ -1,5 +1,5 @@
 //! The reply thread and the corner menu. Pure state builds on every platform; the layers
-//! and the clipboard are macOS only. The newest turn lives in the card flow, the earlier
+//! are macOS only. The newest turn lives in the card flow, the earlier
 //! turns here, and the menu state sits beside them so one reset clears both.
 
 pub mod corner_menu;
@@ -9,8 +9,6 @@ pub mod turns;
 
 #[cfg(target_os = "macos")]
 pub mod bubble_layers;
-#[cfg(target_os = "macos")]
-pub mod clipboard;
 #[cfg(target_os = "macos")]
 pub mod corner_capsule;
 

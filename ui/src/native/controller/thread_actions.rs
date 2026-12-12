@@ -1,9 +1,8 @@
 //! The controller's thread steps: earlier turns kept or dropped, the close paths with
-//! `stop` and `thread_end`, and the three corner menu rows. A child module of the
+//! `stop` and `thread_end`, and the two corner menu rows. A child module of the
 //! controller, so it reaches the controller's private state.
 
 use super::Controller;
-use crate::native::thread::corner_menu::COPIED_MS;
 use crate::native::thread::hold_rule::{self, Phase};
 
 impl Controller {
@@ -63,7 +62,7 @@ impl Controller {
         if self.move_mode { self.post("move_start"); return; }
         if self.card.active { self.close_thread(now); return; }
         self.thread.menu.close();
-        self.card.fading = false;
+        if std::mem::take(&mut self.card.fading) { self.card.reset_reply(); }
         self.card.active = true;
         self.card.generation += 1;
     }
@@ -101,7 +100,7 @@ impl Controller {
         if self.thread.menu.open { self.thread.menu.close(); } else if self.card.active { self.close_thread(now); }
     }
 
-    /// A click on menu row `row`: 0 mute, 1 copy, 2 move.
+    /// A click on menu row `row`: 0 mute, 1 move.
     pub fn menu_row(&mut self, row: usize, now: f64) {
         match row {
             0 => {
@@ -111,11 +110,6 @@ impl Controller {
                 if muted && (self.state == "speaking" || self.card.speaking) { self.card.silence(now); self.card.arm_idle(now); self.rest(now); }
             }
             1 => {
-                if self.last_reply_text().is_none() { return; }
-                self.post("card_copy");
-                self.thread.menu.copied_until = Some(now + COPIED_MS);
-            }
-            2 => {
                 self.close_thread(now);
                 self.local_pressed = false;
                 self.rest(now);
@@ -124,7 +118,4 @@ impl Controller {
             _ => {}
         }
     }
-
-    /// The copied label's end: the menu closes.
-    pub(super) fn copied_over(&mut self) { self.thread.menu.close(); }
 }

@@ -4,7 +4,7 @@
 //! This file is a child module of `native/app.rs`, so it reaches the app's own state.
 
 use super::*;
-use crate::native::thread::{clipboard, corner_menu::Hot};
+use crate::native::thread::corner_menu::Hot;
 
 impl App {
     pub(super) fn on_debug(&mut self, cmd: &str, v: &Value) {
@@ -63,8 +63,7 @@ impl App {
         if let (Some((buf, ..)), Some(path)) = (&shot, v.get("path").and_then(Value::as_str)) { let _ = std::fs::write(path, buf); }
         let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
         let menu = &self.ctrl.thread.menu;
-        let has_reply = self.ctrl.last_reply_text().is_some();
-        let rows: Vec<Value> = menu.rows(has_reply, now_ms()).iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
+        let rows: Vec<Value> = menu.rows().iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
         let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Menu => "menu".into(), Hot::Close => "close".into(), Hot::Row(i) => format!("row{i}") };
         json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
@@ -74,7 +73,6 @@ impl App {
             "menu": { "open": menu.open, "muted": menu.muted, "hot": hot, "rows": rows },
             "layers": self.card.report(), "footer": self.card.footer_report(&self.ctrl.footer),
             "key_window": self.panel.window.isKeyWindow(), "can_be_key": self.panel.window.canBecomeKeyWindow(), "typing_field": self.typer.is_open(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
-            "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()),
-            "clipboard": clipboard::read(), "has_reply": has_reply })
+            "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()) })
     }
 }

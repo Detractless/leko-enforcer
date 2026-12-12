@@ -121,8 +121,8 @@ impl Sim {
             "click_through": !clicks,
             "thread": {
                 "earlier": c.thread.turns.iter().map(|t| t.query.clone()).collect::<Vec<_>>(), "serial": c.thread.serial,
-                "menu_open": c.thread.menu.open, "muted": c.thread.menu.muted, "copied_until": c.thread.menu.copied_until,
-                "rows": c.thread.menu.rows(c.last_reply_text().is_some(), self.now).map(|r| json!({ "label": r.0, "dim": r.1 })),
+                "menu_open": c.thread.menu.open, "muted": c.thread.menu.muted,
+                "rows": c.thread.menu.rows().map(|r| json!({ "label": r.0, "dim": r.1 })),
                 "last_reply": c.last_reply_text(), "cancelled": c.thread.cancelled,
             },
             "card": {

@@ -1,4 +1,4 @@
-// The card's corner: one twin capsule (dots and cross) and its three row menu.
+// The card's corner: one twin capsule (dots and cross) and its two row menu.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionCount, actionsFrom, click, corner, debug, msg, render, replay, reply, sleep, snapshot, state, withDebugPill, place } from '../pill-probe.mjs';
@@ -92,7 +92,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
   // Neutral grays only, in both themes, with each half and each menu row lit.
   const scenes = [];
   for (const theme of ['dark', 'light']) {
-    for (const hot of ['none', 'menu', 'close', 'row0', 'row1', 'row2']) {
+    for (const hot of ['none', 'menu', 'close', 'row0', 'row1']) {
       scenes.push({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot });
     }
   }
@@ -100,7 +100,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
   out.forEach((o, i) => assert.equal(o.render.non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit paints only neutral grays (${o.render.non_gray} tinted pixels)`));
 });
 
-test('the menu opens inside the card with exactly three rows and the pill does not move', { timeout: 60_000 }, async () => {
+test('the menu opens inside the card with exactly two rows and the pill does not move', { timeout: 60_000 }, async () => {
   for (const where of ['bottom', 'top']) {
     await withDebugPill(async (pill) => {
       await place(pill, where);
@@ -110,12 +110,12 @@ test('the menu opens inside the card with exactly three rows and the pill does n
       await sleep(200);
       const s = await snapshot(pill);
       assert.equal(s.menu.open, true, `${where}: the dots open the menu`);
-      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Copy last reply', 'Move pill'], 'exactly three rows, in order');
+      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Move robot'], 'exactly two rows, in order');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
       const menuBg = s.at(c.rowRect(0)[0] + 2, c.rowRect(0)[1] + 2)[0];
-      for (const i of [0, 1, 2]) {
+      for (const i of [0, 1]) {
         const r = c.rowRect(i);
         assert.ok(r[1] + r[3] <= s.card[1] + s.card[3] - 3, `row ${i} lies inside the card`);
         assert.ok(r[0] >= s.win[0] && r[0] + r[2] <= s.win[0] + s.win[2] && r[1] + r[3] <= s.win[1] + s.win[3], `row ${i} lies inside the window, where clicks are taken`);
@@ -217,51 +217,10 @@ test('mute voice silences the reply at once and the row flips to unmute', { time
   }, { muteVoice: true });
 });
 
-test('copy last reply puts the whole newest reply on the clipboard', { timeout: 60_000 }, async () => {
-  const full = 'The newest answer has many words so it is still appearing when copied.';
-  const out = replay([
-    msg(0, state('speaking', { duration_ms: 9000 })),
-    msg(5, { type: 'reply_card', text: 'An older answer.', query: 'Old?', duration_ms: 200 }), msg(400, state('idle')),
-    msg(500, state('thinking', { query: 'Newest?' })), msg(520, state('speaking', { duration_ms: 9000 })),
-    msg(530, { type: 'reply_card', text: full, query: 'Newest?', duration_ms: 9000 }),
-    { t: 1500, op: 'menu' }, { t: 1510, op: 'menu_row', row: 1 }, { t: 1600, op: 'query' }, { t: 2500, op: 'query' },
-  ]);
-  const [pressed, shown, still, after] = out.slice(-4);
-  assert.ok(pressed.card.body.length < full.length, 'the reply is only partly shown when copied');
-  assert.deepEqual(shown.posts, ['card_copy'], 'copy asks for the clipboard once');
-  assert.equal(shown.thread.last_reply, full, 'the text to copy is the whole newest reply, not what is shown and not an older one');
-  assert.equal(shown.thread.rows[1].label, 'Copied', 'the row reads Copied');
-  assert.equal(after.thread.menu_open, false, 'the menu closes after 0.9 s');
-  assert.equal(still.thread.menu_open, true, 'and not before');
-  const none = replay([{ t: 0, op: 'msg', msg: state('thinking', { query: QUERY }) }, { t: 100, op: 'menu' }, { t: 110, op: 'menu_row', row: 1 }]);
-  assert.equal(none[2].thread.rows[1].dim, true, 'with no reply the row is dimmed');
-  assert.deepEqual(none[2].posts, [], 'and a click does nothing');
-  await withDebugPill(async (pill) => {
-    await place(pill, 'bottom');
-    pill.send(state('thinking', { query: QUERY }));
-    await sleep(300);
-    const waiting = await snapshot(pill);
-    await click(pill, corner(waiting).menuPt);
-    await click(pill, corner(waiting).rowPt(1));
-    assert.equal((await snapshot(pill)).clipboard, null, 'nothing is written to the clipboard when there is no reply');
-    pill.send(state('speaking', { duration_ms: 20000 }));
-    pill.send({ type: 'reply_card', text: full, query: QUERY, duration_ms: 20000 });
-    await sleep(400);
-    const s = await snapshot(pill);
-    if (!s.menu.open) await click(pill, corner(s).menuPt);
-    await click(pill, corner(s).rowPt(1));
-    const copied = await snapshot(pill);
-    assert.equal(copied.clipboard, full, 'the real clipboard holds the whole reply');
-    assert.equal(copied.menu.rows[1].label, 'Copied', 'the row reads Copied');
-    await sleep(1200);
-    assert.equal((await snapshot(pill)).menu.open, false, 'the menu closes by itself');
-  });
-});
-
-test('move pill closes the thread and starts move mode', { timeout: 60_000 }, async () => {
+test('move robot closes the thread and starts move mode', { timeout: 60_000 }, async () => {
   const out = replay([
     msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }),
-    { t: 500, op: 'menu' }, { t: 510, op: 'menu_row', row: 2 },
+    { t: 500, op: 'menu' }, { t: 510, op: 'menu_row', row: 1 },
   ]);
   const moved = out.at(-1);
   assert.equal(moved.move_mode, true, 'move mode starts while a card was open');
@@ -275,7 +234,7 @@ test('move pill closes the thread and starts move mode', { timeout: 60_000 }, as
     const c = corner(s);
     const sent = actionCount(pill);
     await click(pill, c.menuPt);
-    await click(pill, c.rowPt(2));
+    await click(pill, c.rowPt(1));
     await sleep(500);
     const after = await snapshot(pill);
     assert.equal(after.card, null, 'the card is gone');

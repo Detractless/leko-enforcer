@@ -207,8 +207,7 @@ impl CardLayers {
         if let Some(t) = self.trace.as_mut().filter(|t| t.len() < 400) { t.push((now, self.scroll)); }
         self.set_fade(self.scroll > 0.5, self.scroll < max - 0.5, view_h);
         self.content.setFrame(rect(0.0, -self.scroll, CARD_W, self.content_h));
-        let has_reply = flow.has_reply() || thread.turns.last().is_some_and(|t| t.has_reply());
-        self.capsule.render(&thread.menu, has_reply, p, now);
+        self.capsule.render(&thread.menu, p);
         CATransaction::commit();
         CATransaction::begin();
         CATransaction::setDisableActions(entering);

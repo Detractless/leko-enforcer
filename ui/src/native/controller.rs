@@ -317,7 +317,7 @@ impl Controller {
     pub fn next_deadline(&self) -> Option<f64> {
         let cap = self.local_pressed.then_some(self.pressed_at + HOLD_CAP_MS);
         let silent = (self.state == "thinking").then(|| self.last_message_at.max(self.state_since) + SILENT_THINKING_MS);
-        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline(), self.thread.menu.copied_until].into_iter().flatten().min_by(f64::total_cmp)
+        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline()].into_iter().flatten().min_by(f64::total_cmp)
     }
 
     /// Fires every timer due by `t`, each at its own time, in order.
@@ -331,8 +331,6 @@ impl Controller {
                     Local::StoppedEnd => { if self.state == "stopped" { self.rest(when); } }
                     Local::Rest => self.rest(when),
                 }
-            } else if self.thread.menu.copied_until == Some(at) {
-                self.copied_over();
             } else if self.local_pressed && self.pressed_at + HOLD_CAP_MS == at {
                 self.release_hold(false, at);
             } else if self.state == "thinking" && self.last_message_at.max(self.state_since) + SILENT_THINKING_MS == at {

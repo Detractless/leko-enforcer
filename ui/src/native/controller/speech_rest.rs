@@ -77,4 +77,40 @@ fn a_right_click_on_the_robot_still_toggles_move_mode_and_a_left_press_then_drag
     c.right_click();
     assert!(!c.move_mode);
 }
+
+#[test]
+fn reopening_after_a_closed_turn_starts_an_empty_card() {
+    let mut c = Controller::new(false);
+    c.click_down(1000.0);
+    c.handle_message(&json!({"state": "reply_card", "text": "The old answer."}), 1100.0);
+    assert!(c.card.has_reply() && !c.card.tokens.is_empty(), "the reply is on the card");
+    c.click_down(2000.0);
+    assert!(!c.card.active, "the second click closes it");
+    c.click_down(3000.0);
+    assert!(c.card.active);
+    assert!(c.card.body().is_empty() && c.card.tokens.is_empty(), "no old text on the reopened card");
+    assert!(c.card.rows.is_empty() && c.card.label.is_none() && c.card.query.is_empty());
+    assert!(c.thread.turns.is_empty(), "no earlier turns either");
+}
+
+#[test]
+fn a_spoken_reply_fades_out_and_never_comes_back_on_reopen() {
+    let mut c = Controller::new(false);
+    c.handle_message(&json!({"state": "speaking"}), 1000.0);
+    c.handle_message(&json!({"type": "reply_card", "text": "The spoken answer."}), 1010.0);
+    c.handle_message(&json!({"state": "idle"}), 2000.0);
+    c.advance(2100.0);
+    c.handle_message(&json!({"type": "card_dismiss"}), 3000.0);
+    assert!(c.card.fading, "the spoken card fades out");
+    c.click_down(3100.0);
+    c.take_posts();
+    c.advance(3400.0);
+    assert!(c.card.active, "the old fade timer does not close the reopened card");
+    assert!(!c.take_posts().iter().any(|p| p == "card_dismiss"));
+    assert!(c.card.body().is_empty() && c.card.tokens.is_empty(), "no old text after a reopen mid fade");
+    c.click_down(4000.0);
+    c.advance(4400.0);
+    c.click_down(5000.0);
+    assert!(c.card.active && c.card.body().is_empty() && c.thread.turns.is_empty(), "no old text after a full close");
+}
 }

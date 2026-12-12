@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_quartz_core::{kCALineCapRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
-type Key = (usize, Hot, bool, [(&'static str, bool); 3]);
+type Key = (usize, Hot, bool, [(&'static str, bool); 2]);
 
 pub struct CornerCapsule {
     group: Retained<CALayer>,
@@ -19,8 +19,8 @@ pub struct CornerCapsule {
     dots: Retained<CAShapeLayer>,
     cross: Retained<CAShapeLayer>,
     menu: Retained<CAShapeLayer>,
-    lights: [Retained<CAShapeLayer>; 3],
-    labels: [Retained<CATextLayer>; 3],
+    lights: [Retained<CAShapeLayer>; 2],
+    labels: [Retained<CATextLayer>; 2],
     key: Option<Key>,
 }
 
@@ -59,13 +59,13 @@ impl CornerCapsule {
         menu.setFrame(rect(MENU_X, MENU_Y, MENU_W, MENU_H));
         named(&menu, "corner-menu");
         let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
-        let lights = [0, 1, 2].map(|i| {
+        let lights = [0, 1].map(|i| {
             let s = shape(&menu);
             s.setLineWidth(0.0);
             s.setPath(Some(as_path(&rounded_path(MENU_PAD, MENU_PAD + ROW_H * i as f64, MENU_W - 2.0 * MENU_PAD, ROW_H, [6.0; 4]))));
             s
         });
-        let labels = [0, 1, 2].map(|i| {
+        let labels = [0, 1].map(|i| {
             let t = text_layer(&menu, &font, scale);
             t.setFrame(rect(MENU_PAD + 10.0, MENU_PAD + ROW_H * i as f64 + 5.0, MENU_W - 2.0 * MENU_PAD - 20.0, 15.0));
             t
@@ -92,8 +92,8 @@ impl CornerCapsule {
     }
 
     /// Draws the capsule halves and the menu for the current state.
-    pub fn render(&mut self, menu: &CornerMenu, has_reply: bool, p: &'static Palette, now: f64) {
-        let rows = menu.rows(has_reply, now);
+    pub fn render(&mut self, menu: &CornerMenu, p: &'static Palette) {
+        let rows = menu.rows();
         let key: Key = (p as *const Palette as usize, menu.hot, menu.open, rows);
         if self.key == Some(key) { return; }
         self.key = Some(key);

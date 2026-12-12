@@ -12,6 +12,10 @@ use objc2_app_kit::NSEventModifierFlags;
 /// Draws again once AppKit has handled the current event, so a typed line is measured.
 fn refresh_soon() { DispatchQueue::main().exec_async(|| with_app(|app| app.refresh())); }
 
+/// The user's typing changed the box: draw now, inside the edit, so a removed or added line
+/// and the box's new height show in the same frame and the caret never hops.
+fn text_edited() { with_app(|app| app.refresh()); }
+
 impl App {
     /// The composer's layout for the current options and box height.
     fn composer(&self) -> ComposerLayout {
@@ -41,6 +45,7 @@ impl App {
                 if !self.typer.is_open() {
                     let above = self.card_win.is_some_and(|c| c.1 < self.slot.1);
                     let rise = field_rise(entering, above, ENTER_RISE);
+                    self.typer.on_edit = Some(text_edited);
                     self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 1.5, false, rise);
                 } else {
                     self.typer.set_frame(self.win.3, at);

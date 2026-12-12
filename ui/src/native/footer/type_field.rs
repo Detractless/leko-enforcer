@@ -6,6 +6,8 @@
 use super::layout::field_frame;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::slide_in;
+use block2::RcBlock;
+use core::ptr::NonNull;
 use objc2_quartz_core::CALayer;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
@@ -28,6 +30,11 @@ pub struct TypeField {
     hint: String,
     /// True while the text is past the box's last line and the scroll bar exists.
     overflow: bool,
+    /// Called the moment the user's typing changes the text, before the screen draws, so the
+    /// box resizes in the same frame as the edit.
+    pub on_edit: Option<fn()>,
+    /// The text-changed watch, removed when the box closes.
+    watch: Option<Retained<AnyObject>>,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -90,6 +97,13 @@ impl TypeField {
             }
             let _: () = msg_send![&*scroll, setDocumentView: &*field];
             let _: () = msg_send![&*view, addSubview: &*scroll];
+            // No queue: AppKit calls this right inside the edit, before anything is drawn.
+            if let Some(edited) = self.on_edit {
+                let block = RcBlock::new(move |_note: NonNull<AnyObject>| edited());
+                let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
+                let name = NSString::from_str("NSTextDidChangeNotification");
+                self.watch = msg_send![&*center, addObserverForName: &*name, object: &*field, queue: None::<&AnyObject>, usingBlock: &*block];
+            }
             // A layer-backed box can slide and fade with the card, like the card layers do.
             if let Some(rise) = enter {
                 let _: () = msg_send![&*scroll, setWantsLayer: Bool::YES];
@@ -238,6 +252,10 @@ impl TypeField {
         let Some(scroll) = self.scroll.take() else { return };
         self.field = None;
         unsafe {
+            if let Some(token) = self.watch.take() {
+                let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
+                let _: () = msg_send![&*center, removeObserver: &*token];
+            }
             let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>];
             let _: () = msg_send![&*scroll, removeFromSuperview];
         }

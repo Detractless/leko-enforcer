@@ -173,6 +173,7 @@ mod tests {
             let (_, rows) = real::build(&[older, real::turn("second", "second answer", true, Some(Rating::None))]);
             assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [0, 1], "once finished it has one");
         }
+        println!("only finished replies show thumbs: ok");
     }
 
     /// AC-003: "a thumb click finds its reply at any scroll position"
@@ -200,6 +201,7 @@ mod tests {
             assert!(CardHit::Thumb(1, true).points() && CardHit::Thumb(1, false).points(), "a hand over each thumb");
             assert!(!CardHit::Card.points() && !CardHit::Outside.points());
         }
+        println!("a thumb click finds its reply at any scroll position: ok");
     }
 
     /// AC-007: "a finished reply grows by one thumb row"
@@ -235,6 +237,7 @@ mod tests {
             assert_eq!(rated.content_h - plain.content_h, ROW_H, "the next question moves down by the row, not onto it");
             assert_eq!(rows.len(), 1);
         }
+        println!("a finished reply grows by one thumb row: ok");
     }
 
     /// AC-008: "the thumbs work keeps the layout rules"
@@ -266,5 +269,6 @@ mod tests {
         let base = String::from_utf8(git(&["merge-base", "HEAD", "main"])).unwrap();
         let changed = git(&["diff", "--name-only", base.trim(), "--", "voice_rs", "daemon"]);
         assert!(changed.is_empty(), "leko-voice or the daemon changed: {}", String::from_utf8_lossy(&changed));
+        println!("the thumbs work keeps the layout rules: ok");
     }
 }

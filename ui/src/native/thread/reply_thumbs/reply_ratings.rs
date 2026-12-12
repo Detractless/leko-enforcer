@@ -138,6 +138,7 @@ mod tests {
         rate(&mut thread, Some(live.clone()), 3, false, 5000).unwrap();
         assert_eq!(thread.live.rating, Rating::Down, "the card's own reply holds one rating");
         assert_eq!(thread.rating_rev, 6, "every click asks the view to redraw the thumbs");
+        println!("a second click clears and the other thumb switches: ok");
     }
 
     /// AC-004: "each click appends one full line with the earlier turns in order"
@@ -172,6 +173,7 @@ mod tests {
         assert!(rate(&mut thread, Some(live), 4, true, 7002).is_none(), "no block past the card's turn");
         assert!(rate(&mut thread, None, 3, true, 7002).is_none(), "no line while the card has no reply");
         std::fs::remove_dir_all(&dir).unwrap();
+        println!("each click appends one full line with the earlier turns in order: ok");
     }
 
     /// AC-005: "a failed save logs one line and leaves the file alone"
@@ -194,6 +196,7 @@ mod tests {
         save_logged(&dir.join("gone"), "{\"new\":4}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"old\":1}\n{\"old\":2}\n{\"new\":3}\n", "earlier lines stay");
         std::fs::remove_dir_all(&dir).unwrap();
+        println!("a failed save logs one line and leaves the file alone: ok");
     }
 
     /// AC-006: "the same reply keeps its id across clicks"
@@ -218,5 +221,6 @@ mod tests {
         assert_eq!(thread.live, Rated::default());
         thread.land(1500);
         assert_eq!(thread.live.id, "2000-3", "ids never repeat, even on a new card");
+        println!("the same reply keeps its id across clicks: ok");
     }
 }

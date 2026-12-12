@@ -1,6 +1,8 @@
 //! Today's speaker isolation: spawn talk-venv Python with an inline alkove script for each turn.
-//! After step 2 this runs only when `LEKO_ISOLATION_NATIVE=0`. The script text is unchanged from
-//! the version that lived in `ui_bridge.rs`, so it stays the Python reference for the native path.
+//! This runs only when `LEKO_ISOLATION_NATIVE=0`. The script is the version that lived in
+//! `ui_bridge.rs` with one change (decision D12): the old 640-sample chunk zeroing is gone, so
+//! quiet opening consonants survive. Its RMS MATCH/REJECT verdict is kept as the Python fallback;
+//! the native path now gates on the timbre score instead.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,10 +23,6 @@ rms_out = float(np.sqrt(np.mean(out * out))) if out.size else 0.0
 ratio = rms_out / max(rms_in, 1e-6)
 matched = (rms_out >= 0.008) and (ratio >= 0.20)
 if matched and out.size:
-    for i in range(0, min(out.size, pcm.size), 640):
-        co = float(np.sqrt(np.mean(out[i:i+640] ** 2)))
-        if co < 0.003:
-            out[i:i+640] = 0.0
     i16 = (np.clip(out, -1.0, 1.0) * 32767.0).astype("<i2")
     with wave.open(wav_p, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(i16.tobytes())

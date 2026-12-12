@@ -300,6 +300,7 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
         Err(e) => { req.stt.finish_turn(); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
     };
     req.stt.finish_turn();
+    crate::isolation::worker_client::client().send_text_verdict(crate::speaker_enrollment::ring::text_is_enrollable(&initial));
     let query = normalize_written_text(&initial);
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
     if query.trim().is_empty() { return TurnResult::Ignored; }

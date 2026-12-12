@@ -96,9 +96,21 @@ impl IsolationClient {
         &self.gate
     }
 
-    /// Native isolation is on and `voiceprint` and all 3 model files exist.
+    /// Native isolation is on, the support folder exists and all 3 model files exist. A missing
+    /// `voiceprint.json` is fine: a fresh install runs ungated until the worker seeds one.
     pub(super) fn ready_for(&self, voiceprint: &Path) -> bool {
-        crate::isolation::native_enabled() && voiceprint.is_file() && models_present(&self.models_dir)
+        crate::isolation::native_enabled() && voiceprint.parent().is_some_and(Path::is_dir) && models_present(&self.models_dir)
+    }
+
+    /// Tell the warm worker whether Kroko heard real words in the last turn (enrollment's text
+    /// check, protocol 2). No reply, and a busy or missing worker is skipped.
+    pub fn send_text_verdict(&self, text_ok: bool) {
+        let Ok(mut slot) = self.acquire_slot(Instant::now() + Duration::from_millis(500), None) else { return };
+        let Some(worker) = slot.as_mut() else { return };
+        let bytes = [crate::isolation::worker_main::OP_TEXT.to_le_bytes(), u32::from(text_ok).to_le_bytes()].concat();
+        if worker.stdin.write_all(&bytes).and_then(|()| worker.stdin.flush()).is_err() {
+            self.clear(&mut slot);
+        }
     }
 
     /// How many times the idle gate killed the worker.
@@ -116,7 +128,7 @@ impl IsolationClient {
     }
 
     /// Start the worker in the background when push-to-talk begins, so the model load and hash
-    /// check overlap the speech. Does nothing with the kill switch on, without `voiceprint.json`
+    /// check overlap the speech. Does nothing with the kill switch on, without the support folder
     /// or a model file, or when a worker is already loaded. A request that arrives first waits on
     /// the slot for the ready line and never spawns a second worker.
     pub fn prespawn_on_ptt_start(self: &Arc<Self>, support_dir: &Path) {

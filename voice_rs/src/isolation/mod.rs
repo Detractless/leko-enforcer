@@ -8,6 +8,8 @@
 
 pub mod alkove_files;
 pub mod oneshot;
+pub mod speaker_focus;
+pub mod speaker_gate;
 pub mod stream_feed;
 pub mod verdict;
 pub mod worker_client;
@@ -37,7 +39,7 @@ pub fn isolate_turn(
 ) -> bool {
     if let Some(feed) = feed {
         let cancelled = cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-        let checked = native_enabled() && pcm_16k.len() >= MIN_SAMPLES && support_dir.join("voiceprint.json").is_file();
+        let checked = native_enabled() && pcm_16k.len() >= MIN_SAMPLES;
         if checked && !cancelled {
             let gain_first = stream_feed::gain_first_enabled();
             if let Some(verdict) = stream_feed::isolate_streamed(worker_client::client(), feed, pcm_16k, raw, gain, gain_first, cancel) {
@@ -65,7 +67,7 @@ pub fn isolate_and_verify_speaker_cancellable(
     if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
         return false;
     }
-    if !support_dir.join("voiceprint.json").is_file() || pcm_16k.len() < MIN_SAMPLES {
+    if pcm_16k.len() < MIN_SAMPLES {
         return true;
     }
     let models = alkove_files::models_dir();

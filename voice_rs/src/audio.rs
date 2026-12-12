@@ -8,8 +8,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde_json::Value;
 
 use crate::ui_bridge::rms_to_audio_level;
+use crate::voice_resample::StreamResampler;
 
-const TARGET_RATE: u32 = 16_000;
 const CHUNK_SAMPLES: usize = 640; // 40 ms at 16 kHz
 
 /// Active push-to-talk microphone capture; dropping it closes the macOS mic stream.
@@ -52,13 +52,15 @@ impl MicCapture {
         let samples_c = Arc::clone(&samples);
         let active_c = Arc::clone(&active);
         let acc_c = Arc::clone(&acc);
+        // One filter per capture: its history and phase carry across the cpal callbacks.
+        let rs_c = Arc::new(Mutex::new(StreamResampler::new(in_rate)));
         let cb_c = Arc::clone(&cb);
         let err_fn = |err| eprintln!("cpal input error: {err}");
 
     let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => device.build_input_stream(&config.into(), move |d: &[f32], _| push_mono_16k(d, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c), err_fn, None),
-        cpal::SampleFormat::I16 => device.build_input_stream(&config.into(), move |d: &[i16], _| { let f: Vec<f32> = d.iter().map(|&s| s as f32 / 32768.0).collect(); push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
-        cpal::SampleFormat::U16 => device.build_input_stream(&config.into(), move |d: &[u16], _| { let f: Vec<f32> = d.iter().map(|&s| (s as f32 - 32768.0) / 32768.0).collect(); push_mono_16k(&f, channels, in_rate, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
+        cpal::SampleFormat::F32 => device.build_input_stream(&config.into(), move |d: &[f32], _| push_mono_16k(d, channels, &rs_c, &active_c, &samples_c, &acc_c, &cb_c), err_fn, None),
+        cpal::SampleFormat::I16 => device.build_input_stream(&config.into(), move |d: &[i16], _| { let f: Vec<f32> = d.iter().map(|&s| s as f32 / 32768.0).collect(); push_mono_16k(&f, channels, &rs_c, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
+        cpal::SampleFormat::U16 => device.build_input_stream(&config.into(), move |d: &[u16], _| { let f: Vec<f32> = d.iter().map(|&s| (s as f32 - 32768.0) / 32768.0).collect(); push_mono_16k(&f, channels, &rs_c, &active_c, &samples_c, &acc_c, &cb_c); }, err_fn, None),
         other => return Err(format!("unsupported sample format: {other:?}")),
     }
     .map_err(|e| format!("build_input_stream failed: {e}"))?;
@@ -110,7 +112,7 @@ impl MicSamples {
 fn push_mono_16k<F>(
     data: &[f32],
     channels: usize,
-    in_rate: u32,
+    resampler: &Mutex<StreamResampler>,
     active: &AtomicBool,
     samples: &Mutex<Vec<f32>>,
     acc: &Mutex<Vec<f32>>,
@@ -126,19 +128,9 @@ fn push_mono_16k<F>(
         let sum: f32 = frame.iter().copied().sum();
         mono.push(sum / frame.len() as f32);
     }
-    let resampled = if in_rate == TARGET_RATE {
-        mono
-    } else {
-        let ratio = in_rate as f64 / TARGET_RATE as f64;
-        let out_len = ((mono.len() as f64) / ratio).floor() as usize;
-        let mut out = Vec::with_capacity(out_len);
-        for i in 0..out_len {
-            let idx = ((i as f64) * ratio) as usize;
-            if idx < mono.len() {
-                out.push(mono[idx]);
-            }
-        }
-        out
+    let resampled = match resampler.lock() {
+        Ok(mut r) => r.push(&mono),
+        Err(_) => return,
     };
     if let Ok(mut buf) = samples.lock() {
         buf.extend_from_slice(&resampled);

@@ -25,12 +25,16 @@ use leko_voice::isolation::worker_client::IsolationClient;
 const ALKOVE_REV: &str = "9eeb44b19178733df361af5f0e3f9e052dcc8137";
 const ALKOVE_URL: &str = "https://github.com/Detractless/alkove";
 
-/// One turn must go on unisolated (true, audio unchanged) within the 10 s limit.
-fn assert_fails_open(client: &IsolationClient, input: &[f32], dir: &Path, what: &str) {
+/// One turn must go on unisolated (true, audio within `tol` of the input) within the 10 s limit.
+/// A failed worker leaves the audio untouched (`tol` 0); a worker that runs without a usable
+/// print passes the turn through ungated, only rounded to 16 bits on the way (D8).
+fn assert_fails_open(client: &IsolationClient, input: &[f32], dir: &Path, what: &str, tol: f32) {
     let mut turn = input.to_vec();
     let t = Instant::now();
     let ok = client.isolate(&mut turn, dir, None);
-    assert!(ok && turn == input, "{what}: the turn must go on unisolated");
+    let same = turn.len() == input.len() && turn.iter().zip(input).all(|(a, b)| (a - b).abs() <= tol);
+    let worst = turn.iter().zip(input).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(ok && same, "{what}: the turn must go on unisolated (ok={ok}, worst gap {worst:e}, {} vs {} samples): {}", turn.len(), input.len(), client.last_reply());
     assert!(t.elapsed() < Duration::from_secs(10), "{what}: took {:?}", t.elapsed());
 }
 
@@ -46,13 +50,14 @@ fn isolation_worker_failures_fail_open() {
         fs::write(bad_models.path().join(m.file), bytes).unwrap();
     }
     let client = native_client().with_models_dir(bad_models.path().to_path_buf());
-    assert_fails_open(&client, &input, &support_dir(), "bad model hash");
+    assert_fails_open(&client, &input, &support_dir(), "bad model hash", 0.0);
 
     let bad_print = tempfile::tempdir().unwrap();
     fs::write(bad_print.path().join("voiceprint.json"), b"{not json").unwrap();
     let client = native_client();
-    assert_fails_open(&client, &input, bad_print.path(), "bad voiceprint");
-    assert_fails_open(&client, &input, bad_print.path(), "bad voiceprint again");
+    let rounding = 2.0 / 32_768.0; // two 16-bit steps: the worker's i16 round trip
+    assert_fails_open(&client, &input, bad_print.path(), "bad voiceprint", rounding);
+    assert_fails_open(&client, &input, bad_print.path(), "bad voiceprint again", rounding);
     assert_eq!(client.spawn_count(), 1, "a refused turn must not restart the worker");
 
     let client = Arc::new(native_client());
@@ -66,7 +71,7 @@ fn isolation_worker_failures_fail_open() {
         assert!(Command::new("kill").args(["-9", &pid]).status().unwrap().success());
         pid
     });
-    assert_fails_open(&client, &input, &support_dir(), "worker killed mid-request");
+    assert_fails_open(&client, &input, &support_dir(), "worker killed mid-request", 0.0);
     let pid = killer.join().unwrap();
     assert_eq!(client.worker_pid(), None);
     let alive = Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
@@ -74,12 +79,12 @@ fn isolation_worker_failures_fail_open() {
 }
 
 /// A mock isolation worker (sh) that logs each spawn to `<script>.spawns`, prints its ready line
-/// after `ready` seconds and answers every request with an empty REJECT after `turn` seconds; a
-/// model folder with 3 files of the right sizes; a support folder with a `voiceprint.json`.
+/// after `ready` seconds and answers every request with a protocol 2 REJECT after `turn` seconds;
+/// a model folder with 3 files of the right sizes; a support folder with a `voiceprint.json`.
 fn mock_isolation(dir: &Path, ready: &str, turn: &str) -> (PathBuf, PathBuf, PathBuf) {
     let script = dir.join("mock-isolation.sh");
     let body = format!(
-        "#!/bin/sh\necho spawn >> \"$0.spawns\"\nsleep {ready}\necho 'READY protocol=1 load_ms=0.0 hash_ms=0.0'\nwhile :; do\n  n=$(dd bs=65536 count=1 2>/dev/null | wc -c)\n  [ \"$n\" -gt 0 ] || exit 0\n  sleep {turn}\n  echo 'REJECT rms=0.00000 ratio=0.000 audio=0 compute_ms=0.0 reads=1'\ndone\n"
+        "#!/bin/sh\necho spawn >> \"$0.spawns\"\nsleep {ready}\necho 'READY protocol=2 load_ms=0.0 hash_ms=0.0'\nwhile :; do\n  n=$(dd bs=65536 count=1 2>/dev/null | wc -c)\n  [ \"$n\" -gt 0 ] || exit 0\n  sleep {turn}\n  echo 'REJECT gate=other score=0.100 turn=4000 mode=none ratio=0.000 audio=0 release_ms=0.0 split_ms=0.0 compute_ms=0.0 rebuilds=0'\ndone\n"
     );
     fs::write(&script, body).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -110,9 +115,9 @@ fn ptt_start_prespawns_isolation_worker_once() {
     let no_models = Arc::new(base().with_models_dir(tmp.path().join("missing")));
     no_models.prespawn_on_ptt_start(&support);
     let client = Arc::new(base().with_models_dir(models));
-    client.prespawn_on_ptt_start(tmp.path());
+    client.prespawn_on_ptt_start(&tmp.path().join("no-such-folder"));
     std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(mock_spawns(&script), 0, "no prespawn without a model file or voiceprint.json");
+    assert_eq!(mock_spawns(&script), 0, "no prespawn without a model file or a support folder");
     assert!(!client.is_loaded());
 
     client.prespawn_on_ptt_start(&support);
@@ -170,7 +175,7 @@ fn feed_worker(bytes: &[u8]) -> (Option<i32>, String, String) {
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut ready = String::new();
     out.read_line(&mut ready).unwrap();
-    assert!(ready.starts_with("READY protocol=1 "), "ready line: {ready}");
+    assert!(ready.starts_with("READY protocol=2 "), "ready line: {ready}");
     let mut stdin = child.stdin.take().unwrap();
     let _ = stdin.write_all(bytes);
     drop(stdin);
@@ -195,8 +200,9 @@ fn isolation_worker_rejects_bad_request() {
     let (code, out, err) = feed_worker(&cut);
     assert!(code == Some(1) && out.is_empty() && !err.is_empty(), "cut short: {code:?} {out} {err}");
     let (code, out, err) = feed_worker(&0u32.to_le_bytes());
-    let want = "REJECT rms=0.00000 ratio=0.000 audio=0 compute_ms=0.0 reads=0\n";
-    assert_eq!((code, out.as_str()), (Some(0), want), "empty request: {err}");
+    // An empty turn is shorter than the timbre minimum, so it takes the short-turn rule (AC-010).
+    let ok = out.starts_with("MATCH gate=short score=none turn=0 ") && out.contains(" audio=0 ") && out.matches('\n').count() == 1;
+    assert!(code == Some(0) && ok, "empty request: {code:?} {out} {err}");
 }
 
 /// Run `kill_switch_child` in a fresh copy of this test binary; true when the fake Python ran.

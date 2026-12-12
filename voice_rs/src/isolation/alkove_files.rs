@@ -94,12 +94,21 @@ pub fn load_models(dir: &Path) -> Result<(Models, f64), String> {
 /// The Focus print from `voiceprint.json`: `centers[0].embedding`, as the Python wrapper's
 /// `Voiceprint.embedding` gives it.
 pub fn read_print(path: &Path) -> Result<Vec<f32>, String> {
+    Ok(read_voiceprint(path)?.centers[0].embedding.clone())
+}
+
+/// The whole voiceprint in `voiceprint.json`, the wrapper's `"voiceprint"` key unwrapped (the old
+/// Python store and the native writer both use it; a bare print also loads).
+pub fn read_voiceprint(path: &Path) -> Result<Voiceprint, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let raw = alkove_native::json::parse(&bytes).map_err(|e| format!("voiceprint.json: {e}"))?;
     let doc: &Value = raw.get("voiceprint").unwrap_or(&raw);
     let print = Voiceprint::from_value(doc).map_err(|e| format!("voiceprint.json: {e}"))?;
     let print = print.ok_or("voiceprint.json was learned with another Timbre model; learn it again")?;
-    Ok(print.centers[0].embedding.clone())
+    if print.centers.is_empty() {
+        return Err("voiceprint.json has no centers".to_string());
+    }
+    Ok(print)
 }
 
 fn stamp(path: &Path) -> Option<(SystemTime, u64)> {

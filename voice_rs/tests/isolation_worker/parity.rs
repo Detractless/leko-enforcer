@@ -212,7 +212,9 @@ fn native_isolation_stays_within_the_approved_fma_tolerance() {
         let dir = if print == "A" { support_dir() } else { tmp.path().to_path_buf() };
         let (verdict, raw) = native_clip(&models, name, &dir);
         let worker = client_verdict(&client, &turn_input(name).0, &dir);
-        if verdict != want["verdict"] || worker != want["verdict"] {
+        // The engine's own RMS verdict still matches the Python reference; the worker now gates on
+        // the timbre score (AC-009) and passes the user's own voice in every clip.
+        if verdict != want["verdict"] || worker != "MATCH" {
             wrong.push(format!("{name}/{print}: reference {} but engine gave {verdict} and worker gave {worker}", want["verdict"]));
         }
         let mut gap = String::from("no isolated output (REJECT)");
@@ -261,5 +263,5 @@ fn native_voiceprint_reload_matches_reference() {
     write_print_b(&print, tmp.path());
     assert_eq!(client_verdict(&client, &input, tmp.path()), clip_ref("B"), "print B after the rewrite");
     assert_eq!((client.worker_pid(), client.spawn_count()), (pid, 1), "the print must reload without a restart");
-    assert!(client.last_reply().ends_with(" reads=2"), "{}", client.last_reply());
+    assert!(client.last_reply().ends_with(" rebuilds=2"), "{}", client.last_reply());
 }

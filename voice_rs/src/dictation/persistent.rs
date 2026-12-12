@@ -19,6 +19,7 @@ use crate::dictation::idle_gate::IdleGate;
 use crate::dictation::idle_settings::speech_idle_timeout;
 use crate::dictation::kroko_model_file::model_path;
 use crate::dictation::worker_main::{is_silent, quantize_sample, MAX_SAMPLES};
+use crate::voice_resample::pad_for_kroko;
 use crate::workers::{warm_model_file, SttBackend};
 
 const WORKER_THREADS: &str = "4";
@@ -288,6 +289,9 @@ impl KrokoSttWorker {
         if is_silent(pcm) {
             return Ok(String::new());
         }
+        // Kroko hears 250 ms of silence on each side; the split and the speaker gate never do.
+        let padded = pad_for_kroko(pcm);
+        let pcm = padded.as_slice();
         let mut result = Err(WorkerError::Failed("persistent worker is off or the clip is too long".to_string()));
         if persistent_enabled() && pcm.len() <= MAX_SAMPLES as usize {
             result = self.persistent_decode(pcm, cancel);

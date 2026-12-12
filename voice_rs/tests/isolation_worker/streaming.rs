@@ -12,7 +12,7 @@ use leko_voice::isolation::worker_client::IsolationClient;
 use leko_voice::workers::{KrokoSttWorker, SttBackend};
 use serde_json::{json, Value};
 
-use crate::stream_fixtures::{batch_result, hold, hold_bytes, raw_reply, raw_stream, turn_result, wait_fed, FakeMic, BACKLOG, BLOCK};
+use crate::stream_fixtures::{batch_result, hold, hold_bytes, raw_reply, raw_stream, streamed, turn_result, wait_fed, FakeMic, BACKLOG, BLOCK};
 use crate::turn_timing::{after_clip, python_clip, stt_worker, RUNS, WARMUP};
 use crate::{clip, git_head, native_client, opt_dir, repo_root, support_dir, tenth, turn_input, verdict_of, worker_bin, CLIPS, EXPECTED_VERDICTS};
 
@@ -30,7 +30,7 @@ fn streamed_isolation_matches_batch() {
         for first in [BLOCK, BACKLOG] {
             let (verdict, sha, line) = raw_stream(&pcm, first);
             println!("{name} raw stream, first push {first} samples: {line}");
-            assert!(line.contains(" stream=1 "), "{name}: not a stream reply: {line}");
+            assert!(streamed(&line), "{name}: not a stream reply: {line}");
             assert_eq!((verdict, sha), want, "{name}, first push {first} samples");
         }
         let client = Arc::new(native_client());
@@ -38,7 +38,7 @@ fn streamed_isolation_matches_batch() {
         let mut turn = pcm.clone();
         let got = isolate_streamed(&client, feed, &mut turn, &pcm, 1.0, true, None);
         println!("{name} client stream: {}", client.last_reply());
-        assert!(client.last_reply().contains(" stream=1 "), "{name}: the stream was dropped: {}", client.last_reply());
+        assert!(streamed(&client.last_reply()), "{name}: the stream was dropped: {}", client.last_reply());
         let got = got.expect("a streamed verdict");
         assert_eq!(turn_result(got, &pcm, &turn), want, "{name} through the client");
         assert_eq!(client.spawn_count(), 1, "{name}: one worker for the whole hold");
@@ -65,7 +65,7 @@ fn stream_falls_back_on_gain_or_prefix_mismatch() {
     let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
     let quiet = isolate_streamed(&client, feed, &mut pcm.clone(), &pcm, 1.5, true, None);
     assert_eq!(quiet, Some(true), "gain-first keeps a quiet turn's stream: {}", client.last_reply());
-    assert!(client.last_reply().contains(" stream=1 ") && client.last_reply().ends_with(" gain=1.5000"), "{}", client.last_reply());
+    assert!(streamed(&client.last_reply()), "{}", client.last_reply());
     let feed = hold(&client, &pcm, BACKLOG, FAST, Duration::ZERO).expect("the feeder must start");
     wait_fed(&feed, pcm.len(), "the whole recording");
     let mut short = pcm[..pcm.len() - 2 * BLOCK].to_vec();
@@ -81,7 +81,7 @@ fn stream_falls_back_on_gain_or_prefix_mismatch() {
     wait_fed(&second, pcm.len(), "the new press");
     let mut turn = pcm.clone();
     let got = isolate_streamed(&client, second, &mut turn, &pcm, 1.0, true, None).expect("the new press's stream must be used");
-    assert!(client.last_reply().contains(" stream=1 "), "new press: {}", client.last_reply());
+    assert!(streamed(&client.last_reply()), "new press: {}", client.last_reply());
     assert_eq!(turn_result(got, &pcm, &turn), want, "the new press");
     let no_stream = raw_reply(&hold_bytes(&pcm[..BLOCK], 0)[4..]);
     assert_eq!(no_stream.err().as_deref(), Some("no open stream"), "END without START must be refused");

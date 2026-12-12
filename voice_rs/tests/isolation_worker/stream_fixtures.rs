@@ -1,7 +1,6 @@
 //! Hold-stream helpers for the streaming tests: the batch result a clip must match, a real worker
 //! fed through the stream ops, and a mic buffer the client's feeder reads while a test appends.
 
-use std::fs;
 use std::io::{BufReader, Write};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -15,7 +14,7 @@ use leko_voice::isolation::worker_main::{OP_END, OP_PUSH, OP_START};
 use leko_voice::isolation::worker_reply::{read_event, Event};
 use serde_json::{json, Value};
 
-use crate::{as_i16, native_client, reference_path, sha_i16, support_dir, turn_input, verdict_of, worker_bin};
+use crate::{as_i16, native_client, sha_i16, support_dir, turn_input, verdict_of, worker_bin};
 
 /// 50 ms at 16 kHz: one feeder tick of new samples during a hold.
 pub const BLOCK: usize = 800;
@@ -24,20 +23,24 @@ pub const BACKLOG: usize = 24_000;
 /// Largest push the feeder sends.
 const MAX_PUSH: usize = 16_000;
 
-/// Verdict and isolated SHA-256 (null unless MATCH) that step 2's batch path gives a clip with
-/// the user's print. The verdict must equal `python_reference.json`; the samples come from a fresh
-/// batch request, because the fork's `fma` build moves the 16-bit output a little from the Python
-/// hashes (the drift limit is checked in `parity.rs`). A stream must still equal its batch exactly.
+/// True when a worker reply line came from a stream: the hold already did the split, so the
+/// release after the button went up (`release_ms`) is shorter than the whole split (`split_ms`).
+/// A batch turn has the two equal. (The v1 `stream=1` marker is gone from the v2 reply.)
+pub fn streamed(line: &str) -> bool {
+    let field = |key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)).and_then(|v| v.parse::<f64>().ok());
+    matches!((field("release_ms="), field("split_ms=")), (Some(release), Some(split)) if release + 1.0 < split)
+}
+
+/// Verdict and isolated SHA-256 (null unless MATCH) that the batch path gives a clip with the
+/// user's print. The verdict is the timbre gate's (AC-009): the user's own voice is MATCH even in
+/// `03-long`, where the old RMS rule in `python_reference.json` said REJECT. The samples come from
+/// a fresh batch request. A stream must still equal its batch exactly.
 pub fn batch_result(name: &str) -> (String, Value) {
-    let doc: Value = serde_json::from_slice(&fs::read(reference_path()).expect("python_reference.json")).unwrap();
-    let clips = doc["clips"].as_array().unwrap();
-    let c = clips.iter().find(|c| c["name"] == name && c["print"] == "A");
-    let c = c.unwrap_or_else(|| panic!("{name} is not in python_reference.json"));
     let (input, _) = turn_input(name);
     let mut turn = input.clone();
     let ok = native_client().isolate(&mut turn, &support_dir(), None);
     let got = turn_result(ok, &input, &turn);
-    assert_eq!(c["verdict"], got.0.as_str(), "{name}: batch verdict differs from python_reference.json");
+    assert_eq!(got.0, "MATCH", "{name}: the timbre gate must pass the user's own voice");
     got
 }
 

@@ -134,7 +134,7 @@ impl FooterLayers {
     pub fn render(&mut self, state: &FooterState, p: &Palette, y: f64, width: f64, has_text: bool, now: f64) {
         self.shown.clear();
         let labels: Vec<&str> = state.options().iter().map(|o| o.label.as_str()).collect();
-        let lay = composer_layout(width, &labels);
+        let lay = composer_layout(width, &labels, state.grow);
         for i in 0..4 {
             let Some((opt_idx, r)) = lay.chips.get(i).copied() else {
                 self.chip_bgs[i].setHidden(true);

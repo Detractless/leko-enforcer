@@ -33,7 +33,7 @@ impl App {
                 self.refresh();
             }
             // The footer's keys (arrows, Enter, Escape by key code) and a typed answer, without a real keyboard.
-            "footer_key" => { out["used"] = json!(self.footer_key(num("code") as u16)); self.refresh(); }
+            "footer_key" => { out["used"] = json!(self.footer_code(num("code") as u16, v.get("shift").and_then(Value::as_bool).unwrap_or(false)).unwrap_or(false)); self.refresh(); }
             "footer_text" => { self.typer.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
             "terms" => {

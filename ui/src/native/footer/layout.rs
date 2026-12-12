@@ -97,6 +97,13 @@ pub const CHIPS_H: f64 = 34.0;
 pub const BTN_SIZE: f64 = 32.0;
 /// How far the text moves right while dictating, to make room for the waves at the line's start.
 pub const WAVE_INDENT: f64 = 30.0;
+/// The text row's height with one line; each further line adds one line height.
+pub const ROW_H: f64 = 30.0;
+/// The box grows up to this many lines; past it the text scrolls inside the box.
+pub const MAX_LINES: usize = 5;
+
+/// How much taller than one line the text row is for `lines` lines of `line_h` points.
+pub fn text_grow(lines: usize, line_h: f64) -> f64 { (lines.clamp(1, MAX_LINES) - 1) as f64 * line_h.max(0.0) }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposerHit { Chip(usize), Input, Mic, Send, None }
@@ -111,9 +118,10 @@ pub struct ComposerLayout {
     pub chips: Vec<(usize, (f64, f64, f64, f64))>,
 }
 
-/// Height of the always-on composer plus the quick-reply chip row when options exist.
-pub fn composer_height(options: usize) -> f64 {
-    COMPOSER_H + if options > 0 { CHIPS_H } else { 0.0 }
+/// Height of the always-on composer (taller by `grow` for extra text lines) plus the
+/// quick-reply chip row when options exist.
+pub fn composer_height(options: usize, grow: f64) -> f64 {
+    COMPOSER_H + grow + if options > 0 { CHIPS_H } else { 0.0 }
 }
 
 fn contains(r: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
@@ -136,13 +144,19 @@ impl ComposerLayout {
         (r.0 + indent, r.1, (r.2 - indent).max(1.0), r.3)
     }
 
-    /// True when a press lands on the text field itself (one `line_h` tall, centered in its row),
-    /// so it goes straight to the field and macOS places the caret, selects and drags.
+    /// True when a press lands on the text field itself (its lines, inset from the row's top and
+    /// bottom as one line sits in `ROW_H`), so it goes straight to the field and macOS places the
+    /// caret, selects and drags.
     pub fn on_field(&self, x: f64, y: f64, line_h: f64, dictating: bool) -> bool {
-        let r = self.field_rect(dictating);
-        let h = if line_h > 0.0 { line_h.min(r.3) } else { r.3 };
-        contains((r.0, r.1 + (r.3 - h) / 2.0, r.2, h), x, y)
+        contains(field_frame(self.field_rect(dictating), line_h), x, y)
     }
+}
+
+/// The text field inside its row: the row less a margin top and bottom, so one line sits
+/// centered in a one-line row and more lines fill a grown row.
+pub fn field_frame(row: (f64, f64, f64, f64), line_h: f64) -> (f64, f64, f64, f64) {
+    let pad = if line_h > 0.0 { ((ROW_H - line_h) / 2.0).max(0.0) } else { 0.0 };
+    (row.0, row.1 + pad, row.2, (row.3 - 2.0 * pad).max(1.0))
 }
 
 /// True when the pointer over `hit` shows the hand: only the chips, send and mic are buttons.
@@ -157,8 +171,10 @@ pub fn field_rise(entering: bool, card_above: bool, rise: f64) -> Option<f64> {
     entering.then(|| if card_above { -rise } else { rise })
 }
 
-/// Geometry for the T3-style always-on composer card and optional quick-reply chips.
-pub fn composer_layout(width: f64, labels: &[&str]) -> ComposerLayout {
+/// Geometry for the T3-style always-on composer card and optional quick-reply chips. `grow` is
+/// the extra height for text lines past the first (`text_grow`): the box and text row get taller
+/// and the buttons move down with the box's bottom.
+pub fn composer_layout(width: f64, labels: &[&str], grow: f64) -> ComposerLayout {
     let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
     let mut chips = Vec::new();
     let mut cx = 16.0;
@@ -168,15 +184,15 @@ pub fn composer_layout(width: f64, labels: &[&str]) -> ComposerLayout {
         chips.push((i, (cx, 2.0, w, 24.0)));
         cx += w + 6.0;
     }
-    let box_rect = (14.0, chips_h, (width - 28.0).max(40.0), COMPOSER_H - 14.0);
-    let input_rect = (26.0, chips_h + 8.0, (width - 52.0).max(20.0), 30.0);
+    let box_rect = (14.0, chips_h, (width - 28.0).max(40.0), COMPOSER_H - 14.0 + grow);
+    let input_rect = (26.0, chips_h + 8.0, (width - 52.0).max(20.0), ROW_H + grow);
     let bar_y = chips_h + box_rect.3 - 8.0 - BTN_SIZE;
     let send_x = box_rect.0 + box_rect.2 - 10.0 - BTN_SIZE;
     let mic_x = send_x - 8.0 - BTN_SIZE;
     let send_rect = (send_x, bar_y, BTN_SIZE, BTN_SIZE);
     let mic_rect = (mic_x, bar_y, BTN_SIZE, BTN_SIZE);
     // The dictation waves sit at the start of the text line, top left, where "Listening..." shows.
-    let wave_rect = (input_rect.0, input_rect.1 + (input_rect.3 - 16.0) / 2.0, WAVE_INDENT - 6.0, 16.0);
+    let wave_rect = (input_rect.0, input_rect.1 + (ROW_H - 16.0) / 2.0, WAVE_INDENT - 6.0, 16.0);
     ComposerLayout { box_rect, input_rect, mic_rect, send_rect, wave_rect, chips }
 }
 
@@ -242,7 +258,7 @@ mod tests {
     /// Only the mic, send and chip buttons ask for the hand cursor, not the text box.
     #[test]
     fn only_the_buttons_ask_for_the_hand_cursor() {
-        let l = composer_layout(W, &["Yes", "No"]);
+        let l = composer_layout(W, &["Yes", "No"], 0.0);
         let at = |r: (f64, f64, f64, f64)| l.hit(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
         assert!(wants_hand(&at(l.send_rect)) && wants_hand(&at(l.mic_rect)));
         assert!(wants_hand(&at(l.chips[0].1)));
@@ -253,7 +269,7 @@ mod tests {
     /// While dictating, the waves sit top left on the text line and the field moves past them.
     #[test]
     fn the_waves_sit_top_left_and_the_field_moves_past_them() {
-        let l = composer_layout(W, &[]);
+        let l = composer_layout(W, &[], 0.0);
         assert_eq!(l.field_rect(false), l.input_rect, "at rest the field fills its row");
         let (w, f) = (l.wave_rect, l.field_rect(true));
         assert!(w.1 >= l.input_rect.1 && w.1 + w.3 <= l.input_rect.1 + l.input_rect.3, "the waves are on the text line");
@@ -264,7 +280,7 @@ mod tests {
     /// Only a press on the text line itself goes to the field; the rest of the box is ours.
     #[test]
     fn a_press_on_the_text_line_goes_to_the_field() {
-        let l = composer_layout(W, &[]);
+        let l = composer_layout(W, &[], 0.0);
         let r = l.input_rect;
         let mid = r.1 + r.3 / 2.0;
         assert!(l.on_field(r.0 + 40.0, mid, 17.0, false));

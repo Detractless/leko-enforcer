@@ -30,7 +30,32 @@ pub struct FooterState {
     pub dictating: bool,
     /// Dictated words waiting for the input box to open. They survive `show` and `clear`.
     pub pending_text: String,
+    /// Extra height for typed lines past the first (`layout::text_grow`), set by the window.
+    pub grow: f64,
     wheel: f64,
+}
+
+/// What a key press does while the composer box is open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BoxKey {
+    /// Plain Return or Enter: send the box.
+    Send,
+    /// Shift or Option with Return: the box adds a new line itself.
+    NewLine,
+    /// Escape: leave the box, keeping its text.
+    Leave,
+    /// Any other key goes to the box untouched.
+    Pass,
+}
+
+/// The composer's rule for key `code`. `newline_mod` is true while Shift or Option is held.
+pub fn box_key(code: u16, newline_mod: bool) -> BoxKey {
+    match code {
+        36 | 76 if newline_mod => BoxKey::NewLine,
+        36 | 76 => BoxKey::Send,
+        53 => BoxKey::Leave,
+        _ => BoxKey::Pass,
+    }
 }
 
 /// `added` appended to `typed`, joined by one space. Blank pieces change nothing.
@@ -49,7 +74,7 @@ pub fn fill_text(typed: &str, added: &str) -> String {
 impl FooterState {
     pub fn count(&self) -> usize { self.question.as_ref().map_or(0, |q| q.footer.options.len()) }
 
-    pub fn height(&self) -> f64 { composer_height(self.count()) }
+    pub fn height(&self) -> f64 { composer_height(self.count(), self.grow) }
 
     pub fn is_typing(&self) -> bool { self.typing.is_some() }
 
@@ -253,5 +278,41 @@ mod tests {
         assert_eq!(s.submit_composer("hello"), Some(r#"{"action":"footer_text","node":"_composer","id":"_composer","text":"hello"}"#.into()));
         assert_eq!(s.submit_composer("   "), None);
         println!("a new reply resets the footer and barge in closes type mode: ok");
+    }
+
+    /// Shift or Option with Return adds a line; plain Return (or keypad Enter) sends.
+    #[test]
+    fn shift_return_adds_a_line_and_return_sends() {
+        assert_eq!((box_key(36, false), box_key(76, false)), (BoxKey::Send, BoxKey::Send));
+        assert_eq!((box_key(36, true), box_key(76, true)), (BoxKey::NewLine, BoxKey::NewLine));
+        assert_eq!((box_key(53, false), box_key(53, true)), (BoxKey::Leave, BoxKey::Leave));
+        assert_eq!((box_key(0, true), box_key(126, false)), (BoxKey::Pass, BoxKey::Pass), "letters and arrows go to the box");
+        // The sent text keeps its inner new lines and trims only the ends.
+        let mut s = state(0, false);
+        let line = s.submit_composer("\n first\nsecond \n").expect("a line");
+        assert_eq!(line, r#"{"action":"footer_text","node":"_composer","id":"_composer","text":"first\nsecond"}"#);
+        println!("shift return adds a line and return sends: ok");
+    }
+
+    /// The box grows one line at a time up to five lines, then stops; the scroll bar takes over.
+    #[test]
+    fn the_box_grows_with_its_lines_and_stops_at_five() {
+        use crate::native::footer::layout::{composer_layout, field_frame, text_grow, MAX_LINES};
+        let line_h = 18.0;
+        let heights: Vec<f64> = [1, 2, 3, 5, 9].iter().map(|&n| { let mut s = state(0, false); s.grow = text_grow(n, line_h); s.height() }).collect();
+        assert_eq!(heights, vec![96.0, 114.0, 132.0, 168.0, 168.0]);
+        assert_eq!(text_grow(0, line_h), 0.0, "an empty box is one line tall");
+        let mut chips = state(2, false);
+        chips.grow = text_grow(MAX_LINES, line_h);
+        assert_eq!(chips.height(), 130.0 + 72.0, "the chip row stays on top of the grown box");
+        // The text box itself is exactly its lines tall and sits inside the grown box.
+        for n in [1, 3, 5] {
+            let grow = text_grow(n, line_h);
+            let lay = composer_layout(360.0, &[], grow);
+            let field = field_frame(lay.field_rect(false), line_h);
+            assert_eq!(field.3, n as f64 * line_h, "{n} lines");
+            assert!(field.1 >= lay.box_rect.1 && field.1 + field.3 <= lay.box_rect.1 + lay.box_rect.3, "{n} lines fit the box");
+        }
+        println!("the box grows with its lines and stops at five: ok");
     }
 }

@@ -237,10 +237,10 @@ impl App {
             }
         } else if kind == NSEventType::ScrollWheel && local && self.ctrl.card.visible() {
             let step = if event.hasPreciseScrollingDeltas() { 1.0 } else { 10.0 };
-            swallow = self.footer_wheel(event, p) || self.card.scroll_by(event.scrollingDeltaY() * step);
+            swallow = self.footer_wheel(event, p, step);
         } else if kind == NSEventType::KeyDown && local {
             let key = key_word(event.keyCode());
-            if self.footer_key(event.keyCode()) { swallow = true; } else if !key.is_empty() { self.ctrl.key(key, now); swallow = true; }
+            if let Some(s) = self.footer_key(event) { swallow = s; } else if !key.is_empty() { self.ctrl.key(key, now); swallow = true; }
         }
         self.refresh();
         swallow

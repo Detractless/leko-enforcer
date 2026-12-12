@@ -1,7 +1,9 @@
-//! The one-line text input that replaces the footer's middle cell in type mode. It is built when
-//! type mode opens and freed when it ends, so a resting pill holds no field. The class is reached
-//! by name at run time, so this adds no AppKit feature and no package. Main thread only.
+//! The composer's text box: a text view inside a scroll view. It wraps long text, takes new
+//! lines (Shift+Return), and shows the thin macOS scroll bar once the box stops growing. It is
+//! built when the card shows and freed when it hides. The classes are reached by name at run
+//! time, so this adds no AppKit feature and no package. Main thread only.
 
+use super::layout::field_frame;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::slide_in;
 use objc2_quartz_core::CALayer;
@@ -13,11 +15,17 @@ use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize, NSString};
 
 #[derive(Default)]
 pub struct TypeField {
+    /// The scroll view that clips the text and shows the scroll bar.
+    scroll: Option<Retained<AnyObject>>,
+    /// The text view the user types into.
     field: Option<Retained<AnyObject>>,
-    /// The font's line height: the field is this tall, centered in its row.
+    font: Option<Retained<NSFont>>,
+    /// The font's line height: the box is this tall per shown line.
     line_h: f64,
-    /// The palette ink, used for the caret each time the field takes focus.
+    /// The palette ink, used for the caret each time the box takes focus.
     ink: Option<Gray>,
+    /// The placeholder now shown, so it is rebuilt only when it changes.
+    hint: String,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -25,10 +33,13 @@ fn color(g: Gray) -> Retained<AnyObject> {
     unsafe { msg_send![class!(NSColor), colorWithSRGBRed: g.level, green: g.level, blue: g.level, alpha: g.alpha] }
 }
 
+/// AppKit's line and paragraph separators read as plain new lines.
+fn plain_lines(text: &str) -> String { text.replace(['\u{2028}', '\u{2029}', '\r'], "\n") }
+
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
-    /// The field's height: one line of its font.
+    /// One line of the box's font.
     pub fn line_h(&self) -> f64 { self.line_h }
 
     /// Opens the input over `cell` (x, y, w, h in window top-left points). `enter` is the slide
@@ -41,104 +52,161 @@ impl TypeField {
         self.line_h = (font.ascender() - font.descender() + font.leading()).ceil();
         self.ink = Some(p.ink);
         let frame = self.frame_for(win_h, cell);
-        let field: Retained<AnyObject> = unsafe {
-            let alloc: Allocated<AnyObject> = msg_send![class!(NSTextField), alloc];
-            msg_send![alloc, initWithFrame: frame]
+        let (scroll, field): (Retained<AnyObject>, Retained<AnyObject>) = unsafe {
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSScrollView), alloc];
+            let scroll: Retained<AnyObject> = msg_send![alloc, initWithFrame: frame];
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSTextView), alloc];
+            let inner = NSRect::new(NSPoint::new(0.0, 0.0), frame.size);
+            (scroll, msg_send![alloc, initWithFrame: inner])
         };
-        let hint = NSString::from_str("Type a message...");
         unsafe {
-            let _: () = msg_send![&*field, setBordered: Bool::NO];
-            let _: () = msg_send![&*field, setBezeled: Bool::NO];
+            // The scroll bar is the thin overlay kind and shows only when the text overflows.
+            let _: () = msg_send![&*scroll, setHasVerticalScroller: Bool::YES];
+            let _: () = msg_send![&*scroll, setHasHorizontalScroller: Bool::NO];
+            let _: () = msg_send![&*scroll, setAutohidesScrollers: Bool::YES];
+            let _: () = msg_send![&*scroll, setScrollerStyle: 1isize];
+            let _: () = msg_send![&*scroll, setBorderType: 0usize];
+            let _: () = msg_send![&*scroll, setDrawsBackground: Bool::NO];
+            let _: () = msg_send![&*field, setRichText: Bool::NO];
+            let _: () = msg_send![&*field, setImportsGraphics: Bool::NO];
             let _: () = msg_send![&*field, setDrawsBackground: Bool::NO];
-            let _: () = msg_send![&*field, setFocusRingType: 1usize];
             let _: () = msg_send![&*field, setFont: &*font];
             let _: () = msg_send![&*field, setTextColor: &*color(p.ink)];
-            let _: () = msg_send![&*field, setPlaceholderString: &*hint];
-            let _: () = msg_send![&*view, addSubview: &*field];
-            // The window's shared editor draws the caret once a click focuses the field: ink, not blue.
-            let editor: Option<Retained<AnyObject>> = msg_send![window, fieldEditor: Bool::YES, forObject: &*field];
-            if let Some(editor) = editor {
-                let _: () = msg_send![&*editor, setInsertionPointColor: &*color(p.ink)];
-                let _: () = msg_send![&*editor, setAllowsUndo: Bool::YES];
+            let _: () = msg_send![&*field, setInsertionPointColor: &*color(p.ink)];
+            let _: () = msg_send![&*field, setAllowsUndo: Bool::YES];
+            // Text wraps at the box's width and the view grows down as lines are added.
+            let _: () = msg_send![&*field, setVerticallyResizable: Bool::YES];
+            let _: () = msg_send![&*field, setHorizontallyResizable: Bool::NO];
+            let _: () = msg_send![&*field, setAutoresizingMask: 2usize];
+            let _: () = msg_send![&*field, setMaxSize: NSSize::new(1.0e7, 1.0e7)];
+            let _: () = msg_send![&*field, setTextContainerInset: NSSize::new(0.0, 0.0)];
+            let container: Option<Retained<AnyObject>> = msg_send![&*field, textContainer];
+            if let Some(c) = container {
+                let _: () = msg_send![&*c, setWidthTracksTextView: Bool::YES];
+                let _: () = msg_send![&*c, setLineFragmentPadding: 2.0f64];
             }
-            // A layer-backed field can slide and fade with the card, like the card layers do.
+            let _: () = msg_send![&*scroll, setDocumentView: &*field];
+            let _: () = msg_send![&*view, addSubview: &*scroll];
+            // A layer-backed box can slide and fade with the card, like the card layers do.
             if let Some(rise) = enter {
-                let _: () = msg_send![&*field, setWantsLayer: Bool::YES];
-                let layer: Option<Retained<CALayer>> = msg_send![&*field, layer];
+                let _: () = msg_send![&*scroll, setWantsLayer: Bool::YES];
+                let layer: Option<Retained<CALayer>> = msg_send![&*scroll, layer];
                 if let Some(layer) = layer { slide_in(&layer, rise); }
             }
         }
-        self.field = Some(field);
+        (self.scroll, self.field, self.font) = (Some(scroll), Some(field), Some(font));
+        self.hint.clear();
+        self.set_placeholder("Type a message...");
         if auto_focus { self.focus(window); }
     }
 
-    /// The field's frame: one line tall, centered in its row, in window y-up points.
+    /// The box's frame: its typed lines tall, centered in its row, in window y-up points.
     fn frame_for(&self, win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
-        let h = if self.line_h > 0.0 { self.line_h.min(cell.3) } else { cell.3 }.max(1.0);
-        let top = cell.1 + (cell.3 - h) / 2.0;
-        NSRect::new(NSPoint::new(cell.0, win_h - (top + h)), NSSize::new(cell.2.max(1.0), h))
+        let (x, top, w, h) = field_frame(cell, self.line_h);
+        NSRect::new(NSPoint::new(x, win_h - (top + h)), NSSize::new(w.max(1.0), h))
     }
 
-    /// Repositions the open input when the card or chip row moves.
+    /// Moves or resizes the open box when the card, chip row or line count changes. After a
+    /// resize the caret is kept in view.
     pub fn set_frame(&self, win_h: f64, cell: (f64, f64, f64, f64)) {
-        let Some(field) = &self.field else { return };
-        unsafe { let _: () = msg_send![&**field, setFrame: self.frame_for(win_h, cell)]; }
+        let (Some(scroll), Some(field)) = (&self.scroll, &self.field) else { return };
+        let frame = self.frame_for(win_h, cell);
+        unsafe {
+            let old: NSRect = msg_send![&**scroll, frame];
+            if (old.origin.x, old.origin.y, old.size.width, old.size.height) == (frame.origin.x, frame.origin.y, frame.size.width, frame.size.height) { return; }
+            let _: () = msg_send![&**scroll, setFrame: frame];
+            let caret: NSRange = msg_send![&**field, selectedRange];
+            let _: () = msg_send![&**field, scrollRangeToVisible: caret];
+        }
     }
 
-    /// Gives key focus to the open input with the caret after the last letter (macOS would
-    /// select everything), and paints the caret in the palette ink.
+    /// How many lines the typed text fills at the box's width, at least 1.
+    pub fn line_count(&self) -> usize {
+        let Some(field) = &self.field else { return 1 };
+        if self.line_h <= 0.0 { return 1; }
+        unsafe {
+            let manager: Option<Retained<AnyObject>> = msg_send![&**field, layoutManager];
+            let container: Option<Retained<AnyObject>> = msg_send![&**field, textContainer];
+            let (Some(manager), Some(container)) = (manager, container) else { return 1 };
+            let _: () = msg_send![&*manager, ensureLayoutForTextContainer: &*container];
+            let used: NSRect = msg_send![&*manager, usedRectForTextContainer: &*container];
+            ((used.size.height / self.line_h).round() as usize).max(1)
+        }
+    }
+
+    /// Gives key focus to the open box with the caret after the last letter, painted in the
+    /// palette ink, and scrolled into view.
     pub fn focus(&self, window: &NSPanel) {
         let Some(field) = &self.field else { return };
         unsafe {
             window.makeKeyWindow();
             let _: Bool = msg_send![window, makeFirstResponder: &**field];
-            let Some(editor) = self.editor() else { return };
-            if let Some(ink) = self.ink { let _: () = msg_send![&*editor, setInsertionPointColor: &*color(ink)]; }
-            let value: Retained<NSString> = msg_send![&**field, stringValue];
-            let _: () = msg_send![&*editor, setSelectedRange: NSRange::new(value.length(), 0)];
+            if let Some(ink) = self.ink { let _: () = msg_send![&**field, setInsertionPointColor: &*color(ink)]; }
+            let value: Retained<NSString> = msg_send![&**field, string];
+            let end = NSRange::new(value.length(), 0);
+            let _: () = msg_send![&**field, setSelectedRange: end];
+            let _: () = msg_send![&**field, scrollRangeToVisible: end];
         }
     }
 
-    /// The field's live editor, only while it has focus.
-    fn editor(&self) -> Option<Retained<AnyObject>> {
-        let field = self.field.as_ref()?;
-        unsafe { msg_send![&**field, currentEditor] }
+    /// Whether the box has key focus in `window`.
+    pub fn is_focused(&self, window: &NSPanel) -> bool {
+        let Some(field) = &self.field else { return false };
+        let first: Option<Retained<AnyObject>> = unsafe { msg_send![window, firstResponder] };
+        first.is_some_and(|f| std::ptr::eq(&*f, &**field))
     }
 
-    /// Takes focus off the field, keeping its text, so no caret blinks. False when it had none.
+    /// Takes focus off the box, keeping its text, so no caret blinks. False when it had none.
     pub fn blur(&self, window: &NSPanel) -> bool {
-        if self.editor().is_none() { return false; }
+        if !self.is_focused(window) { return false; }
         unsafe { let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>]; }
         true
     }
 
-    /// Updates the placeholder text (e.g. `"Listening…"` while dictating).
-    pub fn set_placeholder(&self, text: &str) {
-        let Some(field) = &self.field else { return };
-        let hint = NSString::from_str(text);
-        unsafe { let _: () = msg_send![&**field, setPlaceholderString: &*hint]; }
+    /// Updates the faint hint shown while the box is empty (e.g. `"Listening…"` while dictating).
+    pub fn set_placeholder(&mut self, text: &str) {
+        let (Some(field), Some(font)) = (&self.field, &self.font) else { return };
+        if self.hint == text { return; }
+        self.hint = text.to_string();
+        unsafe {
+            let attrs: Retained<AnyObject> = msg_send![class!(NSMutableDictionary), dictionary];
+            let faint: Retained<AnyObject> = msg_send![class!(NSColor), placeholderTextColor];
+            let _: () = msg_send![&*attrs, setObject: &**font, forKey: &*NSString::from_str("NSFont")];
+            let _: () = msg_send![&*attrs, setObject: &*faint, forKey: &*NSString::from_str("NSColor")];
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSAttributedString), alloc];
+            let hint: Retained<AnyObject> = msg_send![alloc, initWithString: &*NSString::from_str(text), attributes: &*attrs];
+            let _: () = msg_send![&**field, setPlaceholderAttributedString: &*hint];
+            let _: () = msg_send![&**field, setNeedsDisplay: Bool::YES];
+        }
     }
 
-    /// What is typed so far.
+    /// What is typed so far, with every line break as a plain new line.
     pub fn text(&self) -> String {
         let Some(field) = &self.field else { return String::new() };
-        let value: Option<Retained<NSString>> = unsafe { msg_send![&**field, stringValue] };
-        value.map(|s| s.to_string()).unwrap_or_default()
+        let value: Option<Retained<NSString>> = unsafe { msg_send![&**field, string] };
+        value.map(|s| plain_lines(&s.to_string())).unwrap_or_default()
     }
 
-    /// Test hook (debug pill only): puts `text` in the input as if it were typed.
+    /// Puts `text` in the box (dictation, clearing after a send, and the debug pill's hook).
     pub fn set_text(&self, text: &str) {
         let Some(field) = &self.field else { return };
         let value = NSString::from_str(text);
-        unsafe { let _: () = msg_send![&**field, setStringValue: &*value]; }
+        unsafe { let _: () = msg_send![&**field, setString: &*value]; }
     }
 
-    /// Removes and frees the input. Safe to call when it is not open.
+    /// Removes and frees the box. Safe to call when it is not open.
     pub fn close(&mut self, window: &NSPanel) {
-        let Some(field) = self.field.take() else { return };
+        let Some(scroll) = self.scroll.take() else { return };
+        self.field = None;
         unsafe {
             let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>];
-            let _: () = msg_send![&*field, removeFromSuperview];
+            let _: () = msg_send![&*scroll, removeFromSuperview];
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn appkit_line_breaks_read_as_new_lines() {
+    assert_eq!(plain_lines("a\u{2028}b\u{2029}c\rd\ne"), "a\nb\nc\nd\ne");
 }

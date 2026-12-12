@@ -4,11 +4,29 @@
 use super::*;
 use crate::native::{emit, emit_line};
 use crate::native::card_layers::ENTER_RISE;
-use crate::native::footer::layout::{composer_layout, field_rise, wants_hand, ComposerHit, BODY_FONT_PT};
-use crate::native::footer::mode::{fill_text, Action};
+use crate::native::footer::layout::{composer_layout, field_rise, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
+use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
+use objc2_app_kit::NSEventModifierFlags;
+
+/// Draws again once AppKit has handled the current event, so a typed line is measured.
+fn refresh_soon() { DispatchQueue::main().exec_async(|| with_app(|app| app.refresh())); }
 
 impl App {
+    /// The composer's layout for the current options and box height.
+    fn composer(&self) -> ComposerLayout {
+        let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
+        composer_layout(CARD_W, &labels, self.ctrl.footer.grow)
+    }
+
+    /// Grows or shrinks the box to its typed lines; lays the card out again when that changes.
+    fn fit_box(&mut self) {
+        let grow = text_grow(self.typer.line_count(), self.typer.line_h());
+        if grow == self.ctrl.footer.grow { return; }
+        self.ctrl.footer.grow = grow;
+        refresh_soon();
+    }
+
     /// Draws the composer and keeps the passive input aligned with it.
     pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
         if visible {
@@ -25,10 +43,12 @@ impl App {
                 }
                 self.typer.set_placeholder(if self.ctrl.footer.dictating { "Listening\u{2026}" } else { "Type a message..." });
                 self.take_dictation();
+                self.fit_box();
             }
         } else if self.typer.is_open() {
             self.typer.close(&self.panel.window);
             self.ctrl.footer.dictating = false;
+            self.ctrl.footer.grow = 0.0;
             panel::allow_key_focus(false);
             self.panel.resign();
         }
@@ -47,8 +67,7 @@ impl App {
     /// A press on the composer area at footer-local `(x, y)`. Returns false when the press goes
     /// on to the text field itself, so macOS places the caret, selects words and drags.
     pub(super) fn footer_click(&mut self, x: f64, y: f64, _now: f64) -> bool {
-        let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        let lay = composer_layout(CARD_W, &labels);
+        let lay = self.composer();
         let hit = lay.hit(x, y);
         if hit != ComposerHit::Input { self.blur_box(); }
         match hit {
@@ -82,8 +101,7 @@ impl App {
 
     /// Whether the pointer at footer-local `(x, y)` is over a button (chip, send, mic).
     pub(super) fn footer_hand(&self, x: f64, y: f64) -> bool {
-        let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        wants_hand(&composer_layout(CARD_W, &labels).hit(x, y))
+        wants_hand(&self.composer().hit(x, y))
     }
 
     fn footer_pick(&mut self, i: usize) {
@@ -109,23 +127,35 @@ impl App {
         }
     }
 
-    /// A key press (key code). Handles Enter to send and Escape to unfocus the composer.
-    pub(super) fn footer_key(&mut self, code: u16) -> bool {
-        if !self.ctrl.card.visible() || !self.typer.is_open() { return false; }
-        match code {
-            36 | 76 => { self.footer_submit(); true }
-            53 => {
+    /// A key press while the composer is open: `Some(swallow)` when the composer decides it,
+    /// `None` when it is not open. Return sends; Shift or Option with Return adds a line.
+    pub(super) fn footer_key(&mut self, event: &NSEvent) -> Option<bool> {
+        let newline_mod = event.modifierFlags().intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option);
+        self.footer_code(event.keyCode(), newline_mod)
+    }
+
+    /// `footer_key` by key code and modifier, so the debug pill can post keys too.
+    pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool) -> Option<bool> {
+        if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
+        let focused = self.typer.is_focused(&self.panel.window);
+        match box_key(code, newline_mod) {
+            BoxKey::Send => { self.footer_submit(); Some(true) }
+            BoxKey::NewLine => { refresh_soon(); Some(!focused) }
+            BoxKey::Leave => {
                 panel::allow_key_focus(false);
                 self.panel.resign();
-                true
+                Some(true)
             }
-            _ => false,
+            BoxKey::Pass => { refresh_soon(); Some(false) }
         }
     }
 
-    /// A scroll over the footer area.
-    pub(super) fn footer_wheel(&mut self, _event: &NSEvent, p: (f64, f64)) -> bool {
-        let over = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
-        matches!(over, CardHit::Footer(_, _))
+    /// A scroll on the card. Over the text box it goes to the box's own scroll bar; elsewhere
+    /// on the footer it stops; above the footer it scrolls the thread.
+    pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
+        match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open) {
+            CardHit::Footer(x, y) => !(self.typer.is_open() && self.composer().on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating)),
+            _ => self.card.scroll_by(event.scrollingDeltaY() * step),
+        }
     }
 }

@@ -67,7 +67,7 @@ pub fn node(id: &str) -> Option<Node> {
     current().nodes.get(id).cloned()
 }
 
-/// What a question node says, filled from `slots`.
+/// What a question node says, filled from `slots`: `node_say("confirm_delete", &[("name", n)])`.
 pub fn node_say(id: &str, slots: &[(&str, &str)]) -> String {
     let spec: Arc<Spec> = current();
     match spec.nodes.get(id) {

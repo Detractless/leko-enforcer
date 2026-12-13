@@ -129,9 +129,8 @@ fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rul
 /// A new rule only adds limits, so it needs no seal check. It gets the real time and an id no
 /// other rule has.
 fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now: &Moment) -> Option<String> {
-    let Some(site) = site else {
-        return Some(spec::node_say("ask_target_kind", &[]));
-    };
+    // No target named: the dialogue opens the target question itself, with its buttons.
+    let site = site?;
     let mut number = store.rules.len() + 1;
     while store.rules.iter().any(|rule| rule.id == format!("rule-{number}")) {
         number += 1;

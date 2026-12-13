@@ -201,7 +201,7 @@ fn a_broken_or_half_saved_file_keeps_the_last_good_words() {
     let cases = [
         ("ask_target_kind", edited("next = \"ask_app_kind\"", "next = \"nowhere\"")),
         ("pick_site", loops),
-        ("ask_target_kind", edited("hears = [\"websites\", \"website\"]", "hears = [\"websites\"]\naction = \"open_browser\"")),
+        ("ask_target_kind", edited("hears = [\"websites\", \"website\", \"a website\", \"site\", \"sites\", \"a site\"]","hears = [\"websites\"]\naction = \"open_browser\"")),
     ];
     for (node, text) in cases {
         let before = rig.live.log.len();

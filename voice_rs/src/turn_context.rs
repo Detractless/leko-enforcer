@@ -12,6 +12,8 @@ use crate::dialog::setup::AppCatalog;
 use crate::dialog::spec;
 
 pub const DEFAULT_TTL_SECS: u64 = 50;
+/// How long a question with buttons stays answerable after its reply.
+pub const QUESTION_TTL_SECS: u64 = 900;
 
 /// In-RAM multi-turn context. Every reply restarts the 50 second timer; when it runs out the
 /// waiting question and an unapplied draft are dropped.
@@ -53,7 +55,15 @@ impl TurnContext {
 
     pub fn note_reply(&mut self, reply: &str, now: Instant) {
         self.last_assistant_reply = reply.to_string();
-        self.expires_at = Some(now + self.ttl);
+        let ttl = if self.dialog.frame.open.is_some() { Duration::from_secs(QUESTION_TTL_SECS) } else { self.ttl };
+        self.expires_at = Some(now + ttl);
+    }
+
+    /// Whole seconds left before the open question expires; None when no question is open.
+    pub fn question_secs_left(&self) -> Option<u64> {
+        self.dialog.frame.open.as_ref()?;
+        let left = self.expires_at?.saturating_duration_since(self.clock.instant());
+        Some(left.as_secs())
     }
 
     pub fn is_expired(&self, now: Instant) -> bool {
@@ -64,8 +74,13 @@ impl TurnContext {
         if self.is_expired(now) {
             self.last_assistant_reply.clear();
             self.last_entities.clear();
+            let was_open = self.dialog.frame.open.is_some();
             self.dialog.frame.expire();
             self.expires_at = None;
+            if was_open {
+                // The pill still shows the dead buttons until an empty footer replaces them.
+                spec::set_footer(spec::empty_footer());
+            }
             return true;
         }
         false

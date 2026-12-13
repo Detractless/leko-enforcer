@@ -8,6 +8,7 @@ mod scripted_thread;
 
 mod book_setup;
 mod hits;
+mod open_question_first;
 mod routes_stale_log;
 
 use leko_voice::playbook::entry::{parse_book, Item, Status};

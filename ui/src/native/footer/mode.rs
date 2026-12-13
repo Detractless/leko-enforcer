@@ -105,6 +105,12 @@ impl FooterState {
         }
     }
 
+    /// Starts the shown question's clock at `now` ms (its buttons run out `ttl_s` later).
+    pub fn arm(&mut self, now: f64) { if let Some(q) = self.question.as_mut() { q.arm(now); } }
+
+    /// When the shown buttons run out, in ms; None when they never do.
+    pub fn deadline(&self) -> Option<f64> { self.question.as_ref()?.deadline() }
+
     /// The card closed.
     pub fn clear(&mut self) { self.show(None); }
 

@@ -11,6 +11,7 @@ use leko_glide::scoring::Scorer;
 use leko_glide::DecisionError;
 
 use super::line::{parse, spoken_words, FooterLine};
+use super::stale_pick;
 use crate::conversation::{footer_of, Conversation, TurnTag};
 use crate::dialog::candidates::{list_file::file_name, upload_turn};
 use crate::dialog::spec::dialogue_flow::text_turn;
@@ -65,12 +66,20 @@ pub fn start(
     glide: &Arc<GlideWorker>,
 ) -> Option<TurnTag> {
     let line = parse(raw)?;
-    let query = bubble_words(conv.context(), &line)?;
+    let stale = stale_pick::is_stale(conv.context(), &line);
+    // A late pick still runs: it is replayed or answered with the timed out reply.
+    let query = if stale { "…".to_string() } else { bubble_words(conv.context(), &line)? };
     let [rules, config, log] = paths.map(PathBuf::from);
     let mut ctx = conv.context().clone();
     let scorer = Arc::clone(glide);
     runner.start_with(glide, move |token, tx: &mpsc::Sender<TurnSignal>, turn_id| {
         let _ = tx.send(TurnSignal::Thinking { turn_id, query });
+        if stale {
+            return match stale_pick::run(scorer.as_ref(), &SilentTts, &mut ctx, &line, &rules, &config, &log, Some(token)) {
+                Ok(res) => TurnResult::Completed { speech: res.speech, ctx },
+                Err(e) => TurnResult::Error(format!("{e:?}")),
+            };
+        }
         match run_line(scorer.as_ref(), &SilentTts, &mut ctx, &line, &rules, &config, &log, Some(token)) {
             Ok(Some(res)) => TurnResult::Completed { speech: res.speech, ctx },
             Ok(None) => TurnResult::Ignored,

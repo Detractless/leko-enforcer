@@ -109,7 +109,7 @@ pub fn needs_scroll(lines: usize) -> bool { lines > MAX_LINES }
 pub fn text_grow(lines: usize, line_h: f64) -> f64 { (lines.clamp(1, MAX_LINES) - 1) as f64 * line_h.max(0.0) }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ComposerHit { Chip(usize), Input, Mic, Send, None }
+pub enum ComposerHit { Chip(usize), Prev, Next, Input, Mic, Send, None }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposerLayout {
@@ -119,6 +119,8 @@ pub struct ComposerLayout {
     pub send_rect: (f64, f64, f64, f64),
     pub wave_rect: (f64, f64, f64, f64),
     pub chips: Vec<(usize, (f64, f64, f64, f64))>,
+    /// The `‹` and `›` cells of the chevron row, when it replaces the separate chips.
+    pub arrows: Option<((f64, f64, f64, f64), (f64, f64, f64, f64))>,
 }
 
 /// Height of the always-on composer (taller by `grow` for extra text lines) plus the
@@ -134,6 +136,7 @@ fn contains(r: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
 impl ComposerLayout {
     pub fn hit(&self, x: f64, y: f64) -> ComposerHit {
         if let Some((i, _)) = self.chips.iter().find(|(_, r)| contains(*r, x, y)) { return ComposerHit::Chip(*i); }
+        if let Some((p, n)) = self.arrows { if contains(p, x, y) { return ComposerHit::Prev; } if contains(n, x, y) { return ComposerHit::Next; } }
         if contains(self.send_rect, x, y) { return ComposerHit::Send; }
         if contains(self.mic_rect, x, y) { return ComposerHit::Mic; }
         if contains(self.input_rect, x, y) || contains(self.box_rect, x, y) { return ComposerHit::Input; }
@@ -164,7 +167,7 @@ pub fn field_frame(row: (f64, f64, f64, f64), line_h: f64) -> (f64, f64, f64, f6
 
 /// True when the pointer over `hit` shows the hand: only the chips, send and mic are buttons.
 pub fn wants_hand(hit: &ComposerHit) -> bool {
-    matches!(hit, ComposerHit::Chip(_) | ComposerHit::Send | ComposerHit::Mic)
+    matches!(hit, ComposerHit::Chip(_) | ComposerHit::Prev | ComposerHit::Next | ComposerHit::Send | ComposerHit::Mic)
 }
 
 /// How far the input box starts from its resting place in the window's y-up space, so it
@@ -185,9 +188,13 @@ pub fn composer_layout_for(width: f64, labels: &[&str], grow: f64, current: usiz
     let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
     let mut chips = Vec::new();
     let mut cx = 16.0;
-    if super::app_discovery::is_long(labels.len()) { chips.push(super::app_discovery::long_chip(width, current.min(labels.len() - 1))); }
-    else { for (i, label) in labels.iter().enumerate() {
-        let w = (label.chars().count() as f64 * 6.8 + 22.0).clamp(56.0, 180.0);
+    let mut arrows = None;
+    if super::app_discovery::chevron_row::wanted(labels, width) {
+        let row = super::app_discovery::chevron_row::row(width, current.min(labels.len() - 1));
+        chips.push(row.chip);
+        arrows = Some((row.prev, row.next));
+    } else { for (i, label) in labels.iter().enumerate() {
+        let w = super::app_discovery::chevron_row::chip_w(label);
         if cx + w > width - 16.0 { break; }
         chips.push((i, (cx, 2.0, w, 24.0)));
         cx += w + 6.0;
@@ -201,7 +208,7 @@ pub fn composer_layout_for(width: f64, labels: &[&str], grow: f64, current: usiz
     let mic_rect = (mic_x, bar_y, BTN_SIZE, BTN_SIZE);
     // The dictation waves sit at the start of the text line, top left, where "Listening..." shows.
     let wave_rect = (input_rect.0, input_rect.1 + (ROW_H - 16.0) / 2.0, WAVE_INDENT - 6.0, 16.0);
-    ComposerLayout { box_rect, input_rect, mic_rect, send_rect, wave_rect, chips }
+    ComposerLayout { box_rect, input_rect, mic_rect, send_rect, wave_rect, chips, arrows }
 }
 
 #[cfg(test)]

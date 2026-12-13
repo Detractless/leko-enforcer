@@ -2,6 +2,7 @@
 //! the block draft as state. Nothing here needs audio, a model or a pill.
 
 mod duration;
+mod presence_reply;
 mod scripted_router;
 mod seals;
 mod topic_switch;

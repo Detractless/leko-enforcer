@@ -110,7 +110,13 @@ fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &T
 /// Before routing. Returns Maeve's reply when a plain answer settles the turn.
 pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
+    if let Some(reply) = crate::conversation::footer::target_kind::what_targets(frame, input.text) {
+        return Some(reply);
+    }
     if let Some(reply) = dialogue_flow::answer(frame, input) {
+        return Some(reply);
+    }
+    if let Some(reply) = crate::conversation::footer::target_kind::open_for_create(frame, input) {
         return Some(reply);
     }
     let timed_out = std::mem::take(&mut frame.timed_out);

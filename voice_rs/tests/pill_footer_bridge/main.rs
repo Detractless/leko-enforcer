@@ -4,6 +4,7 @@
 
 #[path = "../site_candidates/test_rig.rs"]
 mod test_rig;
+mod stale_picks;
 
 use std::path::Path;
 
@@ -98,7 +99,7 @@ fn every_footer_option_can_also_be_answered_by_voice() {
                     assert!(!form.contains('{') && !form.ends_with('…'), "{id}.{} has no spoken form", option.id);
                     assert_eq!(pick_option(node, &form).map(|o| &o.id), Some(&option.id), "{id}: saying `{form}`");
                 }
-                "select" => assert!(!option.hears.is_empty() || matches!(option.source.as_deref(), Some("apps" | "packs")), "{id}.{} has no spoken form", option.id),
+                "select" => assert!(!option.hears.is_empty() || matches!(option.source.as_deref(), Some("apps" | "packs" | "which_apps")), "{id}.{} has no spoken form", option.id),
                 "type" | "upload" => assert!(option.label.ends_with('…'), "{id}.{} is typed or uploaded, said as the answer itself", option.id),
                 other => panic!("{id}.{}: mode {other}", option.id),
             }

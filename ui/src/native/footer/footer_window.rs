@@ -85,6 +85,7 @@ impl App {
         if hit != ComposerHit::Input { self.blur_box(); }
         match hit {
             ComposerHit::Chip(i) => self.footer_pick(i),
+            ComposerHit::Prev | ComposerHit::Next => { app_discovery::chevron_row::on_hit(&mut self.ctrl.footer, &hit); refresh_soon(); }
             ComposerHit::Send => self.footer_submit(),
             ComposerHit::Mic => {
                 self.ctrl.footer.dictating = !self.ctrl.footer.dictating;

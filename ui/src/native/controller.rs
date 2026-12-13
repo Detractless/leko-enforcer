@@ -274,6 +274,7 @@ impl Controller {
         }
         self.thread.menu.close();
         self.footer.on_reply(event);
+        self.footer.arm(now);
         if !self.card.thinking { self.next_turn(); }
         let speaking = self.state == "speaking";
         self.card.open(now, event, &body, columns, rows, speaking);
@@ -284,7 +285,7 @@ impl Controller {
     pub fn next_deadline(&self) -> Option<f64> {
         let cap = self.local_pressed.then_some(self.pressed_at + HOLD_CAP_MS);
         let silent = (self.state == "thinking").then(|| self.last_message_at.max(self.state_since) + SILENT_THINKING_MS);
-        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline()].into_iter().flatten().min_by(f64::total_cmp)
+        [self.local.map(|l| l.0), cap, silent, self.card.next_deadline(), self.footer.deadline()].into_iter().flatten().min_by(f64::total_cmp)
     }
 
     /// Fires every timer due by `t`, each at its own time, in order.
@@ -305,6 +306,8 @@ impl Controller {
                 self.end_after_error(at);
                 self.set_state("error", at);
                 self.local = Some((at + 2200.0, Local::Rest));
+            } else if self.footer.deadline() == Some(at) {
+                self.footer.clear();
             } else {
                 let mut p = Vec::new();
                 self.card.fire_due(at, &mut p);

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use toml::{Table, Value};
 
 const MODES: [&str; 3] = ["select", "type", "upload"];
-const NODE_KEYS: [&str; 8] = ["say", "option_set", "yes_next", "no_next", "option", "kind", "to_until", "to_countdown"];
+const NODE_KEYS: [&str; 9] = ["say", "option_set", "yes_next", "no_next", "option", "kind", "to_until", "to_countdown", "replay"];
 const OPTION_KEYS: [&str; 7] = ["id", "label", "mode", "next", "hears", "source", "value"];
 
 /// One tappable or sayable answer of a question node.
@@ -29,6 +29,8 @@ pub struct Node {
     pub say: String,
     pub options: Vec<OptionDef>,
     pub route: Option<(String, String)>,
+    /// A late pick for this node reopens it instead of getting the timed out reply.
+    pub replay: bool,
 }
 
 /// The words in use: every sentence by dotted key and every node by id.
@@ -158,5 +160,6 @@ fn read_node(table: &Table, sets: &BTreeMap<String, Vec<OptionDef>>) -> Result<N
         }
         Some(_) => return Err("`option` must be a list of tables".to_string()),
     }
-    Ok(Node { say: text_of(table, "say")?, options, route: None })
+    let replay = table.get("replay").and_then(Value::as_bool).unwrap_or(false);
+    Ok(Node { say: text_of(table, "say")?, options, route: None, replay })
 }

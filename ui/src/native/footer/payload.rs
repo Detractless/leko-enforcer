@@ -14,7 +14,12 @@ pub enum Mode { Select, Say, Type, Upload }
 pub struct Choice { pub id: String, pub label: String, pub mode: Mode }
 
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct Footer { pub node: String, pub options: Vec<Choice> }
+pub struct Footer {
+    pub node: String,
+    pub options: Vec<Choice>,
+    /// Seconds left before the question expires; None when the sender gave none (never expires).
+    pub ttl_s: Option<f64>,
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Parsed { Absent, Shown(Footer), Broken(String) }
@@ -22,6 +27,9 @@ pub enum Parsed { Absent, Shown(Footer), Broken(String) }
 /// Reads the `footer` of a `reply_card` message.
 pub fn parse(event: &Value) -> Parsed {
     let Some(raw) = event.get("footer").filter(|f| !f.is_null()) else { return Parsed::Absent };
+    // The empty footer `{node: null, options: []}` is how voice clears the buttons: no footer, no log.
+    let no_node = raw.get("node").map_or(true, Value::is_null);
+    if no_node && raw.get("options").and_then(Value::as_array).is_some_and(Vec::is_empty) { return Parsed::Absent; }
     match read(raw) {
         Ok(footer) if footer.options.is_empty() => Parsed::Absent,
         Ok(footer) => Parsed::Shown(footer),
@@ -47,15 +55,23 @@ fn read(raw: &Value) -> Result<Footer, String> {
         };
         options.push(Choice { id: id.to_string(), label: label.to_string(), mode });
     }
-    Ok(Footer { node: node.to_string(), options })
+    let ttl_s = raw.get("ttl_s").and_then(Value::as_f64).filter(|t| t.is_finite() && *t >= 0.0);
+    Ok(Footer { node: node.to_string(), options, ttl_s })
 }
 
-/// A footer plus whether its one answer has gone out. A new reply makes a new question.
+/// A footer plus whether its one answer has gone out, and when its buttons run out (ms on the
+/// pill's clock, set by `arm`). A new reply makes a new question.
 #[derive(Clone, Debug, Default)]
-pub struct Question { pub footer: Footer, sent: bool }
+pub struct Question { pub footer: Footer, sent: bool, deadline: Option<f64> }
 
 impl Question {
-    pub fn new(footer: Footer) -> Self { Question { footer, sent: false } }
+    pub fn new(footer: Footer) -> Self { Question { footer, sent: false, deadline: None } }
+
+    /// Starts the question's clock at `now` ms: the buttons run out `ttl_s` seconds later.
+    pub fn arm(&mut self, now: f64) { self.deadline = self.footer.ttl_s.map(|s| now + s * 1000.0); }
+
+    /// When the buttons run out, in ms; None when the question never expires.
+    pub fn deadline(&self) -> Option<f64> { self.deadline }
 
     fn once(&mut self, line: Value) -> Option<String> {
         if self.sent { return None; }
@@ -112,6 +128,48 @@ mod tests {
             other => panic!("{other:?}"),
         }
         println!("a footer with 84 options is shown and one with 513 is refused: ok");
+    }
+
+    /// AC-008: "a footer's buttons disappear when its time runs out"
+    #[test]
+    fn a_footers_buttons_disappear_when_its_time_runs_out() {
+        use crate::native::controller::Controller;
+        let event = json!({"type": "reply_card", "text": "Which kind?", "footer": {"node": "ask_target_kind", "ttl_s": 20,
+            "options": [{"id": "app", "label": "Apps"}, {"id": "website", "label": "Websites"}]}});
+        let Parsed::Shown(f) = parse(&event) else { panic!("shown") };
+        assert_eq!(f.ttl_s, Some(20.0));
+        let mut q = Question::new(f);
+        assert_eq!(q.deadline(), None, "no clock before it is armed");
+        q.arm(1000.0);
+        assert_eq!(q.deadline(), Some(21_000.0));
+        let mut c = Controller::new(false);
+        c.handle_message(&event, 1000.0);
+        assert_eq!(c.footer.count(), 2, "the buttons show");
+        assert_eq!(c.footer.deadline(), Some(21_000.0));
+        c.advance(20_999.0);
+        assert_eq!(c.footer.count(), 2, "one millisecond early they stay");
+        c.advance(21_000.0);
+        assert_eq!(c.footer.count(), 0, "at the deadline they are gone");
+        assert_eq!(c.footer.deadline(), None);
+        // A footer with no ttl_s never expires.
+        let mut c = Controller::new(false);
+        c.handle_message(&json!({"type": "reply_card", "text": "Hi", "footer": {"node": "n", "options": [{"id": "a", "label": "A"}]}}), 1000.0);
+        assert_eq!(c.footer.deadline(), None);
+        println!("a footer's buttons disappear when its time runs out: ok");
+    }
+
+    /// AC-013: "an empty footer clears quietly"
+    #[test]
+    fn an_empty_footer_clears_quietly() {
+        assert_eq!(parse(&json!({"footer": {"node": null, "options": []}})), Parsed::Absent);
+        assert_eq!(parse(&json!({"footer": {"options": []}})), Parsed::Absent);
+        assert_eq!(parse(&json!({"footer": {"node": "n", "options": []}})), Parsed::Absent);
+        assert_eq!(parse(&json!({"footer": {"options": [{"id": "a", "label": "A"}]}})), Parsed::Broken("no node".into()));
+        let mut state = crate::native::footer::mode::FooterState::default();
+        state.on_reply(&card(json!([{"id": "a", "label": "A"}])));
+        state.on_reply(&json!({"footer": {"node": null, "options": []}}));
+        assert_eq!(state.count(), 0, "the empty footer cleared the buttons");
+        println!("an empty footer clears quietly: ok");
     }
 
     /// AC-005: "a pick is sent once per question"

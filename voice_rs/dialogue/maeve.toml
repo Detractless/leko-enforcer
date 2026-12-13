@@ -641,6 +641,8 @@ list_on = "Topics on: {packs}."
 # =====================================================================
 # was: replies.rs:30-31 REPLY_TERM
 menu = "I can explain rule, target, schedule, penalty, pass and seal. Which one?"
+# The three target kinds, said again with the question open (new in live-footer-and-questions).
+target_kinds = "I can block Apps, Websites or the Whole Device. What target should I use?"
 # was: dialog/term_help/terms.rs:12 TERM_LIST. Built from the term file; a test keeps them equal.
 term_list = "rule, target, schedule, penalty, pass and seal"
 # A kind or value that one of your rules uses.
@@ -947,31 +949,33 @@ no_next = "end"
 # was: new (replaces ASK_START and ASK_TARGET)
 [node.ask_target_kind]
 say = "What target should I use?"
+replay = true
 
 [[node.ask_target_kind.option]]
 id = "apps"
 label = "Apps"
 mode = "select"
 next = "ask_app_kind"
-hears = ["apps", "app"]
+hears = ["apps", "app", "an app", "application", "applications", "an application"]
 
 [[node.ask_target_kind.option]]
 id = "websites"
 label = "Websites"
 mode = "select"
 next = "ask_website_kind"
-hears = ["websites", "website"]
+hears = ["websites", "website", "a website", "site", "sites", "a site"]
 
 [[node.ask_target_kind.option]]
 id = "whole_device"
 label = "Whole Device"
 mode = "select"
 next = "ask_device_action"
-hears = ["whole device", "whole computer"]
+hears = ["whole device", "whole computer", "device", "the device", "mac", "my mac", "computer", "the computer"]
 
 # was: new
 [node.ask_app_kind]
 say = "What kind of app rule should I use?"
+replay = true
 
 [[node.ask_app_kind.option]]
 id = "specific_apps"
@@ -990,6 +994,7 @@ hears = ["allow only apps", "allow only app"]
 # was: new
 [node.ask_website_kind]
 say = "What kind of website rule should I use?"
+replay = true
 
 [[node.ask_website_kind.option]]
 id = "specific_websites"
@@ -1022,6 +1027,7 @@ hears = ["custom website rule", "custom website"]
 # was: new
 [node.ask_device_action]
 say = "What should the device do?"
+replay = true
 
 [[node.ask_device_action.option]]
 id = "lock_screen"
@@ -1381,6 +1387,7 @@ hears = ["mental pass", "mental"]
 # The terms question: the same words as terms.menu, one option per term Maeve can explain.
 [node.ask_term]
 say = "I can explain rule, target, schedule, penalty, pass and seal. Which one?"
+replay = true
 
 [[node.ask_term.option]]
 id = "rule"

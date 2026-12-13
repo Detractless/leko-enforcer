@@ -35,7 +35,12 @@ pub fn footer_of(ctx: &TurnContext) -> Value {
             tab => ctx.dialog.frame.candidates.domain_of(tab).map(str::to_string).into_iter().collect(),
         }
     };
-    spec::footer_for(ctx.dialog.frame.open.as_deref(), &items)
+    let mut footer = spec::footer_for(ctx.dialog.frame.open.as_deref(), &items);
+    if footer["node"].is_string() {
+        // The pill takes the buttons away when this many seconds have passed.
+        footer["ttl_s"] = Value::from(ctx.question_secs_left().unwrap_or(crate::turn_context::QUESTION_TTL_SECS));
+    }
+    footer
 }
 
 /// The two numbers a turn carries from its start to its result.

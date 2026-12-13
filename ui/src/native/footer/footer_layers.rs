@@ -136,13 +136,16 @@ impl FooterLayers {
         self.shown.clear();
         let labels: Vec<&str> = state.options().iter().map(|o| o.label.as_str()).collect();
         let lay = composer_layout_for(width, &labels, state.grow, state.index);
+        // Chevron mode draws the chip, then the two arrows, in the first three slots.
+        let mut cells: Vec<(String, (f64, f64, f64, f64))> = lay.chips.iter()
+            .map(|&(k, r)| (if lay.arrows.is_some() { app_discovery::chip_text(&labels, k, width) } else { cut(&labels[k], 22) }, r)).collect();
+        if let Some((p, n)) = lay.arrows { cells.push(("\u{2039}".into(), p)); cells.push(("\u{203a}".into(), n)); }
         for i in 0..4 {
-            let Some((opt_idx, r)) = lay.chips.get(i).copied() else {
+            let Some((text, r)) = cells.get(i).cloned() else {
                 self.chip_bgs[i].setHidden(true);
                 self.chip_texts[i].setHidden(true);
                 continue;
             };
-            let text = if app_discovery::is_long(labels.len()) { app_discovery::chip_text(&labels, opt_idx, width) } else { cut(&labels[opt_idx], 22) };
             self.chip_bgs[i].setHidden(false);
             self.chip_bgs[i].setFrame(rect(r.0, y + r.1, r.2, r.3));
             self.chip_bgs[i].setBackgroundColor(Some(&cg(p.bot_bubble)));

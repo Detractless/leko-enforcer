@@ -5,6 +5,7 @@
 mod apps;
 mod follow_ups;
 mod frame;
+mod open_questions;
 mod slots;
 mod snapshot;
 mod store_safety;

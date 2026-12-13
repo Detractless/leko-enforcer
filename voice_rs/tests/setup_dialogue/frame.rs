@@ -27,7 +27,8 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
     let mut late = Thread::open();
     late.say("Turn off YouTube");
     assert!(late.ctx.dialog.frame.pending_question.is_some());
-    late.clock.advance(51);
+    // The offer has Yes and No buttons, so it lasts 15 minutes (live-footer-and-questions).
+    late.clock.advance(901);
     assert_eq!(late.say("yes"), spec::say("general.timed_out", &[]));
     assert!(late.saved().is_empty() && late.ctx.dialog.frame.draft.is_none(), "nothing was started");
 
@@ -47,7 +48,7 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
 
     let mut dropped = Thread::open();
     dropped.say("Block YouTube");
-    dropped.clock.advance(51);
+    dropped.clock.advance(901);
     assert_eq!(dropped.say("for an hour"), spec::node_say("ask_target_kind", &[]),"the dropped draft is not applied");
     assert!(dropped.saved().is_empty());
     println!("the frame expires fifty seconds after the last reply: ok");

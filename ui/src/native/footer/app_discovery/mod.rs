@@ -12,21 +12,17 @@ pub const SMALLEST_CARD_W: f64 = 240.0;
 pub const LARGEST_CARD_W: f64 = 600.0;
 /// How many options show as separate chips; more than this is a long list.
 pub const CHIP_ROWS: usize = 4;
-const SIDE: f64 = 16.0;
 
 /// True when `count` options are too many for separate chips.
 pub fn is_long(count: usize) -> bool { count > CHIP_ROWS }
 
-/// The one chip of a long list: option `current`, the full card width less the side margins.
-pub fn long_chip(width: f64, current: usize) -> (usize, (f64, f64, f64, f64)) {
-    (current, (SIDE, 2.0, (width - 2.0 * SIDE).max(56.0), 24.0))
-}
-
 /// The chip's text, `Label n/N`: only the label is cut, so the counter is never cut.
 pub fn chip_text(labels: &[&str], current: usize, width: f64) -> String {
     let label = labels.get(current).copied().unwrap_or("");
-    label_with_counter(label, current, labels.len(), char_budget(long_chip(width, current).1 .2))
+    label_with_counter(label, current, labels.len(), char_budget(chevron_row::row(width, current).chip.1 .2))
 }
+
+pub mod chevron_row;
 
 /// What a key press does to a long list. True when the footer used the key, so it never reaches
 /// the text box. Nothing happens for a short list, while the type box is open (`typing`), or

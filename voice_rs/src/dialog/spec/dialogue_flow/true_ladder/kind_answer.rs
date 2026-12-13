@@ -56,5 +56,10 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
     draft.allow_only = allow_only;
     draft.device = device_of(&rung);
     frame.draft = Some(draft);
+    if next == "pick_app" && input.apps.apps().is_empty() {
+        // No apps were found: say so, and the footer offers only "Type app name…".
+        frame.next_open = Some(next.to_string());
+        return Some(spec::say("errors.no_apps_found", &[]));
+    }
     Some(ask(frame, next, &[]))
 }

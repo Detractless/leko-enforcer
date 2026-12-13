@@ -1,6 +1,7 @@
 //! editable-maeve-dialogue-spec: everything Maeve says lives in `voice_rs/dialogue/maeve.toml`.
 //! These are the default file checks; the live file, flows and text turns have their own files.
 
+mod app_question;
 mod flows;
 mod guardrail;
 mod live_file;

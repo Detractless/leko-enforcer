@@ -28,16 +28,28 @@ pub fn footer_for(open: Option<&str>, items: &dyn Fn(&str) -> Vec<String>) -> Va
             continue;
         };
         let slot = match source {
-            "apps" => "app",
+            "apps" | "which_apps" => "app",
             "packs" => "pack",
             _ => "domain",
         };
         for item in items(source) {
-            let label = fill(&option.label, &[(slot, &item)], &|_| None);
+            let label = shorten(&fill(&option.label, &[(slot, &item)], &|_| None));
             options.push(json!({ "id": item, "label": label, "mode": option.mode }));
         }
     }
     json!({ "node": id, "options": options })
+}
+
+/// The longest label the pill shows.
+const MAX_LABEL_CHARS: usize = 80;
+
+/// A label over 80 characters, cut to 79 and an ellipsis. The option id keeps the full name.
+fn shorten(label: &str) -> String {
+    if label.chars().count() <= MAX_LABEL_CHARS {
+        return label.to_string();
+    }
+    let kept: String = label.chars().take(MAX_LABEL_CHARS - 1).collect();
+    format!("{}…", kept.trim_end())
 }
 
 pub fn set_footer(footer: Value) {

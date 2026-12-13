@@ -10,7 +10,7 @@ use leko_voice::dialog::spec::{self, placeholders, DEFAULT_SOURCE};
 use crate::guardrail::rust_files;
 
 /// Old location, new key and the sentence as it was, one row per line (from the key map).
-const OLD_SENTENCES: &str = include_str!("old_sentences.tsv");
+const OLD_SENTENCES: &str = include_str!("fixtures/old_sentences.tsv");
 
 /// Sentences the owner approved to change: (key, old sentence, new sentence).
 pub const APPROVED: &[(&str, &str, &str)] = &[
@@ -256,7 +256,7 @@ pub fn layout_problems() -> Vec<String> {
     }
     for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
         let path = line[3..].trim();
-        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/"];
+        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/", "voice_rs/src/app_catalog/"];
         // The two files renamed for the rule words (a plain move shows as new until it is saved).
         let renamed = ["voice_rs/src/dialog/rule_draft.rs", "voice_rs/src/dialog/actions/apply_rule.rs"];
         if !allowed.iter().any(|folder| path.starts_with(folder)) && !renamed.contains(&path) {

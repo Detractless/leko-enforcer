@@ -2,6 +2,7 @@
 //! words, payload and state are pure and tested headless; the layers, the text input and the
 //! file picker are macOS only.
 
+pub mod app_discovery;
 pub mod layout;
 pub mod mode;
 pub mod payload;

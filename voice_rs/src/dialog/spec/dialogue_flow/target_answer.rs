@@ -3,7 +3,7 @@
 
 use leko_core::models::{PackKind, POLICY_PACKS};
 
-use super::{draft_of, miss, target_slot};
+use super::{app_pick, draft_of, miss, target_slot};
 use crate::dialog::actions::apply_rule;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
@@ -28,7 +28,7 @@ enum Filled {
 const QUESTION_WORDS: &[&str] = &["what", "which", "who", "how", "why", "when", "where", "can", "could", "do", "does", "is", "are"];
 
 /// True when `text` is short enough to be the name of an app that was typed or said.
-fn looks_like_name(text: &str) -> bool {
+pub(super) fn looks_like_name(text: &str) -> bool {
     let words: Vec<&str> = text.split_whitespace().collect();
     let first = words.first().map(|w| w.to_lowercase()).unwrap_or_default();
     (1..=4).contains(&words.len()) && !QUESTION_WORDS.contains(&first.as_str()) && text.chars().any(char::is_alphanumeric)
@@ -112,10 +112,10 @@ pub fn answer(frame: &mut DialogueFrame, node: &str, input: &TurnIn) -> Option<S
     let filled = fill_draft(&mut draft, node, &tabs, input);
     if filled == Filled::Nothing {
         frame.draft = Some(draft);
-        if node == "pick_app" && looks_like_name(input.text) {
-            // A name that is not in the app catalog is said back, and the question stays open.
-            frame.next_open = Some(node.to_string());
-            return Some(spec::say("errors.unknown_app", &[("name", input.text.trim())]));
+        if node == "pick_app" {
+            if let Some(reply) = app_pick::by_name(frame, input) {
+                return Some(reply);
+            }
         }
         return miss(frame, node, &[]);
     }
@@ -141,7 +141,7 @@ pub fn named_pick(kind: &str, input: &TurnIn) -> Option<&'static str> {
 
 /// The target is known: apply when the sentence has a length, else ask for the schedule. A list
 /// of real domains is named as the short list.
-fn finish(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn, listed: bool) -> String {
+pub(super) fn finish(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn, listed: bool) -> String {
     frame.open = None;
     let span = read_span(input.text, &input.now.moment);
     if matches!(span, Span::Minutes(_) | Span::Until(_) | Span::AlwaysOn) {

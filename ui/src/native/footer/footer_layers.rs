@@ -1,7 +1,8 @@
 //! The T3-style monochrome composer footer: optional quick-reply chips, rounded `#161616`
 //! composer card, live dictation waveform, outline mic button, and circular `↑` send button.
 
-use super::layout::{composer_layout, cut, BODY_FONT_PT, BTN_SIZE};
+use super::app_discovery;
+use super::layout::{composer_layout_for, cut, BODY_FONT_PT, BTN_SIZE};
 use super::mode::FooterState;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, named, rect, set_text, shape, text_layer};
@@ -134,14 +135,14 @@ impl FooterLayers {
     pub fn render(&mut self, state: &FooterState, p: &Palette, y: f64, width: f64, has_text: bool, now: f64) {
         self.shown.clear();
         let labels: Vec<&str> = state.options().iter().map(|o| o.label.as_str()).collect();
-        let lay = composer_layout(width, &labels, state.grow);
+        let lay = composer_layout_for(width, &labels, state.grow, state.index);
         for i in 0..4 {
             let Some((opt_idx, r)) = lay.chips.get(i).copied() else {
                 self.chip_bgs[i].setHidden(true);
                 self.chip_texts[i].setHidden(true);
                 continue;
             };
-            let text = cut(&labels[opt_idx], 22);
+            let text = if app_discovery::is_long(labels.len()) { app_discovery::chip_text(&labels, opt_idx, width) } else { cut(&labels[opt_idx], 22) };
             self.chip_bgs[i].setHidden(false);
             self.chip_bgs[i].setFrame(rect(r.0, y + r.1, r.2, r.3));
             self.chip_bgs[i].setBackgroundColor(Some(&cg(p.bot_bubble)));

@@ -4,6 +4,8 @@
 
 #[path = "true_ladder/add_pass.rs"]
 mod add_pass;
+#[path = "app_discovery/app_pick.rs"]
+mod app_pick;
 #[path = "true_ladder/kind_answer.rs"]
 mod kind_answer;
 #[path = "true_ladder/ladder.rs"]
@@ -23,7 +25,7 @@ use crate::dialog::spec;
 /// The nodes this flow answers itself.
 const GUIDED: &[&str] = &[
     "ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_site", "pick_app", "pick_topic",
-    "speak_custom", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
+    "speak_custom", "ask_which_app", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
     "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied",
 ];
 
@@ -81,6 +83,7 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let reply = match node_id.as_str() {
         "ask_target_kind" | "ask_app_kind" | "ask_website_kind" | "ask_device_action" => kind_answer::answer(frame, &node_id, input),
         "ask_pass_kind" => add_pass::answer(frame, input),
+        "ask_which_app" => app_pick::which(frame, input),
         "pick_site" | "pick_app" | "pick_topic" | "speak_custom" => target_answer::answer(frame, &node_id, input),
         _ => schedule_answer::answer(frame, &node_id, input),
     };

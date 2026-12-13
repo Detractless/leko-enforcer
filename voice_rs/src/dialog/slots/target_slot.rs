@@ -41,21 +41,6 @@ fn plain_words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// True when `name` appears in `lower` as whole words.
-fn says_name(lower: &str, name: &str) -> bool {
-    let name = name.to_lowercase();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find(&name).map(|a| a + from) {
-        let before = lower[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
-        let after = lower[at + name.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
-        if before && after {
-            return true;
-        }
-        from = at + name.len();
-    }
-    false
-}
-
 /// The name said after "block", as said, with filler and the length part left out.
 fn unknown_after_block(text: &str) -> Option<String> {
     let words = plain_words(text);
@@ -76,9 +61,8 @@ pub fn read_aim(text: &str, apps: &[InstalledApp]) -> Aim {
     if !says_subreddit && crate::custom_rules::claims(text) {
         return Aim { delegate: true, ..Aim::default() };
     }
-    let lower = text.to_lowercase();
     let mut aim = Aim { sites, ..Aim::default() };
-    for app in apps.iter().filter(|a| a.name.chars().count() >= 3 && says_name(&lower, &a.name)) {
+    for app in &crate::app_catalog::name_match::in_sentence(text, apps) {
         let site = named_sites(&app.name).into_iter().next().filter(|s| aim.sites.contains(s));
         match site {
             Some(site) if aim.clash.is_none() => {

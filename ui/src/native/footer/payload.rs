@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-pub const MAX_OPTIONS: usize = 12;
+pub const MAX_OPTIONS: usize = 512;
 pub const MAX_LABEL_CHARS: usize = 80;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +98,22 @@ mod tests {
         }
     }
 
+    /// AC-013: "a footer with 84 options is shown and one with 513 is refused"
+    #[test]
+    fn a_footer_with_84_options_is_shown_and_one_with_513_is_refused() {
+        let make = |n: usize| -> Value { json!((0..n).map(|i| json!({"id": format!("o{i}"), "label": "x", "mode": "select"})).collect::<Vec<_>>()) };
+        match parse(&card(make(84))) {
+            Parsed::Shown(f) => assert_eq!(f.options.len(), 84),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(parse(&card(make(512))), Parsed::Shown(_)));
+        match parse(&card(make(513))) {
+            Parsed::Broken(why) => assert!(why.contains("513 options"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        println!("a footer with 84 options is shown and one with 513 is refused: ok");
+    }
+
     /// AC-005: "a pick is sent once per question"
     #[test]
     fn a_pick_is_sent_once_per_question() {
@@ -129,7 +145,7 @@ mod tests {
     /// AC-017: "a broken footer payload shows the card without a footer"
     #[test]
     fn a_broken_footer_payload_shows_the_card_without_a_footer() {
-        let many: Vec<Value> = (0..13).map(|i| json!({"id": format!("o{i}"), "label": "x", "mode": "select"})).collect();
+        let many: Vec<Value> = (0..513).map(|i| json!({"id": format!("o{i}"), "label": "x", "mode": "select"})).collect();
         let long = "y".repeat(81);
         let broken = [
             card(json!(many)),

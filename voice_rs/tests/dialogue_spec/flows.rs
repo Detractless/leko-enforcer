@@ -109,7 +109,7 @@ fn each_target_kind_asks_its_own_question_with_its_own_options() {
     let tail: Vec<_> = site_options.iter().rev().take(2).rev().cloned().collect();
     assert_eq!(tail, [("Type websites…".into(), "type".into()), ("Upload site list…".into(), "upload".into())]);
 
-    // Six apps are installed: the five offered put the running one first.
+    // Six apps are installed: all six are offered, the running one first.
     let mut app = at_kind_question();
     let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
     let installed: Vec<(&str, String)> = names.iter().map(|n| (*n, format!("com.test.{n}"))).collect();
@@ -118,9 +118,10 @@ fn each_target_kind_asks_its_own_question_with_its_own_options() {
     assert_eq!(app.say("apps"), "What kind of app rule should I use?");
     assert_eq!(app.say("specific apps"), "Which apps should I use?");
     let offered = labels(&app);
-    assert_eq!(offered.len(), 6, "{offered:?}");
+    assert_eq!(offered.len(), 7, "{offered:?}");
     assert_eq!(offered[0], "Foxtrot", "running apps first");
-    assert_eq!(offered[5], "Type app name…");
+    assert_eq!(offered[1], "Alpha", "then A to Z");
+    assert_eq!(offered[6], "Type app name…");
 
     let mut pack = at_kind_question();
     pack.say("websites");

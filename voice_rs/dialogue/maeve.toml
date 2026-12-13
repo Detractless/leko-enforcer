@@ -648,6 +648,10 @@ ask_anything = "I didn't catch a site or a length. Try YouTube for two hours."
 # NEW. Replaces the older "Which app or site did you mean?" (turn_steps.rs:223).
 # was: dialog/actions/turn_steps.rs:223 (reworded)
 unknown_app = "I don't know {name}. Which app did you mean?"
+# was: new. The typed app name matched nothing above the 0.8 floor; the list is shown again.
+app_not_found = "I can't find an app called {name} on this Mac. Which app did you mean?"
+# was: new. The scan found no apps at all; only "Type app name…" is offered.
+no_apps_found = "I couldn't find any apps on this Mac. Type the app name and I'll try it."
 # NEW site list replies (no old code yet).
 # was: new
 list_added_skipped = "Added {count} sites from {file}. I skipped {skipped} lines I couldn't read."
@@ -979,7 +983,7 @@ next = "ask_schedule"
 # was: new. Used by Specific Apps and Allow-Only Apps.
 [node.pick_app]
 say = "Which apps should I use?"
-# Options are generated: the top 5 apps, running apps first.
+# Options are generated: every installed app, running apps first, then A to Z.
 
 [[node.pick_app.option]]
 id = "app"
@@ -992,6 +996,17 @@ next = "ask_schedule"
 id = "type_app"
 label = "Type app name…"
 mode = "type"
+next = "ask_schedule"
+
+# was: new. Two apps matched the typed name about equally; the options are those apps.
+[node.ask_which_app]
+say = "Which one?"
+
+[[node.ask_which_app.option]]
+id = "app"
+label = "{app}"
+mode = "select"
+source = "which_apps"
 next = "ask_schedule"
 
 # was: new (replaces pick_pack). Options are the 11 block packs by display name.

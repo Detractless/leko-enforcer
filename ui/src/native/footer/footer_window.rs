@@ -4,7 +4,8 @@
 use super::*;
 use crate::native::{emit, emit_line};
 use crate::native::card_layers::ENTER_RISE;
-use crate::native::footer::layout::{composer_layout, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
+use crate::native::footer::app_discovery;
+use crate::native::footer::layout::{composer_layout_for, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
 use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
 use crate::native::thread::reply_thumbs::{reply_notes, reply_ratings};
@@ -21,7 +22,7 @@ impl App {
     /// The composer's layout for the current options and box height.
     fn composer(&self) -> ComposerLayout {
         let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        composer_layout(CARD_W, &labels, self.ctrl.footer.grow)
+        composer_layout_for(CARD_W, &labels, self.ctrl.footer.grow, self.ctrl.footer.index)
     }
 
     /// Grows or shrinks the box to its typed lines and lays the card out again right away when
@@ -166,12 +167,16 @@ impl App {
     /// `None` when it is not open. Return sends; Shift or Option with Return adds a line.
     pub(super) fn footer_key(&mut self, event: &NSEvent) -> Option<bool> {
         let newline_mod = event.modifierFlags().intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option);
-        self.footer_code(event.keyCode(), newline_mod)
+        let plain = !event.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+        let letter = event.charactersIgnoringModifiers().and_then(|s| s.to_string().chars().next()).filter(|_| plain);
+        self.footer_code(event.keyCode(), newline_mod, letter)
     }
 
     /// `footer_key` by key code and modifier, so the debug pill can post keys too.
-    pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool) -> Option<bool> {
+    pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool, letter: Option<char>) -> Option<bool> {
         if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
+        // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
+        if app_discovery::route_key(&mut self.ctrl.footer, code, letter, self.typer.text().is_empty()) { refresh_soon(); return Some(true); }
         let focused = self.typer.is_focused(&self.panel.window);
         match box_key(code, newline_mod) {
             BoxKey::Send => { self.footer_submit(); Some(true) }

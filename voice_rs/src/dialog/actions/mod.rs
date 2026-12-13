@@ -69,6 +69,8 @@ pub struct DialogueFrame {
     pub misses: u8,
     /// The tab sites offered while `pick_site` is open.
     pub candidates: super::candidates::Candidates,
+    /// The apps `ask_which_app` offers: the near equal matches of the typed name.
+    pub which_apps: Vec<super::setup::InstalledApp>,
 }
 
 impl DialogueFrame {
@@ -84,6 +86,7 @@ impl DialogueFrame {
         self.next_open = None;
         self.misses = 0;
         self.candidates = Default::default();
+        self.which_apps.clear();
         let unapplied = self.draft.as_ref().is_some_and(|d| !d.is_applied());
         if unapplied {
             self.draft = None;

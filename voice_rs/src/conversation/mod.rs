@@ -16,19 +16,17 @@ use crate::dialog::setup::AppCatalog;
 use crate::dialog::spec;
 use crate::turn_context::TurnContext;
 
-/// How many installed apps a question offers.
-const APP_CHOICES: usize = 5;
-
 /// The footer of the question `ctx` has open: its options, with the generated lists filled in.
-/// Running apps come first.
+/// Every app is offered: running apps first, then A to Z (the catalog list is already A to Z).
 pub fn footer_of(ctx: &TurnContext) -> Value {
     let items = |source: &str| -> Vec<String> {
         match source {
             "apps" => {
                 let mut apps = ctx.apps.apps().to_vec();
                 apps.sort_by_key(|app| !app.running);
-                apps.into_iter().take(APP_CHOICES).map(|app| app.name).collect()
+                apps.into_iter().map(|app| app.name).collect()
             }
+            "which_apps" => ctx.dialog.frame.which_apps.iter().map(|app| app.name.clone()).collect(),
             "packs" => leko_core::models::POLICY_PACKS
                 .iter()
                 .filter(|pack| pack.kind == leko_core::models::PackKind::Block)
@@ -66,8 +64,9 @@ impl Conversation {
     pub fn from_config(pill_config_path: &Path) -> Conversation {
         spec::start_live();
         let mut conversation = Conversation::new(mute_setting::load(pill_config_path).muted);
-        conversation.ctx.apps = AppCatalog::system();
-        conversation.ctx.apps.refresh_in_background();
+        let support = pill_config_path.parent().unwrap_or_else(|| Path::new("."));
+        conversation.ctx.apps = AppCatalog::system(support);
+        conversation.ctx.apps.start();
         conversation
     }
 

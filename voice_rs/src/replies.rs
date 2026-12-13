@@ -181,6 +181,8 @@ fn turn_body(
     }
 
     let apps = ctx.apps.clone();
+    // Only stats the scanned folders; a change starts a background rescan, never a walk here.
+    let _ = apps.rescan_if_changed();
     let input = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &input) {
         let _ = tts.speak(&reply);

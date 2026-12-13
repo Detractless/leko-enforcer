@@ -177,16 +177,21 @@ pub fn field_rise(entering: bool, card_above: bool, rise: f64) -> Option<f64> {
 /// Geometry for the T3-style always-on composer card and optional quick-reply chips. `grow` is
 /// the extra height for text lines past the first (`text_grow`): the box and text row get taller
 /// and the buttons move down with the box's bottom.
-pub fn composer_layout(width: f64, labels: &[&str], grow: f64) -> ComposerLayout {
+pub fn composer_layout(width: f64, labels: &[&str], grow: f64) -> ComposerLayout { composer_layout_for(width, labels, grow, 0) }
+
+/// `composer_layout` for a footer whose current option is `current`: a long list shows only that
+/// option, as one chip with its counter (see `app_discovery`).
+pub fn composer_layout_for(width: f64, labels: &[&str], grow: f64, current: usize) -> ComposerLayout {
     let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
     let mut chips = Vec::new();
     let mut cx = 16.0;
-    for (i, label) in labels.iter().take(4).enumerate() {
+    if super::app_discovery::is_long(labels.len()) { chips.push(super::app_discovery::long_chip(width, current.min(labels.len() - 1))); }
+    else { for (i, label) in labels.iter().enumerate() {
         let w = (label.chars().count() as f64 * 6.8 + 22.0).clamp(56.0, 180.0);
         if cx + w > width - 16.0 { break; }
         chips.push((i, (cx, 2.0, w, 24.0)));
         cx += w + 6.0;
-    }
+    } }
     let box_rect = (14.0, chips_h, (width - 28.0).max(40.0), COMPOSER_H - 14.0 + grow);
     let input_rect = (26.0, chips_h + 8.0, (width - 52.0).max(20.0), ROW_H + grow);
     let bar_y = chips_h + box_rect.3 - 8.0 - BTN_SIZE;

@@ -1,0 +1,28 @@
+# Spoken names for installed apps, and the everyday words that need the cue "app".
+# Read when voice-rs is built; edit and rebuild to change them. Names are compared in lower case
+# with punctuation dropped.
+
+# What people say -> the app's name as it shows in the app list.
+[aliases]
+"vs code" = "Visual Studio Code"
+"vscode" = "Visual Studio Code"
+"chrome" = "Google Chrome"
+"excel" = "Microsoft Excel"
+"powerpoint" = "Microsoft PowerPoint"
+"outlook" = "Microsoft Outlook"
+"whats app" = "WhatsApp"
+"messenger" = "Messages"
+"imessage" = "Messages"
+"app store" = "App Store"
+"system preferences" = "System Settings"
+
+# Apps whose names are everyday words. In a free sentence they count only when the sentence
+# also says the word "app" ("block the Notes app"); as the answer to the app question or in
+# the footer's type box they always count.
+[everyday]
+words = [
+  "home", "clock", "news", "notes", "maps", "music", "photos", "mail", "messages", "calendar",
+  "reminders", "books", "stocks", "weather", "calculator", "contacts", "preview", "podcasts", "tv",
+  "shortcuts", "dictionary", "chess", "stickies", "passwords", "find my", "freeform", "journal",
+  "games", "voice memos", "time machine", "system settings", "utilities",
+]

@@ -2,6 +2,7 @@ use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime
 use chrono_tz::Tz;
 
 use crate::clock::Moment;
+use crate::domain::dialogue_lookup::{counted, say};
 use crate::models::{TimeBasedSchedule, Window};
 
 fn resolve_local(naive: NaiveDateTime, zone: Tz) -> Option<DateTime<Utc>> {
@@ -204,32 +205,30 @@ pub fn start_pomodoro(schedule: &TimeBasedSchedule, moment: &Moment) -> Pomodoro
     PomodoroStart::Started(started)
 }
 
-fn plural(count: u32, word: &str) -> String {
-    if count == 1 { format!("1 {word}") } else { format!("{count} {word}s") }
-}
-
-/// The phase in words: "work, 18 minutes left, cycle 2 of 4", "not started" or "finished".
+/// The phase in words, from the dialogue file keys `pomodoro.phase_*`.
 pub fn pomodoro_phase_text(phase: &PomodoroPhase) -> String {
-    match phase {
-        PomodoroPhase::NotStarted => "not started".to_string(),
-        PomodoroPhase::Finished => "finished".to_string(),
-        PomodoroPhase::Work { minutes_left, cycle, cycles, .. } => {
-            format!("work, {} left, cycle {cycle} of {cycles}", plural(*minutes_left, "minute"))
-        }
-        PomodoroPhase::Break { minutes_left, cycle, cycles, .. } => {
-            format!("break, {} left, cycle {cycle} of {cycles}", plural(*minutes_left, "minute"))
-        }
-    }
+    let (key, minutes_left, cycle, cycles) = match phase {
+        PomodoroPhase::NotStarted => return say("pomodoro.phase_not_started", &[]),
+        PomodoroPhase::Finished => return say("pomodoro.phase_finished", &[]),
+        PomodoroPhase::Work { minutes_left, cycle, cycles, .. } => ("pomodoro.phase_work", minutes_left, cycle, cycles),
+        PomodoroPhase::Break { minutes_left, cycle, cycles, .. } => ("pomodoro.phase_break", minutes_left, cycle, cycles),
+    };
+    let left = counted("pomodoro.minute", *minutes_left);
+    say(key, &[("left", &left), ("cycle", &cycle.to_string()), ("cycles", &cycles.to_string())])
 }
 
-/// "Pomodoro started for NAME: 25 minutes of work, then a 5 minute break, 4 cycles."
+/// The start line, from `pomodoro.started`, or `pomodoro.not_pomodoro` for another schedule.
 pub fn pomodoro_started_text(name: &str, schedule: &TimeBasedSchedule) -> String {
     let TimeBasedSchedule::PomodoroSchedule { work_minutes, break_minutes, cycles, .. } = schedule else {
-        return format!("{name} doesn't have a Pomodoro schedule. Nothing changed.");
+        return say("pomodoro.not_pomodoro", &[("name", name)]);
     };
-    format!(
-        "Pomodoro started for {name}: {} of work, then a {break_minutes} minute break, {}.",
-        plural(*work_minutes, "minute"),
-        plural(*cycles, "cycle")
+    say(
+        "pomodoro.started",
+        &[
+            ("name", name),
+            ("work", &counted("pomodoro.minute", *work_minutes)),
+            ("break_minutes", &break_minutes.to_string()),
+            ("cycles", &counted("pomodoro.cycle", *cycles)),
+        ],
     )
 }

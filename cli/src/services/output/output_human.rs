@@ -38,7 +38,7 @@ pub fn usage_name(usage: &Option<UsageLimit>) -> &'static str {
 pub fn penalty_name(penalty: &Option<Penalty>) -> &'static str {
     match penalty {
         None => "No Penalty",
-        Some(Penalty::ForceClosePenalty) => "Force Close Penalty",
+        Some(penalty) => penalty.display_name(),
     }
 }
 

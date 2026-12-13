@@ -2,6 +2,9 @@ pub mod addon;
 pub mod enforcement_loop;
 pub mod infrastructure;
 pub mod os_executor;
+#[path = "output/output_human.rs"]
 pub mod output_human;
+#[path = "output/output_json.rs"]
 pub mod output_json;
+pub mod penalty_minimize;
 pub mod usage_tracker;

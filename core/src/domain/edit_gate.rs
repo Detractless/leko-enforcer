@@ -58,7 +58,7 @@ pub fn direction_of(old: &TechnologyManagementRule, new: &TechnologyManagementRu
         || old.target != new.target
         || old.schedule != new.schedule
         || old.created_at != new.created_at
-        || (old.penalty != new.penalty && old.penalty.is_some())
+        || penalty_weakened(old.penalty, new.penalty)
         || (old.pass != new.pass && !pass_tightened(&old.pass, &new.pass))
         || (old.seal != new.seal && old.seal != Seal::NoSeal);
     if weakened {
@@ -67,6 +67,24 @@ pub fn direction_of(old: &TechnologyManagementRule, new: &TechnologyManagementRu
         ChangeDirection::Pause
     } else {
         ChangeDirection::Tighten
+    }
+}
+
+/// The v1.0 strictness ladder: Force Close is stricter than Force Minimize. A change is a
+/// weakening only when it moves down that ladder; moving up is a tightening. Adding a penalty
+/// where there was none stays a tightening, and removing one stays a weakening.
+fn penalty_strictness(penalty: Penalty) -> u8 {
+    match penalty {
+        Penalty::ForceClosePenalty => 2,
+        Penalty::ForceMinimize => 1,
+    }
+}
+
+fn penalty_weakened(old: Option<Penalty>, new: Option<Penalty>) -> bool {
+    match (old, new) {
+        (Some(from), Some(to)) => penalty_strictness(from) > penalty_strictness(to),
+        (Some(_), None) => true,
+        (None, Some(_)) | (None, None) => false,
     }
 }
 

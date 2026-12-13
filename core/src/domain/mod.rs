@@ -1,4 +1,6 @@
 pub mod decision;
+#[path = "enforcement_bridge/dialogue_lookup.rs"]
+pub mod dialogue_lookup;
 pub mod edit_gate;
 pub mod pass_eval;
 pub mod schedule_eval;

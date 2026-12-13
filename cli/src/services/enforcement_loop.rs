@@ -17,6 +17,7 @@ use crate::browser_guard::{host_install, wall_clock_ms, GuardConfig, GuardRuntim
 use crate::clock::CliClock;
 use crate::commands::{refused, CommandResult};
 use crate::services::os_executor::{ObservedApp, OsExecutor, SystemExecutor};
+use crate::services::penalty_minimize::{action_for, enforce_app, AppAction};
 use crate::services::usage_tracker::{
     pass_state_path_for, save_usage_safe, update_tick,
     usage_state_path_for, write_pill_state,
@@ -95,6 +96,7 @@ fn is_protected(app: &ObservedApp) -> bool {
 
 fn terminate_apps<E: OsExecutor>(
     executor: &mut E,
+    action: AppAction,
     apps: &[String],
     allow_only: bool,
     dry_run: bool,
@@ -111,9 +113,9 @@ fn terminate_apps<E: OsExecutor>(
             continue;
         }
         if dry_run {
-            let _ = writeln!(err, "Dry run: would terminate {}.", bundle);
-        } else if let Err(problem) = executor.terminate_app(&app) {
-            let _ = writeln!(err, "Could not terminate {}: {}; will retry.", bundle, problem);
+            let _ = writeln!(err, "Dry run: would {} {}.", action.dry_run_verb(), bundle);
+        } else if let Err(problem) = enforce_app(executor, action, &app) {
+            let _ = writeln!(err, "Could not {} {}: {}; will retry.", action.dry_run_verb(), bundle, problem);
         } else {
             *blocked = Some(("app".to_string(), bundle));
         }
@@ -244,11 +246,11 @@ pub fn enforce_with<E: OsExecutor>(
             }
             match &rule.target {
                 Target::SpecificApps { apps } => {
-                    terminate_apps(executor, apps, false, options.dry_run, err, &mut blocked)
+                    terminate_apps(executor, action_for(rule.penalty), apps, false, options.dry_run, err, &mut blocked)
                         .map_err(|message| refused(message, 1))?;
                 }
                 Target::AllowOnlyApps { allowed_apps } => {
-                    terminate_apps(executor, allowed_apps, true, options.dry_run, err, &mut blocked)
+                    terminate_apps(executor, action_for(rule.penalty), allowed_apps, true, options.dry_run, err, &mut blocked)
                         .map_err(|message| refused(message, 1))?;
                 }
                 // Pages are judged in the browser and the daemon; the browser guard only checks the
@@ -316,6 +318,19 @@ pub fn enforce(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Comm
     });
     if GuardConfig::from_args(args).is_some() {
         host_install::repair_on_enforcer_start(err);
+    }
+    // First start after the v1.0 update: back up and normalize rules.json before anything reads it.
+    if let Ok(path) = store_path(args) {
+        match leko_core::store::rules_migration::migrate_rules_file(&path) {
+            Ok(outcome) => {
+                if let Some(line) = outcome.report() {
+                    let _ = writeln!(err, "{line}");
+                }
+            }
+            Err(problem) => {
+                let _ = writeln!(err, "The rules file could not be migrated and was left as it is: {problem}");
+            }
+        }
     }
     let mut executor =
         SystemExecutor::new_with_sources(heartbeats, eval_log).map_err(|message| refused(message, 1))?;

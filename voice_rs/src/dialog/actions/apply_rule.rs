@@ -18,15 +18,11 @@ use crate::dialog::slots::{say_span, Span};
 use crate::dialog::spoken_length::say_minutes;
 use crate::dialog::spec::{self, dialogue_flow::ask};
 use crate::custom_rules::create_custom;
-use crate::seal_gate::load_rules;
+use crate::seal_gate::{load_rules, next_rule_id};
 
-/// A free rule id in the `rule-N` style the other voice rules use.
-pub fn free_id(store: &NativeStore) -> String {
-    let mut number = store.rules.len() + 1;
-    while store.rules.iter().any(|rule| rule.id == format!("rule-{number}")) {
-        number += 1;
-    }
-    format!("rule-{number}")
+/// A fresh `rule-NNN` id from the saved counter.
+pub fn free_id(store: &NativeStore, rules_path: &Path) -> String {
+    next_rule_id(store, rules_path)
 }
 
 /// The schedule for `span`, starting at `now`.
@@ -88,7 +84,7 @@ fn draft_schedule(draft: &RuleDraft, now: &ProofNow) -> Option<TimeBasedSchedule
 
 /// Adds the draft's policy pack and custom topic rules, each on `time_based`. A pack that already
 /// has an unsealed rule is switched on with the new schedule; a sealed one is left alone.
-fn add_pack_and_topic_rules(after: &mut NativeStore, draft: &RuleDraft, time_based: &TimeBasedSchedule, now: &ProofNow) -> Vec<String> {
+fn add_pack_and_topic_rules(after: &mut NativeStore, draft: &RuleDraft, time_based: &TimeBasedSchedule, now: &ProofNow, rules_path: &Path) -> Vec<String> {
     let stamp = now.moment.utc.to_rfc3339();
     let mut ids = Vec::new();
     for id in &draft.packs {
@@ -111,7 +107,7 @@ fn add_pack_and_topic_rules(after: &mut NativeStore, draft: &RuleDraft, time_bas
         ids.push(rule_id);
     }
     for topic in &draft.topics {
-        let (_, changed) = create_custom(after, topic, &now.moment);
+        let (_, changed) = create_custom(after, topic, &now.moment, rules_path);
         if let (true, Some(rule)) = (changed, after.rules.last_mut()) {
             rule.schedule = Schedule { time_based: time_based.clone(), usage_based: draft.usage.clone() };
             ids.push(rule.id.clone());
@@ -173,7 +169,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
             true => Target::AllowOnlyWebsites { allowed_sites: draft.sites.clone(), allowed_topics: Vec::new() },
             false => Target::SpecificWebsites { sites: draft.sites.clone() },
         };
-        let rule = new_rule(free_id(&after), name, target, time_based.clone(), &draft, now);
+        let rule = new_rule(free_id(&after, rules_path), name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
@@ -185,16 +181,16 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
             false => Target::SpecificApps { apps: bundles },
         };
         let name = spec::say("rules.name_apps", &[("apps", &joined(&names))]);
-        let rule = new_rule(free_id(&after), name, target, time_based.clone(), &draft, now);
+        let rule = new_rule(free_id(&after, rules_path), name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
     if let Some(action) = draft.device {
-        let rule = new_rule(free_id(&after), action.display_name().to_string(), Target::WholeDevice { action }, time_based.clone(), &draft, now);
+        let rule = new_rule(free_id(&after, rules_path), action.display_name().to_string(), Target::WholeDevice { action }, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
-    ids.extend(add_pack_and_topic_rules(&mut after, &draft, &time_based, now));
+    ids.extend(add_pack_and_topic_rules(&mut after, &draft, &time_based, now, rules_path));
     if ids.is_empty() || after.rules.iter().any(|rule| ids.contains(&rule.id) && rule.validate().is_err()) {
         return spec::say("rules.not_made", &[]);
     }

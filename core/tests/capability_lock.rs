@@ -14,7 +14,7 @@ const KINDS_SOURCE: &str = include_str!("../src/store/spec_lock/kinds.rs");
 #[test]
 fn the_capability_list_names_every_variant_and_has_no_catch_all_arm() {
     let counts: Vec<(&str, usize)> = capability_list().iter().map(|part| (part.name, part.kinds.len())).collect();
-    let want = [("targets", 7), ("schedules", 4), ("usage", 2), ("seals", 10), ("passes", 2), ("penalty", 1), ("directions", 4), ("decisions", 3)];
+    let want = [("targets", 7), ("schedules", 4), ("usage", 2), ("seals", 10), ("passes", 2), ("penalty", 2), ("directions", 4), ("decisions", 3)];
     assert_eq!(counts, want);
     for part in capability_list() {
         let mut names = part.kinds.clone();
@@ -148,7 +148,7 @@ fn pass_and_usage_saves_have_only_the_checked_callers() {
 #[test]
 fn the_core_hashes_match_the_policy_file() {
     let policy = spec_lock::compiled();
-    assert_eq!(policy.spec_version, "2026.12.1");
+    assert_eq!(policy.spec_version, "2026.12.3");
     let wrong = spec_lock::mismatches(policy, &spec_lock::core_hashes());
     assert!(wrong.is_empty(), "paste these into docs/spec/teacher_policy.toml: {wrong:?}");
 }

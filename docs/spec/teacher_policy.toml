@@ -9,11 +9,11 @@ schedules = "47d6fe5851c6e8f0b593ebab982f7cd89e44b6963accf80f90b4e523e8982aaf"
 usage = "04258768f5352ee16b1d4d536bc3fa78e2abfee3c326f14bd62a079240796e7f"
 seals = "981aa89ed695fcf61ab610c089944c8f65ed0b9f23f634af607837f00242a560"
 passes = "140bcc565dd42581fb09957945fab26983c5ab89ff1b0cb14a910608aba86f2f"
-penalty = "7d283f50f412c236186f0b2f7571b18a3f56d1481e47bdb9f42a9954272846db"
+penalty = "6d6d26b736c3b8c254e79b14b35c88f50fae9adfef76d2d7191fe80c48f55d38"
 edit_gate = "6f445dcf17d19e3e0d4ea2dd4f5372197f8506c8996060a5bf9755ef33c68dbb"
 terms = "53cc23c3ead40a0db6a7edf4c950eab8a081bbd6d8ed466f95a03919ebc65d76"
 ladder = "bb605734ba0e5ddc1c9c5796fbf7c62b1324e93db9eed021f27d476c3f313b27"
-dialogue = "441b51df9594229588dccedb0ecd718d27e14f78f49d0afee84cf6ace523a46f"
+dialogue = "71947efd5be64c50345c1b4537532da7faf28fd56863227692d1ea425a27b9cf"
 
 # The Teacher: a logged in local CLI run as a child process with the prompt on stdin.
 # Every key can be overridden in teacher.toml in the support folder. No code names a CLI,

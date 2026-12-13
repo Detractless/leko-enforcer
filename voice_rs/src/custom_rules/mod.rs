@@ -57,7 +57,7 @@ pub fn handle(text: &str, rules_path: &Path, now: &Moment) -> Option<String> {
         Err(reply) => return Some(reply),
     };
     let (reply, changed) = match intent {
-        Intent::Create(topic) => rule_create::create(&mut store, &topic, now),
+        Intent::Create(topic) => rule_create::create(&mut store, &topic, now, rules_path),
         Intent::Pack { id, verb } => pack_change::pack(&mut store, id, verb, now, rules_path),
         Intent::Rule { verb, object, explicit } => pack_change::rule(&mut store, verb, &object, explicit, now, rules_path)?,
         _ => return None,

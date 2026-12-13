@@ -68,6 +68,7 @@ pub fn pass_name(pass: &Pass) -> &'static str {
 pub fn penalty_name(penalty: &Penalty) -> &'static str {
     match penalty {
         Penalty::ForceClosePenalty => "force_close",
+        Penalty::ForceMinimize => "force_minimize",
     }
 }
 
@@ -140,7 +141,7 @@ pub fn pass_samples() -> Vec<Pass> {
 }
 
 pub fn penalty_samples() -> Vec<Penalty> {
-    vec![Penalty::ForceClosePenalty]
+    vec![Penalty::ForceClosePenalty, Penalty::ForceMinimize]
 }
 
 pub fn direction_samples() -> [ChangeDirection; 4] {

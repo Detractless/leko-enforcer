@@ -4,11 +4,21 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Penalty {
     ForceClosePenalty,
+    ForceMinimize,
+}
+
+impl Default for Penalty {
+    fn default() -> Self {
+        Penalty::ForceClosePenalty
+    }
 }
 
 impl Penalty {
     /// The Title Case ladder name of this penalty.
     pub fn display_name(&self) -> &'static str {
-        "Force Close Penalty"
+        match self {
+            Penalty::ForceClosePenalty => "Force Close Penalty",
+            Penalty::ForceMinimize => "Force Minimize Penalty",
+        }
     }
 }

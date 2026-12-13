@@ -35,6 +35,18 @@ pub fn load_rules(rules_path: &Path) -> Result<NativeStore, String> {
     leko_core::store::atomic::load(rules_path).map_err(|_| spec::say("errors.unreadable", &[]))
 }
 
+/// The next `rule-NNN` id from the saved counter, so a deleted number is never handed out
+/// again. If the counter cannot be saved it falls back to the lowest number no rule holds.
+pub fn next_rule_id(store: &NativeStore, rules_path: &Path) -> String {
+    let taken: Vec<String> = store.rules.iter().map(|rule| rule.id.clone()).collect();
+    leko_core::store::rules_migration::allocate_rule_id(rules_path, &taken).unwrap_or_else(|_| {
+        (1..)
+            .map(leko_core::store::rules_migration::padded_id)
+            .find(|id| !taken.contains(id))
+            .unwrap_or_default()
+    })
+}
+
 /// The reply when the rules file cannot be saved.
 pub fn unsaved_reply() -> String {
     spec::say("errors.unsaved", &[])
@@ -131,13 +143,10 @@ fn start_unlocks(store: &NativeStore, said: &[String], site: Option<String>, rul
 fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now: &Moment) -> Option<String> {
     // No target named: the dialogue opens the target question itself, with its buttons.
     let site = site?;
-    let mut number = store.rules.len() + 1;
-    while store.rules.iter().any(|rule| rule.id == format!("rule-{number}")) {
-        number += 1;
-    }
+    let id = next_rule_id(store, rules_path);
     let stamp = now.utc.to_rfc3339();
     let rule = TechnologyManagementRule {
-        id: format!("rule-{number}"),
+        id,
         name: spec::say("rules.name_sites", &[("sites", &crate::dialog::block_sites::say_sites(std::slice::from_ref(&site)))]),
         enabled: true,
         target: Target::SpecificWebsites { sites: vec![site.clone()] },

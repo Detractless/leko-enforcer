@@ -5,7 +5,9 @@ use leko_core::TechnologyManagementRule;
 
 use crate::arguments::{CliArgs, EXIT_USAGE};
 use crate::clock::CliClock;
-use crate::commands::{emit_json, emit_text, load, refused, save, CommandResult};
+use leko_core::store::rules_migration::allocate_rule_id;
+
+use crate::commands::{emit_json, emit_text, load, refused, save, store_path, CommandResult};
 use crate::services::{output_human, output_json};
 
 const POMODORO_USAGE: &str = "Usage: leko create-rule --name NAME --target JSON --schedule '{\"time_based\":{\"kind\":\"pomodoro_schedule\",\"work_minutes\":25,\"break_minutes\":5,\"cycles\":4}}' with work 5 to 180 minutes, break 1 to 60, cycles 1 to 12 and started_at empty or RFC 3339";
@@ -118,9 +120,11 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     };
 
     let clock = CliClock::from_args(args).map_err(|error| refused(error, 1))?;
-    let id = args.flags.get("id").cloned().unwrap_or_else(|| slug(name));
+    let wanted_id = args.flags.get("id").cloned();
+    // A placeholder that only lets validation run; the real id comes from the counter below.
+    let mut id = wanted_id.clone().unwrap_or_else(|| slug(name));
     let timestamp = clock.timestamp();
-    let rule = TechnologyManagementRule {
+    let mut rule = TechnologyManagementRule {
         id: id.clone(),
         name: name.clone(),
         enabled: true,
@@ -134,7 +138,13 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     };
     rule.validate().map_err(|error| refused(error.to_string(), 1))?;
 
+    let rules_file = store_path(args);
     let mut store = load(args)?;
+    if wanted_id.is_none() {
+        let taken: Vec<String> = store.rules.iter().map(|existing| existing.id.clone()).collect();
+        id = allocate_rule_id(&rules_file, &taken).map_err(|error| refused(error.to_string(), 1))?;
+        rule.id = id.clone();
+    }
     if store.rules.iter().any(|existing| existing.id == id) {
         return Err(refused(format!("A rule with the id {} already exists.", id), 1));
     }

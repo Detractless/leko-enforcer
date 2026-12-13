@@ -30,6 +30,11 @@ pub trait ForegroundObserver {
 pub trait OsExecutor {
     fn running_apps(&self) -> Result<Vec<ObservedApp>, String>;
     fn terminate_app(&mut self, app: &ObservedApp) -> Result<(), String>;
+    /// Force Minimize: hide every window of the app and the app itself. It must never end the
+    /// process, so an executor with no way to hide reports a problem instead of falling back.
+    fn minimize_app(&mut self, _app: &ObservedApp) -> Result<(), String> {
+        Err("This executor cannot minimize apps.".to_string())
+    }
     fn device_action(&mut self, action: DeviceAction) -> Result<(), String>;
     fn sleep(&self, millis: u64);
     fn shutdown_requested(&self) -> bool;
@@ -52,6 +57,8 @@ pub trait OsExecutor {
 pub struct MockExecutor {
     pub apps: Vec<ObservedApp>,
     pub terminated: Vec<String>,
+    /// Bundles hidden by Force Minimize, one entry per hide call.
+    pub minimized: Vec<String>,
     /// A fake OS for the browser guard, so no test touches a real app.
     pub guard_system: Option<Box<dyn AppSystem>>,
     pub devices: Vec<DeviceAction>,
@@ -83,6 +90,11 @@ impl OsExecutor for MockExecutor {
 
     fn terminate_app(&mut self, app: &ObservedApp) -> Result<(), String> {
         self.terminated.push(app.bundle.clone().unwrap_or_default());
+        Ok(())
+    }
+
+    fn minimize_app(&mut self, app: &ObservedApp) -> Result<(), String> {
+        self.minimized.push(app.bundle.clone().unwrap_or_default());
         Ok(())
     }
 
@@ -208,6 +220,10 @@ impl OsExecutor for SystemExecutor {
     fn terminate_app(&mut self, app: &ObservedApp) -> Result<(), String> {
         let target = macos::Application { pid: app.pid, bundle: app.bundle.clone() };
         macos::terminate(&target)
+    }
+
+    fn minimize_app(&mut self, app: &ObservedApp) -> Result<(), String> {
+        crate::services::penalty_minimize::platform::hide_app(app)
     }
 
     fn device_action(&mut self, action: DeviceAction) -> Result<(), String> {

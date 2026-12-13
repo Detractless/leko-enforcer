@@ -578,6 +578,11 @@ phase_finished = "finished"
 phase_work = "work, {left} left, cycle {cycle} of {cycles}"
 # was: core/src/domain/schedule_eval.rs:220
 phase_break = "break, {left} left, cycle {cycle} of {cycles}"
+# Counted phrases: {n} is the number. Used for {left}, {work} and {cycles} above.
+minute_one = "{n} minute"
+minute_many = "{n} minutes"
+cycle_one = "{n} cycle"
+cycle_many = "{n} cycles"
 
 
 # =====================================================================
@@ -751,6 +756,10 @@ repair_failed = "I could not fix browser protection. Please try again."
 # {browser} is a browser name, or the fallback below.
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:39
 warning = "{browser} is not protected by Leko. It will close in {seconds} seconds unless the Leko extension is on."
+# Joins a list of browser names: {first} is the names so far, {second} the last one.
+join_and = "{first} and {second}"
+# Used instead of `warning` when {seconds} is 1.
+warning_one = "{browser} is not protected by Leko. It will close in {seconds} second unless the Leko extension is on."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:43
 closed = "{browser} was closed because the Leko extension was not on."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:11

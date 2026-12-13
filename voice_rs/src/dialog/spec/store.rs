@@ -96,6 +96,8 @@ pub fn attach(path: &Path) {
     if let Ok(mut live) = global().write() {
         *live = Some(LiveSpec::open(path));
     }
+    // The Pomodoro and browser lines core builds come from this same live file.
+    leko_core::domain::dialogue_lookup::set_resolver(super::say);
 }
 
 /// Goes back to the default words with no live file.

@@ -1,6 +1,8 @@
 pub mod atomic;
 pub mod native_json;
 pub mod proof_state;
+pub mod rule_name_cleanup;
+pub mod rules_migration;
 pub mod spec_lock;
 pub mod version;
 

@@ -101,7 +101,7 @@ fn add_custom_rule_saves_one_enabled_rule_with_optional_descriptions() {
     assert_eq!(code, 0);
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["message"], "Added custom rule shorts.");
     let (code, out, _) = on(&store, &["add-custom-rule", "--text", "Only docs", "--name", "Deep Work!"]);
-    assert_eq!((code, out.as_str()), (0, "Added custom rule deep-work.\n"));
+    assert_eq!((code, out.as_str()), (0, "Added custom rule rule-002.\n"));
     let saved = load(&store).unwrap();
     assert_eq!(saved.rules[1].target, custom_with("", "No short videos", None, Some("Not short"), true, Seal::NoSeal).target);
     assert_eq!(saved.rules[2].name, "Deep Work!");
@@ -227,23 +227,23 @@ fn custom_rule_commands_default_to_the_daemon_rules_file() {
     }
     leko(&dir, &[], &["add-custom-rule", "--text", "home default"]);
     assert_eq!(leko_core::store::rules_path_in(&home_config), home_config.join("rules.json"));
-    assert_eq!(ids(&home_config.join("rules.json")), vec!["home-default"]);
+    assert_eq!(ids(&home_config.join("rules.json")), vec!["rule-001"]);
     leko(&dir, &[("LEKO_PILL_CONFIG_DIR", &config)], &["add-custom-rule", "--text", "config folder"]);
-    assert_eq!(ids(&config.join("rules.json")), vec!["config-folder"]);
+    assert_eq!(ids(&config.join("rules.json")), vec!["rule-001"]);
     let settings = json!({ "store_path": elsewhere.join("store.json") });
     fs::write(config.join("leko-settings.json"), settings.to_string()).unwrap();
     assert_eq!(leko_core::store::rules_path_in(&config), elsewhere.join("store.json"));
     leko(&dir, &[("LEKO_PILL_CONFIG_DIR", &config)], &["add-custom-rule", "--text", "settings store"]);
-    assert_eq!(ids(&elsewhere.join("store.json")), vec!["settings-store"]);
+    assert_eq!(ids(&elsewhere.join("store.json")), vec!["rule-001"]);
     let env_file = dir.join("env-rules.json");
     let env_path: &[(&str, &Path)] = &[("LEKO_RULES_PATH", &env_file)];
     leko(&dir, &[("LEKO_RULES_PATH", &env_file), ("LEKO_PILL_CONFIG_DIR", &config)], &["add-custom-rule", "--text", "env path"]);
-    assert_eq!(ids(&env_file), vec!["env-path"]);
-    assert_eq!(String::from_utf8_lossy(&leko(&dir, env_path, &["list-custom-rules"]).stdout), "- env-path [On] env path\n");
+    assert_eq!(ids(&env_file), vec!["rule-001"]);
+    assert_eq!(String::from_utf8_lossy(&leko(&dir, env_path, &["list-custom-rules"]).stdout), "- rule-001 [On] env path\n");
     let flag_file = dir.join("flag.json");
     leko(&dir, env_path, &["add-custom-rule", "--store", flag_file.to_str().unwrap(), "--text", "flag wins"]);
-    assert_eq!((ids(&flag_file), ids(&env_file)), (vec!["flag-wins".to_string()], vec!["env-path".to_string()]));
-    for (envs, id) in [(&[][..], "home-default"), (env_path, "env-path")] {
+    assert_eq!((ids(&flag_file), ids(&env_file)), (vec!["rule-001".to_string()], vec!["rule-001".to_string()]));
+    for (envs, id) in [(&[][..], "rule-001"), (env_path, "rule-001")] {
         leko(&dir, envs, &["toggle-custom-rule", "--id", id]);
         leko(&dir, envs, &["remove-custom-rule", "--id", id]);
     }
@@ -293,19 +293,19 @@ fn repeating_custom_rule_commands_is_safe_and_explained() {
     let before = fs::read(&store).unwrap();
     for text in ["No gossip", "  No gossip \n"] {
         let (code, out, err) = on(&store, &["add-custom-rule", "--text", text]);
-        assert_eq!((code, out.as_str(), err.as_str()), (1, "", "That rule already exists as focus.\n"));
+        assert_eq!((code, out.as_str(), err.as_str()), (1, "", "That rule already exists as rule-001.\n"));
     }
-    let (code, _, err) = on(&store, &["add-custom-rule", "--text", "Other", "--id", "focus"]);
-    assert_eq!((code, err.as_str()), (1, "A rule with the id focus already exists.\n"));
+    let (code, _, err) = on(&store, &["add-custom-rule", "--text", "Other", "--id", "rule-001"]);
+    assert_eq!((code, err.as_str()), (1, "A rule with the id rule-001 already exists.\n"));
     assert_eq!(fs::read(&store).unwrap(), before, "a repeat saves nothing");
-    assert_eq!(on(&store, &["add-custom-rule", "--text", "No sports", "--name", "Focus"]).1, "Added custom rule focus-2.\n");
-    assert_eq!(ids(&store), vec!["focus", "focus-2"]);
-    assert_eq!(on(&store, &["toggle-custom-rule", "--id", "focus"]).1, "Turned off custom rule focus.\n");
-    assert_eq!(on(&store, &["toggle-custom-rule", "--id", "focus"]).1, "Turned on custom rule focus.\n");
-    assert_eq!(on(&store, &["remove-custom-rule", "--id", "focus"]).1, "Removed custom rule focus.\n");
-    let (code, _, err) = on(&store, &["remove-custom-rule", "--id", "focus"]);
-    assert_eq!((code, err.as_str()), (1, "No rule has the id focus.\n"));
-    assert_eq!(ids(&store), vec!["focus-2"]);
+    assert_eq!(on(&store, &["add-custom-rule", "--text", "No sports", "--name", "Focus"]).1, "Added custom rule rule-002.\n");
+    assert_eq!(ids(&store), vec!["rule-001", "rule-002"]);
+    assert_eq!(on(&store, &["toggle-custom-rule", "--id", "rule-001"]).1, "Turned off custom rule rule-001.\n");
+    assert_eq!(on(&store, &["toggle-custom-rule", "--id", "rule-001"]).1, "Turned on custom rule rule-001.\n");
+    assert_eq!(on(&store, &["remove-custom-rule", "--id", "rule-001"]).1, "Removed custom rule rule-001.\n");
+    let (code, _, err) = on(&store, &["remove-custom-rule", "--id", "rule-001"]);
+    assert_eq!((code, err.as_str()), (1, "No rule has the id rule-001.\n"));
+    assert_eq!(ids(&store), vec!["rule-002"]);
     fs::remove_dir_all(dir).unwrap();
 }
 

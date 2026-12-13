@@ -23,6 +23,8 @@ pub struct TurnLog {
     pub playbook_id: String,
     /// The router's row fields, set once the router has answered.
     pub base: Option<Value>,
+    /// Extra fields for the row, such as the Teacher's `prompt_hash`.
+    pub extra: Vec<(String, Value)>,
 }
 
 /// A row as read back, from any version of the log.
@@ -71,7 +73,7 @@ impl TurnLog {
             ctx.turn_count = last_turn_id(path);
         }
         ctx.turn_count += 1;
-        TurnLog { turn_id: ctx.turn_count, playbook_id: String::new(), base: None }
+        TurnLog { turn_id: ctx.turn_count, playbook_id: String::new(), base: None, extra: Vec::new() }
     }
 
     /// Writes the row. `result` is None when the turn ended early, which still keeps the router's
@@ -94,6 +96,7 @@ impl TurnLog {
         row.insert("turn_id".to_string(), json!(self.turn_id));
         row.insert("spec_version".to_string(), json!(spec_lock::compiled().spec_version));
         row.insert("playbook_id".to_string(), json!(self.playbook_id));
+        row.extend(self.extra);
         let _ = append_decision_log(path, &Value::Object(row));
     }
 }

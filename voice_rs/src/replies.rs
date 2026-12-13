@@ -103,6 +103,7 @@ pub fn handle_text_turn(
     cancel: Option<&AtomicBool>,
 ) -> Result<VoiceTurnResult, DecisionError> {
     // One decision log row per turn, whichever step answered.
+    let _teacher_turn = crate::teacher::turn_guard(decision_log_path);
     let mut log = TurnLog::start(ctx, decision_log_path);
     let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel, &mut log);
     let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
@@ -182,14 +183,13 @@ fn turn_body(
         let _ = tts.speak(text);
         return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(text.clone()), draft_preserved: ctx.dialog.frame.is_open() });
     }
-    let (active_text, mut out) = match hit {
+    let (mut active_text, mut out) = match hit {
         Some(Hit::Route { id, route }) => {
             log.playbook_id = id;
             (route.sentence.clone(), playbook::route_outcome(&route))
         }
         _ => (normalized.clone(), ctx.dialog.route_in(scorer, &normalized, None)?),
     };
-    let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -209,6 +209,13 @@ fn turn_body(
         return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.dialog.frame.is_open() });
     }
 
+    // Only when the local path gave up: the Teacher's answer, or a route for the dispatch below.
+    let teach = crate::teacher::turn_step::ask(ctx, &normalized, &mut active_text, &mut out, log, rules_path, decision_log_path, cancel)?;
+    if let Some(reply) = teach.spoken() {
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult { predicted: out.predicted, speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
+    }
+    let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     // Help about Leko itself is answered from the setup; the router still saw the same prompts.
     let help = (out.predicted != "follow_up").then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten();
     // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.
@@ -239,6 +246,7 @@ fn turn_body(
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
+    teach.finish(speech.as_deref(), rules_path, log);
     if let Some(ref s) = speech {
         let _ = tts.speak(s);
     }

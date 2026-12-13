@@ -1,7 +1,7 @@
 //! The rating rule and the saved history. Each reply gets one id when it lands on the card;
 //! each thumb click toggles its rating and appends one JSON line to `reply_ratings.jsonl`
 //! with the full question, reply and the earlier turns, oldest first. The file is only ever
-//! appended to: never read, rewritten or truncated.
+//! appended to: never rewritten or truncated.
 
 use crate::native::thread::turns::Turn;
 use crate::native::thread::Thread;
@@ -36,6 +36,8 @@ pub struct Rated {
     pub rating: Rating,
     /// A note for this reply was saved.
     pub noted: bool,
+    /// The voice turn that made this reply, 0 when the card did not say.
+    pub turn_id: u64,
 }
 
 /// Hands out reply ids: the millisecond a reply landed, with `-2`, `-3` added when that
@@ -62,8 +64,18 @@ pub fn wall_ms() -> u64 {
 /// One saved line, without its newline.
 pub fn line(rated: &Rated, query: &str, reply: &str, earlier: &[(String, String)], at_ms: u64) -> String {
     let earlier: Vec<_> = earlier.iter().map(|(q, r)| json!({ "query": q, "reply": r })).collect();
-    json!({ "v": 1, "rated_at_ms": at_ms, "rating": rated.rating.word(), "reply_id": rated.id,
+    json!({ "v": 1, "rated_at_ms": at_ms, "rating": rated.rating.word(), "reply_id": rated.id, "turn_id": rated.turn_id,
         "query": query, "reply": reply, "earlier": earlier }).to_string()
+}
+
+/// One saved line read back: its rating word, reply id and turn id. Rows saved before the turn id
+/// existed read with turn id 0. Nothing in the pill's run path reads the file; the voice side
+/// does with its own copy of this rule.
+pub fn read_row(text: &str) -> Option<(String, String, u64)> {
+    let row: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    let word = row.get("rating")?.as_str()?.to_string();
+    let id = row.get("reply_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    Some((word, id, row.get("turn_id").and_then(|v| v.as_u64()).unwrap_or(0)))
 }
 
 /// A thumb click on block `block`: the earlier turns are blocks `0..len`, the card's own
@@ -121,6 +133,19 @@ mod tests {
         for n in 0..3 { thread.land(1000 + n); thread.archive(turn(&format!("q{n}"), &format!("r{n}"))); }
         thread.land(2000);
         (thread, turn("q3", "r3"))
+    }
+
+    /// AC-019: "a rating row carries the turn id and older rows still load"
+    #[test]
+    fn a_rating_row_carries_the_turn_id_and_older_rows_still_load() {
+        let (mut thread, live) = thread_of_four();
+        thread.live.turn_id = 42;
+        let saved = rate(&mut thread, Some(live), 3, false, 8000).unwrap();
+        assert_eq!(read_row(&saved), Some(("down".to_string(), "2000".to_string(), 42)));
+        let older = r#"{"v":1,"rated_at_ms":5,"rating":"up","reply_id":"1000","query":"q","reply":"r","earlier":[]}"#;
+        assert_eq!(read_row(older), Some(("up".to_string(), "1000".to_string(), 0)), "a row with no turn id reads as 0");
+        assert_eq!(read_row("{\"torn"), None);
+        println!("a rating row carries the turn id and older rows still load: ok");
     }
 
     /// AC-002: "a second click clears and the other thumb switches"

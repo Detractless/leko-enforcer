@@ -1,0 +1,53 @@
+//! The Teacher keeps the layout caps and leaves protected files as they were.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const BASE: &str = "9075aeb80fa7c030c14a1a2d25470fd362987e10";
+const CAP: usize = 349;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn code_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            code_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn git(args: &[&str]) -> std::process::Output {
+    Command::new("git").current_dir(root()).args(args).output().unwrap()
+}
+
+pub fn the_teacher_keeps_layout_caps_and_leaves_protected_files_unchanged() {
+    let root = root();
+    let mut files = Vec::new();
+    for dir in ["voice_rs/src/teacher", "voice_rs/tests/live_teacher", "voice_rs/tests/flywheel"] {
+        code_files(&root.join(dir), &mut files);
+    }
+    files.push(root.join("ui/src/native/thread/reply_thumbs/reply_ratings.rs"));
+    assert!(files.len() > 25, "the scan found {} files", files.len());
+    for file in &files {
+        let lines = std::fs::read_to_string(file).unwrap().lines().count();
+        assert!(lines <= CAP, "{} has {lines} lines", file.display());
+    }
+
+    // Protected paths are byte for byte what they were.
+    let same = git(&["diff", "--quiet", BASE, "--", "src/blocker-extension", "glide/src/msi", "Cargo.lock"]);
+    assert!(same.status.success(), "a protected path changed");
+
+    // The voice entry file grew by at most one line.
+    let numstat = String::from_utf8(git(&["diff", "--numstat", BASE, "--", "voice_rs/src/main.rs"]).stdout).unwrap();
+    let added: u32 = numstat.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(added <= 1, "voice_rs/src/main.rs gained {added} lines");
+
+    // The structure check of the repository passes.
+    let check = Command::new("python3").current_dir(&root).arg("tools/contract-runtime/check_structure.py").output().unwrap();
+    assert!(check.status.success(), "{}{}", String::from_utf8_lossy(&check.stdout), String::from_utf8_lossy(&check.stderr));
+}

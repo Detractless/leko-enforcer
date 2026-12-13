@@ -109,7 +109,7 @@ pub fn event_draft(id: &str, name: &str, kind: &str, description: &str, intent: 
 }
 
 pub fn event_reply_card(text: &str) -> Value {
-    json!({ "type": "reply_card", "text": text, "footer": crate::dialog::spec::current_footer() })
+    json!({ "type": "reply_card", "text": text, "footer": crate::dialog::spec::current_footer(), "turn_id": crate::teacher::take_reply_turn() })
 }
 
 pub fn event_reset() -> Value {

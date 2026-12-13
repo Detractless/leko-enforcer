@@ -45,7 +45,10 @@ impl Thread {
     }
 
     /// A reply landed on the card: it gets its own id, unrated.
-    pub fn land(&mut self, at_ms: u64) { self.live = Rated { id: self.ids.next(at_ms), ..Rated::default() }; }
+    pub fn land(&mut self, at_ms: u64) { self.land_turn(at_ms, 0); }
+
+    /// Like `land`, with the voice turn that made the reply (0 when unknown).
+    pub fn land_turn(&mut self, at_ms: u64, turn_id: u64) { self.live = Rated { id: self.ids.next(at_ms), turn_id, ..Rated::default() }; }
 
     /// Keeps `turn` as an earlier turn, carrying the card reply's id and rating.
     pub fn archive(&mut self, mut turn: turns::Turn) {

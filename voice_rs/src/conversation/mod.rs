@@ -74,6 +74,7 @@ impl Conversation {
     /// per-launch offset so a restart does not always open with the same words.
     pub fn launched(pill_config_path: &Path) -> Conversation {
         spec::spec_lists::start_launch_rotation();
+        crate::teacher::warm_up(pill_config_path.parent().unwrap_or_else(|| Path::new(".")));
         Conversation::from_config(pill_config_path)
     }
 
@@ -116,6 +117,7 @@ impl Conversation {
         }
         spec::set_footer(footer_of(&fresh));
         // The footer is set before the context moves in, so a card sent next carries it.
+        crate::teacher::note_reply_turn(fresh.turn_count);
         self.ctx = fresh;
         self.live = None;
         true

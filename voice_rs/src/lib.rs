@@ -12,6 +12,7 @@ pub mod replies;
 pub mod seal_gate;
 pub mod speaker_enrollment;
 pub mod spoken_to_written;
+pub mod teacher;
 pub mod turn_context;
 pub mod ui_bridge;
 pub mod voice_resample;

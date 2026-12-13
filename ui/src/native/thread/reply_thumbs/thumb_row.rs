@@ -278,7 +278,7 @@ mod tests {
         use super::super::{reply_notes::{tag, NoteAsk}, reply_ratings::Rated};
         let line = r#"{"v":1,"rated_at_ms":5,"rating":"down","reply_id":"2000","query":"q","reply":"r","earlier":[]}"#;
         let note = NoteAsk::after_rating(line, 0, String::new()).unwrap();
-        let (card, older) = (Rated { id: "2000".into(), rating: Rating::Down, noted: false }, Rated { id: "1000".into(), rating: Rating::Up, noted: true });
+        let (card, older) = (Rated { id: "2000".into(), rating: Rating::Down, noted: false, turn_id: 0 }, Rated { id: "1000".into(), rating: Rating::Up, noted: true, turn_id: 0 });
         let writing = "Adding a note \u{b7} Esc to skip";
         assert_eq!(tag(&card, Some(&note)), Some(writing));
         assert_eq!(tag(&older, Some(&note)), Some("Note saved"), "another reply keeps its own tag");

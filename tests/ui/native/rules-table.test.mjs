@@ -8,7 +8,7 @@ const ALL = ['edit', 'rename', 'toggle', 'delete'];
 const ROWS = [
   { id: 'rule-001', name: 'YouTube', target: 'Specific Websites: youtube.com', schedule: 'Always On', modifier: 'Lock Screen', enabled: true, sealed: false, actions: ALL },
   { id: 'rule-002', name: 'Games', target: 'Specific Apps: Steam', schedule: 'Routine: days 1 2 3, 09:00 to 17:00', modifier: 'None', enabled: false, sealed: false, actions: ALL },
-  { id: 'rule-003', name: 'Night', target: 'Whole Device: Lock', schedule: 'Always On', modifier: 'None', enabled: true, sealed: true, actions: ['edit', 'rename'] },
+  { id: 'rule-003', name: 'Night', target: 'Whole Device: Lock Screen', schedule: 'Always On', modifier: 'None', enabled: true, sealed: true, actions: ['edit', 'rename'] },
 ];
 
 async function showTable(pill, rows = ROWS) {

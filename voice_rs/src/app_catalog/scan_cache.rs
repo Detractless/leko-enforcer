@@ -5,6 +5,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,10 @@ use serde::{Deserialize, Serialize};
 use super::InstalledApp;
 
 /// Bumped when the shape of the file changes; a lower number means the next scan rebuilds it.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+
+/// Gives each save its own temp name (`app-catalog.json.PID.COUNTER.tmp`), so saves never collide.
+static SAVES: AtomicUsize = AtomicUsize::new(0);
 pub const FILE_NAME: &str = "app-catalog.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +87,9 @@ pub fn save(path: &Path, cache: &CacheFile) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("json.tmp");
+    let count = SAVES.fetch_add(1, Ordering::SeqCst);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = path.with_file_name(format!("{name}.{}.{count}.tmp", std::process::id()));
     let written = (|| {
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(&serde_json::to_vec(cache).map_err(std::io::Error::other)?)?;

@@ -1,8 +1,6 @@
-//! "What can you do?": the real actions in at most two sentences, with one of the user's own
-//! rules as the example when there is one.
+//! "What can you do?": the real actions in at most two sentences, in canonical words, with a
+//! fixed example and nothing taken from the user's rules.
 
-use crate::dialog::block_sites::say_site;
-use crate::dialog::setup::LiveSetupSnapshot;
 use crate::dialog::spec;
 
 const ASKS: &[&str] = &[
@@ -17,17 +15,7 @@ pub fn asks(plain: &str) -> bool {
     ASKS.iter().any(|a| text == *a || text.strip_prefix(a).is_some_and(|rest| matches!(rest.trim(), "" | "maeve" | "for me" | "here")))
 }
 
-/// The capability reply, with a real rule as the example when the setup has one.
-pub fn reply(snap: &LiveSetupSnapshot) -> String {
-    if snap.unreadable {
-        return spec::say("general.capability", &[]);
-    }
-    let on = || snap.rules.iter().filter(|v| v.enabled);
-    if let Some((view, site)) = on().find_map(|v| v.sites.first().map(|s| (v, s))) {
-        return spec::say("general.capability_with_site", &[("rule", &view.name), ("site", &say_site(site))]);
-    }
-    match on().chain(snap.rules.iter()).next() {
-        Some(view) => spec::say("general.capability_with_rule", &[("rule", &view.name)]),
-        None => spec::say("general.capability", &[]),
-    }
+/// The capability reply: the same words for every setup, with no rule or target of the user's.
+pub fn reply() -> String {
+    spec::say("general.capability", &[])
 }

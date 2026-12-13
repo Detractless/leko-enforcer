@@ -3,18 +3,16 @@
 //! did not answer). Canned greetings and thanks, screen words and guard answers write a row too.
 //! Rows written before these keys existed still read, with the new keys empty.
 
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use leko_core::spec_lock;
 use serde_json::{json, Map, Value};
 
 use crate::replies::VoiceTurnResult;
+use crate::teacher::live_state::counter_file::highest_rated;
 use crate::turn_context::{append_decision_log, TurnContext};
 
 pub const ROW_VERSION: u64 = 2;
-const TAIL_BYTES: u64 = 8192;
 
 /// The log of one turn in progress.
 pub struct TurnLog {
@@ -25,6 +23,8 @@ pub struct TurnLog {
     pub base: Option<Value>,
     /// Extra fields for the row, such as the Teacher's `prompt_hash`.
     pub extra: Vec<(String, Value)>,
+    /// The question that was open when the turn began (a dialogue node id), None when none was.
+    pub waiting_question: Option<String>,
 }
 
 /// A row as read back, from any version of the log.
@@ -52,17 +52,13 @@ pub fn read_row(line: &str) -> Option<Row> {
     })
 }
 
-/// The turn id of the last row in the log, so numbering goes on after a restart.
+/// The highest turn id the files on disk know of, so numbering goes on after a restart: the whole
+/// decision log (a half written line reads as nothing) and the turns the ratings already took.
+/// Zero when both files are missing.
 fn last_turn_id(path: &Path) -> u64 {
-    let read = || -> Option<u64> {
-        let mut file = File::open(path).ok()?;
-        let len = file.metadata().ok()?.len();
-        file.seek(SeekFrom::Start(len.saturating_sub(TAIL_BYTES))).ok()?;
-        let mut tail = String::new();
-        file.read_to_string(&mut tail).ok()?;
-        tail.lines().rev().find_map(read_row).map(|row| row.turn_id)
-    };
-    read().unwrap_or(0)
+    let logged = std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).lines().filter_map(read_row).map(|row| row.turn_id).max().unwrap_or(0)).unwrap_or(0);
+    let rated = path.parent().filter(|d| !d.as_os_str().is_empty()).map_or(0, highest_rated);
+    logged.max(rated)
 }
 
 impl TurnLog {
@@ -73,7 +69,7 @@ impl TurnLog {
             ctx.turn_count = last_turn_id(path);
         }
         ctx.turn_count += 1;
-        TurnLog { turn_id: ctx.turn_count, playbook_id: String::new(), base: None, extra: Vec::new() }
+        TurnLog { turn_id: ctx.turn_count, playbook_id: String::new(), base: None, extra: Vec::new(), waiting_question: ctx.dialog.frame.open.clone() }
     }
 
     /// Writes the row. `result` is None when the turn ended early, which still keeps the router's
@@ -96,6 +92,8 @@ impl TurnLog {
         row.insert("turn_id".to_string(), json!(self.turn_id));
         row.insert("spec_version".to_string(), json!(spec_lock::compiled().spec_version));
         row.insert("playbook_id".to_string(), json!(self.playbook_id));
+        row.insert("reply".to_string(), json!(result.and_then(|r| r.speech.as_deref()).unwrap_or_default()));
+        row.insert("waiting_question".to_string(), json!(self.waiting_question));
         row.extend(self.extra);
         let _ = append_decision_log(path, &Value::Object(row));
     }

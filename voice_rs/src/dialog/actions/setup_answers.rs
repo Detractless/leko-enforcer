@@ -59,6 +59,28 @@ fn sealed_words(view: &RuleView) -> String {
     spec::say(if view.sealed_now { "status.state_sealed" } else { "status.state_unsealed" }, &[])
 }
 
+/// An old rule name without "Block " and without a "the X app" wrapper.
+fn clean_name(name: &str) -> &str {
+    let name = name.strip_prefix("Block ").unwrap_or(name);
+    let name = name.strip_prefix("the ").unwrap_or(name);
+    let name = name.strip_prefix("application ").unwrap_or(name);
+    name.strip_suffix(" app").unwrap_or(name)
+}
+
+/// The shown name of each rule: cleaned, and " (2)", " (3)" on a name that comes again.
+fn shown_names(rules: &[&RuleView]) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    rules
+        .iter()
+        .map(|v| {
+            let clean = clean_name(&v.name);
+            let same = seen.iter().filter(|s| s.eq_ignore_ascii_case(clean)).count();
+            seen.push(clean.to_string());
+            if same == 0 { clean.to_string() } else { format!("{clean} ({})", same + 1) }
+        })
+        .collect()
+}
+
 /// "What rules do I have?": up to three rules that are on, each with its target and seal,
 /// then the count of the rest. With none it offers to make one.
 pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
@@ -76,16 +98,19 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
     } else {
         spec::say("status.count_many", &[("n", &on.len().to_string())])
     };
+    let names = shown_names(&on);
     let mut items: Vec<String> = on
         .iter()
+        .zip(&names)
         .take(3)
-        .map(|v| {
+        .map(|(v, name)| {
             let (target, state) = (rule_targets(v, snap), sealed_words(v));
-            if v.name.eq_ignore_ascii_case(&target) {
+            if name.eq_ignore_ascii_case(&target) {
                 let on = spec::say(if v.sealed_now { "status.state_on_sealed" } else { "status.state_on" }, &[]);
-                return spec::say("status.list_item_named_for_target", &[("name", &v.name), ("state", &on)]);
+                return spec::say("status.list_item_named_for_target", &[("name", name), ("state", &on)]);
             }
-            spec::say("status.list_item", &[("name", &v.name), ("target", &target), ("state", &state)])
+            // The dash is a slot so that no word file holds the character itself.
+            spec::say("status.list_item", &[("name", name), ("dash", "\u{2014}"), ("target", &target), ("state", &state)])
         })
         .collect();
     if on.len() > 3 {

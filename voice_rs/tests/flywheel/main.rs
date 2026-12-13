@@ -13,9 +13,50 @@ mod file_tests;
 mod grader_tests;
 mod layout_tests;
 mod learn_tests;
+mod rating_notes;
 mod rating_tests;
 
 use scripted_thread::serial;
+
+/// "a note row for a seen turn reaches the queue"
+#[test]
+fn a_note_row_for_a_seen_turn_reaches_the_queue() {
+    let _lock = serial();
+    rating_notes::note_row_for_a_seen_turn_reaches_the_queue();
+    println!("a note row for a seen turn reaches the queue: ok");
+}
+
+/// "the grader prompt holds the note the earlier turns and the open question"
+#[test]
+fn the_grader_prompt_holds_the_note_the_earlier_turns_and_the_open_question() {
+    let _lock = serial();
+    rating_notes::grader_prompt_holds_the_note_the_earlier_turns_and_the_open_question();
+    println!("the grader prompt holds the note the earlier turns and the open question: ok");
+}
+
+/// "a skip verdict writes no playbook entry"
+#[test]
+fn a_skip_verdict_writes_no_playbook_entry() {
+    let _lock = serial();
+    grader_tests::skip_verdict_writes_no_playbook_entry();
+    println!("a skip verdict writes no playbook entry: ok");
+}
+
+/// "a graded thumbs down is saved pending and never answers"
+#[test]
+fn a_graded_thumbs_down_is_saved_pending_and_never_answers() {
+    let _lock = serial();
+    grader_tests::graded_thumbs_down_is_saved_pending_and_never_answers();
+    println!("a graded thumbs down is saved pending and never answers: ok");
+}
+
+/// "a thumbs down on a learned reply still rejects it at once"
+#[test]
+fn a_thumbs_down_on_a_learned_reply_still_rejects_it_at_once() {
+    let _lock = serial();
+    rating_tests::thumbs_down_on_a_learned_reply_still_rejects_it_at_once();
+    println!("a thumbs down on a learned reply still rejects it at once: ok");
+}
 
 /// "a good teacher reply goes live and the next time needs no cli call"
 #[test]

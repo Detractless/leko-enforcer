@@ -65,7 +65,12 @@ impl Teach {
     }
 }
 
-/// True for the two outcomes where the local path gave up, with nothing waiting for an answer.
+fn unknown_subject(ctx: &TurnContext, text: &str) -> bool {
+    let plain = crate::dialog::block_step::plain(text);
+    crate::dialog::term_help::explain::is_unknown_subject(&plain, &ctx.apps.apps())
+}
+
+/// True for the outcomes where the local path gave up, with nothing waiting for an answer.
 fn gave_up(ctx: &TurnContext, text: &str, out: &TurnRouteOutcome, log: &TurnLog) -> bool {
     let frame = &ctx.dialog.frame;
     if normalize(text).is_empty() || frame.is_open() || frame.open.is_some() || !log.playbook_id.is_empty() || out.weak_moment_abort {
@@ -74,6 +79,9 @@ fn gave_up(ctx: &TurnContext, text: &str, out: &TurnRouteOutcome, log: &TurnLog)
     match out.predicted.as_str() {
         "unsupported_feature_request" => unsupported_key(text) == "general.unsupported",
         "gibberish_or_aborted" => out.path != "standalone_cancel_immediate_exit",
+        // "What is flux?": no term and no installed app, so the Teacher is asked, not the menu.
+        "explain_term" => unknown_subject(ctx, text),
+        "conversation_or_help" => out.sub_label == "explain_term" && unknown_subject(ctx, text),
         _ => false,
     }
 }
@@ -164,6 +172,7 @@ pub fn ask(
             }
             Ok(Teach { speech: Some(spoken), trial: None })
         }
+        Reply::Skip { .. } => nothing,
         Reply::Abstain => {
             let learned = Learned { utterance: text, body: Body::Abstain, status: Status::Live, priority: false };
             if let Err(problem) = learn::put(&dir, &learned) {

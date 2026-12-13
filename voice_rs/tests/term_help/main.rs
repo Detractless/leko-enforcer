@@ -2,9 +2,11 @@
 //! practical focus help and answers a craving calmly, all from the real setup. Every thread runs
 //! on a scripted clock with its rules file in a temporary config folder.
 
+mod clean_definitions;
 mod focus_and_urge;
 mod replies_and_layout;
 mod term_menu;
+mod unknown_word;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -106,6 +108,7 @@ pub struct Thread {
     pub clock: Arc<ScriptedClock>,
     pub said: Arc<Mutex<Vec<String>>>,
     pub rules: PathBuf,
+    apps_dir: PathBuf,
     _dir: tempfile::TempDir,
 }
 
@@ -118,9 +121,26 @@ impl Thread {
         let mut ctx = TurnContext::default();
         let clock = Arc::new(ScriptedClock::new(start_now()));
         ctx.clock = clock.clone();
-        ctx.apps = AppCatalog::new(vec![apps_dir], Arc::new(FixedRunning(Vec::new())));
+        ctx.apps = AppCatalog::new(vec![apps_dir.clone()], Arc::new(FixedRunning(Vec::new())));
         ctx.apps.refresh();
-        Thread { ctx, clock, said: Arc::default(), rules, _dir: dir }
+        Thread { ctx, clock, said: Arc::default(), rules, apps_dir, _dir: dir }
+    }
+
+    /// Installs an app folder with its bundle id and rescans.
+    pub fn install(&mut self, name: &str, bundle_id: &str) {
+        let app = self.apps_dir.join(format!("{name}.app"));
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        let plist = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n<key>CFBundleIdentifier</key>\n<string>{bundle_id}</string>\n<key>CFBundleName</key>\n<string>{name}</string>\n</dict>\n</plist>\n");
+        std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+        self.ctx.apps.refresh();
+    }
+
+    /// The reply as spoken, without the short-reply check.
+    pub fn say_raw(&mut self, text: &str) -> String {
+        let tts = Said(Arc::clone(&self.said));
+        let none = Path::new("");
+        let out = handle_voice_turn_with_paths(&KeywordRouter, &NoStt, &tts, &mut self.ctx, &[], text, &self.rules, none, none).unwrap();
+        out.speech.unwrap_or_default()
     }
 
     pub fn with(rules: Vec<TechnologyManagementRule>) -> Thread {
@@ -229,32 +249,11 @@ fn each_ladder_term_is_explained_and_a_real_example_is_added() {
     assert_eq!(spec::say("terms.term_list", &[]), terms::term_list());
     assert_eq!(terms::all().len(), 24);
 
-    // A real setup: one short second sentence names a real rule.
+    // A real setup: the definition alone, with no rule example (AC-011).
     let mut setup = Thread::with(vec![youtube_hour(), social_pack(), gossip(), reddit_pomodoro()]);
-    for (id, example) in [
-        ("target", "Your YouTube rule's target is youtube.com."),
-        ("schedule", "Your YouTube rule's schedule ends at 3:42 PM."),
-        ("seal", "Your YouTube rule has a countdown seal."),
-        ("pass", "Your YouTube rule lets you earn a pass."),
-        ("earn_pass", "Your YouTube rule lets you earn a pass."),
-        ("topic_detected_websites", "Your social media Topic-Detected Websites rule is on."),
-        ("custom_website_rule", "Your No gossip Custom Website Rule blocks anything about celebrity gossip."),
-        ("pomodoro_schedule", "Your Reddit rule runs on a Pomodoro schedule."),
-        ("penalty", "Your YouTube rule uses this."),
-        ("force_close_penalty", "Your YouTube rule uses this."),
-        ("time_based", "Your YouTube rule uses this."),
-        ("specific_websites", "Your YouTube rule uses this."),
-        ("one_time_schedule", "Your YouTube rule uses this."),
-        ("always_on_schedule", "Your Social media rule uses this."),
-        ("countdown_seal", "Your YouTube rule uses this."),
-    ] {
-        let form = &terms::by_id(id).unwrap().forms[0];
-        assert_eq!(setup.say(&format!("What does {form} mean?")), format!("{} {example}", spoken(id)), "{id}");
-    }
-    // No rule uses these, so the definition stands alone.
-    for id in ["whole_device", "usage_based", "time_limit", "session_limit", "routine_schedule", "allow_only_apps"] {
-        let form = &terms::by_id(id).unwrap().forms[0];
-        assert_eq!(setup.say(&format!("What does {form} mean?")), spoken(id), "{id}");
+    for term in terms::all() {
+        let form = &term.forms[0];
+        assert_eq!(setup.say(&format!("What does {form} mean?")), term.spoken, "{}", term.id);
     }
     assert_eq!(setup.saved().len(), 4, "explaining changes nothing");
     println!("each ladder term is explained and a real example is added: ok");
@@ -276,21 +275,16 @@ fn an_unknown_word_is_not_explained_with_a_made_up_meaning() {
 #[test]
 fn the_capability_reply_names_real_actions_and_a_real_rule() {
     let actions = spec::say("general.capability_actions", &[]);
-    for action in ["block a site", "an app", "a policy pack", "for a set time", "seal a block", "check or list your rules"] {
+    for action in ["block apps, websites or the whole device", "for a set time or on a schedule", "seal a rule", "check or list your rules"] {
         assert!(actions.contains(action), "{action}");
     }
     let capability = spec::say("general.capability", &[]);
-    let mut empty = Thread::open();
-    assert_eq!(empty.say("What can you do?"), capability);
     assert!(capability.starts_with(&actions));
-
-    let mut with_site = Thread::with(vec![youtube_hour()]);
-    assert_eq!(
-        with_site.say("What can you do?"),
-        format!("{actions} Your Block YouTube rule is on, so try asking me if YouTube is blocked.")
-    );
-    let mut with_pack = Thread::with(vec![social_pack()]);
-    assert_eq!(with_pack.say("How can you help?"), format!("{actions} For example, ask me to list your rules, such as Social media."));
+    // The same canonical answer in every setup, with no rule example.
+    for rules in [vec![], vec![youtube_hour()], vec![social_pack()]] {
+        let mut thread = Thread::with(rules);
+        assert_eq!(thread.say("What can you do?"), capability);
+    }
     println!("the capability reply names real actions and a real rule: ok");
 }
 

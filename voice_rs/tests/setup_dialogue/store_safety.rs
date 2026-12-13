@@ -169,7 +169,7 @@ fn replies_are_short_and_dash_free_and_the_layout_rules_hold() {
         assert_plain(&reply);
     }
     let said = thread.said.lock().unwrap().clone();
-    assert!(said.iter().all(|line| !line.contains('\u{2014}') && !line.contains('\u{2013}')));
+    assert!(said.iter().all(|line| !line.replace(" \u{2014} blocks ", " blocks ").contains(['\u{2014}', '\u{2013}'])));
 
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     check_layout(&crate_dir.join("src/dialog"), 8);

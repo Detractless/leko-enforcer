@@ -161,13 +161,9 @@ all_clear = "Everything looks clear right now."
 # was: dialog/actions/mod.rs:22 TIMED_OUT
 timed_out = "That offer timed out. Tell me again what you want."
 # was: replies.rs:25 CAPABILITY_ACTIONS
-capability_actions = "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules."
+capability_actions = "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."
 # was: replies.rs:27 REPLY_CAPABILITY
 capability = "{capability_actions} Try saying block YouTube for an hour."
-# was: dialog/term_help/capability.rs:27
-capability_with_site = "{capability_actions} Your {rule} rule is on, so try asking me if {site} is blocked."
-# was: dialog/term_help/capability.rs:30
-capability_with_rule = "{capability_actions} For example, ask me to list your rules, such as {rule}."
 # was: replies.rs:28-29 REPLY_COACHING
 coaching = [
   "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.",
@@ -267,7 +263,7 @@ result_usage_time = "Limited {targets} to {minutes} a day."
 result_usage_sessions = "Limited {targets} to {sessions} sessions a day."
 # How a target is said inside a sentence.
 # was: dialog/actions/mod.rs:114, dialog/actions/apply_rule.rs:49
-phrase_app = "the {app} app"
+phrase_app = "the application {app}"
 # was: dialog/actions/mod.rs:120
 phrase_custom = "anything about {topic}"
 # was: dialog/block_sites.rs:69
@@ -364,7 +360,7 @@ count_one = "1 rule"
 # was: dialog/actions/setup_answers.rs:78
 count_many = "{n} rules"
 # was: dialog/actions/setup_answers.rs:80
-list_item = "{name} blocks {target}, {state}"
+list_item = "{name} {dash} blocks {target}, {state}"
 # Used when the rule's name is its target, so the name is not said twice.
 list_item_named_for_target = "{name} rule, {state}"
 # The state words said with it: a listed rule is on, and may be sealed.
@@ -645,38 +641,16 @@ menu = "I can explain rule, target, schedule, penalty, pass and seal. Which one?
 target_kinds = "I can block Apps, Websites or the Whole Device. What target should I use?"
 # was: dialog/term_help/terms.rs:12 TERM_LIST. Built from the term file; a test keeps them equal.
 term_list = "rule, target, schedule, penalty, pass and seal"
-# A kind or value that one of your rules uses.
-example_uses = "Your {rule} rule uses this."
 # was: dialog/term_help/explain.rs:71
 unknown_word = "{Word} is not a Leko word. I can explain {term_list}."
-# was: dialog/term_help/explain.rs:102
-example_target = "Your {rule} rule's target is {target}."
-# was: dialog/term_help/explain.rs:112
-example_schedule = "Your {rule} rule's schedule {when}."
-# was: dialog/term_help/explain.rs:107
-when_ends = "ends at {time}"
-# was: dialog/term_help/explain.rs:108
-when_routine = "is a weekly routine"
-# was: dialog/term_help/explain.rs:109
-when_pomodoro = "is a Pomodoro"
-# was: dialog/term_help/explain.rs:110
-when_always = "is always on"
-# was: dialog/term_help/explain.rs:116
-example_seal = "Your {rule} rule has {seal}."
-# was: dialog/term_help/explain.rs:121
-example_pass_active = "Your {rule} rule is on a pass until {time}."
-# was: dialog/term_help/explain.rs:124
-example_pass_earn = "Your {rule} rule lets you earn a pass."
-# was: dialog/term_help/explain.rs:129
-example_pack = "Your {pack} Topic-Detected Websites rule is {state}."
-# was: dialog/term_help/explain.rs:128
-state_on = "on"
-# was: dialog/term_help/explain.rs:128
-state_off = "off"
-# was: dialog/term_help/explain.rs:133
-example_custom = "Your {rule} Custom Website Rule blocks anything about {topic}."
-# was: dialog/term_help/explain.rs:137
-example_pomodoro = "Your {rule} rule runs on a Pomodoro schedule."
+# "What is FluidVoice?" for an installed app: one sentence each, said in this order.
+app_is = "{app} is an app on this Mac."
+app_running = "It is running now."
+app_not_running = "It is not running now."
+app_covered = "One of your rules covers it."
+app_not_covered = "No rule covers it."
+app_unknown_use = "I do not know what apps do."
+app_make_rule = "To make a rule for it, say block {app} for an hour."
 
 
 # =====================================================================

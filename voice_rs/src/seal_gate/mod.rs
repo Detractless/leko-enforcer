@@ -138,7 +138,7 @@ fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now:
     let stamp = now.utc.to_rfc3339();
     let rule = TechnologyManagementRule {
         id: format!("rule-{number}"),
-        name: format!("Block {site}"),
+        name: spec::say("rules.name_sites", &[("sites", &crate::dialog::block_sites::say_sites(std::slice::from_ref(&site)))]),
         enabled: true,
         target: Target::SpecificWebsites { sites: vec![site.clone()] },
         schedule: Schedule::default(),

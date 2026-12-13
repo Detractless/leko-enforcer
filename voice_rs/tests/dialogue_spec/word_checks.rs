@@ -75,9 +75,20 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
         "By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app.",
         "By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the Leko app.",
     ),    ("terms.term_list", "target, schedule, seal, pass, policy pack, custom rule and Pomodoro", "rule, target, schedule, penalty, pass and seal"),
-    ("terms.example_pack", "Your {pack} policy pack is {state}.", "Your {pack} Topic-Detected Websites rule is {state}."),
-    ("terms.example_custom", "Your {rule} custom rule blocks anything about {topic}.", "Your {rule} Custom Website Rule blocks anything about {topic}."),
+    // AC-014 (decision T-D7): canonical words, no "policy pack" and no "seal a block".
+    ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."),
+    ("rules.phrase_app", "the {app} app", "the application {app}"), // AC-012
+    ("status.list_item", "{name} blocks {target}, {state}", "{name} {dash} blocks {target}, {state}"), // AC-013
 ];
+
+#[test]
+fn the_capability_answer_uses_only_canonical_words_and_no_rule_example() {
+    let _lock = crate::scripted_thread::serial();
+    let said = crate::scripted_thread::Thread::with(vec![crate::scripted_thread::site_rule("v", "Block the Vivaldi app", &["vivaldi.com"], true)]).say("what can you do");
+    assert_eq!(said, spec::say("general.capability", &[]), "the same words for every setup");
+    for bad in ["policy pack", "seal a block", "Vivaldi", "vivaldi.com", "Your ", "such as", "Block the"] { assert!(!said.contains(bad), "{bad} in {said}"); }
+    println!("the capability answer uses only canonical words and no rule example: ok");
+}
 
 pub fn crate_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

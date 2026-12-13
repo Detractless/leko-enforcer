@@ -6,6 +6,7 @@ mod apps;
 mod follow_ups;
 mod frame;
 mod open_questions;
+mod rule_names;
 mod slots;
 mod snapshot;
 mod store_safety;
@@ -270,5 +271,7 @@ pub fn assert_plain(reply: &str) {
         .filter(|(i, c)| matches!(c, '.' | '?' | '!') && chars.get(i + 1).is_none_or(|next| next.is_whitespace()))
         .count();
     assert!(sentences <= 2, "{sentences} sentences: {reply}");
-    assert!(!reply.contains('\u{2014}') && !reply.contains('\u{2013}'), "dash in: {reply}");
+    // AC-013: the rule list puts one em dash between a rule's name and what it blocks.
+    let rest = reply.replace(" \u{2014} blocks ", " blocks ");
+    assert!(!rest.contains('\u{2014}') && !rest.contains('\u{2013}'), "dash in: {reply}");
 }

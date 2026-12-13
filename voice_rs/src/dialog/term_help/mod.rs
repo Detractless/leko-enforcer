@@ -19,17 +19,21 @@ use explain::Asked;
 /// focus help, or is a craving for a site. None leaves the sentence to the router.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
-    if let Some(asked) = explain::asked(&said) {
-        let snap = input.snap();
-        return Some(match asked {
-            Asked::Term(term) => explain::explain(term, &snap, &input.now),
-            Asked::Unknown(word) => explain::unknown(&word),
-        });
-    }
-    if capability::asks(&said) {
-        return Some(capability::reply(&input.snap()));
+    let asked = explain::asked(&said);
+    if let Some(Asked::Term(term)) = asked {
+        return Some(explain::explain(term));
     }
     let snap = input.snap();
+    // "What is FluidVoice?" for an installed app is answered from this Mac alone.
+    if let Some(app) = explain::app_named(&said, &snap.apps) {
+        return Some(explain::app_status(&app, &snap));
+    }
+    if let Some(Asked::Unknown(word)) = asked {
+        return Some(explain::unknown(&word));
+    }
+    if capability::asks(&said) {
+        return Some(capability::reply());
+    }
     if let Some(reply) = urge_reply::answer(frame, &said, &snap, &input.now) {
         return Some(reply);
     }
@@ -43,11 +47,14 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
     let said = plain(input.text);
     let snap = input.snap();
     match label {
-        "ask_capability" => capability::reply(&snap),
+        "ask_capability" => capability::reply(),
         "explain_term" => match explain::asked(&said) {
-            Some(Asked::Term(term)) => explain::explain(term, &snap, &input.now),
+            Some(Asked::Term(term)) => explain::explain(term),
             _ => match terms::mentioned(&said).into_iter().next() {
-                Some(term) => explain::explain(term, &snap, &input.now),
+                Some(term) => explain::explain(term),
+                // The menu opens only for "what terms can you explain"; a "what is X" about
+                // some other word never gets it.
+                None if explain::subject(&said).is_some() => crate::dialog::spec::spec_wording::boundary::unsupported_reply(input.text),
                 None => crate::dialog::spec::dialogue_flow::ask(frame, "ask_term", &[]),
             },
         },

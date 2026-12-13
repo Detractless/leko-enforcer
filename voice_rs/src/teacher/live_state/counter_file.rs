@@ -76,6 +76,14 @@ pub fn take(dir: &Path, kind: Kind, cap: u64) -> bool {
     })
 }
 
+/// The highest turn id in `rated_seen`, read without writing anything; 0 when the file is
+/// missing or does not read.
+pub fn highest_rated(dir: &Path) -> u64 {
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let counter: Option<Counter> = fs::read_to_string(path_of(dir)).ok().and_then(|t| serde_json::from_str(&t).ok());
+    counter.and_then(|c| c.rated_seen.into_iter().max()).unwrap_or(0)
+}
+
 pub fn snapshot(dir: &Path) -> Counter {
     update(dir, |c| c.clone())
 }

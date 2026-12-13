@@ -7,6 +7,7 @@ pub mod grader;
 pub mod learn;
 pub mod pattern_check;
 pub mod queue_file;
+pub mod rating_notes;
 pub mod ratings_sync;
 
 use std::path::Path;

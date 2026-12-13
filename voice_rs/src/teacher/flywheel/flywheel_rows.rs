@@ -58,6 +58,11 @@ pub fn write(dir: &Path, graded: &Graded) -> Result<(), String> {
             row.insert("reply".to_string(), Value::Null);
             TALKING_FILE
         }
+        Reply::Skip { reason } => {
+            row.insert("reply".to_string(), Value::Null);
+            row.insert("skip".to_string(), json!(reason));
+            TALKING_FILE
+        }
     };
     append(&dir.join(file), &Value::Object(row))
 }

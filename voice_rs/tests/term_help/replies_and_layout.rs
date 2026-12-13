@@ -94,8 +94,8 @@ fn allowed(reply: &str) -> Vec<&'static str> {
     if reply == spec::say("terms.menu", &[]) ||reply.contains(" is not a Leko word.") {
         return IDS.to_vec();
     }
-    if reply.starts_with("I can block a site") {
-        return vec!["seal", "topic_detected_websites"];
+    if reply == spec::say("general.capability", &[]) {
+        return IDS.to_vec();
     }
     match terms::all().iter().find(|t| reply.starts_with(&t.spoken)) {
         Some(term) => {

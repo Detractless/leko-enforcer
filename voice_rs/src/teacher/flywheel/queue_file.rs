@@ -56,6 +56,19 @@ pub fn append(path: &Path, row: &Value) -> Result<(), String> {
     file.write_all(line.as_bytes()).map_err(|e| e.to_string())
 }
 
+/// Replaces the non empty line number `index` (as `read_lines` counts) with `row`, through a temp
+/// file and a rename, so a reader never sees half a file.
+pub fn replace_line(path: &Path, index: usize, row: &Value) -> Result<(), String> {
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut lines: Vec<String> = text.split('\n').filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
+    let slot = lines.get_mut(index).ok_or_else(|| format!("no line {index}"))?;
+    *slot = serde_json::to_string(row).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("jsonl.tmp");
+    fs::write(&temp, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    fs::rename(&temp, path).map_err(|e| e.to_string())
+}
+
 fn reported() -> &'static Mutex<HashSet<(PathBuf, usize, u64)>> {
     static SEEN: OnceLock<Mutex<HashSet<(PathBuf, usize, u64)>>> = OnceLock::new();
     SEEN.get_or_init(|| Mutex::new(HashSet::new()))

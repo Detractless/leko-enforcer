@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{enqueue, learn};
+use super::{enqueue, learn, rating_notes};
 use crate::playbook::entry::Status;
 use crate::playbook::turn_log::read_row;
 use crate::teacher::live_state::counter_file::update;
@@ -53,18 +53,29 @@ pub fn sync(decision_log: &Path) {
     for line in &lines {
         let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
         let turn_id = row.get("turn_id").and_then(Value::as_u64).unwrap_or(0);
-        if row.get("rating").and_then(Value::as_str) != Some("down") || turn_id == 0 || seen.contains(&turn_id) || taken.contains(&turn_id) {
+        if row.get("rating").and_then(Value::as_str) != Some("down") || turn_id == 0 {
+            continue;
+        }
+        let again = seen.contains(&turn_id) || taken.contains(&turn_id);
+        if again && rating_notes::note_of(&row).is_empty() {
+            continue;
+        }
+        let logged = log_row(decision_log, turn_id);
+        if again {
+            rating_notes::add_note(dir, &row, turn_id, logged.as_ref());
             continue;
         }
         taken.push(turn_id);
         let reply = row.get("reply").and_then(Value::as_str).unwrap_or_default();
-        let logged = log_row(decision_log, turn_id);
+        let mut more = rating_notes::context_fields(&row, logged.as_ref());
         let text_of = |key: &str| logged.as_ref().and_then(|v| v.get(key)).and_then(Value::as_str).unwrap_or_default().to_string();
         let (utterance, playbook_id) = (text_of("utterance"), text_of("playbook_id"));
         if !playbook_id.is_empty() && learn::set_status(dir, &playbook_id, Status::Rejected) {
-            enqueue(dir, "regrade", "thumbs_down", &utterance, turn_id, &[("entry_id", json!(playbook_id))]);
+            more.push(("entry_id", json!(playbook_id)));
+            enqueue(dir, "regrade", "thumbs_down", &utterance, turn_id, &more);
         } else {
-            enqueue(dir, "rated_down", "thumbs_down", &utterance, turn_id, &[("reply", json!(reply))]);
+            more.push(("reply", json!(reply)));
+            enqueue(dir, "rated_down", "thumbs_down", &utterance, turn_id, &more);
         }
     }
     update(dir, |c| {

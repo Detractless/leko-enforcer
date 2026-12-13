@@ -77,12 +77,58 @@ impl Binary<'_> {
         }
     }
 
+    /// A boolean true, the number 1, or a string such as `YES`.
+    fn flag(&self, index: usize) -> Option<bool> {
+        let at = self.object_at(index)?;
+        let marker = *self.bytes.get(at)?;
+        match marker >> 4 {
+            0x0 => Some(marker == 0x09),
+            0x1 => {
+                let size = 1usize << (marker & 0x0F);
+                Some(be(self.bytes.get(at + 1..at + 1 + size)?) == 1)
+            }
+            _ => self.string(index).map(|s| is_truthy(&s)),
+        }
+    }
+
     fn reference(&self, at: usize) -> Option<usize> {
         Some(be(self.bytes.get(at..at + self.ref_size)?))
     }
 }
 
 fn binary_string(bytes: &[u8], key: &str) -> Option<String> {
+    binary_value(bytes, key, |plist, value| plist.string(value))
+}
+
+/// True when `key` holds a boolean true, `1`, `YES` or `true` (as a plist boolean, number or
+/// string). A missing key, a false value or a broken plist gives false.
+pub fn plist_flag(path: &Path, key: &str) -> bool {
+    let Ok(bytes) = std::fs::read(path) else { return false };
+    if bytes.starts_with(b"bplist00") {
+        return binary_value(&bytes, key, |plist, value| plist.flag(value)).unwrap_or(false);
+    }
+    xml_flag(&String::from_utf8_lossy(&bytes), key)
+}
+
+fn is_truthy(text: &str) -> bool {
+    matches!(text.trim().to_ascii_lowercase().as_str(), "1" | "yes" | "true")
+}
+
+fn xml_flag(text: &str, key: &str) -> bool {
+    let Some(at) = text.find(&format!("<key>{key}</key>")) else { return false };
+    let rest = text[at + format!("<key>{key}</key>").len()..].trim_start();
+    if rest.starts_with("<true/>") {
+        return true;
+    }
+    for tag in ["string", "integer"] {
+        if let Some(body) = rest.strip_prefix(&format!("<{tag}>")) {
+            return body.split(&format!("</{tag}>")).next().is_some_and(is_truthy);
+        }
+    }
+    false
+}
+
+fn binary_value<T>(bytes: &[u8], key: &str, read: impl Fn(&Binary, usize) -> Option<T>) -> Option<T> {
     let trailer = bytes.get(bytes.len().checked_sub(32)?..)?;
     let plist = Binary {
         bytes,
@@ -103,7 +149,7 @@ fn binary_string(bytes: &[u8], key: &str) -> Option<String> {
         let key_ref = plist.reference(body + n * plist.ref_size)?;
         if plist.string(key_ref).as_deref() == Some(key) {
             let value_ref = plist.reference(body + (entries + n) * plist.ref_size)?;
-            return plist.string(value_ref);
+            return read(&plist, value_ref);
         }
     }
     None

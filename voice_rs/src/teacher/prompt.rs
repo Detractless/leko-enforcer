@@ -32,6 +32,10 @@ pub struct Payload {
     pub weekday: String,
     pub running_apps: Vec<String>,
     pub mentioned_apps: Vec<String>,
+    /// What the user wrote about a thumbs down; only the grader sets it.
+    pub note: String,
+    /// The turns before a rated one as (query, reply); only the grader sets it.
+    pub earlier: Vec<(String, String)>,
 }
 
 pub struct Built {
@@ -53,11 +57,27 @@ pub fn payload_for(ctx: &TurnContext, utterance: &str, rules_path: &Path) -> Pay
         weekday: part("local_day"),
         running_apps: apps.iter().filter(|a| a.running).map(|a| a.name.clone()).collect(),
         mentioned_apps: in_sentence(utterance, &apps).into_iter().map(|a| a.name).collect(),
+        ..Payload::default()
     }
 }
 
-/// The request as one JSON value, keys in a fixed order.
+/// The request as one JSON value, keys in a fixed order. A note and earlier turns are added after
+/// the live fields, and only when there are some, so a live request is the same bytes as before.
 pub fn request_json(payload: &Payload) -> Value {
+    let mut request = live_json(payload);
+    if let Some(map) = request.as_object_mut() {
+        if !payload.note.is_empty() {
+            map.insert("note".to_string(), json!(payload.note));
+        }
+        if !payload.earlier.is_empty() {
+            let turns: Vec<Value> = payload.earlier.iter().map(|(query, reply)| json!({"query": query, "reply": reply})).collect();
+            map.insert("earlier".to_string(), Value::Array(turns));
+        }
+    }
+    request
+}
+
+fn live_json(payload: &Payload) -> Value {
     json!({
         "utterance": payload.utterance,
         "waiting_question_id": payload.waiting_question_id,

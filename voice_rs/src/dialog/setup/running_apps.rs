@@ -9,7 +9,8 @@ pub trait RunningApps: Send + Sync {
     fn running_paths(&self) -> Vec<PathBuf>;
 }
 
-/// Reads `ps -axo comm=` and keeps each path up to and including its `.app` folder.
+/// Reads `ps -axo comm=` and keeps each path up to and including its `.app` folder, leaving out
+/// helpers nested in another app and system service paths.
 #[derive(Debug, Default)]
 pub struct PsRunning;
 
@@ -20,7 +21,12 @@ impl RunningApps for PsRunning {
         };
         let mut paths: Vec<PathBuf> = String::from_utf8_lossy(&out.stdout)
             .lines()
-            .filter_map(|line| line.find(".app/").map(|at| PathBuf::from(&line[..at + 4])))
+            .filter_map(|line| {
+                let at = line.find(".app/")?;
+                // A path with a second `.app/` is a helper inside another app.
+                (!line[at + 5..].contains(".app/")).then(|| PathBuf::from(&line[..at + 4]))
+            })
+            .filter(|path| crate::app_catalog::bundle_names::path_allowed(path))
             .collect();
         paths.sort();
         paths.dedup();

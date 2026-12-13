@@ -111,7 +111,7 @@ fn term_pick(frame: &mut DialogueFrame, input: &TurnIn, said: &str) -> Option<St
     };
     frame.open = None;
     frame.misses = 0;
-    Some(explain::explain(term, &input.snap(), &input.now))
+    Some(explain::explain(term))
 }
 
 /// The slots `ask_schedule` needs for `draft`.

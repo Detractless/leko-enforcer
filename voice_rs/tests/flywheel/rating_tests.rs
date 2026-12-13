@@ -12,12 +12,12 @@ use crate::harness::{Lab, UNSUPPORTED};
 use crate::scripted_thread::{site_rule, Thread};
 
 /// Adds one line to the pill's ratings file, as the pill does.
-fn rate(lab: &Lab, row: &Value) {
+pub fn rate(lab: &Lab, row: &Value) {
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(lab.dir().join("reply_ratings.jsonl")).unwrap();
     writeln!(file, "{row}").unwrap();
 }
 
-fn last_turn(lab: &Lab) -> u64 {
+pub fn last_turn(lab: &Lab) -> u64 {
     lab.log_rows().last().unwrap()["turn_id"].as_u64().unwrap()
 }
 
@@ -53,6 +53,21 @@ pub fn thumbs_down_rejects_the_entry_before_the_next_turn() {
     rate(&lab, &json!({"rating": "none", "turn_id": last_turn(&lab)}));
     drop(turn_guard(&lab.log));
     assert_eq!(kinds(&lab), ["regrade"]);
+}
+
+/// AC-008: "a thumbs down on a learned reply still rejects it at once"
+pub fn thumbs_down_on_a_learned_reply_still_rejects_it_at_once() {
+    let mut lab = Lab::new();
+    let id = learn::id_for(UNSUPPORTED);
+    lab.say(UNSUPPORTED);
+    let served = lab.say(UNSUPPORTED);
+    assert_eq!(lab.log_rows().last().unwrap()["playbook_id"], id.as_str(), "the learned entry answered");
+    rate(&lab, &json!({"rating": "down", "turn_id": last_turn(&lab), "reply": served, "note": "wrong answer"}));
+    drop(turn_guard(&lab.log));
+    assert_eq!(learn::entry(lab.dir(), &id).map(|e| e.status), Some(Status::Rejected), "rejected with no grader run");
+    assert_eq!(lab.calls(), 1, "the grader was not needed");
+    let queue = lab.queue();
+    assert_eq!((queue[0]["kind"].as_str(), queue[0]["entry_id"].as_str(), queue[0]["note"].as_str()), (Some("regrade"), Some(id.as_str()), Some("wrong answer")));
 }
 
 pub fn thumbs_down_on_a_local_reply_is_queued_for_the_grader() {

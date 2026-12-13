@@ -1,6 +1,8 @@
 //! full-app-discovery: the app catalog scans, dedupes, names, caches and matches apps.
 
+mod background_filter;
 mod fixtures;
+mod save_race;
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;

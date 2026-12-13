@@ -23,7 +23,7 @@ fn installed_apps_become_app_rules_and_a_name_clash_is_asked_about() {
     let mut steam = Thread::open();
     steam.install(&[STEAM, DISCORD]);
     let reply = steam.say("Block Steam for an hour");
-    assert!(reply.starts_with("Blocked the Steam app"), "{reply}");
+    assert!(reply.starts_with("Blocked the application Steam"), "{reply}");
     let rules = steam.saved();
     assert_eq!(rules.len(), 1);
     assert_eq!(apps_of(&rules[0]), Some(vec![STEAM.1.to_string()]), "the enforcement loop matches bundle ids");

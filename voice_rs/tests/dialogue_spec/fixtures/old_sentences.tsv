@@ -8,8 +8,8 @@ general.all_clear	replies.rs:223	Everything looks clear right now.
 general.timed_out	dialog/actions/mod.rs:22 TIMED_OUT	That offer timed out. Tell me again what you want.
 general.capability_actions	replies.rs:25 CAPABILITY_ACTIONS	I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.
 general.capability	replies.rs:27 REPLY_CAPABILITY	{capability_actions} Try saying block YouTube for an hour.
-general.capability_with_site	dialog/term_help/capability.rs:27	{capability_actions} Your {rule} rule is on, so try asking me if {site} is blocked.
-general.capability_with_rule	dialog/term_help/capability.rs:30	{capability_actions} For example, ask me to list your rules, such as {rule}.
+(retired)	dialog/term_help/capability.rs:27 general.capability_with_site (AC-014)	{capability_actions} Your {rule} rule is on, so try asking me if {site} is blocked.
+(retired)	dialog/term_help/capability.rs:30 general.capability_with_rule (AC-014)	{capability_actions} For example, ask me to list your rules, such as {rule}.
 general.coaching	replies.rs:28 REPLY_COACHING	Take a breath. Your current rules are still holding, and we can adjust them when you're ready.
 general.and_word	dialog/actions/mod.rs:100 and others	and
 pill.theme_light	turn_context.rs:121	Switched the pill to light theme.
@@ -167,20 +167,18 @@ packs.list_on	custom_rules/list_reply.rs:20	Policy packs on: {packs}.
 terms.menu	replies.rs:30 REPLY_TERM	I can explain target, schedule, seal, pass, policy pack, custom rule and Pomodoro. Which one?
 terms.term_list	dialog/term_help/terms.rs:12 TERM_LIST	target, schedule, seal, pass, policy pack, custom rule and Pomodoro
 terms.unknown_word	dialog/term_help/explain.rs:71	{Word} is not a Leko word. I can explain {term_list}.
-terms.example_target	dialog/term_help/explain.rs:102	Your {rule} rule's target is {target}.
-terms.example_schedule	dialog/term_help/explain.rs:112	Your {rule} rule's schedule {when}.
-terms.when_ends	dialog/term_help/explain.rs:107	ends at {time}
-terms.when_routine	dialog/term_help/explain.rs:108	is a weekly routine
-terms.when_pomodoro	dialog/term_help/explain.rs:109	is a Pomodoro
-terms.when_always	dialog/term_help/explain.rs:110	is always on
-terms.example_seal	dialog/term_help/explain.rs:116	Your {rule} rule has {seal}.
-terms.example_pass_active	dialog/term_help/explain.rs:121	Your {rule} rule is on a pass until {time}.
-terms.example_pass_earn	dialog/term_help/explain.rs:124	Your {rule} rule lets you earn a pass.
-terms.example_pack	dialog/term_help/explain.rs:129	Your {pack} policy pack is {state}.
-terms.state_on	dialog/term_help/explain.rs:128	on
-terms.state_off	dialog/term_help/explain.rs:128	off
-terms.example_custom	dialog/term_help/explain.rs:133	Your {rule} custom rule blocks anything about {topic}.
-terms.example_pomodoro	dialog/term_help/explain.rs:137	Your {rule} rule runs on a Pomodoro schedule.
+(retired)	dialog/term_help/explain.rs:102 terms.example_target (AC-011)	Your {rule} rule's target is {target}.
+(retired)	dialog/term_help/explain.rs:112 terms.example_schedule (AC-011)	Your {rule} rule's schedule {when}.
+(retired)	dialog/term_help/explain.rs:107 terms.when_ends (AC-011)	ends at {time}
+(retired)	dialog/term_help/explain.rs:108 terms.when_routine (AC-011)	is a weekly routine
+(retired)	dialog/term_help/explain.rs:109 terms.when_pomodoro (AC-011)	is a Pomodoro
+(retired)	dialog/term_help/explain.rs:110 terms.when_always (AC-011)	is always on
+(retired)	dialog/term_help/explain.rs:116 terms.example_seal (AC-011)	Your {rule} rule has {seal}.
+(retired)	dialog/term_help/explain.rs:121 terms.example_pass_active (AC-011)	Your {rule} rule is on a pass until {time}.
+(retired)	dialog/term_help/explain.rs:124 terms.example_pass_earn (AC-011)	Your {rule} rule lets you earn a pass.
+(retired)	dialog/term_help/explain.rs:129 terms.example_pack (AC-011)	Your {pack} policy pack is {state}.
+(retired)	dialog/term_help/explain.rs:133 terms.example_custom (AC-011)	Your {rule} custom rule blocks anything about {topic}.
+(retired)	dialog/term_help/explain.rs:137 terms.example_pomodoro (AC-011)	Your {rule} rule runs on a Pomodoro schedule.
 focus.covered	dialog/term_help/focus_offer.rs:28 COVERED	Your rules already block the usual distractions. Pick one small task and give it 25 minutes.
 focus.turned_on	dialog/term_help/focus_offer.rs:99	{name} is on for 1 hour, until {time}.
 urge.calm	dialog/term_help/urge_reply.rs:20 CALM	That pull is real, and it fades if you ride it out.

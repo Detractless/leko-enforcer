@@ -12,7 +12,12 @@ pub enum Reply {
     Answer { text: String, confidence: f64 },
     Route { label: String, sub_label: String, sentence: String, confidence: f64 },
     Abstain,
+    /// The grader's verdict that the turn is no phrase to learn (a UI bug, a state bug, a wording note).
+    Skip { reason: String },
 }
+
+/// The reason `parse` gives for a `kind` it does not know; the grader treats it as a skip.
+pub const UNKNOWN_KIND: &str = "kind is not answer, route, abstain or skip";
 
 /// The model's text out of the raw output.
 pub fn model_text(settings: &Settings, stdout: &str, file: Option<&str>) -> Result<String, String> {
@@ -93,6 +98,10 @@ pub fn parse(text: &str) -> Result<Reply, String> {
             })
         }
         Some("abstain") => exact_keys(&map, &["kind"]).map(|_| Reply::Abstain),
-        _ => Err("kind is not answer, route or abstain".to_string()),
+        Some("skip") => {
+            exact_keys(&map, &["kind", "reason"])?;
+            Ok(Reply::Skip { reason: text_key(&map, "reason")? })
+        }
+        _ => Err(UNKNOWN_KIND.to_string()),
     }
 }

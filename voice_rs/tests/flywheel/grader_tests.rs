@@ -69,14 +69,14 @@ pub fn grader_promotes_replaces_or_overrides_and_runs_only_between_turns() {
     assert_eq!((entry.status, entry.templates), (Status::Live, vec!["It's {local_day}.".to_string()]));
     assert!(entry.extra.get("priority").and_then(|v| v.as_bool()) == Some(true), "a regraded entry is kept first");
 
-    // Override: a rated down local reply gets an entry with priority.
+    // Override: a rated down local reply gets a pending entry, which waits for the promotion path.
     let mut lab = Lab::new();
     let heard = lab.say("what time is it");
     enqueue(lab.dir(), "rated_down", "thumbs_down", "what time is it", 1, &[("reply", json!(heard))]);
     lab.reply(&answer("It's {local_time} now."));
     grader::drain(lab.dir());
-    assert_eq!(status(&lab, "what time is it"), Some(Status::Live));
-    assert!(lab.playbook().contains("priority = true"), "{}", lab.playbook());
+    assert_eq!(status(&lab, "what time is it"), Some(Status::Pending));
+    assert!(!lab.playbook().contains("priority"), "{}", lab.playbook());
 
     // Between turns: a turn that starts cuts the grader's call, and the item stays queued.
     let lab = Lab::new();
@@ -98,6 +98,57 @@ pub fn grader_promotes_replaces_or_overrides_and_runs_only_between_turns() {
     assert_eq!(lab.calls(), 1, "no call during a turn");
     drop(guard);
     assert!(of(lab.dir()).ready().is_some());
+}
+
+/// AC-006: "a skip verdict writes no playbook entry"
+pub fn skip_verdict_writes_no_playbook_entry() {
+    let lab = Lab::new();
+    enqueue(lab.dir(), "rated_down", "thumbs_down", SAYING, 1, &[("reply", json!("An app.")), ("note", json!("the button was hidden"))]);
+    lab.reply(&json!({"kind": "skip", "reason": "a screen bug, not a phrase"}));
+    grader::drain(lab.dir());
+    assert!(!lab.dir().join("learned_playbook.toml").exists(), "a skip makes no entry");
+    let talking = lab.rows_of(TALKING_FILE);
+    assert_eq!(talking.len(), 1, "one flywheel row: {talking:?}");
+    assert_eq!(talking[0]["skip"], "a screen bug, not a phrase");
+    assert!(talking[0]["reply"].is_null() && lab.rows_of(ROUTER_FILE).is_empty());
+    assert!(lab.recorded("stdin").contains("\"kind\":\"skip\""), "the grader is told it may skip");
+    assert_eq!(snapshot(lab.dir()).queue_done, 1);
+
+    // A kind the grader does not know is treated as a skip and logged.
+    enqueue(lab.dir(), "rated_down", "thumbs_down", UNSUPPORTED, 2, &[("reply", json!("x"))]);
+    lab.reply(&json!({"kind": "dance"}));
+    grader::drain(lab.dir());
+    assert!(!lab.dir().join("learned_playbook.toml").exists());
+    let talking = lab.rows_of(TALKING_FILE);
+    assert_eq!(talking.len(), 2);
+    assert!(talking[1]["skip"].as_str().is_some_and(|reason| reason.contains("kind")), "{talking:?}");
+    assert_eq!(snapshot(lab.dir()).queue_done, 2);
+}
+
+/// AC-007: "a graded thumbs down is saved pending and never answers"
+pub fn graded_thumbs_down_is_saved_pending_and_never_answers() {
+    let mut lab = Lab::new();
+    enqueue(lab.dir(), "rated_down", "thumbs_down", UNSUPPORTED, 1, &[("reply", json!("An app."))]);
+    lab.reply(&answer("It's {local_time} now."));
+    grader::drain(lab.dir());
+    assert_eq!(status(&lab, UNSUPPORTED), Some(Status::Pending));
+    let entry = learn::entry(lab.dir(), &learn::id_for(UNSUPPORTED)).unwrap();
+    assert!(entry.extra.get("priority").is_none(), "never priority");
+    assert!(entry.extra.get("abstain").is_none());
+
+    // A pending entry never answers: the Teacher is asked, and its own reply is spoken.
+    lab.reply(&answer("It's {local_day}."));
+    let before = lab.calls();
+    let spoken = lab.say(UNSUPPORTED);
+    assert_eq!(lab.calls(), before + 1, "the CLI was asked, nothing local answered");
+    assert!(!spoken.contains("now"), "the pending text was not spoken: {spoken}");
+
+    // A guess to abstain from a thumbs down is never saved.
+    let sentence = "tell me something about the weather today";
+    enqueue(lab.dir(), "rated_down", "thumbs_down", sentence, 2, &[("reply", json!("x"))]);
+    lab.reply(&json!({"kind": "abstain"}));
+    grader::drain(lab.dir());
+    assert_eq!(status(&lab, sentence), None, "no abstain entry from a thumbs down");
 }
 
 pub fn each_graded_item_adds_one_version_stamped_flywheel_row() {

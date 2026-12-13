@@ -92,7 +92,20 @@ pub fn append_decision_log(path: &Path, entry: &Value) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let line = serde_json::to_string(&json!(entry)).map_err(|e| e.to_string())?;
+    let mut line = serde_json::to_string(&json!(entry)).map_err(|e| e.to_string())?;
+    // A torn last line must not swallow this row: start it on a new line.
+    let torn = (|| {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut old = fs::File::open(path).ok()?;
+        let len = old.metadata().ok()?.len().checked_sub(1)?;
+        old.seek(SeekFrom::Start(len)).ok()?;
+        let mut last = [0u8; 1];
+        old.read_exact(&mut last).ok()?;
+        Some(last[0] != b'\n')
+    })();
+    if torn == Some(true) {
+        line.insert(0, '\n');
+    }
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)

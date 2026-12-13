@@ -33,7 +33,7 @@ pub fn walk(roots: &[ScanRoot], running: &[PathBuf], reads: &AtomicUsize) -> Sca
         visit(&root.path, root.depth, running, reads, &mut scan);
     }
     for path in running {
-        if scan.apps.iter().all(|app| &app.path != path) && path.exists() {
+        if scan.apps.iter().all(|app| &app.path != path) && path.exists() && bundle_names::is_real_app(path) {
             scan.apps.push(app_at(path, running));
         }
     }
@@ -42,7 +42,7 @@ pub fn walk(roots: &[ScanRoot], running: &[PathBuf], reads: &AtomicUsize) -> Sca
 
 /// Only the running apps, with no folder read: what a question can use before the first scan ends.
 pub fn running_only(running: &[PathBuf]) -> Vec<InstalledApp> {
-    running.iter().filter(|path| path.exists()).map(|path| app_at(path, running)).collect()
+    running.iter().filter(|path| path.exists() && bundle_names::is_real_app(path)).map(|path| app_at(path, running)).collect()
 }
 
 fn app_at(path: &Path, running: &[PathBuf]) -> InstalledApp {
@@ -72,7 +72,7 @@ fn visit(folder: &Path, depth: usize, running: &[PathBuf], reads: &AtomicUsize, 
         }
         if name.ends_with(".app") {
             // A bundle is listed, never opened; a broken link is not an app.
-            if path.exists() {
+            if path.exists() && !bundle_names::is_background(&path) {
                 scan.apps.push(app_at(&path, running));
             }
         } else if depth > 0 && path.is_dir() {

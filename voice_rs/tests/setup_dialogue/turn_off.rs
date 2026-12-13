@@ -109,7 +109,7 @@ fn the_rule_list_reply_names_real_rules_and_their_seals() {
     let reply = thread.say("What rules do I have?");
     assert_eq!(
         reply,
-        "You have 5 rules on. Block YouTube blocks YouTube, sealed; Block Reddit blocks Reddit, not sealed; Block TikTok blocks TikTok, not sealed; plus 2 more."
+        "You have 5 rules on. YouTube rule, on and sealed; Reddit rule, on; TikTok rule, on; plus 2 more."
     );
     assert!(!reply.contains("Facebook"), "an off rule is not listed as on");
     assert!(!reply.contains("Everything looks clear"), "no generic line");

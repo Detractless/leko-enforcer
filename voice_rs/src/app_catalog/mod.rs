@@ -115,9 +115,20 @@ impl AppCatalog {
     }
 
     /// Rescans on a background thread, so opening a thread never waits on the disk.
-    pub fn refresh_in_background(&self) {
+    /// None when a background scan is already running: it is never started twice.
+    pub fn refresh_in_background(&self) -> Option<JoinHandle<()>> {
+        if self.inner.scanning.swap(true, Ordering::SeqCst) {
+            return None;
+        }
         let catalog = self.clone();
-        let _ = std::thread::Builder::new().name("leko-app-scan".into()).spawn(move || catalog.refresh());
+        let spawned = std::thread::Builder::new().name("leko-app-scan".into()).spawn(move || {
+            catalog.refresh();
+            catalog.inner.scanning.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            self.inner.scanning.store(false, Ordering::SeqCst);
+        }
+        spawned.ok()
     }
 
     /// Launch: starts from the saved cache when it is current, else from the running apps, and

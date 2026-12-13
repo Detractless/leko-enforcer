@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use super::flywheel_rows::{write, Graded};
 use super::learn::{self, Body, Learned};
 use super::queue_file::{queue_path, read_lines};
+use super::rating_notes;
 use crate::playbook::entry::{Route, Status};
 use crate::playbook::turn_hit::normalize;
 use crate::playbook::teacher_check::teacher_reply_check::check_line;
@@ -17,8 +18,8 @@ use crate::teacher::cli_call::{invoke, Outcome, Role};
 use crate::teacher::live_state::counter_file::{self, update, Kind};
 use crate::teacher::live_state::health::Block;
 use crate::teacher::live_state::session::{of, Session};
-use crate::teacher::prompt::{build, Payload, ROUTE_LABELS};
-use crate::teacher::reply_json::{read, Reply};
+use crate::teacher::prompt::{build, ROUTE_LABELS};
+use crate::teacher::reply_json::{read, Reply, UNKNOWN_KIND};
 use crate::teacher::settings::Settings;
 
 /// What the grader decided for one item; `None` means the reply is not usable and nothing is written.
@@ -34,6 +35,7 @@ fn body_for(settings: &Settings, utterance: &str, reply: &Reply) -> Option<Body>
                 .then(|| Body::Route(Route { label: label.clone(), sub_label: sub_label.clone(), sentence: sentence.clone() }))
         }
         Reply::Abstain => Some(Body::Abstain),
+        Reply::Skip { .. } => None,
     }
 }
 
@@ -49,10 +51,11 @@ fn grade_one(session: &Session, settings: &Settings, cli: &Path, index: usize, r
     if !counter_file::take(dir, Kind::Grade, settings.daily_grade_cap) {
         return false;
     }
-    let payload = Payload { utterance: utterance.clone(), ..Payload::default() };
-    let built = build(settings, &payload);
+    let kind = row.get("kind").and_then(|v| v.as_str()).unwrap_or_default();
+    let built = build(settings, &rating_notes::payload_from_row(row));
+    let prompt = format!("{}{}", built.text, rating_notes::grader_text(row));
     let cancelled = || session.stop_grader.load(Ordering::SeqCst) || session.turn_active.load(Ordering::SeqCst);
-    match invoke(settings, cli, Role::Grade, &built.text, &cancelled) {
+    match invoke(settings, cli, Role::Grade, &prompt, &cancelled) {
         Outcome::Cancelled => false,
         Outcome::Timeout | Outcome::SpawnFail(_) => {
             session.with_health(|h| h.failed(settings, ""));
@@ -65,6 +68,11 @@ fn grade_one(session: &Session, settings: &Settings, cli: &Path, index: usize, r
                     session.with_health(|h| h.failed(settings, &format!("{stdout} {stderr} {reason}")));
                     return false;
                 }
+                // A kind the grader does not know is a skip, logged with its reason.
+                Err(reason) if reason == UNKNOWN_KIND => {
+                    eprintln!("[leko-voice] teacher grader: {reason}; the item is skipped");
+                    Reply::Skip { reason }
+                }
                 Err(_) => {
                     finish();
                     return true;
@@ -73,9 +81,13 @@ fn grade_one(session: &Session, settings: &Settings, cli: &Path, index: usize, r
             session.with_health(|h| h.ok());
             let id = learn::id_for(&utterance);
             if let Some(body) = body_for(settings, &utterance, &reply) {
-                let priority = matches!(row.get("kind").and_then(|v| v.as_str()), Some("rated_down" | "regrade"));
-                let learned = Learned { utterance: &utterance, body, status: Status::Live, priority };
-                if let Err(problem) = learn::put(dir, &learned) {
+                // A guess from a thumbs down on a reply the playbook did not give waits as pending: it
+                // never answers, never goes first and is never an abstain. A regrade replaces an entry.
+                let unlearned = matches!(kind, "rated_down" | "rated_note");
+                let (status, priority) = if unlearned { (Status::Pending, false) } else { (Status::Live, kind == "regrade") };
+                let body = if unlearned && matches!(body, Body::Abstain) { None } else { Some(body) };
+                let learned = body.map(|body| Learned { utterance: &utterance, body, status, priority });
+                if let Some(Err(problem)) = learned.as_ref().map(|l| learn::put(dir, l)) {
                     eprintln!("[leko-voice] teacher grader: {problem}");
                 }
             }

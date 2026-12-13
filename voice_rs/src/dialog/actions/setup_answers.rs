@@ -7,8 +7,9 @@ use std::path::Path;
 use leko_core::domain::ProofNow;
 
 use super::turn_off::host_of;
-use super::{capitalized, joined, rule_targets, DialogueFrame, PendingQuestion};
+use super::{joined, DialogueFrame, PendingQuestion};
 use crate::dialog::block_sites::{named_sites, say_site};
+use crate::dialog::rule_form::payload;
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
 use crate::dialog::spec::{self, dialogue_flow::ask};
 
@@ -55,68 +56,26 @@ pub fn is_blocked(site: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Strin
     spec::say("status.nothing_blocks", &[("site", &said)])
 }
 
-fn sealed_words(view: &RuleView) -> String {
-    spec::say(if view.sealed_now { "status.state_sealed" } else { "status.state_unsealed" }, &[])
-}
-
-/// An old rule name without "Block " and without a "the X app" wrapper.
-fn clean_name(name: &str) -> &str {
-    let name = name.strip_prefix("Block ").unwrap_or(name);
-    let name = name.strip_prefix("the ").unwrap_or(name);
-    let name = name.strip_prefix("application ").unwrap_or(name);
-    name.strip_suffix(" app").unwrap_or(name)
-}
-
-/// The shown name of each rule: cleaned, and " (2)", " (3)" on a name that comes again.
-fn shown_names(rules: &[&RuleView]) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    rules
-        .iter()
-        .map(|v| {
-            let clean = clean_name(&v.name);
-            let same = seen.iter().filter(|s| s.eq_ignore_ascii_case(clean)).count();
-            seen.push(clean.to_string());
-            if same == 0 { clean.to_string() } else { format!("{clean} ({})", same + 1) }
-        })
-        .collect()
-}
-
-/// "What rules do I have?": up to three rules that are on, each with its target and seal,
-/// then the count of the rest. With none it offers to make one.
+/// "What rules do I have?": one concise sentence, and the rules table in the reply card. The rules
+/// are never listed in the text. With no rules the sentence says so and the table is empty.
 pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
     if snap.unreadable {
         return spec::say("errors.unreadable", &[]);
     }
-    let on: Vec<&RuleView> = snap.rules.iter().filter(|r| r.enabled).collect();
-    if on.is_empty() {
+    let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
+    frame.payload = Some(payload::rules_table(&rules));
+    let on = rules.iter().filter(|rule| rule.enabled).count();
+    if on == 0 {
+        // One short sentence that also offers a rule; the table beside it is empty or all off.
         frame.pending_question = Some(PendingQuestion::OfferStart);
-        let node = if snap.rules.is_empty() { "offer_first_rule" } else { "offer_rule_none_on" };
-        return ask(frame, node, &[]);
+        return ask(frame, if rules.is_empty() { "offer_first_rule" } else { "offer_rule_none_on" }, &[]);
     }
-    let count = if on.len() == 1 {
+    let total = if rules.len() == 1 {
         spec::say("status.count_one", &[])
     } else {
-        spec::say("status.count_many", &[("n", &on.len().to_string())])
+        spec::say("status.count_many", &[("n", &rules.len().to_string())])
     };
-    let names = shown_names(&on);
-    let mut items: Vec<String> = on
-        .iter()
-        .zip(&names)
-        .take(3)
-        .map(|(v, name)| {
-            let (target, state) = (rule_targets(v, snap), sealed_words(v));
-            if name.eq_ignore_ascii_case(&target) {
-                let on = spec::say(if v.sealed_now { "status.state_on_sealed" } else { "status.state_on" }, &[]);
-                return spec::say("status.list_item_named_for_target", &[("name", name), ("state", &on)]);
-            }
-            // The dash is a slot so that no word file holds the character itself.
-            spec::say("status.list_item", &[("name", name), ("dash", "\u{2014}"), ("target", &target), ("state", &state)])
-        })
-        .collect();
-    if on.len() > 3 {
-        items.push(spec::say("status.list_more", &[("more", &(on.len() - 3).to_string())]));
-    }
-    spec::say("status.list_header", &[("count", &count), ("items", &capitalized(&items.join("; ")))])
+    spec::say("status.table_summary", &[("total", &total), ("on", &on.to_string())])
 }
 
 /// An inspect turn: pack and custom rule lists first, then a named site, then the rule list.

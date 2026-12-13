@@ -6,13 +6,14 @@ use std::path::Path;
 
 use chrono::{DateTime, Duration, Utc};
 use leko_core::domain::{pack_rule, ProofNow};
-use leko_core::models::{pack_rule_id, policy_pack, Pass, Penalty, Schedule, Seal, Target, TimeBasedSchedule, UsageLimit};
+use leko_core::models::{pack_rule_id, policy_pack, Pass, Schedule, Seal, Target, TimeBasedSchedule, UsageLimit};
 use leko_core::store::native_json::NativeStore;
 use leko_core::TechnologyManagementRule as Rule;
 
 use super::undo_step::save_noted;
 use super::{joined, DialogueFrame};
-use crate::dialog::rule_draft::RuleDraft;
+use crate::dialog::rule_draft::{NameChoice, RuleDraft};
+use crate::dialog::rule_form::payload;
 use crate::dialog::block_sites::say_sites;
 use crate::dialog::slots::{say_span, Span};
 use crate::dialog::spoken_length::say_minutes;
@@ -72,10 +73,11 @@ fn draft_schedule(draft: &RuleDraft, now: &ProofNow) -> Option<TimeBasedSchedule
         return Some(TimeBasedSchedule::AlwaysOnSchedule);
     }
     if draft.pomodoro {
+        let (work_minutes, break_minutes, cycles) = draft.pomodoro_cycle.unwrap_or((25, 5, 4));
         return Some(TimeBasedSchedule::PomodoroSchedule {
-            work_minutes: 25,
-            break_minutes: 5,
-            cycles: 4,
+            work_minutes,
+            break_minutes,
+            cycles,
             started_at: Some(now.moment.utc.to_rfc3339()),
         });
     }
@@ -116,15 +118,44 @@ fn add_pack_and_topic_rules(after: &mut NativeStore, draft: &RuleDraft, time_bas
     ids
 }
 
-/// A new rule. Apps and websites rules always get the Force Close Penalty; a Whole Device rule
-/// has none.
+/// "Rule 007" for `rule-007`: the default name always carries the number of the saved id.
+pub fn default_name(id: &str) -> String {
+    format!("Rule {}", id.trim_start_matches("rule-"))
+}
+
+/// The name a new rule is saved with: the user's choice, else the name made from its target.
+/// A typed name goes on the first rule of the draft only.
+fn chosen_name(draft: &RuleDraft, first: bool, id: &str, suggested: String) -> String {
+    match &draft.name {
+        Some(NameChoice::Default) => default_name(id),
+        Some(NameChoice::Typed(text)) if first && !text.trim().is_empty() => text.trim().to_string(),
+        _ => suggested,
+    }
+}
+
+/// The name made from the draft's first target, said the way the user said it.
+pub fn suggested_name(draft: &RuleDraft) -> String {
+    if !draft.sites.is_empty() {
+        spec::say("rules.name_sites", &[("sites", &say_sites(&draft.sites))])
+    } else if !draft.apps.is_empty() {
+        let names: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
+        spec::say("rules.name_apps", &[("apps", &joined(&names))])
+    } else if let Some(action) = draft.device {
+        action.display_name().to_string()
+    } else {
+        draft_targets(draft)
+    }
+}
+
+/// A new rule. Apps and websites rules get the draft's penalty, Force Close by default; a Whole
+/// Device rule has none.
 fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSchedule, draft: &RuleDraft, now: &ProofNow) -> Rule {
     let stamp = now.moment.utc.to_rfc3339();
     Rule {
         id,
         name,
         enabled: true,
-        penalty: (!target.is_whole_device()).then_some(Penalty::ForceClosePenalty),
+        penalty: (!target.is_whole_device()).then(|| draft.penalty.unwrap_or_default()),
         target,
         schedule: Schedule { time_based, usage_based: draft.usage.clone() },
         pass: Pass::NoPass,
@@ -134,14 +165,25 @@ fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSched
     }
 }
 
+/// The dialogue key of how `period` is said: "a day", "a week" or "a month".
+fn per_key(period: &leko_core::models::Period) -> &'static str {
+    match period {
+        leko_core::models::Period::Daily => "rules.per_daily",
+        leko_core::models::Period::Weekly => "rules.per_weekly",
+        leko_core::models::Period::Monthly => "rules.per_monthly",
+    }
+}
+
 /// The sentence after a saved rule: blocked, allow-only, a device action or a usage limit.
 fn result_of(draft: &RuleDraft, targets: &str, span: &str) -> String {
     match &draft.usage {
-        Some(UsageLimit::TimeLimit { minutes, .. }) => {
-            spec::say("rules.result_usage_time", &[("targets", targets), ("minutes", &say_minutes(*minutes))])
+        Some(UsageLimit::TimeLimit { minutes, period }) => {
+            let period = spec::say(per_key(period), &[]);
+            spec::say("rules.result_usage_time", &[("targets", targets), ("minutes", &say_minutes(*minutes)), ("period", &period)])
         }
-        Some(UsageLimit::SessionLimit { max_sessions, .. }) => {
-            spec::say("rules.result_usage_sessions", &[("targets", targets), ("sessions", &max_sessions.to_string())])
+        Some(UsageLimit::SessionLimit { max_sessions, period }) => {
+            let period = spec::say(per_key(period), &[]);
+            spec::say("rules.result_usage_sessions", &[("targets", targets), ("sessions", &max_sessions.to_string()), ("period", &period)])
         }
         None if draft.device.is_some() => spec::say("rules.result_device", &[("targets", targets), ("span", span)]),
         None if draft.allow_only => spec::say("rules.result_allow", &[("targets", targets), ("span", span)]),
@@ -164,12 +206,14 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
     let mut after = before.clone();
     let mut ids = Vec::new();
     if !draft.sites.is_empty() {
-        let name = spec::say("rules.name_sites", &[("sites", &say_sites(&draft.sites))]);
+        let suggested = spec::say("rules.name_sites", &[("sites", &say_sites(&draft.sites))]);
         let target = match draft.allow_only {
             true => Target::AllowOnlyWebsites { allowed_sites: draft.sites.clone(), allowed_topics: Vec::new() },
             false => Target::SpecificWebsites { sites: draft.sites.clone() },
         };
-        let rule = new_rule(free_id(&after, rules_path), name, target, time_based.clone(), &draft, now);
+        let id = free_id(&after, rules_path);
+        let name = chosen_name(&draft, ids.is_empty(), &id, suggested);
+        let rule = new_rule(id, name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
@@ -180,13 +224,17 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
             true => Target::AllowOnlyApps { allowed_apps: bundles },
             false => Target::SpecificApps { apps: bundles },
         };
-        let name = spec::say("rules.name_apps", &[("apps", &joined(&names))]);
-        let rule = new_rule(free_id(&after, rules_path), name, target, time_based.clone(), &draft, now);
+        let suggested = spec::say("rules.name_apps", &[("apps", &joined(&names))]);
+        let id = free_id(&after, rules_path);
+        let name = chosen_name(&draft, ids.is_empty(), &id, suggested);
+        let rule = new_rule(id, name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
     if let Some(action) = draft.device {
-        let rule = new_rule(free_id(&after, rules_path), action.display_name().to_string(), Target::WholeDevice { action }, time_based.clone(), &draft, now);
+        let id = free_id(&after, rules_path);
+        let name = chosen_name(&draft, ids.is_empty(), &id, action.display_name().to_string());
+        let rule = new_rule(id, name, Target::WholeDevice { action }, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
@@ -197,6 +245,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
     if let Err(reply) = save_noted(frame, rules_path, &before, &after) {
         return reply;
     }
+    frame.payload = ids.first().and_then(|id| after.rules.iter().find(|rule| &rule.id == id)).map(|rule| payload::rule_form(rule, false));
     let targets = draft_targets(&draft);
     let span = match (draft.pomodoro, draft.routine.is_some()) {
         (true, _) => spec::say("rules.span.pomodoro", &[]),

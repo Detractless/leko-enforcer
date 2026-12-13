@@ -103,6 +103,9 @@ Every question Maeve asks and every label the pill shows walks this ladder one r
 | 1 | Penalty | none |
 | 1 | Pass | none |
 | 1 | Seal | none |
+| 1 | Rule Name | none |
+| 2 | Use Suggested Name | none |
+| 2 | Use Default Name | none |
 | 2 | Apps | none |
 | 2 | Websites | none |
 | 2 | Whole Device | `WholeDevice` |
@@ -126,6 +129,7 @@ Every question Maeve asks and every label the pill shows walks this ladder one r
 | 3 | Time Limit | `TimeLimit` |
 | 3 | Session Limit | `SessionLimit` |
 | 2 | Force Close Penalty | `ForceClosePenalty` |
+| 2 | Force Minimize Penalty | `ForceMinimize` |
 | 2 | No Pass | `NoPass` |
 | 2 | Earn Pass | `EarnPass` |
 | 3 | Physical Pass | `PhysicalPass` |

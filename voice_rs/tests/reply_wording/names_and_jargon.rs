@@ -50,7 +50,10 @@ pub fn check_rule_names() {
     thread.say("Block YouTube for 1 hour");
     assert_eq!(thread.saved()[0].name, "YouTube");
     let listed = thread.say("What rules do I have?");
-    assert!(listed.contains("YouTube rule, on"), "{listed:?}");
+    // The list is one sentence; the rule itself is named in the rules table payload.
+    assert_eq!(listed, "You have 1 rule and 1 on, all in the table.");
+    let table = thread.ctx.dialog.frame.payload.as_ref().map(|p| format!("{p:?}")).unwrap_or_default();
+    assert!(table.contains("YouTube"), "the table names the rule: {table}");
     assert!(!listed.contains("YouTube blocks YouTube"), "{listed:?}");
     // A rule already saved as "Block YouTube" keeps its name.
     let mut old = Thread::with(vec![site_rule("yt", "Block YouTube", &["youtube.com"], true)]);
@@ -62,8 +65,12 @@ pub fn check_rule_names() {
     }
     let mut sealed = site_rule("yt", "YouTube", &["youtube.com"], true);
     sealed.seal = Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None };
-    let listed = Thread::with(vec![sealed]).say("What rules do I have?");
-    assert!(listed.contains("YouTube rule, on and sealed"), "{listed:?}");
+    // The seal is shown in the rules table payload, not in the one-sentence reply.
+    let mut seal_thread = Thread::with(vec![sealed]);
+    let listed = seal_thread.say("What rules do I have?");
+    assert_eq!(listed, "You have 1 rule and 1 on, all in the table.");
+    let table = seal_thread.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
+    assert!(table.contains("\"sealed\":true"), "the table marks the seal: {table}");
 }
 
 /// AC-018: the theme and corner replies have no pill or anchor jargon.

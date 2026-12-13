@@ -109,7 +109,12 @@ pub fn event_draft(id: &str, name: &str, kind: &str, description: &str, intent: 
 }
 
 pub fn event_reply_card(text: &str) -> Value {
-    json!({ "type": "reply_card", "text": text, "footer": crate::dialog::spec::current_footer(), "turn_id": crate::teacher::take_reply_turn() })
+    let mut card = json!({ "type": "reply_card", "text": text, "footer": crate::dialog::spec::current_footer(), "turn_id": crate::teacher::take_reply_turn() });
+    // The Rule Form or the rules table of this reply rides next to the text and the footer.
+    if let (Some(Value::Object(extra)), Some(map)) = (crate::dialog::rule_form::payload::current(), card.as_object_mut()) {
+        map.extend(extra);
+    }
+    card
 }
 
 pub fn event_reset() -> Value {

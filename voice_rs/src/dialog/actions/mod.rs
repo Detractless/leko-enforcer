@@ -71,6 +71,18 @@ pub struct DialogueFrame {
     pub candidates: super::candidates::Candidates,
     /// The apps `ask_which_app` offers: the near equal matches of the typed name.
     pub which_apps: Vec<super::setup::InstalledApp>,
+    /// The payload (`rule_form` or `rules_table`) the reply of this turn carries; cleared each turn.
+    pub payload: Option<serde_json::Value>,
+    /// Interactive edit mode: the rule being edited and the field the pill jumped to.
+    pub edit: Option<EditMode>,
+}
+
+/// Interactive edit mode of one rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditMode {
+    pub rule_id: String,
+    /// The field a `jump_field` named; None while the user has not picked one.
+    pub field: Option<String>,
 }
 
 impl DialogueFrame {
@@ -92,6 +104,8 @@ impl DialogueFrame {
             self.draft = None;
         }
         self.timed_out = dropped || unapplied;
+        self.edit = None;
+        self.payload = None;
     }
 
     /// Forgets everything that points at `id`, after that rule is deleted.
@@ -101,6 +115,9 @@ impl DialogueFrame {
         }
         if self.draft.as_ref().is_some_and(|d| d.applied_rule_id.as_deref() == Some(id)) {
             self.draft = None;
+        }
+        if self.edit.as_ref().is_some_and(|mode| mode.rule_id == id) {
+            self.edit = None;
         }
     }
 }

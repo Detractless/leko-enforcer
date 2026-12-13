@@ -186,7 +186,10 @@ fn plain_yes_no_and_length_answers_skip_stage_0() {
     // Rewritten by setup-aware-dialogue-and-actions: the length question offers "until you turn
     // it off", and a plain length completes the block and applies it at once.
     assert_eq!(thread.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]),"a yes on an unfinished draft asks for the rest");
-    assert!(thread.say("for two hours").starts_with("Blocked YouTube for 2 hours, until "));
+    // The guided flow now asks for the rule name before it saves (the penalty is for apps only).
+    thread.say("for two hours");
+    assert_eq!(thread.ctx.dialog.frame.open.as_deref(), Some("ask_rule_name"));
+    assert!(thread.say("use suggested name").starts_with("Blocked YouTube for 2 hours, until "));
     assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "no model call for yes or a length");
 
     for text in ["no", "cancel"] {

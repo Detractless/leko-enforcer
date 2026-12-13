@@ -124,7 +124,7 @@ fn every_reply_card_carries_the_open_questions_options() {
     let mut thread = Thread::open();
     thread.say("Do I have any rules?");
     complete(&mut conv, 1, &mut thread);
-    let card = event_reply_card("You have no rules yet. Want me to make one?");
+    let card = event_reply_card("You have no rules yet, want me to make one?");
     assert_eq!(card["type"], "reply_card");
     assert_eq!(card["footer"]["node"], "offer_first_rule");
     let yes_no = [("yes", "Yes", "select"), ("no", "No", "select")];

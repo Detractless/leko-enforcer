@@ -3,7 +3,7 @@
 //! the rule so later follow ups go through core's edit gate.
 
 use chrono::{DateTime, Utc};
-use leko_core::models::{DeviceAction, UsageLimit, Window};
+use leko_core::models::{DeviceAction, Penalty, UsageLimit, Window};
 
 use super::block_sites::named_sites;
 use super::setup::InstalledApp;
@@ -67,8 +67,25 @@ pub struct RuleDraft {
     pub routine: Option<(Vec<u32>, Window)>,
     /// A Usage-Based limit, with an Always On Schedule.
     pub usage: Option<UsageLimit>,
+    /// The penalty an app rule gets; None means Force Close.
+    pub penalty: Option<Penalty>,
+    /// The name the user chose; None means the suggested name.
+    pub name: Option<NameChoice>,
+    /// Pomodoro work minutes, break minutes and cycles; None means 25, 5 and 4.
+    pub pomodoro_cycle: Option<(u32, u32, u32)>,
     /// The id of the rule once the block is applied; None while it is only a draft.
     pub applied_rule_id: Option<String>,
+}
+
+/// How the user chose to name a new rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NameChoice {
+    /// The name made from the target.
+    Suggested,
+    /// "Rule NNN" with the number of the saved id.
+    Default,
+    /// A name the user typed or spoke.
+    Typed(String),
 }
 
 impl RuleDraft {

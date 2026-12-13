@@ -12,6 +12,7 @@ use leko_glide::DecisionError;
 
 use super::line::{parse, spoken_words, FooterLine};
 use super::stale_pick;
+use crate::conversation::rule_footer::rule_action;
 use crate::conversation::{footer_of, Conversation, TurnTag};
 use crate::dialog::candidates::{list_file::file_name, upload_turn};
 use crate::dialog::spec::dialogue_flow::text_turn;
@@ -24,6 +25,7 @@ use crate::workers::{GlideWorker, TtsBackend};
 /// open question (a stale click).
 pub fn bubble_words(ctx: &TurnContext, line: &FooterLine) -> Option<String> {
     match line {
+        FooterLine::Pick { node, .. } if rule_action::is_card_node(node) => rule_action::parse(line).map(|action| rule_action::words(&action)),
         FooterLine::Pick { node, id } => spoken_words(&footer_of(ctx), node, id),
         FooterLine::Text { text, .. } => Some(text.clone()),
         FooterLine::File { path, .. } => Some(file_name(path)),
@@ -47,6 +49,10 @@ pub fn run_line(
         text_turn::run(scorer, tts, ctx, node, text, rules_path, pill_config_path, decision_log_path, cancel)
     };
     match line {
+        FooterLine::Pick { node, .. } if rule_action::is_card_node(node) => match rule_action::parse(line) {
+            Some(action) => Ok(rule_action::run(ctx, &action, rules_path, decision_log_path)),
+            None => Ok(None),
+        },
         FooterLine::Pick { .. } => match bubble_words(ctx, line) {
             Some(words) => text_turn(&words, ctx),
             None => Ok(None),

@@ -7,6 +7,17 @@
 pub mod actions;
 pub mod applied_edit;
 pub mod rule_draft;
+pub mod rule_form {
+    //! The Rule Form and rules table payloads and the one-turn shortcut reader.
+    pub mod payload;
+    pub mod shortcut;
+}
+pub mod rule_edit {
+    //! Editing a rule of any type by spoken sentence or in edit mode.
+    pub mod build_edit;
+    pub mod edit_turn;
+    pub mod read_edit;
+}
 pub mod block_sites;
 pub mod block_step;
 pub mod candidates;

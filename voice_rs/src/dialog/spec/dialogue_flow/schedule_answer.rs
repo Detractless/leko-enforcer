@@ -7,7 +7,6 @@ use leko_core::models::{Period, UsageLimit, Window};
 use super::ladder::choose;
 use super::value_parse;
 use super::{ask, draft_of};
-use crate::dialog::actions::apply_rule;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
@@ -17,7 +16,8 @@ use crate::dialog::spec;
 /// What the user chose.
 enum Fill {
     Span(Span),
-    Pomodoro,
+    /// A Pomodoro with its work minutes, break minutes and cycles.
+    Pomodoro(u32, u32, u32),
     Routine(Vec<u32>, Window),
     Usage(UsageLimit),
     /// A kind was chosen: ask the question below it.
@@ -37,6 +37,24 @@ fn sessions(max_sessions: u32) -> Fill {
     Fill::Usage(UsageLimit::SessionLimit { max_sessions, period: Period::Daily })
 }
 
+/// The period a limit question asks about, from its node id.
+fn period_of(node: &str) -> Period {
+    match node {
+        n if n.ends_with("_weekly") => Period::Weekly,
+        n if n.ends_with("_monthly") => Period::Monthly,
+        _ => Period::Daily,
+    }
+}
+
+/// The most minutes a limit may allow in one `period`.
+fn max_minutes(period: &Period) -> u32 {
+    match period {
+        Period::Daily => 24 * 60,
+        Period::Weekly => 7 * 24 * 60,
+        Period::Monthly => 31 * 24 * 60,
+    }
+}
+
 fn nine_to_five(days: std::ops::RangeInclusive<u32>) -> Fill {
     Fill::Routine(days.collect(), Window { start_minute: 540, end_minute: 1020 })
 }
@@ -47,10 +65,18 @@ fn of_rung(rung: &str) -> Fill {
         "usage_based" => Fill::Step("ask_usage_kind"),
         "one_time_schedule" => Fill::Step("ask_one_time_length"),
         "routine_schedule" => Fill::Step("ask_routine_hours"),
-        "time_limit" => Fill::Step("ask_time_limit"),
-        "session_limit" => Fill::Step("ask_session_limit"),
+        "time_limit" => Fill::Step("ask_time_period"),
+        "session_limit" => Fill::Step("ask_session_period"),
+        "daily_time_limit" => Fill::Step("ask_time_limit"),
+        "weekly_time_limit" => Fill::Step("ask_time_limit_weekly"),
+        "monthly_time_limit" => Fill::Step("ask_time_limit_monthly"),
+        "daily_session_limit" => Fill::Step("ask_session_limit"),
+        "weekly_session_limit" => Fill::Step("ask_session_limit_weekly"),
+        "monthly_session_limit" => Fill::Step("ask_session_limit_monthly"),
         "always_on_schedule" => Fill::Span(Span::AlwaysOn),
-        "pomodoro_schedule" => Fill::Pomodoro,
+        "pomodoro_schedule" => Fill::Step("ask_pomodoro"),
+        "pomodoro_classic" => Fill::Pomodoro(25, 5, 4),
+        "pomodoro_long" => Fill::Pomodoro(50, 10, 3),
         "one_time_30_minutes" => Fill::Span(Span::Minutes(30)),
         "one_time_1_hour" => Fill::Span(Span::Minutes(60)),
         "one_time_2_hours" => Fill::Span(Span::Minutes(120)),
@@ -70,8 +96,15 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
     match node {
         "ask_routine_hours" => value_parse::routine(input.text)
             .map_or(Fill::Retry("errors.ask_routine_again"), |(days, window)| Fill::Routine(days, window)),
-        "ask_time_limit" => amount(value_parse::minutes(input.text).map(daily)),
-        "ask_session_limit" => amount(value_parse::sessions(input.text).map(sessions)),
+        "ask_time_limit" | "ask_time_limit_weekly" | "ask_time_limit_monthly" => amount(
+            value_parse::minutes_up_to(input.text, max_minutes(&period_of(node)))
+                .map(|minutes| Fill::Usage(UsageLimit::TimeLimit { minutes, period: period_of(node) })),
+        ),
+        "ask_session_limit" | "ask_session_limit_weekly" | "ask_session_limit_monthly" => amount(
+            value_parse::sessions(input.text).map(|max_sessions| Fill::Usage(UsageLimit::SessionLimit { max_sessions, period: period_of(node) })),
+        ),
+        "ask_pomodoro" => value_parse::pomodoro(input.text)
+            .map_or(Fill::Retry("errors.ask_pomodoro_again"), |(work, rest, cycles)| Fill::Pomodoro(work, rest, cycles)),
         "ask_schedule" | "ask_time_kind" | "ask_one_time_length" => match read_span(input.text, &input.now.moment) {
             Span::Absent => Fill::Nothing,
             Span::Unclear => Fill::Unclear,
@@ -83,10 +116,10 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
 
 /// Puts a chosen value in the draft; a new value replaces the one before it.
 fn store(draft: &mut RuleDraft, fill: Fill) {
-    (draft.pomodoro, draft.routine, draft.usage) = (false, None, None);
+    (draft.pomodoro, draft.pomodoro_cycle, draft.routine, draft.usage) = (false, None, None, None);
     match fill {
         Fill::Span(span) => draft.set_span(span),
-        Fill::Pomodoro => draft.pomodoro = true,
+        Fill::Pomodoro(work, rest, cycles) => (draft.pomodoro, draft.pomodoro_cycle) = (true, Some((work, rest, cycles))),
         Fill::Routine(days, window) => draft.routine = Some((days, window)),
         Fill::Usage(limit) => draft.usage = Some(limit),
         _ => {}
@@ -122,5 +155,5 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
         frame.draft = Some(draft);
         return Some(ask(frame, "pick_site", &[]));
     }
-    Some(apply_rule::apply(frame, draft, input.rules_path, &input.now))
+    Some(super::guided_finish::next(frame, draft, input))
 }

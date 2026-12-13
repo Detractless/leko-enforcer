@@ -99,7 +99,7 @@ pub struct EditResult {
 }
 
 impl EditResult {
-    fn said(reply: String) -> Self {
+    pub(super) fn said(reply: String) -> Self {
         EditResult { reply, sealed: false }
     }
 }
@@ -120,45 +120,99 @@ pub fn run(draft: &mut RuleDraft, said: &Said, rules_path: &Path, at: &ProofNow)
         return EditResult::said(spec::say("edit.rule_gone", &[]));
     };
     let old = store.rules[index].clone();
+    // A rule that is not a timed site block is edited by the universal editor.
     let Some((new, direction, verb)) = proposal(&old, said, &at.moment) else {
-        return EditResult::said(spec::say("edit.only_timed", &[("name", &old.name)]));
+        return crate::dialog::rule_edit::edit_turn::spoken(&old.id, said, rules_path, at);
     };
     if new == old {
         return EditResult::said(spec::say("edit.nothing_changed", &[("summary", &summary(&old, &at.moment))]));
     }
-    let verb = spec::say(verb, &[]);
     let field = if new.enabled != old.enabled { "enabled" } else if new.target != old.target { "target" } else { "schedule" };
-    let edit = ProposedEdit { field: field.to_string(), direction };
-    let proof = passive(&old, rules_path, at);
-    match allow_edit(&old, &edit, &at.moment, &proof) {
-        EditDecision::Blocked => EditResult {
-            reply: spec::say("rules.seal_blocks", &[("verb", &verb), ("name", &old.name)]),
-            sealed: true,
-        },
-        EditDecision::Queued => {
-            if let Seal::QueuedDelaySeal { pending_edits, .. } = &mut store.rules[index].seal {
-                let value = serde_json::to_string(&new.target).unwrap_or_default();
-                pending_edits.push(QueuedEdit { key: field.to_string(), value, requested_at: at.moment.utc.to_rfc3339(), cancelled: false });
-            }
-            let queued = || spec::say("rules.queued", &[("verb", &verb), ("name", &old.name)]);
-            EditResult::said(save(&store, rules_path).unwrap_or_else(queued))
-        }
-        EditDecision::Allowed => {
-            let mut new = new;
-            new.updated_at = at.moment.utc.to_rfc3339();
-            store.rules[index] = new.clone();
-            if let Some(failed) = save(&store, rules_path) {
-                return EditResult::said(failed);
-            }
-            if let Some((sites, _, minutes)) = timed_block(&new, &at.moment) {
-                draft.sites = sites;
-                draft.minutes = Some(minutes);
-            }
-            EditResult::said(if new.enabled {
-                spec::say("edit.done_blocking", &[("summary", &summary(&new, &at.moment))])
-            } else {
-                spec::say("edit.done_off", &[("name", &old.name)])
-            })
+    let change = Change { new, field, direction, verb, done: Done::Block };
+    let committed = commit(&mut store, index, change, rules_path, at);
+    if let Some(new) = &committed.landed {
+        if let Some((sites, _, minutes)) = timed_block(new, &at.moment) {
+            draft.sites = sites;
+            draft.minutes = Some(minutes);
         }
     }
+    committed.result
+}
+
+/// How the reply names a change that landed.
+pub enum Done {
+    /// "Done. Blocking YouTube for 1 hour." or "Done. X is now off."
+    Block,
+    /// "Done. <rule> now has a new <field>."
+    Field,
+    /// "Done. The rule is now called <name>."
+    Rename,
+    /// "Done. <rule> is on." or "Done. <rule> is now off."
+    Toggle,
+}
+
+/// One edit of the rule at `index`: the rule as it should be, the field that changes, the direction
+/// of the change and the dialogue key of the verb the seal replies use.
+pub struct Change {
+    pub new: TechnologyManagementRule,
+    pub field: &'static str,
+    pub direction: ChangeDirection,
+    pub verb: &'static str,
+    pub done: Done,
+}
+
+/// What `commit` did: the reply, and the rule as saved when the edit landed.
+pub struct Committed {
+    pub result: EditResult,
+    pub landed: Option<TechnologyManagementRule>,
+}
+
+/// The one place an edit meets the edit gate: every edit, rename included, is judged by
+/// `core::allow_edit` before it is saved or queued.
+pub fn commit(store: &mut NativeStore, index: usize, change: Change, rules_path: &Path, at: &ProofNow) -> Committed {
+    let old = store.rules[index].clone();
+    let verb = spec::say(change.verb, &[]);
+    let edit = ProposedEdit { field: change.field.to_string(), direction: change.direction };
+    let proof = passive(&old, rules_path, at);
+    let none = |result| Committed { result, landed: None };
+    match allow_edit(&old, &edit, &at.moment, &proof) {
+        EditDecision::Blocked => none(EditResult { reply: spec::say("rules.seal_blocks", &[("verb", &verb), ("name", &old.name)]), sealed: true }),
+        EditDecision::Queued => {
+            if let Seal::QueuedDelaySeal { pending_edits, .. } = &mut store.rules[index].seal {
+                let value = queued_value(&change.new, change.field);
+                pending_edits.push(QueuedEdit { key: change.field.to_string(), value, requested_at: at.moment.utc.to_rfc3339(), cancelled: false });
+            }
+            let queued = || spec::say("rules.queued", &[("verb", &verb), ("name", &old.name)]);
+            none(EditResult::said(save(store, rules_path).unwrap_or_else(queued)))
+        }
+        EditDecision::Allowed => {
+            let mut new = change.new;
+            new.updated_at = at.moment.utc.to_rfc3339();
+            store.rules[index] = new.clone();
+            if let Some(failed) = save(store, rules_path) {
+                store.rules[index] = old;
+                return none(EditResult::said(failed));
+            }
+            let reply = match (change.done, new.enabled) {
+                (Done::Block, true) => spec::say("edit.done_blocking", &[("summary", &summary(&new, &at.moment))]),
+                (Done::Block | Done::Toggle, false) => spec::say("edit.done_off", &[("name", &old.name)]),
+                (Done::Toggle, true) => spec::say("edit.done_toggle_on", &[("name", &new.name)]),
+                (Done::Rename, _) => spec::say("edit.done_rename", &[("name", &new.name)]),
+                (Done::Field, _) => spec::say("edit.done_field", &[("name", &new.name), ("field", change.field)]),
+            };
+            Committed { result: EditResult::said(reply), landed: Some(new) }
+        }
+    }
+}
+
+/// The text a queued edit keeps for the field it changes.
+fn queued_value(new: &TechnologyManagementRule, field: &str) -> String {
+    let json = match field {
+        "name" => serde_json::to_string(&new.name),
+        "schedule" => serde_json::to_string(&new.schedule),
+        "penalty" => serde_json::to_string(&new.penalty),
+        "enabled" => serde_json::to_string(&new.enabled),
+        _ => serde_json::to_string(&new.target),
+    };
+    json.unwrap_or_default()
 }

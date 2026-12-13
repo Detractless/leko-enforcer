@@ -8,7 +8,7 @@ use leko_core::models::{
 use leko_voice::dialog::spec;
 
 use crate::guided_flows::scripted_thread::{serial, Thread};
-use crate::guided_flows::{at_target, labels, last_rule, walk, TO_SCHEDULE};
+use crate::guided_flows::{at_target, labels, last_rule, settle, walk, TO_SCHEDULE};
 
 /// The AC-013 check; its test is in guided_flows.rs, the file the contract names.
 pub fn a_whole_device_rule_saves_with_no_penalty() {
@@ -31,6 +31,7 @@ pub fn allow_only_rules_save_the_allowed_list_and_never_say_blocked() {
     let mut sites = at_target();
     walk(&mut sites, &[("websites", "ask_website_kind"), ("allow-only websites", "pick_site"), ("Reddit", "ask_schedule")]);
     let reply = sites.say("one hour");
+    let reply = settle(&mut sites, reply);
     assert!(!reply.to_lowercase().contains("block"), "{reply}");
     match last_rule(&sites).target {
         Target::AllowOnlyWebsites { allowed_sites, .. } => assert_eq!(allowed_sites, ["reddit.com"]),
@@ -39,6 +40,7 @@ pub fn allow_only_rules_save_the_allowed_list_and_never_say_blocked() {
     let mut apps = at_target();
     walk(&mut apps, &[("apps", "ask_app_kind"), ("allow-only apps", "pick_app"), ("Steam", "ask_schedule")]);
     let reply = apps.say("one hour");
+    let reply = settle(&mut apps, reply);
     assert!(!reply.to_lowercase().contains("block"), "{reply}");
     match last_rule(&apps).target {
         Target::AllowOnlyApps { allowed_apps } => assert_eq!(allowed_apps, ["com.valvesoftware.steam"]),
@@ -61,13 +63,16 @@ pub fn a_routine_preset_saves_the_right_days_and_window() {
     let window = vec![Window { start_minute: 540, end_minute: 1020 }];
     let routine = |days: Vec<u32>| TimeBasedSchedule::RoutineSchedule { days, windows: window.clone() };
     let mut weekdays = at_routine();
-    weekdays.pick(Some("ask_routine_hours"), "Weekdays 9 AM to 5 PM").expect("open");
+    let reply = weekdays.pick(Some("ask_routine_hours"), "Weekdays 9 AM to 5 PM").expect("open");
+    settle(&mut weekdays, reply);
     assert_eq!(last_rule(&weekdays).schedule.time_based, routine(vec![1, 2, 3, 4, 5]));
     let mut every = at_routine();
-    every.pick(Some("ask_routine_hours"), "Every Day 9 AM to 5 PM").expect("open");
+    let reply = every.pick(Some("ask_routine_hours"), "Every Day 9 AM to 5 PM").expect("open");
+    settle(&mut every, reply);
     assert_eq!(last_rule(&every).schedule.time_based, routine((1..=7).collect()));
     let mut typed = at_routine();
-    typed.say("weekdays 9 AM to 5 PM");
+    let reply = typed.say("weekdays 9 AM to 5 PM");
+    settle(&mut typed, reply);
     assert_eq!(last_rule(&typed).schedule.time_based, routine(vec![1, 2, 3, 4, 5]));
 
     let mut bad = at_routine();
@@ -81,7 +86,8 @@ pub fn a_routine_preset_saves_the_right_days_and_window() {
 fn at_limit(limit: &str, node: &str) -> Thread {
     let mut thread = at_target();
     walk(&mut thread, &[("apps", "ask_app_kind"), ("specific apps", "pick_app"), ("Steam", "ask_schedule")]);
-    walk(&mut thread, &[("usage based", "ask_usage_kind"), (limit, node)]);
+    // A usage limit first asks which period it resets over; Daily keeps these limits per day.
+    walk(&mut thread, &[("usage based", "ask_usage_kind"), (limit, if limit == "time limit" { "ask_time_period" } else { "ask_session_period" }), ("daily", node)]);
     thread
 }
 
@@ -92,17 +98,21 @@ pub fn usage_limits_save_minutes_or_sessions_per_day() {
     let sessions = |max_sessions| Some(UsageLimit::SessionLimit { max_sessions, period: Period::Daily });
     for (tap, want) in [("30 minutes a day", 30), ("1 hour a day", 60)] {
         let mut thread = at_limit("time limit", "ask_time_limit");
-        thread.pick(Some("ask_time_limit"), tap).expect("open");
+        let reply = thread.pick(Some("ask_time_limit"), tap).expect("open");
+        settle(&mut thread, reply);
         assert_eq!(last_rule(&thread).schedule.usage_based, minutes(want), "{tap}");
     }
     let mut typed = at_limit("time limit", "ask_time_limit");
-    typed.say("45 minutes");
+    let reply = typed.say("45 minutes");
+    settle(&mut typed, reply);
     assert_eq!(last_rule(&typed).schedule.usage_based, minutes(45));
     let mut tapped = at_limit("session limit", "ask_session_limit");
-    tapped.pick(Some("ask_session_limit"), "5 a day").expect("open");
+    let reply = tapped.pick(Some("ask_session_limit"), "5 a day").expect("open");
+    settle(&mut tapped, reply);
     assert_eq!(last_rule(&tapped).schedule.usage_based, sessions(5));
     let mut count = at_limit("session limit", "ask_session_limit");
-    count.say("4");
+    let reply = count.say("4");
+    settle(&mut count, reply);
     assert_eq!(last_rule(&count).schedule.usage_based, sessions(4));
 
     for bad in ["0", "lots"] {
@@ -169,7 +179,8 @@ pub fn a_new_rule_is_named_after_its_target_with_no_block_word() {
     for (steps, name) in cases {
         let mut thread = at_target();
         for said in &steps {
-            thread.say(said);
+            let reply = thread.say(said);
+            settle(&mut thread, reply);
         }
         let rule = last_rule(&thread);
         assert_eq!(rule.name, name, "{steps:?}");

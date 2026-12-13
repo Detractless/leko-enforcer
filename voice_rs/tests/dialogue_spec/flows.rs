@@ -8,7 +8,7 @@ use leko_voice::seal_gate::VOICE_SEAL_SECONDS;
 
 use crate::scripted_thread::{serial, site_rule, Thread};
 
-const NO_RULES: &str = "You have no rules yet. Want me to make one?";
+const NO_RULES: &str = "You have no rules yet, want me to make one?";
 const KIND_OPTIONS: [&str; 3] = ["Apps", "Websites", "Whole Device"];
 
 /// The (label, mode) pairs of the question the thread has open.
@@ -58,7 +58,7 @@ fn yes_to_a_first_rule_asks_for_the_target_kind_not_a_site() {
     // Every rule off is the same as no rules.
     let mut off = Thread::with(vec![site_rule("a", "Block YouTube", &["youtube.com"], false)]);
     let reply = off.say("Do I have any rules?");
-    assert!(reply.contains("Want me to make one?"), "{reply}");
+    assert!(reply.contains("want me to make one?"), "{reply}");
     assert_eq!(off.say("Yes"), "What target should I use?");
 
     // A bare "block something" asks for the kind too, not for a site.
@@ -163,7 +163,15 @@ fn through_schedule(kind: &str, name: &str, length: &str) -> (Thread, String, St
     thread.say(rung);
     let asked = thread.say(name);
     assert_eq!(thread.open_node().as_deref(), Some("ask_schedule"), "{asked}");
-    let applied = thread.say(length);
+    let mut applied = thread.say(length);
+    // Guided setup asks for the penalty (apps) and the rule name before it saves; Force Close and the
+    // suggested name keep these checks as they were.
+    if thread.open_node().as_deref() == Some("ask_penalty") {
+        thread.say("force close");
+    }
+    if thread.open_node().as_deref() == Some("ask_rule_name") {
+        applied = thread.say("use suggested name");
+    }
     (thread, asked, applied)
 }
 
@@ -194,7 +202,8 @@ fn the_schedule_question_applies_the_rule_for_every_target_kind() {
     tapped.say("websites");
     tapped.say("specific websites");
     tapped.say("Reddit");
-    let reply = tapped.pick(Some("ask_schedule"), "2 hours").expect("open");
+    assert_eq!(tapped.pick(Some("ask_schedule"), "2 hours").expect("open"), spec::node_say("ask_rule_name", &[("suggested", "Reddit"), ("default", "Rule 001")]));
+    let reply = tapped.pick(Some("ask_rule_name"), "Use suggested name").expect("open");
     assert!(reply.starts_with("Blocked Reddit"), "{reply}");
     assert_eq!(end_seconds(&tapped), 7200);
     println!("the schedule question applies the rule for every target kind: ok");

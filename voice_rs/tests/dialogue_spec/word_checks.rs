@@ -29,6 +29,8 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     ("packs.list_on", "Policy packs on: {packs}.", "Topics on: {packs}."),
     ("node.pick_site", "Which website should I block?", "Which websites should I use?"),
     ("node.rule_applied", "Blocked {targets} {span}.", "{result}"),
+    ("node.offer_first_rule", "You have no rules yet. Want me to make one?", "You have no rules yet, want me to make one?"), // AC-007 one sentence
+    ("node.offer_rule_none_on", "You have no rules on right now. Want me to make one?", "You have no rules on right now, want me to make one?"),
     // The term list comes from the term file: the five pillars.
     (
         "terms.menu",
@@ -78,7 +80,6 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     // AC-014 (decision T-D7): canonical words, no "policy pack" and no "seal a block".
     ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."),
     ("rules.phrase_app", "the {app} app", "the application {app}"), // AC-012
-    ("status.list_item", "{name} blocks {target}, {state}", "{name} {dash} blocks {target}, {state}"), // AC-013
 ];
 
 #[test]
@@ -319,7 +320,7 @@ pub fn layout_problems() -> Vec<String> {
     }
     for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
         let path = line[3..].trim();
-        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/", "voice_rs/src/app_catalog/", "voice_rs/src/playbook/", "voice_rs/src/teacher/", "voice_rs/src/spoken_wording/"];
+        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/", "voice_rs/src/app_catalog/", "voice_rs/src/playbook/", "voice_rs/src/teacher/", "voice_rs/src/spoken_wording/", "voice_rs/src/dialog/rule_form/", "voice_rs/src/dialog/rule_edit/", "voice_rs/src/conversation/rule_footer/"];
         // The two files renamed for the rule words (a plain move shows as new until it is saved).
         let renamed = ["voice_rs/src/dialog/rule_draft.rs", "voice_rs/src/dialog/actions/apply_rule.rs"];
         if !allowed.iter().any(|folder| path.starts_with(folder)) && !renamed.contains(&path) {

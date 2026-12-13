@@ -18,7 +18,8 @@ use crate::workers::TtsBackend;
 
 /// True when `line` is a pick for a question that is not the open one.
 pub fn is_stale(ctx: &TurnContext, line: &FooterLine) -> bool {
-    matches!(line, FooterLine::Pick { node, .. } if ctx.dialog.frame.open.as_deref() != Some(node.as_str()))
+    let card = matches!(line, FooterLine::Pick { node, .. } if crate::conversation::rule_footer::rule_action::is_card_node(node));
+    !card && matches!(line, FooterLine::Pick { node, .. } if ctx.dialog.frame.open.as_deref() != Some(node.as_str()))
 }
 
 /// The words of a late pick on a replay node, with that node opened again; None when the node

@@ -76,7 +76,7 @@ fn every_ladder_rung_is_unique_and_sits_one_layer_under_its_parent() {
 }
 
 /// The (Rust name, display name) pair of every core variant that has a ladder name.
-const CORE_NAMES: [(&str, &str); 40] = [
+const CORE_NAMES: [(&str, &str); 41] = [
     ("Target::WholeDevice", "Whole Device"),
     ("Target::SpecificApps", "Specific Apps"),
     ("Target::AllowOnlyApps", "Allow-Only Apps"),
@@ -95,6 +95,7 @@ const CORE_NAMES: [(&str, &str); 40] = [
     ("UsageLimit::TimeLimit", "Time Limit"),
     ("UsageLimit::SessionLimit", "Session Limit"),
     ("Penalty::ForceClosePenalty", "Force Close Penalty"),
+    ("Penalty::ForceMinimize", "Force Minimize Penalty"),
     ("Pass::NoPass", "No Pass"),
     ("Pass::EarnPass", "Earn Pass"),
     ("PassRequirement::PhysicalPass", "Physical Pass"),

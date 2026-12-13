@@ -105,6 +105,7 @@ pub fn handle_text_turn(
     // One decision log row per turn, whichever step answered.
     let _teacher_turn = crate::teacher::turn_guard(decision_log_path);
     let mut log = TurnLog::start(ctx, decision_log_path);
+    ctx.dialog.frame.payload = None;
     let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel, &mut log);
     let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
     log.finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());

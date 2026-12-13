@@ -16,7 +16,8 @@ fn turn_off_youtube_answers_from_the_real_setup_in_all_three_cases() {
     assert_eq!(none.say("Turn off YouTube."), "You have no YouTube rule on. Did you want to block YouTube?");
     assert_eq!(none.saved().len(), 1, "the offer saves nothing");
     assert_eq!(none.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
-    assert_eq!(none.say("for an hour"), "Blocked YouTube for 1 hour, until 3:42 PM.");
+    assert_eq!(none.say("for an hour"), spec::node_say("ask_rule_name", &[("suggested", "YouTube"), ("default", "Rule 001")]));
+    assert_eq!(none.say("use suggested name"), "Blocked YouTube for 1 hour, until 3:42 PM.");
     let made = none.saved().into_iter().find(|r| r.id != "rd").expect("a YouTube block");
     assert_eq!((crate::sites_of(&made), ends_after(&made)), (vec!["youtube.com".to_string()], 3600));
 
@@ -107,10 +108,9 @@ fn the_rule_list_reply_names_real_rules_and_their_seals() {
     rules[5].enabled = false;
     let mut thread = Thread::with(rules);
     let reply = thread.say("What rules do I have?");
-    assert_eq!(
-        reply,
-        "You have 5 rules on. YouTube rule, on and sealed; Reddit rule, on; TikTok rule, on; plus 2 more."
-    );
+    assert_eq!(reply, "You have 6 rules and 5 on, all in the table.");
+    let table = thread.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
+    assert!(table.contains("\"sealed\":true") && table.contains("\"enabled\":false"), "the table carries the seal and the off rule: {table}");
     assert!(!reply.contains("Facebook"), "an off rule is not listed as on");
     assert!(!reply.contains("Everything looks clear"), "no generic line");
     println!("the rule list reply names real rules and their seals: ok");

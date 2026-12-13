@@ -11,6 +11,8 @@ use leko_core::domain::ProofNow;
 use super::{apply_rule, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
 use crate::dialog::applied_edit;
 use crate::dialog::rule_draft::{RuleDraft, Said};
+use crate::dialog::rule_edit;
+use crate::dialog::rule_form::shortcut;
 use crate::dialog::block_sites::named_sites;
 use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
 use crate::dialog::setup::rule_view::unlock_step;
@@ -116,6 +118,11 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     if let Some(reply) = dialogue_flow::answer(frame, input) {
         return Some(reply);
     }
+    if frame.edit.is_some() {
+        if let Some(reply) = rule_edit::edit_turn::turn(frame, input) {
+            return Some(reply);
+        }
+    }
     if let Some(reply) = crate::conversation::footer::target_kind::open_for_create(frame, input) {
         return Some(reply);
     }
@@ -213,8 +220,10 @@ fn edit_draft(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn) -
 
 /// A new block from one sentence.
 fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
-    let aim = read_aim(input.text, &input.apps.apps());
-    let span = read_span(input.text, &input.now.moment);
+    let extras = shortcut::read(input.text);
+    let aim = read_aim(&extras.rest, &input.apps.apps());
+    let routine = dialogue_flow::value_parse::routine(&extras.rest);
+    let span = if routine.is_some() { Span::Absent } else { read_span(&extras.rest, &input.now.moment) };
     if aim.delegate {
         return crate::custom_rules::handle(input.text, input.rules_path, &input.now.moment);
     }
@@ -224,7 +233,7 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return Some(reply);
     }
     if !aim.is_empty() {
-        let mut draft = RuleDraft { sites: aim.sites, apps: aim.apps, ..RuleDraft::default() };
+        let mut draft = RuleDraft { sites: aim.sites, apps: aim.apps, routine, penalty: extras.penalty, name: extras.name, ..RuleDraft::default() };
         if span == Span::Unclear {
             frame.draft = Some(draft);
             return Some(spec::say("errors.ask_length_again", &[]));
@@ -268,6 +277,9 @@ fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     }
     if let Some(draft) = frame.draft.clone().filter(|d| !d.is_applied()) {
         return Some(edit_draft(frame, draft, input));
+    }
+    if let Some(reply) = rule_edit::edit_turn::turn(frame, input) {
+        return Some(reply);
     }
     let on_last = frame.draft.as_ref().is_some_and(RuleDraft::is_applied) || frame.last_rule_id.is_some();
     let length_only = sites.is_empty() && matches!(read_span(input.text, &input.now.moment), Span::Minutes(_));

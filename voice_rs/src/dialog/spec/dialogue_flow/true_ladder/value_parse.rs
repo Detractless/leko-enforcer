@@ -3,7 +3,7 @@
 
 use leko_core::models::Window;
 
-use crate::dialog::spoken_length::{small_number, unit_minutes, MAX_MINUTES};
+use crate::dialog::spoken_length::{small_number, unit_minutes};
 
 fn tokens(text: &str) -> Vec<String> {
     text.to_lowercase()
@@ -22,18 +22,30 @@ fn number(token: &str) -> Option<f64> {
 }
 
 /// Minutes a day: "45 minutes", "1 hour", "one and a half" is not read, a bare "30" is minutes.
-pub fn minutes(text: &str) -> Option<u32> {
+/// A limit may be as long as `max` minutes (a day, a week or a month).
+pub fn minutes_up_to(text: &str, max: u32) -> Option<u32> {
     let t = tokens(text);
     let from_unit = t.windows(2).find_map(|pair| Some(number(&pair[0])? * unit_minutes(&pair[1])?));
     let bare = || t.iter().find_map(|token| token.chars().all(|c| c.is_ascii_digit()).then(|| token.parse::<f64>().ok()).flatten());
     let value = from_unit.or_else(bare)?;
-    (value >= 1.0 && value <= f64::from(MAX_MINUTES)).then_some(value.round() as u32)
+    (value >= 1.0 && value <= f64::from(max)).then_some(value.round() as u32)
 }
 
 /// Sessions a day: digits or a number word, at least one.
 pub fn sessions(text: &str) -> Option<u32> {
     let value = tokens(text).iter().find_map(|token| number(token))?;
     (value >= 1.0 && value <= 100.0 && value.fract() == 0.0).then_some(value as u32)
+}
+
+/// Custom Pomodoro numbers in order: work minutes, break minutes, then cycles (4 when left out).
+/// Work is 5 to 180, a break 1 to 60 and cycles 1 to 12; anything else is None.
+pub fn pomodoro(text: &str) -> Option<(u32, u32, u32)> {
+    let numbers: Vec<f64> = tokens(text).iter().filter_map(|token| number(token)).collect();
+    let whole = |value: f64| (value.fract() == 0.0 && value >= 0.0).then_some(value as u32);
+    let (work, rest) = (whole(*numbers.first()?)?, whole(*numbers.get(1)?)?);
+    let cycles = numbers.get(2).map_or(Some(4), |value| whole(*value))?;
+    let fits = (5..=180).contains(&work) && (1..=60).contains(&rest) && (1..=12).contains(&cycles);
+    fits.then_some((work, rest, cycles))
 }
 
 const NAMES: [(&str, u32); 14] = [

@@ -7,6 +7,9 @@
 pub mod footer;
 pub mod mute_setting;
 pub mod pill_actions;
+pub mod rule_footer {
+    pub mod rule_action;
+}
 
 use std::path::Path;
 
@@ -121,6 +124,7 @@ impl Conversation {
             return false;
         }
         spec::set_footer(footer_of(&fresh));
+        crate::dialog::rule_form::payload::set(fresh.dialog.frame.payload.clone());
         // The footer is set before the context moves in, so a card sent next carries it.
         crate::teacher::note_reply_turn(fresh.turn_count);
         self.ctx = fresh;
@@ -142,6 +146,7 @@ impl Conversation {
         fresh.apps = self.ctx.apps.clone();
         self.ctx = fresh;
         spec::set_footer(spec::empty_footer());
+        crate::dialog::rule_form::payload::set(None);
         self.ctx.apps.refresh_in_background();
         self.number += 1;
     }

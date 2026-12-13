@@ -41,12 +41,14 @@ fn picking_a_tab_candidate_moves_on_to_the_schedule() {
         assert_eq!(thread.open_node().as_deref(), Some("ask_schedule"));
     }
     let shown: Vec<String> = footer_of(&tapped.ctx).get("options").unwrap().as_array().unwrap().iter().map(|o| o["label"].as_str().unwrap().to_string()).collect();
-    assert!(shown.contains(&"1 hour".to_string()) && shown.contains(&"Type duration…".to_string()), "{shown:?}");
+    // The schedule question now first asks Time-Based or Usage-Based; the lengths sit one step down.
+    assert_eq!(shown, ["Time-Based", "Usage-Based"]);
 
     // The most-used tab works the same way, and the rule saves for the real site.
     let mut busy = at_site_question();
     assert_eq!(busy.pick(Some("pick_site"), "Most-used tab: reddit.com").as_deref(), Some("What schedule should I use for reddit.com?"));
     busy.say("two hours");
+    busy.say("use suggested name");
     let saved = busy.saved();
     assert_eq!(saved.len(), 1);
     assert!(matches!(&saved[0].target, Target::SpecificWebsites { sites } if sites == &["reddit.com".to_string()]), "{:?}", saved[0].target);
@@ -72,6 +74,7 @@ fn an_uploaded_list_fills_the_target_and_moves_to_the_schedule() {
         assert!(!bubble.to_lowercase().contains(word), "{bubble}");
     }
     thread.say("two hours");
+    thread.say("use suggested name");
     let saved = thread.saved();
     assert_eq!(saved.len(), 1);
     assert!(matches!(&saved[0].target, Target::SpecificWebsites { sites } if sites.len() == 5), "{:?}", saved[0].target);
@@ -122,6 +125,8 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
         thread.install(&installed, &[]);
         to_kind(&mut thread);
         thread.say("an app");
+        assert_eq!(thread.open_node().as_deref(), Some("ask_app_kind"));
+        thread.say("specific apps");
         assert_eq!(thread.open_node().as_deref(), Some("pick_app"));
         thread
     };
@@ -167,6 +172,8 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
     let by_voice = spoken.say("two hours");
     let by_type = typed.pick(Some("ask_schedule"), "two hours").unwrap();
     assert_eq!(by_voice, by_type);
+    spoken.say("use suggested name");
+    typed.say("use suggested name");
     assert_eq!(spoken.saved().len(), 1);
     assert_eq!(typed.saved().len(), 1);
     let mut unclear = at_site_question();

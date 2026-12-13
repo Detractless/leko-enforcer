@@ -259,8 +259,12 @@ name_apps = "{apps}"
 result_blocked = "Blocked {targets} {span}."
 result_allow = "Allowing only {targets} {span}."
 result_device = "Set {targets} to run {span}."
-result_usage_time = "Limited {targets} to {minutes} a day."
-result_usage_sessions = "Limited {targets} to {sessions} sessions a day."
+result_usage_time = "Limited {targets} to {minutes} {period}."
+result_usage_sessions = "Limited {targets} to {sessions} sessions {period}."
+# How the period of a usage limit is said after "to 2 hours" or "to 3 sessions".
+per_daily = "a day"
+per_weekly = "a week"
+per_monthly = "a month"
 # How a target is said inside a sentence.
 # was: dialog/actions/mod.rs:114, dialog/actions/apply_rule.rs:49
 phrase_app = "the application {app}"
@@ -289,6 +293,8 @@ removing_sites_from = "removing sites from"
 changing = "changing"
 # was: new (Add Pass on a sealed rule)
 adding_pass = "adding a pass to"
+# was: new (rename and edit of any rule type)
+renaming = "renaming"
 
 [rules.duration]
 # How a length is said. {n} is a plain number.
@@ -353,25 +359,15 @@ routine = "on a routine"
 # CHOSEN wording for the rule list (see FLAG 2). {count} is "1 rule" or "3 rules".
 # was: dialog/actions/setup_answers.rs:84, turn_context.rs:189
 list_header = "You have {count} on. {items}."
+# One concise sentence for "What rules do I have?"; the rules are in the table, never listed aloud.
+# {total} is "1 rule" or "3 rules", {on} is a number.
+table_summary = "You have {total} and {on} on, all in the table."
 # was: turn_context.rs:187 "You have no active rules right now." (unified)
 list_none_plain = "You have no rules on right now."
 # was: dialog/actions/setup_answers.rs:78
 count_one = "1 rule"
 # was: dialog/actions/setup_answers.rs:78
 count_many = "{n} rules"
-# was: dialog/actions/setup_answers.rs:80
-list_item = "{name} {dash} blocks {target}, {state}"
-# Used when the rule's name is its target, so the name is not said twice.
-list_item_named_for_target = "{name} rule, {state}"
-# The state words said with it: a listed rule is on, and may be sealed.
-state_on = "on"
-state_on_sealed = "on and sealed"
-# was: dialog/actions/setup_answers.rs:61
-state_sealed = "sealed"
-# was: dialog/actions/setup_answers.rs:63
-state_unsealed = "not sealed"
-# was: dialog/actions/setup_answers.rs:82
-list_more = "plus {more} more"
 # was: dialog/actions/setup_answers.rs:41
 pass_open = "{site} is open for {left} more {unit} on a pass from {rule}."
 # was: dialog/actions/setup_answers.rs:40
@@ -462,8 +458,6 @@ done_both = "Undone. I removed {removed} and put back {restored}."
 # =====================================================================
 # was: dialog/applied_edit.rs:105
 rule_gone = "That rule is gone."
-# was: dialog/applied_edit.rs:109
-only_timed = "I can only change timed site blocks, so I left {name} as it is."
 # was: dialog/applied_edit.rs:112
 nothing_changed = "Nothing changed. {summary} stays as it is."
 # {sites} for {minutes}, said inside nothing_changed and done_blocking.
@@ -473,6 +467,22 @@ summary = "{sites} for {minutes}"
 done_blocking = "Done. Blocking {summary}."
 # was: dialog/applied_edit.rs:140
 done_off = "Done. {name} is now off."
+# A change to any rule type, said with the rule's name and the field that changed.
+done_field = "Done. {name} now has a new {field}."
+# A rename, said with the new name.
+done_rename = "Done. The rule is now called {name}."
+# A turn on or off from the rules table.
+done_toggle_on = "Done. {name} is on."
+# Edit mode: the question asked once a rule was picked to edit.
+which_change = "What do you want to change on {name}? You can say a new name, penalty, schedule or target."
+# Edit mode: the question asked once a field was picked.
+which_value = "What should the {field} of {name} be?"
+# An edit sentence that names no rule, or two.
+which_rule = "Which rule do you want to change? Say its name."
+# An edit sentence that says no change Maeve can read.
+no_change_read = "I couldn't tell what to change on {name}. Try a new name, penalty, schedule or target."
+# The rules table row that does not exist any more.
+row_gone = "That rule is gone, so nothing changed."
 
 
 # =====================================================================
@@ -714,6 +724,8 @@ gone = "That rule is gone."
 ask_length_again = "I couldn't read that length. Say two hours or 90 minutes."
 # new: ask_routine_hours could not read the typed days and hours
 ask_routine_again = "I couldn't read that routine. Say weekdays 9 AM to 5 PM."
+# new: ask_pomodoro could not read the typed work, break and cycles
+ask_pomodoro_again = "I couldn't read that. Say work, break and cycles, such as 40 10 3."
 # new: ask_time_limit or ask_session_limit could not read the typed amount
 ask_amount_again = "I couldn't read that amount. Say a number such as 45 minutes or 4."
 # was: dialog/rule_draft.rs:17 ASK_ANYTHING (not called by any code today, FLAG 3)
@@ -827,14 +839,14 @@ hears = ["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forg
 
 # was: dialog/actions/setup_answers.rs:15 NO_RULES
 [node.offer_first_rule]
-say = "You have no rules yet. Want me to make one?"
+say = "You have no rules yet, want me to make one?"
 option_set = "yes_no"
 yes_next = "ask_target_kind"
 no_next = "end"
 
 # was: dialog/actions/setup_answers.rs:16 NONE_ON
 [node.offer_rule_none_on]
-say = "You have no rules on right now. Want me to make one?"
+say = "You have no rules on right now, want me to make one?"
 option_set = "yes_no"
 yes_next = "ask_target_kind"
 no_next = "end"
@@ -1161,7 +1173,7 @@ id = "one_time_schedule"
 label = "One-Time Schedule"
 mode = "select"
 next = "ask_one_time_length"
-hears = ["one time schedule", "one time", "once"]
+hears = ["one time schedule", "one time", "1 time schedule", "1 time", "once"]
 
 [[node.ask_time_kind.option]]
 id = "always_on_schedule"
@@ -1183,8 +1195,34 @@ id = "pomodoro_schedule"
 label = "Pomodoro Schedule"
 mode = "select"
 value = "pomodoro"
-next = "apply"
+next = "ask_pomodoro"
 hears = ["pomodoro schedule", "pomodoro"]
+
+# was: new. Presets or a typed work/break/cycles.
+[node.ask_pomodoro]
+say = "Which pomodoro should I use?"
+
+[[node.ask_pomodoro.option]]
+id = "pomodoro_classic"
+label = "Classic Pomodoro, 25 / 5 x 4"
+mode = "select"
+value = "pomodoro:25:5:4"
+next = "apply"
+hears = ["classic pomodoro", "classic", "twenty five five four"]
+
+[[node.ask_pomodoro.option]]
+id = "pomodoro_long"
+label = "Long Pomodoro, 50 / 10 x 3"
+mode = "select"
+value = "pomodoro:50:10:3"
+next = "apply"
+hears = ["long pomodoro", "long", "fifty ten three"]
+
+[[node.ask_pomodoro.option]]
+id = "type_pomodoro"
+label = "Type work, break and cycles…"
+mode = "type"
+next = "apply"
 
 # was: new
 [node.ask_one_time_length]
@@ -1217,6 +1255,12 @@ hears = ["two hours", "120 minutes"]
 [[node.ask_one_time_length.option]]
 id = "type_length"
 label = "Type length…"
+mode = "type"
+next = "apply"
+
+[[node.ask_one_time_length.option]]
+id = "type_end_time"
+label = "Type end time…"
 mode = "type"
 next = "apply"
 
@@ -1254,15 +1298,102 @@ say = "What kind of usage limit should I use?"
 id = "time_limit"
 label = "Time Limit"
 mode = "select"
-next = "ask_time_limit"
+next = "ask_time_period"
 hears = ["time limit", "minutes a day"]
 
 [[node.ask_usage_kind.option]]
 id = "session_limit"
 label = "Session Limit"
 mode = "select"
-next = "ask_session_limit"
+next = "ask_session_period"
 hears = ["session limit", "sessions a day", "opens a day"]
+
+# was: new. Which period the time limit resets over.
+[node.ask_time_period]
+say = "Should the time limit reset daily, weekly or monthly?"
+
+[[node.ask_time_period.option]]
+id = "daily_time_limit"
+label = "Daily Time Limit"
+mode = "select"
+next = "ask_time_limit"
+hears = ["daily", "a day", "every day", "per day"]
+
+[[node.ask_time_period.option]]
+id = "weekly_time_limit"
+label = "Weekly Time Limit"
+mode = "select"
+next = "ask_time_limit_weekly"
+hears = ["weekly", "a week", "every week", "per week"]
+
+[[node.ask_time_period.option]]
+id = "monthly_time_limit"
+label = "Monthly Time Limit"
+mode = "select"
+next = "ask_time_limit_monthly"
+hears = ["monthly", "a month", "every month", "per month"]
+
+# was: new. Which period the session limit resets over.
+[node.ask_session_period]
+say = "Should the session limit reset daily, weekly or monthly?"
+
+[[node.ask_session_period.option]]
+id = "daily_session_limit"
+label = "Daily Session Limit"
+mode = "select"
+next = "ask_session_limit"
+hears = ["daily", "a day", "every day", "per day"]
+
+[[node.ask_session_period.option]]
+id = "weekly_session_limit"
+label = "Weekly Session Limit"
+mode = "select"
+next = "ask_session_limit_weekly"
+hears = ["weekly", "a week", "every week", "per week"]
+
+[[node.ask_session_period.option]]
+id = "monthly_session_limit"
+label = "Monthly Session Limit"
+mode = "select"
+next = "ask_session_limit_monthly"
+hears = ["monthly", "a month", "every month", "per month"]
+
+# was: new. Weekly and monthly limits take a typed number.
+[node.ask_time_limit_weekly]
+say = "How many minutes a week?"
+
+[[node.ask_time_limit_weekly.option]]
+id = "type_minutes_weekly"
+label = "Type minutes a week…"
+mode = "type"
+next = "apply"
+
+[node.ask_time_limit_monthly]
+say = "How many minutes a month?"
+
+[[node.ask_time_limit_monthly.option]]
+id = "type_minutes_monthly"
+label = "Type minutes a month…"
+mode = "type"
+next = "apply"
+
+[node.ask_session_limit_weekly]
+say = "How many sessions a week?"
+
+[[node.ask_session_limit_weekly.option]]
+id = "type_sessions_weekly"
+label = "Type sessions a week…"
+mode = "type"
+next = "apply"
+
+[node.ask_session_limit_monthly]
+say = "How many sessions a month?"
+
+[[node.ask_session_limit_monthly.option]]
+id = "type_sessions_monthly"
+label = "Type sessions a month…"
+mode = "type"
+next = "apply"
 
 # was: new
 [node.ask_time_limit]
@@ -1313,6 +1444,49 @@ hears = ["five a day", "5 sessions a day", "five sessions a day"]
 [[node.ask_session_limit.option]]
 id = "type_sessions"
 label = "Type sessions…"
+mode = "type"
+next = "apply"
+
+# was: new. Asked for app rules before the name step.
+[node.ask_penalty]
+say = "What should happen when {target} is opened?"
+
+[[node.ask_penalty.option]]
+id = "force_close_penalty"
+label = "Force Close Penalty"
+mode = "select"
+next = "ask_rule_name"
+hears = ["force close", "close it", "close", "quit"]
+
+[[node.ask_penalty.option]]
+id = "force_minimize_penalty"
+label = "Force Minimize Penalty"
+mode = "select"
+next = "ask_rule_name"
+hears = ["force minimize", "minimize", "minimise", "hide"]
+
+# was: new. The explicit name step before the rule is saved.
+# {suggested} is the target-derived name, {default} is the Rule NNN name.
+[node.ask_rule_name]
+say = "What should I call this rule? I can use {suggested} or {default}, or you can say a name."
+
+[[node.ask_rule_name.option]]
+id = "use_suggested_name"
+label = "Use Suggested Name"
+mode = "select"
+next = "apply"
+hears = ["suggested name", "use the suggestion", "suggested"]
+
+[[node.ask_rule_name.option]]
+id = "use_default_name"
+label = "Use Default Name"
+mode = "select"
+next = "apply"
+hears = ["default name", "use the default", "default"]
+
+[[node.ask_rule_name.option]]
+id = "type_rule_name"
+label = "Type a name…"
 mode = "type"
 next = "apply"
 

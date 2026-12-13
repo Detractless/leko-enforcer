@@ -28,9 +28,25 @@ pub fn at_target() -> Thread {
 /// Says each answer in turn and checks the node it leaves open.
 pub fn walk(thread: &mut Thread, steps: &[(&str, &str)]) {
     for (said, opens) in steps {
-        let reply = thread.say(said);
+        let mut reply = thread.say(said);
+        if *opens == "rule_applied" {
+            reply = settle(thread, reply);
+        }
         assert_eq!(thread.open_node().as_deref(), Some(*opens), "after `{said}` ({reply})");
     }
+}
+
+/// Guided setup asks for the penalty (apps) and the rule name before it saves. This answers both
+/// with Force Close and the suggested name, so a rule that is ready lands on `rule_applied`.
+pub fn settle(thread: &mut Thread, mut reply: String) -> String {
+    for _ in 0..2 {
+        match thread.open_node().as_deref() {
+            Some("ask_penalty") => reply = thread.say("force close"),
+            Some("ask_rule_name") => reply = thread.say("use suggested name"),
+            _ => break,
+        }
+    }
+    reply
 }
 
 pub fn last_rule(thread: &Thread) -> TechnologyManagementRule {
@@ -80,11 +96,11 @@ fn the_target_question_walks_the_ladder_one_rung_at_a_time() {
     let mut usage = at_target();
     walk(&mut usage, &[("apps", "ask_app_kind"), ("specific apps", "pick_app"), ("Steam", "ask_schedule"), ("usage based", "ask_usage_kind")]);
     assert_eq!(labels(&usage), ["Time Limit", "Session Limit"]);
-    walk(&mut usage, &[("time limit", "ask_time_limit")]);
+    walk(&mut usage, &[("time limit", "ask_time_period"), ("daily", "ask_time_limit")]);
     assert_eq!(labels(&usage), ["30 minutes a day", "1 hour a day", "Type minutes…"]);
     let mut sessions = at_target();
     walk(&mut sessions, &[("apps", "ask_app_kind"), ("specific apps", "pick_app"), ("Steam", "ask_schedule")]);
-    walk(&mut sessions, &[("usage based", "ask_usage_kind"), ("session limit", "ask_session_limit")]);
+    walk(&mut sessions, &[("usage based", "ask_usage_kind"), ("session limit", "ask_session_period"), ("daily", "ask_session_limit")]);
     assert_eq!(labels(&sessions), ["3 a day", "5 a day", "Type sessions…"]);
     let mut device = at_target();
     walk(&mut device, &[("whole device", "ask_device_action"), ("lock screen", "ask_time_kind")]);
@@ -157,7 +173,7 @@ fn time_based_rules_never_ask_about_usage() {
         vec![("one-time schedule", "ask_one_time_length"), ("2 hours", "rule_applied")],
         vec![("always on schedule", "rule_applied")],
         vec![("routine schedule", "ask_routine_hours"), ("weekdays 9 AM to 5 PM", "rule_applied")],
-        vec![("pomodoro schedule", "rule_applied")],
+        vec![("pomodoro schedule", "ask_pomodoro"), ("classic pomodoro", "rule_applied")],
     ];
     for tail in tails {
         let mut thread = at_target();
@@ -165,7 +181,10 @@ fn time_based_rules_never_ask_about_usage() {
         steps.push(("time based", "ask_time_kind"));
         steps.extend(tail);
         for (said, opens) in steps {
-            let reply = thread.say(said);
+            let mut reply = thread.say(said);
+            if opens == "rule_applied" {
+                reply = settle(&mut thread, reply);
+            }
             let open = thread.open_node().unwrap_or_default();
             assert_eq!(open, opens, "after `{said}` ({reply})");
             assert!(!usage.contains(&open.as_str()), "{said} asked a usage question");

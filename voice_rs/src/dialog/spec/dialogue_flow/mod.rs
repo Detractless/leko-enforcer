@@ -14,7 +14,9 @@ mod schedule_answer;
 mod target_answer;
 pub mod text_turn;
 #[path = "true_ladder/value_parse.rs"]
-mod value_parse;
+pub(crate) mod value_parse;
+#[path = "../../rule_form/guided_finish.rs"]
+pub(crate) mod guided_finish;
 
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
@@ -26,7 +28,9 @@ use crate::dialog::spec;
 const GUIDED: &[&str] = &[
     "ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_site", "pick_app", "pick_topic",
     "speak_custom", "ask_which_app", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
-    "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied", "ask_term",
+    "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied", "ask_term", "ask_pomodoro", "ask_time_period",
+    "ask_session_period", "ask_time_limit_weekly", "ask_time_limit_monthly", "ask_session_limit_weekly",
+    "ask_session_limit_monthly", "ask_penalty", "ask_rule_name",
 ];
 
 /// Opens `node` and returns its words.
@@ -69,6 +73,10 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let node_id = frame.open.clone().filter(|id| is_guided(id))?;
     let said = plain(input.text);
     if node_id == "rule_applied" {
+        // The Add Seal option asks the seal question for the rule just made.
+        if said.split_whitespace().any(|word| word == "seal") {
+            return Some(crate::dialog::actions::confirm_steps::ask_seal(frame, &[], &input.snap(), &input.now));
+        }
         return add_pass::offer(frame, &said);
     }
     if is_no(&said) {
@@ -81,6 +89,10 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if node_id == "ask_term" {
         return term_pick(frame, input, &said);
     }
+    // Any other words at the name question are the name, even ones that start like a command.
+    if node_id == "ask_rule_name" {
+        return guided_finish::answer(frame, &node_id, input);
+    }
     if starts_command(&said) {
         return None;
     }
@@ -89,6 +101,7 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         "ask_pass_kind" => add_pass::answer(frame, input),
         "ask_which_app" => app_pick::which(frame, input),
         "pick_site" | "pick_app" | "pick_topic" | "speak_custom" => target_answer::answer(frame, &node_id, input),
+        "ask_penalty" => guided_finish::answer(frame, &node_id, input),
         _ => schedule_answer::answer(frame, &node_id, input),
     };
     if reply.is_some() {

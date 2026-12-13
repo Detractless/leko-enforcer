@@ -20,15 +20,80 @@ pub struct CardState {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
     pub collapse_at: Option<f64>,
+    /// The Rule Form of a guided create or edit: (field, label, value) per field.
+    pub rule_form: Vec<(String, String, String)>,
+    /// The rows of the rules table: (rule id, row actions it offers).
+    pub rule_rows: Vec<(String, Vec<String>)>,
+}
+
+const FORM_FIELDS: [&str; 6] = ["name", "target", "schedule", "penalty", "pass", "seal"];
+const ROW_ACTIONS: [&str; 4] = ["edit", "rename", "toggle", "delete"];
+
+fn pick_line(node: &str, id: &str) -> String {
+    serde_json::json!({"action": "footer_pick", "node": node, "id": id}).to_string()
+}
+
+/// The `rule_form` payload of a reply card: only known fields with text values are kept; anything
+/// missing or malformed gives an empty form.
+pub fn parse_rule_form(value: &serde_json::Value) -> Vec<(String, String, String)> {
+    let text = |item: &serde_json::Value, key: &str| item.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let Some(fields) = value.get("rule_form").and_then(|form| form.get("fields")).and_then(|v| v.as_array()) else {
+        return vec![];
+    };
+    fields
+        .iter()
+        .filter_map(|item| {
+            let field = text(item, "field").filter(|f| FORM_FIELDS.contains(&f.as_str()))?;
+            Some((field, text(item, "label").unwrap_or_default(), text(item, "value").unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// The `rules_table` payload of a reply card: (rule id, name, target, schedule, on, actions) per
+/// row. A row without a `rule-` id is dropped; unknown actions are dropped.
+pub fn parse_rules_table(value: &serde_json::Value) -> Vec<(String, Vec<String>, Vec<String>)> {
+    let Some(rows) = value.get("rules_table").and_then(|table| table.get("rows")).and_then(|v| v.as_array()) else {
+        return vec![];
+    };
+    let text = |row: &serde_json::Value, key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    rows.iter()
+        .filter_map(|row| {
+            let id = text(row, "id");
+            if !id.starts_with("rule-") {
+                return None;
+            }
+            let on = if row.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) { "On" } else { "Off" };
+            let cells = vec![text(row, "name"), text(row, "target"), text(row, "schedule"), on.to_string()];
+            let actions = row
+                .get("actions")
+                .and_then(|v| v.as_array())
+                .map(|list| list.iter().filter_map(|a| a.as_str()).filter(|a| ROW_ACTIONS.contains(a)).map(str::to_string).collect())
+                .unwrap_or_default();
+            Some((id, cells, actions))
+        })
+        .collect()
 }
 
 impl CardState {
+    /// The pill line for tapping `field` of the Rule Form; None when the form has no such field.
+    pub fn jump_line(&self, field: &str) -> Option<String> {
+        self.rule_form.iter().any(|(name, _, _)| name == field).then(|| pick_line("rule_form", &format!("jump:{field}")))
+    }
+
+    /// The pill line for `action` on table row `index`; None when the row or the action is not there.
+    pub fn row_line(&self, index: usize, action: &str) -> Option<String> {
+        let (id, actions) = self.rule_rows.get(index)?;
+        actions.iter().any(|a| a == action).then(|| pick_line("rules_table", &format!("{action}:{id}")))
+    }
+
     pub fn open(&mut self, text: String, columns: Vec<String>, rows: Vec<Vec<String>>) {
         self.active = true;
         self.hovered = false;
         self.text = text;
         self.columns = columns;
         self.rows = rows;
+        self.rule_form.clear();
+        self.rule_rows.clear();
         self.collapse_at = None;
     }
 
@@ -39,12 +104,21 @@ impl CardState {
         self.text.clear();
         self.columns.clear();
         self.rows.clear();
+        self.rule_form.clear();
+        self.rule_rows.clear();
         self.collapse_at = None;
     }
 
     pub fn apply_reply(&mut self, value: &serde_json::Value) {
-        let (text, columns, rows) = parse_card_payload(value);
+        let (text, mut columns, mut rows) = parse_card_payload(value);
+        let table = parse_rules_table(value);
+        if !table.is_empty() && rows.is_empty() {
+            columns = ["Rule", "Target", "Schedule", "On"].map(str::to_string).to_vec();
+            rows = table.iter().map(|(_, cells, _)| cells.clone()).collect();
+        }
         self.open(text, columns, rows);
+        self.rule_form = parse_rule_form(value);
+        self.rule_rows = table.into_iter().map(|(id, _, actions)| (id, actions)).collect();
     }
 
     pub fn handle_event(

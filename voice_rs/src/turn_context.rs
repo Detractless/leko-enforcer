@@ -81,6 +81,7 @@ impl TurnContext {
                 // The pill still shows the dead buttons until an empty footer replaces them.
                 spec::set_footer(spec::empty_footer());
             }
+            crate::dialog::rule_form::payload::set(None);
             return true;
         }
         false

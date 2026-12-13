@@ -93,8 +93,9 @@ fn spoken_lengths_become_one_time_schedules() {
     let mut absent = Thread::open();
     assert_eq!(absent.say("Block YouTube"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     assert!(absent.saved().is_empty());
-    let reply = absent.say("until I turn it off");
-    assert_eq!(reply, "Blocked YouTube until you turn it off.");
+    absent.say("until I turn it off");
+    let reply = absent.say("use suggested name");
+    assert_eq!(reply,"Blocked YouTube until you turn it off.");
     assert_eq!(absent.saved()[0].schedule.time_based, TimeBasedSchedule::AlwaysOnSchedule);
     println!("spoken lengths become one time schedules: ok");
 }

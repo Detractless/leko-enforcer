@@ -44,7 +44,9 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
     kept.clock.advance(40);
     assert_eq!(kept.say("for hours"), spec::say("errors.ask_length_again", &[]));
     kept.clock.advance(40);
-    assert!(kept.say("for an hour").starts_with("Blocked YouTube for 1 hour"), "the draft lived 80 seconds over two replies");
+    kept.say("for an hour");
+    kept.clock.advance(40);
+    assert!(kept.say("use suggested name").starts_with("Blocked YouTube for 1 hour"), "the draft lived 120 seconds over three replies");
 
     let mut dropped = Thread::open();
     dropped.say("Block YouTube");

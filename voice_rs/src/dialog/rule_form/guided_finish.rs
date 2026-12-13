@@ -1,0 +1,100 @@
+//! The last two guided questions before a rule is saved: the penalty for app rules and the rule
+//! name. Nothing is saved in guided setup until the name was chosen, so no rule is named silently.
+
+use std::path::Path;
+
+use leko_core::models::Penalty;
+use leko_core::store::rules_migration::{padded_id, read_next_rule_number};
+
+use crate::dialog::actions::apply_rule::{self, default_name, draft_targets, suggested_name};
+use crate::dialog::actions::turn_steps::TurnIn;
+use crate::dialog::actions::DialogueFrame;
+use crate::dialog::rule_draft::{NameChoice, RuleDraft};
+use crate::dialog::spec;
+use crate::dialog::spec::dialogue_flow::ladder::choose;
+use crate::dialog::spec::dialogue_flow::{ask, draft_of, miss};
+use crate::seal_gate::load_rules;
+
+/// The longest name a typed or spoken answer may give.
+const MAX_NAME: usize = 60;
+
+/// Words that lead a spoken name and are not part of it.
+const LEADS: &[&str] = &["call it", "name it", "its called", "it's called", "call the rule", "the name is", "name", "use"];
+
+/// The id the next saved rule gets, read without taking the number.
+pub fn preview_id(rules_path: &Path) -> String {
+    let taken: Vec<String> = load_rules(rules_path).map(|store| store.rules.iter().map(|rule| rule.id.clone()).collect()).unwrap_or_default();
+    let mut number = read_next_rule_number(rules_path).unwrap_or(1).max(1);
+    while taken.contains(&padded_id(number)) {
+        number += 1;
+    }
+    padded_id(number)
+}
+
+/// The next unanswered question for a draft whose schedule is known; saves once all are answered.
+pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> String {
+    if !draft.apps.is_empty() && draft.penalty.is_none() {
+        let target = draft_targets(&draft);
+        frame.draft = Some(draft);
+        return ask(frame, "ask_penalty", &[("target", &target)]);
+    }
+    if draft.name.is_none() {
+        let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(input.rules_path)));
+        frame.draft = Some(draft);
+        return ask(frame, "ask_rule_name", &[("suggested", &suggested), ("default", &default)]);
+    }
+    apply_rule::apply(frame, draft, input.rules_path, &input.now)
+}
+
+/// The words of a typed or spoken name without the "call it" lead, quotes or a trailing stop.
+pub fn clean_typed_name(text: &str) -> String {
+    let edge = |c: char| matches!(c, '"' | '\'' | '.' | '!' | '?' | ',');
+    let mut name = text.trim().trim_matches(edge).trim().to_string();
+    let lower = name.to_lowercase();
+    for lead in LEADS {
+        if let Some(rest) = lower.strip_prefix(&format!("{lead} ")) {
+            name = name[name.len() - rest.len()..].trim().to_string();
+            break;
+        }
+    }
+    name.trim_matches(edge).chars().take(MAX_NAME).collect::<String>().trim().to_string()
+}
+
+/// The answer to the penalty or name question.
+pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Option<String> {
+    let node = spec::node(node_id)?;
+    let rung = choose(&node, node_id, input.text, 4);
+    let mut draft = draft_of(frame);
+    if node_id == "ask_penalty" {
+        draft.penalty = match rung.as_deref() {
+            Some("force_close_penalty") => Some(Penalty::ForceClosePenalty),
+            Some("force_minimize_penalty") => Some(Penalty::ForceMinimize),
+            _ => {
+                let target = draft_targets(&draft);
+                frame.draft = Some(draft);
+                return miss(frame, node_id, &[("target", &target)]);
+            }
+        };
+    } else {
+        // "type a name" asks for the name itself; it is not the name.
+        let wants_to_type = ["a name", "type a name", "type name", "my own name", "custom name", "another name"];
+        if rung.is_none() && wants_to_type.contains(&clean_typed_name(input.text).to_lowercase().as_str()) {
+            let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(input.rules_path)));
+            frame.draft = Some(draft);
+            return Some(ask(frame, node_id, &[("suggested", &suggested), ("default", &default)]));
+        }
+        draft.name = Some(match rung.as_deref() {
+            Some("use_suggested_name") => NameChoice::Suggested,
+            Some("use_default_name") => NameChoice::Default,
+            _ => match clean_typed_name(input.text) {
+                typed if typed.is_empty() => NameChoice::Suggested,
+                // Saying the default's own words ("rule 001") is choosing the default.
+                typed if typed.eq_ignore_ascii_case(&default_name(&preview_id(input.rules_path))) => NameChoice::Default,
+                typed => NameChoice::Typed(typed),
+            },
+        });
+    }
+    frame.open = None;
+    frame.misses = 0;
+    Some(next(frame, draft, input))
+}

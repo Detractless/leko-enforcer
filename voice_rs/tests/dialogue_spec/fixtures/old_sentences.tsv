@@ -67,10 +67,6 @@ status.list_header	dialog/actions/setup_answers.rs:84 and turn_context.rs:189	Yo
 status.list_none_plain	turn_context.rs:187	You have no rules on right now.
 status.count_one	dialog/actions/setup_answers.rs:78	1 rule
 status.count_many	dialog/actions/setup_answers.rs:78	{n} rules
-status.list_item	dialog/actions/setup_answers.rs:80	{name} blocks {target}, {state}
-status.state_sealed	dialog/actions/setup_answers.rs:61	sealed
-status.state_unsealed	dialog/actions/setup_answers.rs:63	not sealed
-status.list_more	dialog/actions/setup_answers.rs:82	plus {more} more
 status.pass_open	dialog/actions/setup_answers.rs:41	{site} is open for {left} more {unit} on a pass from {rule}.
 status.unit_minute	dialog/actions/setup_answers.rs:40	minute
 status.unit_minutes	dialog/actions/setup_answers.rs:40	minutes
@@ -106,7 +102,6 @@ undo.done_removed	dialog/actions/undo_step.rs:126	Undone. I removed {names}.
 undo.done_restored	dialog/actions/undo_step.rs:127	Undone. {names} is back as it was.
 undo.done_both	dialog/actions/undo_step.rs:128	Undone. I removed {removed} and put back {restored}.
 edit.rule_gone	dialog/applied_edit.rs:105	That block is gone, so nothing changed.
-edit.only_timed	dialog/applied_edit.rs:109	I can only change timed site blocks, so I left {name} as it is.
 edit.nothing_changed	dialog/applied_edit.rs:112	Nothing changed. {summary} stays as it is.
 edit.summary	dialog/applied_edit.rs:83	{sites} for {minutes}
 edit.done_blocking	dialog/applied_edit.rs:138	Done. Blocking {summary}.

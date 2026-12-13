@@ -48,13 +48,11 @@ fn the_rule_list_strips_old_names_and_reads_cleanly() {
     ];
     let mut thread = Thread::with(rules);
     thread.install(&[("Vivaldi", "com.vivaldi.Vivaldi"), ("Anki", "net.ankiweb.dtop")]);
-    // A reply with the dash is read straight from the turn; the plain-reply check forbids it.
+    // The reply is one sentence; the rules are named in the rules table payload, not in the text.
     let reply = thread.turn("What rules do I have?").speech.unwrap();
-    let dash = '\u{2014}';
-    let want = format!(
-        "Vivaldi {dash} blocks the application Vivaldi, not sealed; Anki {dash} blocks the application Anki, not sealed; Anki (2) {dash} blocks the application Anki, not sealed"
-    );
-    assert!(reply.contains(&want), "{reply}");
+    assert_eq!(reply, "You have 3 rules and 3 on, all in the table.");
+    let rows = thread.ctx.dialog.frame.payload.as_ref().and_then(|p| p["rules_table"]["rows"].as_array().cloned()).unwrap_or_default();
+    assert_eq!(rows.len(), 3, "one table row per rule");
     assert!(!reply.contains("Block ") && !reply.contains(" app,"), "{reply}");
     println!("the rule list strips old names and reads cleanly: ok");
 }

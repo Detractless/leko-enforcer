@@ -6,6 +6,7 @@ use super::card_flow::CardFlow;
 use super::footer::footer_layers::FooterLayers;
 use super::footer::layout::view_height;
 use super::footer::mode::FooterState;
+use super::inline_rules::Hit;
 use super::palette::{think_pulse, Gray, Palette};
 use super::Rect;
 use super::pill_layers::{cg, named, rect, slide_in};
@@ -22,6 +23,9 @@ use objc2_core_foundation::CFRetained;
 use objc2_foundation::{NSArray, NSNumber};
 use objc2_quartz_core::{CAGradientLayer, CALayer, CATransaction};
 
+#[path = "inline_rules/card_hooks.rs"]
+mod inline_hooks;
+
 pub const CARD_W: f64 = 600.0;
 pub const CARD_H: f64 = 560.0;
 /// Gap between the pill slot and the card.
@@ -34,11 +38,11 @@ const FADE_LEAD: f64 = 4.0;
 const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool) }
+pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -137,6 +141,7 @@ impl CardLayers {
             live: true,
             thumbs: finished.then_some(thread.live.rating),
             tag: tag(&thread.live, thread.note.as_ref()),
+            inline: (!thread.rules.is_empty()).then(|| thread.rules.clone()),
         });
         out
     }
@@ -155,7 +160,7 @@ impl CardLayers {
     /// Lays the card out for its current content and returns the card height, capped at `max_h`.
     pub fn layout(&mut self, flow: &CardFlow, thread: &Thread, p: &'static Palette, max_h: f64) -> f64 {
         let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
-        let key = (flow.generation, thread.serial, thread.turns.len(), p as *const Palette as usize, thread.rating_rev * 2 + finished as u64);
+        let key = (flow.generation, thread.serial, thread.turns.len(), p as *const Palette as usize, thread.rating_rev * 2 + finished as u64 + (thread.rules.rev << 40));
         if self.built == Some(key) { return self.fit(max_h, thread.menu.open); }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
@@ -298,6 +303,7 @@ impl CardLayers {
         if let Some((qx, qy, qw, qh)) = self.tab_rect {
             if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }
         }
+        if cy >= STRIP_H { if let Some(h) = self.bubbles.inline.hit(cx, sy) { return CardHit::Inline(h); } }
         thumb_hit(&self.bubbles.thumbs.rows, cx, cy, STRIP_H, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
     }
 

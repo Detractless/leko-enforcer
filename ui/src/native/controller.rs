@@ -280,6 +280,7 @@ impl Controller {
         self.card.open(now, event, &body, columns, rows, speaking);
         let turn_id = event.get("turn_id").and_then(Value::as_u64).unwrap_or(0);
         self.thread.land_turn(crate::native::thread::reply_thumbs::reply_ratings::wall_ms(), turn_id);
+        self.thread.rules.from_reply(event);
     }
 
     pub fn next_deadline(&self) -> Option<f64> {

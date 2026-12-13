@@ -102,3 +102,19 @@ fn rules_question_gives_one_sentence_and_a_table() {
     assert_eq!(t.payload().unwrap()["rules_table"]["rows"].as_array().unwrap().len(), 0);
     println!("rules_question_gives_one_sentence_and_a_table: ok");
 }
+
+/// A guided create shows only the answered fields as chosen and names the step being asked.
+#[test]
+fn guided_create_marks_unanswered_fields_unchosen_and_names_the_active_step() {
+    let mut t = Thread::open();
+    t.walk(&["make a rule", "websites", "specific websites", "reddit.com"]);
+    let form = t.payload().expect("a draft Rule Form while a step is asked")["rule_form"].clone();
+    assert_eq!(form["active"], "schedule");
+    let chosen: Vec<(String, bool)> = form["fields"].as_array().unwrap().iter().map(|f| (f["field"].as_str().unwrap().to_string(), f["chosen"].as_bool().unwrap())).collect();
+    assert_eq!(chosen.iter().filter(|(_, c)| *c).map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["target"], "{chosen:?}");
+    // A one-turn shortcut makes the rule at once: every field is real, and the form names no pending step.
+    let mut t = Thread::open();
+    t.say("Block reddit for 1 hour");
+    let form = t.payload().unwrap()["rule_form"].clone();
+    assert!(form.get("active").is_none() && form["fields"].as_array().unwrap().iter().all(|f| f.get("chosen").is_none()));
+}

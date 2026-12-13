@@ -33,6 +33,8 @@ pub struct Thread {
     /// The note the message box is asking for after a thumb click. `clear` keeps it so the
     /// window can still save a half-written note when the card closes.
     pub note: Option<reply_thumbs::reply_notes::NoteAsk>,
+    /// The Rule Form or Rules Table under the newest reply; an archived turn leaves it behind.
+    pub rules: crate::native::inline_rules::RuleViews,
 }
 
 impl Thread {
@@ -42,6 +44,7 @@ impl Thread {
         self.menu.reset();
         self.cancelled = false;
         self.live = Rated::default();
+        self.rules.clear();
     }
 
     /// A reply landed on the card: it gets its own id, unrated.
@@ -53,6 +56,7 @@ impl Thread {
     /// Keeps `turn` as an earlier turn, carrying the card reply's id and rating.
     pub fn archive(&mut self, mut turn: turns::Turn) {
         turn.rated = std::mem::take(&mut self.live);
+        self.rules.clear();
         self.turns.push(turn);
     }
 

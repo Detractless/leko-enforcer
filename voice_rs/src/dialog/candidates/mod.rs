@@ -60,5 +60,11 @@ impl Candidates {
 /// other question drops them.
 pub fn settle(frame: &mut DialogueFrame, asked: Option<String>, rules_path: &Path) {
     frame.candidates = if asked.as_deref() == Some("pick_site") { Candidates::open(rules_path) } else { Candidates::default() };
+    // A guided create still asking shows its form with only the answered fields chosen.
+    if frame.payload.is_none() {
+        if let (Some(node), Some(draft)) = (asked.as_deref(), frame.draft.as_ref().filter(|d| !d.is_applied())) {
+            frame.payload = crate::dialog::rule_form::payload::draft_form(draft, node);
+        }
+    }
     frame.open = asked;
 }

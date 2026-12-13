@@ -63,7 +63,8 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
         return spec::say("errors.unreadable", &[]);
     }
     let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
-    frame.payload = Some(payload::rules_table(&rules));
+    let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
+    frame.payload = Some(payload::rules_table_gated(&rules, &locked));
     let on = rules.iter().filter(|rule| rule.enabled).count();
     if on == 0 {
         // One short sentence that also offers a rule; the table beside it is empty or all off.

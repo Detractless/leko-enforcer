@@ -41,6 +41,7 @@ impl App {
                 out["terms"] = self.card.terms_report((self.win.0, self.win.1));
                 out["tooltip_pixels"] = self.tooltip_pixels();
             }
+            "rules" => out["rules"] = self.card.inline_report((self.win.0, self.win.1), &self.ctrl.thread.rules),
             "snapshot" => out = self.snapshot(v),
             _ => {}
         }

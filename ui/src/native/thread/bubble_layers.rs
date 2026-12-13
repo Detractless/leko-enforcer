@@ -40,6 +40,8 @@ pub struct Block {
     pub thumbs: Option<Rating>,
     /// A faint note tag beside the thumbs ("Adding a note", "Note saved").
     pub tag: Option<&'static str>,
+    /// The Rule Form or Rules Table drawn under the reply bubble.
+    pub inline: Option<crate::native::inline_rules::RuleViews>,
 }
 
 /// What a build learned: the content height, the Show more tab and where the live text sits.
@@ -60,18 +62,20 @@ pub struct BubbleLayers {
     live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
     pub hints: TermHints,
     pub thumbs: ThumbRows,
+    pub inline: crate::native::inline_rules::form_layers::InlineLayers,
     pub count: usize,
 }
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), count: 0 }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0 }
     }
 
     /// Frees every bubble layer and its text.
     pub fn clear(&mut self) {
         for l in self.layers.drain(..) { l.removeFromSuperlayer(); }
         self.thumbs.clear();
+        self.inline.reset();
         (self.live, self.live_font, self.live_hint, self.count) = (None, None, None, 0);
         self.last_body.clear();
         self.hints.clear_marks();
@@ -189,6 +193,7 @@ impl BubbleLayers {
         self.keep(&text);
         let mut bottom = y + bh;
         if !b.rows.is_empty() { bottom = self.table(b, p, bottom + 10.0, scale); }
+        if let Some(v) = &b.inline { bottom = self.inline.draw(&self.content, &mut self.layers, v, p, bottom, scale); }
         bottom
     }
 
@@ -208,7 +213,7 @@ impl BubbleLayers {
         layer.setOpacity(opacity);
         let (top, w, inset) = self.live_at;
         let row = self.thumbs.bottom(self.count.wrapping_sub(1)).unwrap_or(0.0);
-        Some((top + measure(body, font, w).1 + inset).max(row))
+        Some((top + measure(body, font, w).1 + inset).max(row).max(self.inline.bottom))
     }
 
     fn table(&mut self, b: &Block, p: &Palette, top: f64, scale: f64) -> f64 {

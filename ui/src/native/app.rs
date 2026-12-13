@@ -32,6 +32,7 @@ const KEY_SPACE: u16 = 49;
 #[path = "../pill_probes/debug_hooks.rs"]
 mod debug_hooks;
 #[path = "footer/footer_window.rs"] mod footer_window;
+#[path = "inline_rules/app_hooks.rs"] mod inline_app;
 
 fn with_app(f: impl FnOnce(&mut App)) {
     APP.with(|cell| {
@@ -139,6 +140,7 @@ impl App {
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
         self.card.hot_thumb(over);
+        self.card.hot_inline(over, self.palette);
         panel::point_hand(inside(self.capsule(), p) || hand, p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
@@ -184,7 +186,9 @@ impl App {
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
             self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
             let on_thread = (hit == CardHit::Card && !self.ctrl.thread.menu.open).then_some((p.0 - self.win.0, p.1 - self.win.1));
-            self.card.hover_terms(on_thread, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h);
+            if let CardHit::Inline(h) = hit { self.card.hover_inline(h, &self.ctrl.thread.rules, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h); } else {
+                self.card.hover_terms(on_thread, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h);
+            }
         }
     }
 
@@ -223,6 +227,7 @@ impl App {
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Thumb(i, up) => self.thumb_click(i, up),
+                    CardHit::Inline(h) => self.inline_click(h),
                     CardHit::Outside => self.ctrl.outside_click(now),
                 }
             }

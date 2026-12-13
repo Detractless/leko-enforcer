@@ -38,12 +38,14 @@ mod hints {
         layers: Vec<Retained<CAShapeLayer>>,
         tooltip: Option<Tooltip>,
         shown: Option<usize>,
+        /// The inline Rule Form or Rules Table piece whose detail the one tooltip shows.
+        note: Option<usize>,
         /// Debug pill only: off draws no underline, so a test can compare pixels.
         pub enabled: bool,
     }
 
     impl Default for TermHints {
-        fn default() -> TermHints { TermHints { marks: Vec::new(), layers: Vec::new(), tooltip: None, shown: None, enabled: true } }
+        fn default() -> TermHints { TermHints { marks: Vec::new(), layers: Vec::new(), tooltip: None, shown: None, note: None, enabled: true } }
     }
 
     impl TermHints {
@@ -97,7 +99,15 @@ mod hints {
 
         pub fn hide(&mut self) {
             if let Some(t) = self.tooltip.as_mut() { t.hide(); }
-            self.shown = None;
+            (self.shown, self.note) = (None, None);
+        }
+
+        /// Shows `said` in the same tooltip for an inline Rule Form or Rules Table piece `key`
+        /// whose rect is `near` (global points). The same piece again changes nothing.
+        pub fn show_note(&mut self, key: usize, said: &str, near: Rect, screen: Rect, p: &Palette, primary_h: f64, scale: f64) {
+            if self.note == Some(key) { return; }
+            self.tooltip.get_or_insert_with(|| Tooltip::new(scale)).show(said, near, screen, p, primary_h);
+            (self.shown, self.note) = (None, Some(key));
         }
 
         /// The tooltip's layer tree and size while it shows, for the debug pixel check.
@@ -114,7 +124,7 @@ mod hints {
             })).collect();
             serde_json::json!({ "enabled": self.enabled, "marks": marks, "layers": self.layers.len(),
                 "tooltip_made": self.tooltip.is_some(), "tooltip": self.tooltip.as_ref().map(Tooltip::report),
-                "shown": self.shown, "lookups": LOOKUPS.load(Ordering::Relaxed) })
+                "shown": self.shown, "note": self.note, "lookups": LOOKUPS.load(Ordering::Relaxed) })
         }
     }
 }

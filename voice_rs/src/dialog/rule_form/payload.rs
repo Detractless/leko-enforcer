@@ -99,19 +99,88 @@ pub fn rule_form(rule: &Rule, editing: bool) -> Value {
     json!({ "rule_form": { "rule_id": rule.id, "editing": editing, "enabled": rule.enabled, "fields": fields } })
 }
 
+/// The Rule Form field a guided question fills in; None for a node that is not a form step.
+pub fn node_field(node: &str) -> Option<&'static str> {
+    Some(match node {
+        "ask_target_kind" | "ask_app_kind" | "ask_website_kind" | "ask_device_action" | "pick_site" | "pick_app" | "pick_topic"
+        | "speak_custom" | "ask_which_app" | "ask_term" => "target",
+        "ask_schedule" | "ask_time_kind" | "ask_one_time_length" | "ask_routine_hours" | "ask_usage_kind" | "ask_time_limit"
+        | "ask_session_limit" | "ask_pomodoro" | "ask_time_period" | "ask_session_period" | "ask_time_limit_weekly"
+        | "ask_time_limit_monthly" | "ask_session_limit_weekly" | "ask_session_limit_monthly" => "schedule",
+        "ask_pass_kind" => "pass",
+        "ask_penalty" => "penalty",
+        "ask_rule_name" => "name",
+        _ => return None,
+    })
+}
+
+/// The Rule Form while a guided create is still asking: a field is `chosen` only when the draft holds
+/// the user's answer for it, so a default or suggested value never shows in an unanswered box. The
+/// step being asked is `active`. Pass and seal are answered only once the rule is made.
+pub fn draft_form(draft: &crate::dialog::rule_draft::RuleDraft, node: &str) -> Option<Value> {
+    let active = node_field(node)?;
+    let target = if let Some(device) = draft.device {
+        device.display_name().to_string()
+    } else {
+        let apps: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
+        [apps, draft.sites.clone(), draft.packs.clone(), draft.topics.clone()].concat().join(", ")
+    };
+    let schedule = if draft.pomodoro {
+        "Pomodoro"
+    } else if draft.routine.is_some() {
+        "Routine"
+    } else if draft.usage.is_some() {
+        "Usage Limit"
+    } else if draft.always_on {
+        "Always On"
+    } else if draft.minutes.is_some() || draft.until.is_some() {
+        "One-Time"
+    } else {
+        ""
+    };
+    let name = match &draft.name {
+        Some(crate::dialog::rule_draft::NameChoice::Typed(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let field = |key: &str, label: &str, value: String, chosen: bool| json!({ "field": key, "label": label, "value": value, "chosen": chosen && key != active });
+    let mut fields = vec![
+        field("name", "Rule Name", name.clone(), draft.name.is_some()),
+        field("target", "Target", target.clone(), !target.is_empty()),
+        field("schedule", "Schedule", schedule.to_string(), !schedule.is_empty()),
+    ];
+    if draft.device.is_none() {
+        let words = draft.penalty.map(|p| p.display_name().to_string()).unwrap_or_default();
+        fields.push(field("penalty", "Penalty", words, draft.penalty.is_some()));
+    }
+    fields.push(field("pass", "Pass", String::new(), false));
+    fields.push(field("seal", "Seal", String::new(), false));
+    Some(json!({ "rule_form": { "rule_id": "", "editing": false, "enabled": true, "active": active, "fields": fields } }))
+}
+
 /// The rules table: one row per rule with the actions the pill may send for it.
-pub fn rules_table(rules: &[Rule]) -> Value {
+pub fn rules_table(rules: &[Rule]) -> Value { rules_table_gated(rules, &[]) }
+
+/// The rules table with each row gated by the edit gate. `locked[i]` is true when `core::allow_edit`
+/// refuses to weaken rule `i` right now (a sealed rule): its row is shown as sealed and carries only
+/// the actions that do not weaken it, so the pill loads no chip for a denied action. A rule with no
+/// entry in `locked` is gated by its seal alone.
+pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
     let rows: Vec<Value> = rules
         .iter()
-        .map(|rule| {
+        .enumerate()
+        .map(|(i, rule)| {
+            let sealed = locked.get(i).copied().unwrap_or(rule.seal != leko_core::models::Seal::NoSeal);
+            let denied = locked.get(i).copied().unwrap_or(false);
+            let actions: Vec<&str> = ROW_ACTIONS.iter().copied().filter(|a| !(denied && matches!(*a, "toggle" | "delete"))).collect();
             json!({
                 "id": rule.id,
                 "name": rule.name,
                 "target": target_words(&rule.target),
                 "schedule": schedule_words(rule),
+                "modifier": penalty_words(rule).unwrap_or_else(|| "None".to_string()),
                 "enabled": rule.enabled,
-                "sealed": rule.seal != leko_core::models::Seal::NoSeal,
-                "actions": ROW_ACTIONS,
+                "sealed": sealed,
+                "actions": actions,
             })
         })
         .collect();

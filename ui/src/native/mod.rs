@@ -5,6 +5,7 @@
 pub mod card_flow;
 pub mod controller;
 pub mod footer;
+pub mod inline_rules;
 pub mod palette;
 pub mod reveal;
 pub mod term_hints;

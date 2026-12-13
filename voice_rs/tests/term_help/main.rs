@@ -4,6 +4,7 @@
 
 mod focus_and_urge;
 mod replies_and_layout;
+mod term_menu;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -226,7 +227,7 @@ fn each_ladder_term_is_explained_and_a_real_example_is_added() {
     assert_eq!(other.say("What does penalty mean?"), spoken("penalty"));
     // The list Maeve reads out is built from the term file, not kept by hand.
     assert_eq!(spec::say("terms.term_list", &[]), terms::term_list());
-    assert_eq!(terms::all().len(), 23);
+    assert_eq!(terms::all().len(), 24);
 
     // A real setup: one short second sentence names a real rule.
     let mut setup = Thread::with(vec![youtube_hour(), social_pack(), gossip(), reddit_pomodoro()]);
@@ -291,6 +292,20 @@ fn the_capability_reply_names_real_actions_and_a_real_rule() {
     let mut with_pack = Thread::with(vec![social_pack()]);
     assert_eq!(with_pack.say("How can you help?"), format!("{actions} For example, ask me to list your rules, such as Social media."));
     println!("the capability reply names real actions and a real rule: ok");
+}
+
+/// "rule is a term with a spoken definition"
+#[test]
+fn rule_is_a_term_with_a_spoken_definition() {
+    term_menu::check_rule_term();
+    println!("rule is a term with a spoken definition: ok");
+}
+
+/// "the terms question has six options and each gives its definition"
+#[test]
+fn the_terms_question_has_six_options_and_each_gives_its_definition() {
+    term_menu::check_terms_question();
+    println!("the terms question has six options and each gives its definition: ok");
 }
 
 /// AC-007: "help replies are short plain and dash free"

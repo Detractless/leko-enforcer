@@ -16,6 +16,7 @@ pub mod io;
 pub mod models;
 pub mod services;
 pub mod store;
+pub use store::spec_lock;
 
 pub use clock::{Clock, FixedClock, Moment};
 pub use error::{CoreError, CoreResult};

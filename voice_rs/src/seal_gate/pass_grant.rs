@@ -12,6 +12,7 @@ use leko_core::services::{
 use leko_core::{Moment, TechnologyManagementRule};
 
 use crate::dialog::spec;
+use crate::dialog::spec::spec_wording::counts::focus_time;
 
 /// Records a pass for `rule` when its requirement is met and its cap allows one more.
 pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -> String {
@@ -27,7 +28,7 @@ pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -
         };
         let done = state.rules.get(&rule.id).map(|entry| entry.engagement_seconds).unwrap_or(0);
         if done < *required_seconds {
-            let (required, done) = (required_seconds.to_string(), done.to_string());
+            let (required, done) = (focus_time(*required_seconds), focus_time(done));
             return spec::say("pass.needs_focus", &[("name", name), ("required", &required), ("done", &done)]);
         }
         usage = Some(state);
@@ -41,7 +42,7 @@ pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -
     };
     let window_key = now.utc.with_timezone(&now.zone).format("%Y-%m-%d").to_string();
     if let Err(error) = record_pass(&mut state, rule, now, window_key) {
-        return spec::say("pass.refused", &[("name", name), ("error", &error.to_string())]);
+        return refused_reply(name, &error.to_string());
     }
     if save_pass_state(&pass_path, &state).is_err() {
         return spec::say("pass.save_failed", &[]);
@@ -53,6 +54,20 @@ pub fn grant(rule: &TechnologyManagementRule, rules_path: &Path, now: &Moment) -
         }
     }
     spec::say("pass.recorded", &[("name", name)])
+}
+
+/// Why core refused a pass, in plain words. The raw core text goes to the log, never to speech.
+pub fn refused_reply(name: &str, core_error: &str) -> String {
+    eprintln!("[leko-voice] pass refused for {name}: {core_error}");
+    let lower = core_error.to_lowercase();
+    let key = if lower.contains("no pass") {
+        "pass.refused_none"
+    } else if lower.contains("cap") {
+        "pass.refused_cap"
+    } else {
+        "pass.refused"
+    };
+    spec::say(key, &[("name", name)])
 }
 
 /// Voice cannot wait out a countdown, watch a task or run a verifier, so a requirement counts

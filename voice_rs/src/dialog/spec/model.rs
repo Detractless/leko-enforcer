@@ -34,7 +34,10 @@ pub struct Node {
 /// The words in use: every sentence by dotted key and every node by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Spec {
+    /// One sentence per key; for a key with a list this is the list's first line.
     pub texts: BTreeMap<String, String>,
+    /// The lines of each variety key that has more than one, in file order.
+    pub lists: BTreeMap<String, Vec<String>>,
     pub nodes: BTreeMap<String, Node>,
 }
 
@@ -42,6 +45,8 @@ pub struct Spec {
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub texts: BTreeMap<String, String>,
+    /// Keys written as a list: all their lines (the first is also in `texts`).
+    pub lists: BTreeMap<String, Vec<String>>,
     pub nodes: BTreeMap<String, Result<Node, String>>,
     /// Problems with parts that are not texts or nodes: (where to look, what is wrong).
     pub problems: Vec<(String, String)>,
@@ -77,6 +82,13 @@ fn flatten(path: &str, value: &Value, out: &mut Parsed) {
                 flatten(&format!("{path}.{key}"), inner, out);
             }
         }
+        Value::Array(items) => match super::spec_lists::read_list(items) {
+            Ok(lines) => {
+                out.texts.insert(path.to_string(), lines[0].clone());
+                out.lists.insert(path.to_string(), lines);
+            }
+            Err(why) => out.problems.push((path.to_string(), why)),
+        },
         _ => out.problems.push((path.to_string(), "this must be text between quotes".to_string())),
     }
 }

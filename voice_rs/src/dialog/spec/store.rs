@@ -24,6 +24,7 @@ fn read_default() -> Spec {
     match parse(DEFAULT_SOURCE) {
         Ok(parsed) => Spec {
             texts: parsed.texts,
+            lists: parsed.lists,
             nodes: parsed.nodes.into_iter().filter_map(|(id, node)| node.ok().map(|node| (id, node))).collect(),
         },
         Err((_, why)) => {

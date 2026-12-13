@@ -26,7 +26,7 @@ use crate::dialog::spec;
 const GUIDED: &[&str] = &[
     "ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_site", "pick_app", "pick_topic",
     "speak_custom", "ask_which_app", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
-    "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied",
+    "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied", "ask_term",
 ];
 
 /// Opens `node` and returns its words.
@@ -77,6 +77,10 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         frame.misses = 0;
         return Some(spec::say("general.cancel", &[]));
     }
+    // "seal" and "pass" are command words too, so the terms question is answered first.
+    if node_id == "ask_term" {
+        return term_pick(frame, input, &said);
+    }
     if starts_command(&said) {
         return None;
     }
@@ -91,6 +95,23 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         frame.misses = 0;
     }
     reply
+}
+
+/// The answer to the terms question: the picked term's definition. Another term question goes
+/// on to the usual help; anything else asks once more.
+fn term_pick(frame: &mut DialogueFrame, input: &TurnIn, said: &str) -> Option<String> {
+    use crate::dialog::term_help::{explain, terms};
+    let node = spec::node("ask_term")?;
+    let Some(term) = ladder::choose(&node, "ask_term", input.text, 3).and_then(|id| terms::by_id(&id)) else {
+        if explain::asked(said).is_some() {
+            frame.open = None;
+            return None;
+        }
+        return miss(frame, "ask_term", &[]);
+    };
+    frame.open = None;
+    frame.misses = 0;
+    Some(explain::explain(term, &input.snap(), &input.now))
 }
 
 /// The slots `ask_schedule` needs for `draft`.

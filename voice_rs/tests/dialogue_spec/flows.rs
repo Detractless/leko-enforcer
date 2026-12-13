@@ -91,7 +91,8 @@ fn spoken_target_kinds_pick_the_right_next_question() {
     // "No" and "never mind" end it.
     for said in ["No", "never mind"] {
         let mut thread = at_kind_question();
-        assert_eq!(thread.say(said), "Got it. No changes made.", "said: {said}");
+        let reply = thread.say(said);
+        assert!(spec::default_spec().lists["general.cancel"].contains(&reply), "said: {said}, got: {reply}");
         assert_eq!(thread.open_node(), None);
         assert!(thread.saved().is_empty());
     }

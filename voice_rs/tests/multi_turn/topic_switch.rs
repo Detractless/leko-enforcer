@@ -192,7 +192,7 @@ fn plain_yes_no_and_length_answers_skip_stage_0() {
     for text in ["no", "cancel"] {
         let mut thread = thread_building();
         let calls = thread.router.seen.lock().unwrap().len();
-        assert_eq!(thread.say(text), spec::say("general.cancel", &[]));
+        assert!(spec::default_spec().lists["general.cancel"].contains(&thread.say(text)));
         assert!(thread.ctx.dialog.frame.draft.is_none(), "{text} drops the draft");
         assert_eq!(thread.router.seen.lock().unwrap().len(), calls, "{text}: no model call");
     }

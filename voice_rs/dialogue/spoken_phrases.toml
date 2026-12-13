@@ -1,0 +1,31 @@
+# The sentences Maeve answers at once, before the router, and the words that tell what kind of
+# request she is not built for. Matching ignores case, commas and end marks, and the name
+# "maeve" anywhere in the sentence. A sentence with anything else in it goes to the router.
+
+# Said back with general.greeting.
+greeting = [
+  "hi", "hello", "hey", "hey there", "hi there", "hello there",
+  "good morning", "good afternoon", "good evening",
+]
+
+# Said back with general.presence.
+presence = [
+  "anyone there", "is anyone there", "anybody there", "is anybody there",
+  "are you there", "are you there maeve", "you there", "can you hear me", "are you listening",
+  "hello is anyone there", "hello anyone there", "hello are you there",
+  "hey is anyone there", "hey are you there", "hi is anyone there", "hi are you there",
+]
+
+# Said back with general.ack.
+ack = ["thanks", "thank you", "got it", "okay", "ok", "cool"]
+
+# The words that choose a boundary reply once the router has said the request is unsupported.
+# A sentence is checked against online, then device, then notifications.
+[boundary]
+online = [
+  "http://", "https://", "www.", "search the web", "search the internet", "search online",
+  "look it up online", "look that up online", "look up online", "google", "browse the web",
+  "web search", "on the internet",
+]
+device = ["my phone", "iphone", "ipad", "tablet", "android", "my watch", "apple watch"]
+notifications = ["notification", "notifications"]

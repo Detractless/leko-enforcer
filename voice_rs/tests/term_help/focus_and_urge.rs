@@ -48,7 +48,7 @@ fn focus_help_offers_a_concrete_action_from_the_setup() {
     // No keeps everything as it was.
     let mut declined = Thread::with(vec![off.clone()]);
     declined.say("I keep getting distracted");
-    assert_eq!(declined.say("no"), spec::say("general.cancel", &[]));
+    assert!(spec::default_spec().lists["general.cancel"].contains(&declined.say("no")));
     assert_eq!(declined.saved(), vec![off]);
 
     // Sites already blocked are skipped.

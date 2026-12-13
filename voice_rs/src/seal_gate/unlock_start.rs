@@ -16,6 +16,7 @@ use leko_core::store::proof_state::{load_proof_state, proof_state_path, update_p
 use leko_core::{Moment, TechnologyManagementRule};
 
 use crate::dialog::spec;
+use crate::dialog::spec::spec_wording::counts::{say_counted, wait_minutes};
 
 /// `moment` with this Mac's uptime and boot, so a wall clock jump never shortens a wait.
 pub fn proof_now(moment: &Moment) -> ProofNow {
@@ -37,7 +38,7 @@ fn needs_challenge(seal: &Seal) -> bool {
 }
 
 fn minutes(seconds: u64) -> u64 {
-    seconds.div_ceil(60)
+    wait_minutes(seconds)
 }
 
 /// Starts the countdown unlock for `rule`. Asking again keeps the first start.
@@ -62,9 +63,10 @@ pub fn start(rule: &TechnologyManagementRule, rules_path: &Path, now: &ProofNow)
     match (outcome, state) {
         (StartOutcome::NoCountdown, _) => spec::say("unlock.no_countdown", &[("name", name)]),
         (StartOutcome::ClockBehind, _) => spec::say("unlock.clock_behind", &[]),
-        (StartOutcome::Started, _) => spec::say("unlock.started", &[("name", name), ("n", &minutes(wait).to_string())]),
+        (StartOutcome::Started, _) => say_counted("unlock.started", minutes(wait), &[("name", name), ("n", &minutes(wait).to_string())]),
         (StartOutcome::AlreadyStarted(_), CountdownState::Waiting { remaining_seconds }) => {
-            spec::say("unlock.already_started", &[("name", name), ("n", &minutes(remaining_seconds).to_string())])
+            let n = minutes(remaining_seconds);
+            say_counted("unlock.already_started", n, &[("name", name), ("n", &n.to_string())])
         }
         (StartOutcome::AlreadyStarted(_), _) => spec::say("unlock.ready", &[("name", name)]),
     }

@@ -1,0 +1,18 @@
+# The playbook entries that ship with Leko. A turn that says one of the patterns word for word
+# gets a reply with its live value filled in, and the router is not asked. Learned entries live
+# in learned_playbook.toml in the support folder and never change this file.
+v = 2
+
+[[entry]]
+id = "seed.what_time"
+status = "live"
+patterns = ["what time is it"]
+templates = ["It's {local_time}."]
+spec_version = "2026.12.1"
+
+[[entry]]
+id = "seed.what_day"
+status = "live"
+patterns = ["what day is it"]
+templates = ["It's {local_day}."]
+spec_version = "2026.12.1"

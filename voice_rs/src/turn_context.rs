@@ -25,6 +25,8 @@ pub struct TurnContext {
     pub clock: Arc<dyn TurnClock>,
     /// The installed apps, scanned off the turn path.
     pub apps: AppCatalog,
+    /// How many reply turns this thread has had; the decision log's `turn_id`.
+    pub turn_count: u64,
     expires_at: Option<Instant>,
     ttl: Duration,
 }
@@ -43,6 +45,7 @@ impl TurnContext {
             dialog: crate::dialog::Dialog::default(),
             clock: Arc::new(SystemTurnClock),
             apps: AppCatalog::default(),
+            turn_count: 0,
             expires_at: None,
             ttl,
         }
@@ -134,7 +137,7 @@ fn update_pill_config(path: &Path, lower: &str) -> Option<String> {
         ] {
             if lower.contains(phrase) {
                 cfg["anchor"] = json!(corner);
-                msg = Some(spec::say("pill.anchor_moved", &[("corner", corner)]));
+                msg = Some(spec::say("pill.anchor_moved", &[("corner", phrase)]));
                 break;
             }
         }
@@ -182,7 +185,8 @@ pub fn execute_core_command(
         let ps = leko_core::services::pass_state::load(&pass_path).unwrap_or_default();
         let active: Vec<&str> = store.rules.iter().filter(|r| r.enabled).map(|r| r.name.as_str()).collect();
         if lower.contains("pass") {
-            return Some(spec::say("pass.count", &[("count", &ps.passes.len().to_string())]));
+            let count = ps.passes.len() as u64;
+            return Some(crate::dialog::spec::spec_wording::counts::say_counted("pass.count", count, &[("count", &count.to_string())]));
         }
         if active.is_empty() {
             return Some(spec::say("status.list_none_plain", &[]));

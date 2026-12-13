@@ -35,11 +35,14 @@ pub fn join_names(names: &[String]) -> String {
 /// The spoken line for one guard event.
 pub fn event_line(event: &GuardEvent) -> String {
     match event.kind {
-        GuardEventKind::Warning => sentence_start(format!(
-            "{} is not protected by Leko. It will close in {} seconds unless the Leko extension is on.",
-            speakable_name(&event.name),
-            event.seconds_left.max(1)
-        )),
+        GuardEventKind::Warning => {
+            let left = event.seconds_left.max(1);
+            let unit = if left == 1 { "second" } else { "seconds" };
+            sentence_start(format!(
+                "{} is not protected by Leko. It will close in {left} {unit} unless the Leko extension is on.",
+                speakable_name(&event.name)
+            ))
+        }
         GuardEventKind::Closed => sentence_start(format!("{} was closed because the Leko extension was not on.", speakable_name(&event.name))),
     }
 }

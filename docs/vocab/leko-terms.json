@@ -1,6 +1,17 @@
 {
   "terms": [
     {
+      "id": "rule",
+      "forms": [
+        "rule",
+        "rules"
+      ],
+      "spoken": "A rule tells Leko what to block and when. It has a target and a schedule, and can have a penalty, a pass and a seal.",
+      "tooltip": "What Leko blocks and when: a target and a schedule.",
+      "underline": false,
+      "doc_anchor": "Naming rules"
+    },
+    {
       "id": "target",
       "forms": [
         "target",

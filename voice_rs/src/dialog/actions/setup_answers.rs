@@ -81,6 +81,10 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
         .take(3)
         .map(|v| {
             let (target, state) = (rule_targets(v, snap), sealed_words(v));
+            if v.name.eq_ignore_ascii_case(&target) {
+                let on = spec::say(if v.sealed_now { "status.state_on_sealed" } else { "status.state_on" }, &[]);
+                return spec::say("status.list_item_named_for_target", &[("name", &v.name), ("state", &on)]);
+            }
             spec::say("status.list_item", &[("name", &v.name), ("target", &target), ("state", &state)])
         })
         .collect();

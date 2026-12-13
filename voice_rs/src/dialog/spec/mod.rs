@@ -10,6 +10,8 @@ mod merge;
 mod model;
 mod pick;
 mod store;
+pub mod spec_lists;
+pub mod spec_wording;
 
 use std::sync::Arc;
 
@@ -33,6 +35,23 @@ pub fn say(key: &str, slots: &[(&str, &str)]) -> String {
 /// Same as `say`, from a given set of words.
 pub fn say_in(spec: &Spec, key: &str, slots: &[(&str, &str)]) -> String {
     let Some(text) = spec.texts.get(key) else { return unknown(key) };
+    let text = match spec.lists.get(key) {
+        Some(lines) if lines.len() > 1 => &lines[spec_lists::next_index(key, lines.len())],
+        _ => text,
+    };
+    fill_line(spec, key, text, slots)
+}
+
+/// Line number `index` of a variety key's list (the first when the key has one line), filled
+/// from `slots`. Tests use this to read any line without stepping the rotation.
+pub fn say_line(key: &str, index: usize, slots: &[(&str, &str)]) -> String {
+    let spec = current();
+    let Some(first) = spec.texts.get(key) else { return unknown(key) };
+    let text = spec.lists.get(key).and_then(|lines| lines.get(index)).unwrap_or(first);
+    fill_line(&spec, key, text, slots)
+}
+
+fn fill_line(spec: &Spec, key: &str, text: &str, slots: &[(&str, &str)]) -> String {
     let section = key.rsplit_once('.').map_or("", |(section, _)| section);
     let sibling = |name: &str| spec.texts.get(&format!("{section}.{name}")).cloned();
     fill(text, slots, &sibling)

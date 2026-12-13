@@ -10,9 +10,9 @@ pub const TERM_FILE: &str = include_str!("../../../../docs/vocab/leko-terms.json
 
 /// The five pillar terms Maeve offers when asked what she can explain. The rest of the ladder
 /// is reached by name.
-const PILLARS: [&str; 5] = ["target", "schedule", "penalty", "pass", "seal"];
+const PILLARS: [&str; 6] = ["rule", "target", "schedule", "penalty", "pass", "seal"];
 
-/// "target, schedule, penalty, pass and seal", built from the term file.
+/// "rule, target, schedule, penalty, pass and seal", built from the term file.
 pub fn term_list() -> String {
     let names: Vec<String> = PILLARS.iter().filter_map(|id| by_id(id)).map(|t| t.forms[0].to_lowercase()).collect();
     match names.split_last() {

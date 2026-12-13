@@ -58,13 +58,13 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
 fn yes_and_no_answer_the_pending_question_and_a_new_request_never_runs_the_old_action() {
     let mut no = Thread::open();
     no.say("Turn off YouTube");
-    assert_eq!(no.say("no"), spec::say("general.cancel", &[]));
+    assert!(spec::default_spec().lists["general.cancel"].contains(&no.say("no")));
     assert_eq!(no.ctx.dialog.frame.pending_question, None);
     assert!(no.saved().is_empty());
 
     let mut drafts = Thread::open();
     drafts.say("Block YouTube");
-    assert_eq!(drafts.say("cancel"), spec::say("general.cancel", &[]));
+    assert!(spec::default_spec().lists["general.cancel"].contains(&drafts.say("cancel")));
     assert!(drafts.ctx.dialog.frame.draft.is_none() && drafts.saved().is_empty());
 
     // A new request drops the waiting delete; a later yes deletes nothing.

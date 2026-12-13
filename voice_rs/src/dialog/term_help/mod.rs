@@ -48,7 +48,7 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
             Some(Asked::Term(term)) => explain::explain(term, &snap, &input.now),
             _ => match terms::mentioned(&said).into_iter().next() {
                 Some(term) => explain::explain(term, &snap, &input.now),
-                None => spec::say("terms.menu", &[]),
+                None => crate::dialog::spec::dialogue_flow::ask(frame, "ask_term", &[]),
             },
         },
         "practical_focus_help" => focus_offer::offer(frame, &snap),

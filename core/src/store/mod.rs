@@ -1,6 +1,7 @@
 pub mod atomic;
 pub mod native_json;
 pub mod proof_state;
+pub mod spec_lock;
 pub mod version;
 
 use std::path::{Path, PathBuf};

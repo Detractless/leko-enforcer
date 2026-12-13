@@ -7,11 +7,12 @@ use leko_glide::DecisionError;
 use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
-use crate::dialog::spec;
+use crate::dialog::spec::{self, spec_wording};
 use crate::dialog::term_help::{self, label_reply};
 use crate::dialog::actions::turn_steps::{self, TurnIn};
 use crate::spoken_to_written::normalize_written_text;
-use crate::turn_context::{append_decision_log, execute_core_command, TurnContext};
+use crate::playbook::{self, turn_log::TurnLog, Hit};
+use crate::turn_context::{execute_core_command, TurnContext};
 use crate::isolation::isolate_turn;
 use crate::ui_bridge::TurnRequest;
 use crate::workers::{SttBackend, TtsBackend};
@@ -23,20 +24,6 @@ pub struct VoiceTurnResult {
     pub predicted: String,
     pub speech: Option<String>,
     pub draft_preserved: bool,
-}
-
-fn is_greeting(text: &str) -> bool {
-    matches!(
-        text.trim().to_ascii_lowercase().trim_end_matches(&['.', '!', '?'][..]),
-        "hi" | "hello" | "hey" | "hey maeve" | "hi maeve"
-    )
-}
-
-fn is_ack(text: &str) -> bool {
-    matches!(
-        text.trim().to_ascii_lowercase().trim_end_matches(&['.', '!', '?'][..]),
-        "thanks" | "thank you" | "got it" | "okay" | "ok" | "cool"
-    )
 }
 
 /// Route a voice turn through Pass K, and calm Maeve replies.
@@ -115,7 +102,12 @@ pub fn handle_text_turn(
     decision_log_path: &Path,
     cancel: Option<&AtomicBool>,
 ) -> Result<VoiceTurnResult, DecisionError> {
-    let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel)?;
+    // One decision log row per turn, whichever step answered.
+    let mut log = TurnLog::start(ctx, decision_log_path);
+    let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel, &mut log);
+    let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
+    log.finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());
+    let res = res?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
     let asked = ctx.dialog.frame.next_open.take();
     if res.speech.is_some() {
@@ -138,6 +130,7 @@ fn turn_body(
     pill_config_path: &Path,
     decision_log_path: &Path,
     cancel: Option<&AtomicBool>,
+    log: &mut TurnLog,
 ) -> Result<VoiceTurnResult, DecisionError> {
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
@@ -146,14 +139,7 @@ fn turn_body(
     let started = ctx.clock.instant();
     ctx.expire_if_needed(started);
     let normalized = normalize_written_text(initial_transcript);
-    let canned = if is_greeting(&normalized) {
-        Some(("greeting", spec::say("general.greeting", &[])))
-    } else if is_ack(&normalized) {
-        Some(("acknowledgment", spec::say("general.ack", &[])))
-    } else {
-        None
-    };
-    if let Some((predicted, reply)) = canned {
+    if let Some((predicted, reply)) = spec_wording::phrases::canned(&normalized) {
         if is_cancelled(cancel) {
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }
@@ -183,32 +169,40 @@ fn turn_body(
     let apps = ctx.apps.clone();
     // Only stats the scanned folders; a change starts a background rescan, never a walk here.
     let _ = apps.rescan_if_changed();
-    let input = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
-    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &input) {
+    let before = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
+    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &before) {
         let _ = tts.speak(&reply);
         return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
 
-    let active_text = normalized.clone();
-    let mut out = ctx.dialog.route_in(scorer, &active_text, None)?;
+    // A learned sentence is answered here, or hands the router's own output to the dispatch below.
+    let hit = playbook::answer(ctx, &normalized, rules_path, decision_log_path);
+    if let Some(Hit::Reply { id, text }) = &hit {
+        log.playbook_id = id.clone();
+        let _ = tts.speak(text);
+        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(text.clone()), draft_preserved: ctx.dialog.frame.is_open() });
+    }
+    let (active_text, mut out) = match hit {
+        Some(Hit::Route { id, route }) => {
+            log.playbook_id = id;
+            (route.sentence.clone(), playbook::route_outcome(&route))
+        }
+        _ => (normalized.clone(), ctx.dialog.route_in(scorer, &normalized, None)?),
+    };
+    let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
 
-    if !decision_log_path.as_os_str().is_empty() {
-        let _ = append_decision_log(
-            decision_log_path,
-            &json!({
-                "engine": "glide",
-                "utterance": active_text,
-                "outcome": out.predicted,
-                "path": out.path,
-                "sub_label": out.sub_label,
-                "stage0": out.stage0,
-                "weak_moment_abort": out.weak_moment_abort,
-            }),
-        );
-    }
+    log.base = Some(json!({
+        "engine": "glide",
+        "utterance": active_text,
+        "outcome": out.predicted,
+        "path": out.path,
+        "sub_label": out.sub_label,
+        "stage0": out.stage0,
+        "weak_moment_abort": out.weak_moment_abort,
+    }));
 
     if out.weak_moment_abort {
         drop_waiting(ctx);
@@ -228,7 +222,7 @@ fn turn_body(
         "inspect_state" => turn_steps::inspect(&mut ctx.dialog.frame, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
             .or_else(|| Some(spec::say("general.all_clear", &[]))),
-        "unsupported_feature_request" => Some(spec::say("general.unsupported", &[])),
+        "unsupported_feature_request" => Some(spec_wording::boundary::unsupported_reply(&active_text)),
         "gibberish_or_aborted" => {
             if out.path == "standalone_cancel_immediate_exit" {
                 drop_waiting(ctx);

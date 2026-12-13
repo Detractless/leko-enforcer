@@ -21,7 +21,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
     let mut declined = Thread::open();
     declined.say("Block YouTube for 1 hour");
     declined.say("Seal that");
-    assert_eq!(declined.say("no"), spec::say("general.cancel", &[]));
+    assert!(spec::default_spec().lists["general.cancel"].contains(&declined.say("no")));
     assert_eq!(declined.saved()[0].seal, Seal::NoSeal, "no leaves it unsealed");
 
     let mut always = Thread::with(vec![site_rule("rd", "Block Reddit", &["reddit.com"], Seal::NoSeal)]);
@@ -43,7 +43,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
 fn delete_asks_first_and_a_sealed_rule_is_kept() {
     let mut open = Thread::with(vec![youtube(Seal::NoSeal)]);
     assert_eq!(open.say("Delete the YouTube rule"), "Delete the YouTube rule? YouTube will be open again right away.");
-    assert_eq!(open.say("no"), spec::say("general.cancel", &[]));
+    assert!(spec::default_spec().lists["general.cancel"].contains(&open.say("no")));
     assert_eq!(open.saved().len(), 1, "no keeps it");
     open.say("Delete the YouTube rule");
     open.say("yes");

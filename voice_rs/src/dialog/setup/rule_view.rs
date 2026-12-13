@@ -10,6 +10,8 @@ use leko_core::store::proof_state::ProofState;
 use leko_core::TechnologyManagementRule;
 
 use crate::dialog::spec;
+use crate::dialog::spec::spec_wording::clock_words::clock_with_day;
+use crate::dialog::spec::spec_wording::counts::{say_counted, wait_minutes};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuleView {
@@ -143,7 +145,7 @@ pub fn view(rule: &TechnologyManagementRule, proof: &ProofState, pass: &PassStat
 
 /// A clock time in the turn's zone, such as "3:42 PM".
 pub fn clock_time(at: DateTime<Utc>, now: &ProofNow) -> String {
-    at.with_timezone(&now.moment.zone).format("%-I:%M %p").to_string()
+    clock_with_day(at, now)
 }
 
 /// How Maeve names a pack rule: its spoken pack name.
@@ -154,13 +156,13 @@ pub fn pack_words(id: &str) -> String {
 /// The one sentence that tells the user how to unlock a sealed rule.
 pub fn unlock_step(view: &RuleView, now: &ProofNow) -> String {
     let name = &view.name;
-    let minutes = |secs: u64| secs.div_ceil(60).max(1).to_string();
+    let minutes = |secs: u64| wait_minutes(secs).to_string();
     if let Some(left) = view.unlock_left_secs {
-        return spec::say("unlock.step_running", &[("n", &minutes(left))]);
+        return say_counted("unlock.step_running", wait_minutes(left), &[("n", &minutes(left))]);
     }
     match &view.rule.seal {
         Seal::CountdownSeal { wait_seconds, .. } => {
-            spec::say("unlock.step_countdown", &[("rule", name), ("n", &minutes(*wait_seconds))])
+            say_counted("unlock.step_countdown", wait_minutes(*wait_seconds), &[("rule", name), ("n", &minutes(*wait_seconds))])
         }
         seal if is_restart(seal) => spec::say("unlock.step_restart", &[("rule", name)]),
         Seal::ActiveScheduleSeal { buffer_minutes } => match view.ends_at {
@@ -170,7 +172,7 @@ pub fn unlock_step(view: &RuleView, now: &ProofNow) -> String {
             }
             None => spec::say("unlock.step_schedule_end", &[]),
         },
-        Seal::QueuedDelaySeal { delay_seconds, .. } => spec::say("unlock.step_delay", &[("n", &minutes(*delay_seconds))]),
+        Seal::QueuedDelaySeal { delay_seconds, .. } => say_counted("unlock.step_delay", wait_minutes(*delay_seconds), &[("n", &minutes(*delay_seconds))]),
         _ => spec::say("unlock.step_fallback", &[]),
     }
 }

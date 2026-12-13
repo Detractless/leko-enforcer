@@ -68,19 +68,19 @@ fn calm_maeve_non_action_replies_hold() {
     let mut ctx = TurnContext::default();
 
     let g = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "hey maeve").unwrap();
-    assert_eq!(g.speech.as_deref(), Some(spec::say("general.greeting", &[]).as_str()));
+    assert!(spec::default_spec().lists["general.greeting"].contains(g.speech.as_ref().unwrap()));
 
     let a = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "thanks").unwrap();
-    assert_eq!(a.speech.as_deref(), Some(spec::say("general.ack", &[]).as_str()));
+    assert!(spec::default_spec().lists["general.ack"].contains(a.speech.as_ref().unwrap()));
 
     let u = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "what's the weather").unwrap();
-    assert_eq!(u.speech.as_deref(), Some(spec::say("general.unsupported", &[]).as_str()));
+    assert!(spec::default_spec().lists["general.unsupported"].contains(u.speech.as_ref().unwrap()));
 
     let gib = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[0.1; 1600], "asdf").unwrap();
-    assert_eq!(gib.speech.as_deref(), Some(spec::say("general.gibberish", &[]).as_str()));
+    assert!(spec::default_spec().lists["general.gibberish"].contains(gib.speech.as_ref().unwrap()));
 
     let c = handle_voice_turn(&MockScorer, &MockStt, &tts, &mut ctx, &[], "never mind").unwrap();
-    assert_eq!(c.speech.as_deref(), Some(spec::say("general.cancel", &[]).as_str()));
+    assert!(spec::default_spec().lists["general.cancel"].contains(c.speech.as_ref().unwrap()));
 
     let abort = handle_voice_turn(
         &MockScorer,

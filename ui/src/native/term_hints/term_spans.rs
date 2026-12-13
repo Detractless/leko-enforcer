@@ -12,6 +12,14 @@ pub struct Term {
     pub id: String,
     pub forms: Vec<String>,
     pub tooltip: String,
+    /// False for a term Maeve can explain but the pill never underlines ("rule", which is too
+    /// common a word). A term with no `underline` field is underlined, as the older terms are.
+    #[serde(default = "underlined")]
+    pub underline: bool,
+}
+
+fn underlined() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -66,6 +74,7 @@ pub fn find(text: &str) -> Vec<Span> {
         let starts_word = at >= skip_to && is_word(c) && !prev.is_some_and(is_word);
         if starts_word {
             let best = all.iter().enumerate()
+                .filter(|(_, term)| term.underline)
                 .flat_map(|(t, term)| term.forms.iter().map(move |f| (t, f)))
                 .filter_map(|(t, f)| match_at(text, at, f).map(|end| (t, end)))
                 .filter(|&(_, end)| !text[end..].chars().next().is_some_and(is_word))
@@ -88,6 +97,17 @@ mod tests {
 
     fn found(text: &str) -> Vec<(&str, &str)> {
         find(text).iter().map(|s| (&text[s.start..s.end], terms()[s.term].id.as_str())).collect()
+    }
+
+    /// "a term marked no underline is not underlined and older terms still are"
+    #[test]
+    fn a_term_marked_no_underline_is_not_underlined_and_older_terms_still_are() {
+        let rule = terms().iter().find(|t| t.id == "rule").expect("rule is in the shared file");
+        assert!(!rule.underline, "the file marks rule as not underlined");
+        assert!(terms().iter().filter(|t| t.id != "rule").all(|t| t.underline), "every older term has no flag and is underlined");
+        assert_eq!(found("Your rule and your rules stay plain."), vec![]);
+        assert_eq!(found("A rule has a target and a Seal."), vec![("target", "target"), ("Seal", "seal")]);
+        println!("a term marked no underline is not underlined and older terms still are: ok");
     }
 
     /// AC-021: "terms and plurals are found as whole words only"

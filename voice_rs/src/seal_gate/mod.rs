@@ -2,7 +2,7 @@
 //! functions at the real time, and a rules file that cannot be read is reported, never overwritten.
 
 pub(crate) mod gated_change;
-mod pass_grant;
+pub mod pass_grant;
 mod pomodoro_start;
 pub mod rule_match;
 pub(crate) mod unlock_start;

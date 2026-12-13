@@ -110,15 +110,50 @@
 [general]
 # =====================================================================
 # was: replies.rs:18 REPLY_GREETING
-greeting = "I'm here. What do you need?"
+# The keys below that are lists (greeting, presence, ack, unsupported, gibberish, cancel, coaching)
+# are the reply variety keys: Maeve rotates through the lines and never repeats one back to back.
+greeting = [
+  "I'm here. What do you need?",
+  "Hi. What can I do for you?",
+  "Hey. What do you need?",
+  "Hello. How can I help with your rules?",
+]
+# Said for "hello, is anyone there?"
+presence = [
+  "Yes, I'm here.",
+  "I'm here and listening.",
+  "Still here. Go ahead.",
+  "Yes, I can hear you.",
+]
 # was: replies.rs:19 REPLY_ACK
-ack = "Anytime. Let me know if you need anything else."
+ack = [
+  "Anytime. Let me know if you need anything else.",
+  "Sure thing.",
+  "All good. I'm here if you need more.",
+  "Okay. Just say the word if you need me.",
+]
 # was: replies.rs:20 REPLY_UNSUPPORTED
-unsupported = "I can't do that yet. I can help with blocking rules, schedules, timers, and passes."
+unsupported = [
+  "I'm not built for that. I can help with blocking rules, schedules, timers and passes.",
+  "That's outside what I'm designed for. I handle blocking rules, schedules, timers and passes.",
+  "I'm not designed to do that. Ask me about your rules, schedules, timers or passes.",
+  "That isn't something I do. I work on blocking rules, schedules, timers and passes.",
+  "I'm only built for Leko's rules: blocking, schedules, timers and passes.",
+]
 # was: replies.rs:22 REPLY_GIBBERISH
-gibberish = "I didn't quite catch that. Try again whenever you're ready."
+gibberish = [
+  "I didn't quite catch that. Try again whenever you're ready.",
+  "Sorry, I missed that. Say it again?",
+  "I couldn't make that out. One more time?",
+  "That didn't come through clearly. Try once more.",
+]
 # was: replies.rs:23 REPLY_CANCEL (also said when a question or draft is cancelled)
-cancel = "Got it. No changes made."
+cancel = [
+  "Got it. No changes made.",
+  "Okay, cancelled. Nothing changed.",
+  "No problem. I left everything as it was.",
+  "Cancelled. Your rules are the same.",
+]
 # was: replies.rs:220 (fallback after a change turn did nothing)
 done = "Done."
 # was: replies.rs:223 (fallback after an inspect turn found nothing)
@@ -134,10 +169,40 @@ capability_with_site = "{capability_actions} Your {rule} rule is on, so try aski
 # was: dialog/term_help/capability.rs:30
 capability_with_rule = "{capability_actions} For example, ask me to list your rules, such as {rule}."
 # was: replies.rs:28-29 REPLY_COACHING
-coaching = "Take a breath. Your current rules are still holding, and we can adjust them when you're ready."
+coaching = [
+  "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.",
+  "Slow down for a second. Your rules are still on, and we can change them when you're ready.",
+  "One breath. Your rules are holding, and nothing has to be decided right now.",
+  "You're okay. Your rules are still in place, and we can look at them together when you're ready.",
+]
 # The word that joins the last item in "A, B and C".
 # was: dialog/actions/mod.rs:100, dialog/block_sites.rs:80, dialog/spoken_length.rs:119, custom_rules/list_reply.rs:45
 and_word = "and"
+
+
+# =====================================================================
+[boundary]
+# Said when the request is for something Maeve is not built for: the web, another device,
+# or notifications. Reply variety keys: each is a list of lines.
+# =====================================================================
+online = [
+  "I work offline, so I can't search the web or open links. I can block sites or set a schedule.",
+  "I don't go online, so I can't look that up. I can help with your rules.",
+  "Looking things up online isn't something I'm built for. I manage your blocking rules on this Mac.",
+  "I stay offline, so no web searches or links. Ask me about a rule or a schedule.",
+]
+device = [
+  "I only work on this Mac, not on phones or tablets.",
+  "I'm built for this Mac only. I can't reach a phone or an iPad.",
+  "Phones and tablets are outside what I do. I manage rules on this Mac.",
+  "I can't change anything on another device. I can set rules for this Mac.",
+]
+notifications = [
+  "I'm not built to manage notifications. I can block the app or site that sends them.",
+  "Notifications are outside what I do. I can block the app itself.",
+  "I can't silence notifications on their own. Blocking the app or site is what I do.",
+  "I don't control notifications. I can block the app that sends them, on a schedule if you like.",
+]
 
 
 # =====================================================================
@@ -145,16 +210,16 @@ and_word = "and"
 # Spoken after a pill setting is changed by voice.
 # =====================================================================
 # was: turn_context.rs:121
-theme_light = "Switched the pill to light theme."
+theme_light = "Switched to light mode."
 # was: turn_context.rs:124
-theme_dark = "Switched the pill to dark theme."
+theme_dark = "Switched to dark mode."
 # was: turn_context.rs:128 (on branch)
 quiet_timer_on = "Quiet timer is now on."
 # was: turn_context.rs:128 (off branch)
 quiet_timer_off = "Quiet timer is now off."
 # {corner} is top-left, top-right, top-center, bottom-left, bottom-right or bottom-center.
 # was: turn_context.rs:136
-anchor_moved = "Moved the pill anchor to {corner}."
+anchor_moved = "Moved to the {corner}."
 # The label the pill shows while Maeve speaks.
 # was: ui_bridge.rs:85
 speaking_label = "Maeve Speaking..."
@@ -300,6 +365,11 @@ count_one = "1 rule"
 count_many = "{n} rules"
 # was: dialog/actions/setup_answers.rs:80
 list_item = "{name} blocks {target}, {state}"
+# Used when the rule's name is its target, so the name is not said twice.
+list_item_named_for_target = "{name} rule, {state}"
+# The state words said with it: a listed rule is on, and may be sealed.
+state_on = "on"
+state_on_sealed = "on and sealed"
 # was: dialog/actions/setup_answers.rs:61
 state_sealed = "sealed"
 # was: dialog/actions/setup_answers.rs:63
@@ -395,7 +465,7 @@ done_both = "Undone. I removed {removed} and put back {restored}."
 # Follow-ups on a block that was just made ("add Reddit", "make it longer").
 # =====================================================================
 # was: dialog/applied_edit.rs:105
-rule_gone = "That block is gone, so nothing changed."
+rule_gone = "That rule is gone."
 # was: dialog/applied_edit.rs:109
 only_timed = "I can only change timed site blocks, so I left {name} as it is."
 # was: dialog/applied_edit.rs:112
@@ -415,18 +485,24 @@ done_off = "Done. {name} is now off."
 # =====================================================================
 # was: turn_context.rs:184
 count = "You have {count} recorded passes."
+# Said when the count is exactly 1.
+count_one = "You have 1 recorded pass."
 # was: seal_gate/pass_grant.rs:18
 no_pass = "{name} has no pass, so none was recorded."
 # was: seal_gate/pass_grant.rs:24
 usage_unreadable = "I couldn't read your usage file, so no pass was recorded."
 # was: seal_gate/pass_grant.rs:28
-needs_focus = "No pass for {name} yet: it needs {required} focus seconds and {done} are done."
+needs_focus = "No pass for {name} yet. It needs {required} of focus, and you have {done} so far."
 # was: seal_gate/pass_grant.rs:32
 not_yet = "No pass for {name} yet: {reason}"
 # was: seal_gate/pass_grant.rs:37
 file_unreadable = "I couldn't read your pass file, so I left it unchanged."
 # was: seal_gate/pass_grant.rs:41
-refused = "No pass for {name}: {error}."
+refused = "I couldn't give a pass for {name}."
+# The rule has no pass set up.
+refused_none = "{name} has no pass."
+# The rule has used all the passes it gets for now.
+refused_cap = "{name} has used all its passes for now."
 # was: seal_gate/pass_grant.rs:44
 save_failed = "I couldn't save your pass file, so no pass was recorded."
 # was: seal_gate/pass_grant.rs:52
@@ -434,9 +510,9 @@ recorded = "Recorded a pass for {name}."
 # was: new (Add Pass after a rule is saved)
 added = "Added a {kind} to {name}."
 # was: seal_gate/pass_grant.rs:63
-reason_countdown = "its {seconds} second countdown has to run in the leko app."
+reason_countdown = "its {seconds} second countdown has to run in the Leko app."
 # was: seal_gate/pass_grant.rs:68
-reason_other = "its requirement has to be done in the leko app."
+reason_other = "its requirement has to be done in the Leko app."
 
 
 # =====================================================================
@@ -444,7 +520,7 @@ reason_other = "its requirement has to be done in the leko app."
 # "Start unlock for X", and the one sentence that tells how to unlock.
 # =====================================================================
 # was: seal_gate/unlock_start.rs:49
-needs_challenge = "{name} has a seal that needs a typed check, a password or a verifier, so unlock it in the leko app. Nothing changed."
+needs_challenge = "{name} has a seal that needs a typed check, a password or a verifier, so unlock it in the Leko app. Nothing changed."
 # was: seal_gate/unlock_start.rs:51
 no_countdown_changed = "{name} has no countdown seal, so there is nothing to start. Nothing changed."
 # was: seal_gate/unlock_start.rs:61
@@ -455,8 +531,11 @@ proof_unreadable = "I couldn't read your proof file, so no unlock was started."
 clock_behind = "The Mac clock is behind the last time Leko checked it, so no unlock was started."
 # was: seal_gate/unlock_start.rs:65
 started = "Unlock started for {name}. It opens in {n} minutes."
+# Said when the wait is exactly 1 minute.
+started_one = "Unlock started for {name}. It opens in 1 minute."
 # was: seal_gate/unlock_start.rs:67
 already_started = "Unlock already started for {name}. It opens in {n} minutes."
+already_started_one = "Unlock already started for {name}. It opens in 1 minute."
 # was: seal_gate/unlock_start.rs:69, 82
 ready = "Unlock for {name} is ready now."
 # was: seal_gate/unlock_start.rs:83
@@ -466,8 +545,10 @@ restart_already = "Unlock already started for {name}. Restart your Mac to finish
 # The step sentences. {n} is minutes, {rule} is the rule name.
 # was: dialog/setup/rule_view.rs:156
 step_running = "Its unlock opens in {n} minutes."
+step_running_one = "Its unlock opens in 1 minute."
 # was: dialog/setup/rule_view.rs:160
 step_countdown = "Say start unlock for {rule}, then wait {n} minutes."
+step_countdown_one = "Say start unlock for {rule}, then wait 1 minute."
 # was: dialog/setup/rule_view.rs:162
 step_restart = "Say start unlock for {rule}, then restart your Mac."
 # was: dialog/setup/rule_view.rs:164
@@ -476,8 +557,9 @@ step_schedule_time = "It opens at {time}."
 step_schedule_end = "It opens when its schedule ends."
 # was: dialog/setup/rule_view.rs:168
 step_delay = "Changes to it wait {n} minutes before they apply."
+step_delay_one = "Changes to it wait 1 minute before they apply."
 # was: dialog/setup/rule_view.rs:170, dialog/actions/undo_step.rs:69
-step_fallback = "Unlock it in the leko app."
+step_fallback = "Unlock it in the Leko app."
 
 
 # =====================================================================
@@ -509,15 +591,15 @@ phase_break = "break, {left} left, cycle {cycle} of {cycles}"
 # was: custom_rules/rule_create.rs:11 ASK_TOPIC
 ask_topic = "What topic should I block? Nothing was saved."
 # was: custom_rules/rule_create.rs:54
-already_exists = "A rule for {topic} already exists, so nothing changed."
+already_exists = "A rule for {topic} already exists."
 # was: custom_rules/rule_create.rs:70
 not_made = "I couldn't make that rule, so nothing was saved."
 # was: custom_rules/rule_create.rs:73
 saved = "Saved a rule blocking sites about {topic}."
 # was: custom_rules/pack_change.rs:20 UNKNOWN_RULE
-unknown_rule = "I couldn't find that custom rule, so nothing changed."
+unknown_rule = "I couldn't find that custom rule."
 # was: custom_rules/pack_change.rs:125
-many_match = "{count} custom rules match, so nothing changed. Which one: {first} or {second}?"
+many_match = "{count} custom rules match. Which one: {first} or {second}?"
 # How a custom rule is said in a sentence.
 # was: custom_rules/pack_change.rs:138
 phrase_rule = "the {topic} rule"
@@ -535,13 +617,13 @@ list_and_more = "{names} and {more} more"
 # Policy packs ("turn off the social media pack").
 # =====================================================================
 # was: custom_rules/pack_change.rs:19 UNKNOWN_PACK
-unknown = "I don't know a pack by that name, so nothing changed."
+unknown = "I don't know a pack by that name."
 # was: custom_rules/mod.rs:47
 many = "I heard {packs}. Please name one pack at a time."
 # was: custom_rules/pack_change.rs:47
 allow_only = "{name} only lets sites through. Say turn it on or off."
 # was: custom_rules/pack_change.rs:71
-not_saved = "{name} isn't saved, so nothing changed."
+not_saved = "{name} isn't saved."
 # was: custom_rules/pack_change.rs:73
 seal_on_other = "The seal on {other} blocks {verb} {name}."
 # How a pack is said in a sentence.
@@ -558,9 +640,9 @@ list_on = "Topics on: {packs}."
 # "What does seal mean?" Definitions come from docs/vocab/leko-terms.json.
 # =====================================================================
 # was: replies.rs:30-31 REPLY_TERM
-menu = "I can explain target, schedule, penalty, pass and seal. Which one?"
+menu = "I can explain rule, target, schedule, penalty, pass and seal. Which one?"
 # was: dialog/term_help/terms.rs:12 TERM_LIST. Built from the term file; a test keeps them equal.
-term_list = "target, schedule, penalty, pass and seal"
+term_list = "rule, target, schedule, penalty, pass and seal"
 # A kind or value that one of your rules uses.
 example_uses = "Your {rule} rule uses this."
 # was: dialog/term_help/explain.rs:71
@@ -600,7 +682,12 @@ example_pomodoro = "Your {rule} rule runs on a Pomodoro schedule."
 # "Help me focus". The questions themselves are nodes focus_turn_on and focus_rule.
 # =====================================================================
 # was: dialog/term_help/focus_offer.rs:28 COVERED
-covered = "Your rules already block the usual distractions. Pick one small task and give it 25 minutes."
+covered = [
+  "Your rules already block the usual distractions. Pick one small task and give it 25 minutes.",
+  "The usual distractions are already blocked. Choose one small thing and give it 25 minutes.",
+  "Your rules have the distractions covered. Start with one small task for 25 minutes.",
+  "Distractions are already blocked by your rules. Pick one task and stay with it for 25 minutes.",
+]
 # was: dialog/term_help/focus_offer.rs:99
 turned_on = "{name} is on for 1 hour, until {time}."
 
@@ -610,7 +697,12 @@ turned_on = "{name} is on for 1 hour, until {time}."
 # A craving for a site ("I really want to watch YouTube").
 # =====================================================================
 # was: dialog/term_help/urge_reply.rs:20 CALM
-calm = "That pull is real, and it fades if you ride it out."
+calm = [
+  "That pull is real, and it fades if you ride it out.",
+  "Urges pass. Give it a few minutes and it gets quieter.",
+  "That craving is strong right now, and it will ease.",
+  "It's hard right now. The pull drops if you wait it out.",
+]
 # was: dialog/term_help/urge_reply.rs:33
 wait_ten = "{calm} Give it ten minutes before you decide."
 # was: dialog/term_help/urge_reply.rs:45
@@ -632,11 +724,11 @@ clock = "I couldn't read the clock, so nothing changed."
 # was: seal_gate/mod.rs:92, 119, seal_gate/pomodoro_start.rs:19
 which_rule = "Which rule? Nothing changed, so say its site or its name."
 # was: seal_gate/mod.rs:91
-no_rule_matches = "No rule matches {site}, so nothing changed."
+no_rule_matches = "No rule matches {site}."
 # was: seal_gate/mod.rs:83
-by_voice_limits = "By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the leko app."
+by_voice_limits = "By voice I can turn a rule on or off, seal it, delete it, ask for its pass or start its countdown unlock. Other changes go through the Leko app."
 # was: dialog/actions/confirm_steps.rs:21 GONE
-gone = "That rule is gone, so nothing changed."
+gone = "That rule is gone."
 # was: dialog/rule_draft.rs:15 ASK_LENGTH_AGAIN
 ask_length_again = "I couldn't read that length. Say two hours or 90 minutes."
 # new: ask_routine_hours could not read the typed days and hours
@@ -711,6 +803,17 @@ repair_already = "Browser protection was already set up for {browsers}."
 repair_fixed = "Fixed browser protection for {browsers}."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:90-91
 repair_fixed_and_already = "Fixed browser protection for {written}. It was already set up for {unchanged}."
+
+# =====================================================================
+[playbook]
+# The words around the five live values a learned reply may hold.
+# =====================================================================
+local_time = "{time}"
+local_day = "{day}"
+rules_none = "no rules on right now"
+rules_some = "{count} on: {items}"
+time_left = "{minutes} left"
+apps_seen = "{count} apps on this Mac"
 
 
 # =====================================================================
@@ -1274,6 +1377,52 @@ label = "Mental Pass"
 mode = "select"
 next = "end"
 hears = ["mental pass", "mental"]
+
+# The terms question: the same words as terms.menu, one option per term Maeve can explain.
+[node.ask_term]
+say = "I can explain rule, target, schedule, penalty, pass and seal. Which one?"
+
+[[node.ask_term.option]]
+id = "rule"
+label = "Rule"
+mode = "select"
+next = "end"
+hears = ["rule", "rules"]
+
+[[node.ask_term.option]]
+id = "target"
+label = "Target"
+mode = "select"
+next = "end"
+hears = ["target", "targets"]
+
+[[node.ask_term.option]]
+id = "schedule"
+label = "Schedule"
+mode = "select"
+next = "end"
+hears = ["schedule", "schedules"]
+
+[[node.ask_term.option]]
+id = "penalty"
+label = "Penalty"
+mode = "select"
+next = "end"
+hears = ["penalty", "penalties"]
+
+[[node.ask_term.option]]
+id = "pass"
+label = "Pass"
+mode = "select"
+next = "end"
+hears = ["pass", "passes"]
+
+[[node.ask_term.option]]
+id = "seal"
+label = "Seal"
+mode = "select"
+next = "end"
+hears = ["seal", "seals"]
 
 # Routing node, no speech (FLAG 5). Goes to confirm_seal_until when the rule has an end
 # time, else to confirm_seal_countdown.

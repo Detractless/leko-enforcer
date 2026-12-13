@@ -11,10 +11,10 @@ use serde_json::Value;
 
 use crate::{assert_plain, gossip, reddit_pomodoro, sites, social_pack, youtube_hour, Thread};
 
-/// The 23 ladder terms: the five pillars, Whole Device, the two schedule kinds, the twelve
-/// target and schedule kinds, and one value each for Penalty, Pass and Seal.
-const IDS: [&str; 23] = [
-    "target", "schedule", "penalty", "pass", "seal", "whole_device", "time_based", "usage_based", "specific_apps", "allow_only_apps",
+/// "rule", then the 23 ladder terms: the five pillars, Whole Device, the two schedule kinds, the
+/// twelve target and schedule kinds, and one value each for Penalty, Pass and Seal.
+const IDS: [&str; 24] = [
+    "rule", "target", "schedule", "penalty", "pass", "seal", "whole_device", "time_based", "usage_based", "specific_apps", "allow_only_apps",
     "specific_websites", "topic_detected_websites", "allow_only_websites", "custom_website_rule", "always_on_schedule", "one_time_schedule",
     "routine_schedule", "pomodoro_schedule", "time_limit", "session_limit", "force_close_penalty", "earn_pass", "countdown_seal",
 ];
@@ -62,12 +62,13 @@ fn one_term_file_holds_a_short_definition_for_every_ladder_term() {
 
 pub fn check_term_file() {
     let list = file_terms();
-    assert_eq!(list.iter().map(|t| text(t, "id")).collect::<Vec<_>>(), IDS, "exactly the 23 ladder terms");
+    assert_eq!(list.iter().map(|t| text(t, "id")).collect::<Vec<_>>(), IDS, "exactly rule and the 23 ladder terms");
     let vocabulary = std::fs::read_to_string(repo().join("docs/vocab/USER_VOCABULARY.md")).unwrap();
     let ladder: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("docs/vocab/leko-ladder.json")).unwrap()).unwrap();
     let rung_ids: Vec<&str> = ladder["rungs"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
     for term in &list {
-        assert!(rung_ids.contains(&text(term, "id")), "{} is not a ladder rung", text(term, "id"));
+        // "rule" is the one term that is a plain word for the whole ladder, not a rung of it.
+        assert!(text(term, "id") == "rule" || rung_ids.contains(&text(term, "id")), "{} is not a ladder rung", text(term, "id"));
         let forms: Vec<&str> = term["forms"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
         assert!(!forms.is_empty(), "{forms:?}");
         // Plain "apps" and "websites" stay plain words in a reply.
@@ -85,7 +86,7 @@ pub fn check_term_file() {
     let file = term_file().canonicalize().unwrap();
     assert_eq!(included("voice_rs/src/dialog/term_help/terms.rs"), file);
     assert_eq!(included("ui/src/native/term_hints/term_spans.rs"), file);
-    assert_eq!(terms::all().len(), 23);
+    assert_eq!(terms::all().len(), 24);
 }
 
 /// The terms a reply may use: its own term and the words its definition uses.
@@ -134,7 +135,8 @@ pub fn check_help_replies() {
     for reply in &replies {
         assert_plain(reply);
         let ok = allowed(reply);
-        for term in terms::mentioned(&plain(reply)) {
+        // "rule" is an everyday word in a reply, not a ladder term used outside its meaning.
+        for term in terms::mentioned(&plain(reply)).into_iter().filter(|t| t.id != "rule") {
             assert!(ok.contains(&term.id.as_str()), "{} used outside its meaning in: {reply}", term.id);
         }
     }
@@ -151,7 +153,8 @@ pub fn check_tooltip_source() {
         let reply = thread.say(&format!("What does {} mean?", term.forms[0]));
         assert!(reply.starts_with(&term.spoken), "{reply}");
         let tip = term.tooltip.trim_end_matches('.').to_lowercase();
-        assert!(term.spoken.to_lowercase().contains(&tip), "{}: the tooltip text is in the spoken definition", term.id);
+        // "rule" is never underlined, so its tooltip is never shown and is a short summary.
+        assert!(term.id == "rule" || term.spoken.to_lowercase().contains(&tip), "{}: the tooltip text is in the spoken definition", term.id);
     }
 }
 

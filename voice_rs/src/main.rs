@@ -162,7 +162,7 @@ fn run_ui_loop() {
     let mut runner = TurnRunner::new();
     let glide = default_glide_worker();
     glide.trigger_warm();
-    let mut conv = Conversation::from_config(&pill_config_path);
+    let mut conv = Conversation::launched(&pill_config_path);
     let mut mic: Option<MicCapture> = None;
     let mut hold_feed: Option<HoldFeed> = None;
     let mut turn_tag = None;

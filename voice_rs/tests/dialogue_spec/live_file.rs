@@ -8,7 +8,7 @@ use leko_voice::dialog::spec::{self, ensure_created, LiveSpec, DEFAULT_SOURCE};
 
 use crate::scripted_thread::serial;
 
-const CANCEL: &str = r#"cancel = "Got it. No changes made.""#;
+const CANCEL: &str = "cancel = [\n  \"Got it. No changes made.\",\n  \"Okay, cancelled. Nothing changed.\",\n  \"No problem. I left everything as it was.\",\n  \"Cancelled. Your rules are the same.\",\n]";
 const COUNTDOWN: &str = r#"sealed_countdown = "Sealed {name} with a 10 minute countdown seal.""#;
 const DEFAULT_COUNTDOWN: &str = "Sealed Block Reddit with a 10 minute countdown seal.";
 
@@ -41,8 +41,9 @@ impl Rig {
         self.live.refresh()
     }
 
+    /// The first line of the cancel reply (the one line it has once a file words it as one).
     fn cancel(&self) -> String {
-        spec::say_in(&self.live.spec(), "general.cancel", &[])
+        self.live.spec().texts["general.cancel"].clone()
     }
 
     fn countdown(&self) -> String {
@@ -246,4 +247,48 @@ fn a_live_file_from_an_older_build_still_loads_and_gains_new_keys_from_the_defau
     assert_eq!(rig.live.log.len(), 1, "{:?}", rig.live.log);
     assert!(rig.live.log[0].contains("`retired.old_key` is not known, so it is ignored"), "{:?}", rig.live.log);
     println!("a live file from an older build still loads and gains new keys from the default: ok");
+}
+
+/// AC-006: "a live file from before lists still loads and a bad list is ignored"
+#[test]
+fn a_live_file_from_before_lists_still_loads_and_a_bad_list_is_ignored() {
+    let _lock = serial();
+    let default = spec::default_spec();
+
+    // A file written before lists: one line for two variety keys.
+    let mut rig = Rig::start("[general]\ngreeting = \"My own hello.\"\nunsupported = \"Not something I do.\"\n");
+    let words = rig.live.spec();
+    assert_eq!(words.texts["general.greeting"], "My own hello.", "the user's own line is used");
+    assert!(!words.lists.contains_key("general.greeting"), "a one line override replaces the whole list");
+    assert!(!words.lists.contains_key("general.unsupported"), "so does a second one");
+    for _ in 0..3 {
+        assert_eq!(spec::say_in(&words, "general.greeting", &[]), "My own hello.", "that key now has one line");
+    }
+    assert_eq!(words.lists["general.ack"], default.lists["general.ack"], "a variety key the file lacks keeps the built-in list");
+    assert!(rig.live.log.is_empty(), "nothing in an old file is a problem: {:?}", rig.live.log);
+
+    // A list with a placeholder the built-in lines do not have is ignored, the built-in list stays.
+    let before = rig.live.log.len();
+    assert!(rig.save("[general]\ncancel = [\"Cancelled {name}.\", \"Stopped.\"]\ngreeting = \"My own hello.\"\n"));
+    let words = rig.live.spec();
+    assert_eq!(words.lists["general.cancel"], default.lists["general.cancel"], "the built-in list is kept");
+    assert_eq!(words.texts["general.cancel"], default.texts["general.cancel"]);
+    assert!(rig.new_log(before).iter().any(|line| line.contains("general.cancel") && line.contains("placeholders")), "{:?}", rig.new_log(before));
+    assert_eq!(words.texts["general.greeting"], "My own hello.", "the rest of the file applies");
+
+    // A list a user writes with right placeholders is taken, and a list of 6 lines is not.
+    assert!(rig.save("[general]\ncancel = [\"One.\", \"Two.\"]\n"));
+    assert_eq!(rig.live.spec().lists["general.cancel"], ["One.", "Two."]);
+    let before = rig.live.log.len();
+    assert!(rig.save("[general]\ncancel = [\"1.\", \"2.\", \"3.\", \"4.\", \"5.\", \"6.\"]\ngreeting = \"My own hello.\"\n"));
+    assert_eq!(rig.live.spec().lists["general.cancel"], default.lists["general.cancel"], "a bad list is ignored");
+    assert!(!rig.new_log(before).is_empty(), "the bad list is logged");
+
+    // A broken file keeps the last good words.
+    assert!(rig.save("[general]\ncancel = [\"One.\", \"Two.\"]\n"));
+    let good = rig.live.spec();
+    assert!(rig.save("[general\ncancel = ["));
+    assert_eq!(rig.live.spec().lists, good.lists, "a broken file keeps the last good lists");
+    assert_eq!(rig.live.spec().texts, good.texts, "and the last good words");
+    println!("a live file from before lists still loads and a bad list is ignored: ok");
 }

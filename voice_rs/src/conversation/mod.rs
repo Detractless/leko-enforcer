@@ -70,6 +70,13 @@ impl Conversation {
         conversation
     }
 
+    /// The live program's start: like `from_config`, and every list of lines starts at its own
+    /// per-launch offset so a restart does not always open with the same words.
+    pub fn launched(pill_config_path: &Path) -> Conversation {
+        spec::spec_lists::start_launch_rotation();
+        Conversation::from_config(pill_config_path)
+    }
+
     pub fn number(&self) -> u64 {
         self.number
     }

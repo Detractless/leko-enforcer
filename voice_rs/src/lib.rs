@@ -7,6 +7,7 @@ pub mod custom_rules;
 pub mod dialog;
 pub mod dictation;
 pub mod isolation;
+pub mod playbook;
 pub mod replies;
 pub mod seal_gate;
 pub mod speaker_enrollment;

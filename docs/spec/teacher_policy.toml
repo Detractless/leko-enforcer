@@ -1,0 +1,16 @@
+# Teacher spec lock. Each hash covers one part of what Leko can do or say.
+# A test prints the new hash when a part changes; paste it here with a new spec_version.
+spec_version = "2026.12.1"
+extra_words = []
+
+[hashes]
+targets = "bfa1457f33dbea520cfa465535edc7f891a48574c0245f0eb3ccd55f50e070e6"
+schedules = "47d6fe5851c6e8f0b593ebab982f7cd89e44b6963accf80f90b4e523e8982aaf"
+usage = "04258768f5352ee16b1d4d536bc3fa78e2abfee3c326f14bd62a079240796e7f"
+seals = "981aa89ed695fcf61ab610c089944c8f65ed0b9f23f634af607837f00242a560"
+passes = "140bcc565dd42581fb09957945fab26983c5ab89ff1b0cb14a910608aba86f2f"
+penalty = "7d283f50f412c236186f0b2f7571b18a3f56d1481e47bdb9f42a9954272846db"
+edit_gate = "6f445dcf17d19e3e0d4ea2dd4f5372197f8506c8996060a5bf9755ef33c68dbb"
+terms = "53cc23c3ead40a0db6a7edf4c950eab8a081bbd6d8ed466f95a03919ebc65d76"
+ladder = "bb605734ba0e5ddc1c9c5796fbf7c62b1324e93db9eed021f27d476c3f313b27"
+dialogue = "afa7198ca89c4078684417a8bdc859317a7c2d93b4122450dc31819d6c8d67b6"

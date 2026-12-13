@@ -159,7 +159,10 @@ fn every_option_list_holds_true_siblings_with_ladder_labels() {
     let default = spec::default_spec();
     let mut checked = 0;
     for (id, node) in &default.nodes {
-        if node.route.is_some() || node.options.is_empty() {
+        // The terms question lists words Maeve can explain, which include "rule", not rule parts.
+        // A node whose only options are filled from the setup (the app picker) has no fixed siblings.
+        let from_setup = !node.options.is_empty() && node.options.iter().all(|o| o.source.is_some());
+        if node.route.is_some() || node.options.is_empty() || id == "ask_term" || from_setup {
             continue;
         }
         let ids: BTreeSet<&str> = node.options.iter().map(|o| o.id.as_str()).collect();

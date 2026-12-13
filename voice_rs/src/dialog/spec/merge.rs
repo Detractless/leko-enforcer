@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use super::fill::placeholders;
 use super::model::{parse, Node, Parsed, Spec};
+use super::spec_lists::merge_lists;
 
 /// The words to use and the log lines the check produced.
 pub struct Built {
@@ -111,7 +112,9 @@ pub fn build(default: &Spec, prev: &Spec, live: Option<&str>, name: &str) -> Bui
     for (key, base) in &default.texts {
         let line = || line_of(src, last_segment(key));
         let text = match parsed.texts.get(key) {
+            // A list is settled on its own, with its own log line, by `merge_lists`.
             None => base.clone(),
+            Some(_) if parsed.lists.contains_key(key) => base.clone(),
             Some(live_text) if placeholders(live_text) == placeholders(base) => live_text.clone(),
             Some(_) => keep(&mut built, name, line(), &format!("{key}: it must keep the same {{placeholders}} as the default"), prev.texts.get(key), base),
         };
@@ -120,6 +123,8 @@ pub fn build(default: &Spec, prev: &Spec, live: Option<&str>, name: &str) -> Bui
     for key in parsed.texts.keys().filter(|key| !default.texts.contains_key(*key)) {
         built.log.push(format!("{name}:{}: key `{key}` is not known, so it is ignored", line_of(src, last_segment(key))));
     }
+    let list_log = merge_lists(&mut built.spec, default, prev, &parsed.texts, &parsed.lists, name);
+    built.log.extend(list_log);
     for (key, why) in &parsed.problems {
         built.log.push(format!("{name}:{}: {key}: {why}", line_of(src, last_segment(key))));
     }

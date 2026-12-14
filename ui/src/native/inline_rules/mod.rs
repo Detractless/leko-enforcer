@@ -9,7 +9,9 @@ pub mod rule_colors;
 pub mod rule_setup;
 pub mod rule_targets;
 pub mod rules_viewer;
+pub mod usage_card;
 
+use usage_card::Usage;
 use card_shell::shell_layout::{compose, Measure, Scene};
 use edit_cards::delete_card::DeleteCard;
 use edit_cards::Edit;
@@ -22,7 +24,7 @@ use serde_json::{json, Value};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
-    Pick(usize), Bar(usize), Choice(usize, usize), FieldRow(usize),
+    Pick(usize), Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
 }
 
 /// What the app does after a click.
@@ -33,7 +35,7 @@ pub enum Act { None, Redraw, Send(String), Search, ClearSearch, Leave }
 pub fn pick_line(node: &str, id: &str) -> String { json!({ "action": "footer_pick", "id": id, "node": node }).to_string() }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum View { #[default] None, Setup(Setup), Viewer(Viewer), Edit(Edit), Delete(DeleteCard), Picker(Picker) }
+pub enum View { #[default] None, Setup(Setup), Viewer(Viewer), Edit(Edit), Delete(DeleteCard), Picker(Picker), Usage(Usage) }
 
 /// The card of the newest reply, plus its search text and list offset.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -53,6 +55,7 @@ pub struct RuleViews {
 }
 
 fn read(event: &Value) -> View {
+    if let Some(u) = usage_card::parse(event) { return View::Usage(u); }
     if let Some(d) = edit_cards::delete_card::parse(event) { return View::Delete(d); }
     if let Some(v) = rules_viewer::parse(event) { return View::Viewer(v); }
     if let Some(p) = rule_targets::parse(event) { return View::Picker(p); }
@@ -77,6 +80,7 @@ impl RuleViews {
         match (&mut self.view, read(event)) {
             (View::Viewer(old), View::Viewer(fresh)) => old.update(fresh),
             (View::Edit(old), View::Edit(fresh)) => old.update(fresh),
+            (View::Usage(old), View::Usage(fresh)) => *old = fresh,
             _ => return false,
         }
         if let Some(s) = crate::native::thread::settle_bubble::read(event) { self.settle = Some(s); }
@@ -107,8 +111,15 @@ impl RuleViews {
             View::Edit(e) => edit_cards::edit_layout::body(m, e),
             View::Delete(d) => edit_cards::delete_card::body(m, d),
             View::Picker(p) => rule_targets::picker_layout::body(m, p, &self.query, self.searching),
+            View::Usage(u) => usage_card::usage_layout::body(m, u),
         };
         Some(compose(prompt_h, body))
+    }
+
+    /// The prompt text: a usage card speaks the takeaway of the view on screen, so a pill that
+    /// brings no new speech still changes it; every other card keeps the reply's text.
+    pub fn prompt_text<'a>(&'a self, reply: &'a str) -> &'a str {
+        match &self.view { View::Usage(u) => u.takeaway(), _ => reply }
     }
 
     /// The text the search box shows when empty.
@@ -129,6 +140,7 @@ impl RuleViews {
             View::Edit(e) => e.click(hit),
             View::Delete(d) => d.click(hit),
             View::Picker(p) => p.click(hit),
+            View::Usage(u) => u.click(hit),
         };
         match act {
             Act::Search => self.searching = true,
@@ -162,7 +174,7 @@ impl RuleViews {
 
     /// The view's facts for a probe report.
     pub fn report(&self) -> Value {
-        let kind = match &self.view { View::None => "none", View::Setup(_) => "setup", View::Viewer(_) => "viewer", View::Edit(_) => "edit", View::Delete(_) => "delete", View::Picker(_) => "picker" };
+        let kind = match &self.view { View::None => "none", View::Setup(_) => "setup", View::Viewer(_) => "viewer", View::Edit(_) => "edit", View::Delete(_) => "delete", View::Picker(_) => "picker", View::Usage(_) => "usage" };
         json!({ "kind": kind, "query": self.query, "searching": self.searching, "offset": self.list_offset })
     }
 }

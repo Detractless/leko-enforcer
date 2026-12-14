@@ -65,7 +65,7 @@ pub fn layout_problems() -> Vec<String> {
     }
     for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
         let path = line[3..].trim();
-        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/", "voice_rs/src/app_catalog/", "voice_rs/src/playbook/", "voice_rs/src/teacher/", "voice_rs/src/spoken_wording/", "voice_rs/src/dialog/rule_form/", "voice_rs/src/dialog/rule_edit/", "voice_rs/src/conversation/rule_footer/"];
+        let allowed = ["voice_rs/src/dialog/spec/", "voice_rs/src/dialog/candidates/", "voice_rs/src/conversation/footer/", "voice_rs/src/app_catalog/", "voice_rs/src/playbook/", "voice_rs/src/teacher/", "voice_rs/src/spoken_wording/", "voice_rs/src/dialog/rule_form/", "voice_rs/src/dialog/rule_edit/", "voice_rs/src/conversation/rule_footer/", "voice_rs/src/dialog/usage_answers/"];
         // The two files renamed for the rule words (a plain move shows as new until it is saved).
         let renamed = ["voice_rs/src/dialog/rule_draft.rs", "voice_rs/src/dialog/actions/apply_rule.rs"];
         if !allowed.iter().any(|folder| path.starts_with(folder)) && !renamed.contains(&path) {
@@ -170,4 +170,33 @@ fn usage_day_store_files_stay_in_caps_and_off_protected_paths() {
         assert!(changed.trim().is_empty(), "protected path {path} changed: {}", changed.trim());
     }
     println!("usage day store files stay in caps and off protected paths: ok");
+}
+
+/// AC-012: the usage card and answer files stay in caps and in their folders, and `card_flow.rs`
+/// is not touched (it sits at 349 lines).
+#[test]
+fn usage_card_files_stay_in_caps_and_card_flow_does_not_grow() {
+    let repo = workspace();
+    let folders = [
+        ("ui/src/native/inline_rules/usage_card", vec!["mod.rs", "usage_layout.rs", "usage_rows.rs", "usage_fixtures.rs"]),
+        ("voice_rs/src/dialog/usage_answers", vec!["mod.rs", "card_payload.rs", "card_picks.rs"]),
+    ];
+    for (folder, names) in folders {
+        let mut found = Vec::new();
+        files_under(&repo.join(folder), &["rs"], &mut found);
+        assert!(found.len() <= 8, "{folder} holds {} code files, at most 8", found.len());
+        for name in names {
+            assert!(repo.join(folder).join(name).is_file(), "{folder}/{name} is missing");
+        }
+        for file in found {
+            let lines = line_count(&file);
+            assert!(lines <= 349, "{} has {lines} lines, at most 349", file.display());
+        }
+    }
+    assert!(line_count(&repo.join("ui/src/native/card_flow.rs")) <= 349, "card_flow.rs is over 349 lines");
+    let changed = git(&["status", "--porcelain", "--", "ui/src/native/card_flow.rs"]);
+    assert!(changed.trim().is_empty(), "card_flow.rs gained lines: {}", changed.trim());
+    let wording = std::fs::read_to_string(repo.join("voice_rs/dialogue/maeve.toml")).unwrap();
+    assert!(wording.contains("\n[usage]\n"), "the usage wording lives in a [usage] section of maeve.toml");
+    println!("usage card files stay in caps and card_flow does not grow: ok");
 }

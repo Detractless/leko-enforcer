@@ -811,6 +811,47 @@ repair_fixed = "Fixed browser protection for {browsers}."
 repair_fixed_and_already = "Fixed browser protection for {written}. It was already set up for {unchanged}."
 
 # =====================================================================
+[usage]
+# Usage questions and the usage card: how much time went where, what was used most, what is left.
+# =====================================================================
+period_today = "today"
+period_yesterday = "yesterday"
+period_week = "this week"
+period_last7 = "over the last 7 days"
+period_month = "this month"
+unit_hour = "hour"
+unit_hours = "hours"
+unit_minute = "minute"
+unit_minutes = "minutes"
+under_minute = "less than a minute"
+spoken_m = "{m} {mu}"
+spoken_h = "{h} {hu}"
+spoken_hm = "{h} {hu} {m} {mu}"
+mac_name = "your Mac"
+spent = "You spent {time} on {target} {period}."
+spent_none = "I don't have any usage for {target} {period}."
+top = "Most {period}: {apps}. Top site: {site}."
+top_apps_only = "Most {period}: {apps}."
+top_none = "I don't have any usage {period} yet."
+left_time = "{rule} has {left} left {period}."
+left_time_none = "{rule} has no time left {period}."
+left_opens = "{rule} has {left} of {max} opens left {period}."
+left_opens_none = "{rule} has no opens left {period}."
+left_none = "You have no time or session limits."
+unreadable = "I couldn't read your usage."
+card_empty = "No usage yet today."
+card_empty_week = "No usage yet in the last 7 days."
+limit_minutes = "{used}/{max}m"
+limit_opens = "{used}/{max} opens"
+limits_title = "Active Limits"
+row_detail = "{time} · {n} opens"
+row_detail_one = "{time} · 1 open"
+takeaway_today = "You've used your Mac for {time} today."
+takeaway_week = "You've used your Mac for {time} over the last 7 days."
+settle_today = "Showed today's usage."
+settle_week = "Showed 7-day usage."
+
+# =====================================================================
 [playbook]
 # The words around the five live values a learned reply may hold.
 # =====================================================================
@@ -1780,3 +1821,35 @@ mode = "select"
 next = "end"
 hears = ["continue editing", "continue"]
 primary = true
+
+# The chips of the usage card: the view and the list it shows.
+[node.usage_card]
+say = "Here is your usage."
+
+[[node.usage_card.option]]
+id = "view:today"
+label = "Today"
+mode = "select"
+next = "end"
+hears = ["show today"]
+
+[[node.usage_card.option]]
+id = "view:week"
+label = "7 Days"
+mode = "select"
+next = "end"
+hears = ["show 7 days"]
+
+[[node.usage_card.option]]
+id = "scope:sites"
+label = "Websites"
+mode = "select"
+next = "end"
+hears = ["show websites"]
+
+[[node.usage_card.option]]
+id = "scope:apps"
+label = "Apps"
+mode = "select"
+next = "end"
+hears = ["show apps"]

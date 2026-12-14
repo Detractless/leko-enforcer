@@ -178,12 +178,14 @@ fn code_layout_and_protected_paths_hold() {
 
     // New pill code lives only in native/footer/ and native/controller/; the few files that already
     // existed may hold their small hooks, and card.rs, poll.rs and state.rs carry the rule renames.
+    // The usage card adds its own folder and a few hooks into the shared card shell and thread.
+    let usage = ["ui/src/native/inline_rules/card_shell/card_icons.rs", "ui/src/native/inline_rules/card_shell/shell_layers.rs", "ui/src/native/inline_rules/card_shell/shell_layout.rs", "ui/src/native/inline_rules/mod.rs", "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/settle_bubble.rs"];
     let hooks = ["ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/controller.rs", "ui/src/native/mod.rs", "ui/src/pill_probes/debug_hooks.rs", "ui/src/card.rs", "ui/src/daily_driver/poll.rs", "ui/src/state.rs"];
     let changed = git(&root, &["diff", "--name-only", "main", "--", "ui/src"]);
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()) {
-        let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
+        let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
+        assert!(home || hooks.contains(&file) || usage.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);

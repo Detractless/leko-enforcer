@@ -177,6 +177,10 @@ fn turn_body(
         return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
 
+    if let Some(reply) = crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &normalized, rules_path, &before.now) {
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
+    }
     // A learned sentence is answered here, or hands the router's own output to the dispatch below.
     let hit = playbook::answer(ctx, &normalized, rules_path, decision_log_path);
     if let Some(Hit::Reply { id, text }) = &hit {

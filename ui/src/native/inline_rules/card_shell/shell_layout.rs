@@ -25,7 +25,7 @@ pub const BTN_H: f64 = 26.0;
 
 /// A palette token. Every one resolves to a gray, so the cards stay monochrome.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear }
+pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear, Track }
 
 /// The gray of `paint` in palette `p`.
 pub fn paint(p: &Palette, paint: Paint) -> Gray {
@@ -44,11 +44,13 @@ pub fn paint(p: &Palette, paint: Paint) -> Gray {
         Paint::Fill => p.fill,
         Paint::SearchFill => crate::native::inline_rules::rule_colors::box_fill(p),
         Paint::Clear => Gray { level: 0.0, alpha: 0.0 },
+        // The bar track: #151515 in dark and #FAFAFA in light.
+        Paint::Track => Gray { level: if dark { 21.0 / 255.0 } else { 250.0 / 255.0 }, alpha: 1.0 },
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus }
+pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus, Chart }
 
 #[derive(Clone, Debug)]
 pub enum Piece {
@@ -56,6 +58,8 @@ pub enum Piece {
     Line { r: R, paint: Paint },
     Text { r: R, text: String, pt: f64, paint: Paint, opacity: f32, right: bool, wrap: bool },
     Icon { kind: IconKind, r: R, paint: Paint, opacity: f32 },
+    /// Right aligned monospaced digits on one line, for a column of times.
+    Mono { r: R, text: String, pt: f64, paint: Paint },
 }
 
 impl Piece {
@@ -67,6 +71,7 @@ impl Piece {
             Piece::Line { r, paint } => Piece::Line { r: mv(r), paint: *paint },
             Piece::Text { r, text, pt, paint, opacity, right, wrap } => Piece::Text { r: mv(r), text: text.clone(), pt: *pt, paint: *paint, opacity: *opacity, right: *right, wrap: *wrap },
             Piece::Icon { kind, r, paint, opacity } => Piece::Icon { kind: *kind, r: mv(r), paint: *paint, opacity: *opacity },
+            Piece::Mono { r, text, pt, paint } => Piece::Mono { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
         }
     }
 }

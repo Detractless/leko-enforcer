@@ -169,20 +169,21 @@ impl BubbleLayers {
     /// A reply that carries a rule card: no separate bubble, the card's own prompt holds the words.
     fn card_reply(&mut self, b: &Block, v: &crate::native::inline_rules::RuleViews, p: &Palette, y: f64, scale: f64) -> f64 {
         let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
-        let th = measure(&b.reply, &font, CONTENT_W - 28.0).1;
+        let said = v.prompt_text(&b.reply);
+        let th = measure(said, &font, CONTENT_W - 28.0).1;
         let bottom = self.inline.draw(&self.content, &mut self.layers, v, p, y, th, scale);
-        self.drawn.push(serde_json::json!({ "card": true, "live": b.live, "text": b.reply }));
+        self.drawn.push(serde_json::json!({ "card": true, "live": b.live, "text": said }));
         let at = self.inline.prompt;
         let text = text_layer(&self.content, &font, scale);
         text.setFrame(rect(at.0, at.1, at.2, th));
         text.setForegroundColor(Some(&cg(p.ink)));
         if b.live {
-            self.live_hint = Some((b.reply.clone(), (at.0, at.1, at.2, th), scale));
+            self.live_hint = Some((said.to_string(), (at.0, at.1, at.2, th), scale));
             self.live_at = (at.1, at.2, 0.0);
             self.live_font = Some(font);
             self.live = Some(text.clone());
         } else {
-            set_text(&text, &b.reply);
+            set_text(&text, said);
         }
         self.keep(&text);
         // Terms in the inspector's wrapped values are asked about like those in the prompt.

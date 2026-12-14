@@ -15,7 +15,7 @@ pub const PAD: (f64, f64) = (7.0, 11.0);
 pub const RADII: [f64; 4] = [10.5, 10.5, 10.5, 2.5];
 pub const TEXT_PT: f64 = 12.0;
 
-const SETTLE_ICONS: [&str; 5] = ["list", "apps", "edit", "trash", "check"];
+const SETTLE_ICONS: [&str; 6] = ["list", "apps", "edit", "trash", "check", "chart"];
 const OUTCOME_ICONS: [&str; 4] = ["check", "trash", "plus", "x"];
 
 /// The one-line summary an archived card turn shows in place of its card.
@@ -29,7 +29,7 @@ pub struct Settle {
 pub fn kind(name: &str) -> Option<IconKind> {
     Some(match name {
         "list" => IconKind::List, "apps" => IconKind::Apps, "edit" => IconKind::Pencil, "trash" => IconKind::Trash,
-        "check" => IconKind::Check, "plus" => IconKind::Plus, "x" => IconKind::X,
+        "check" => IconKind::Check, "plus" => IconKind::Plus, "x" => IconKind::X, "chart" => IconKind::Chart,
         _ => return None,
     })
 }

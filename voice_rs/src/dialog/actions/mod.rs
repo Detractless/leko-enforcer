@@ -82,6 +82,8 @@ pub struct DialogueFrame {
     pub targets_in: Option<Vec<String>>,
     /// What "Continue" reopens after a term question.
     pub resume: Option<super::rule_edit::resume_chip::Resume>,
+    /// The usage card payload held whole, so a view or scope pick switches it without a new read.
+    pub usage: Option<serde_json::Value>,
 }
 
 /// Interactive edit mode of one rule.
@@ -117,6 +119,7 @@ impl DialogueFrame {
         self.payload = None;
         self.targets_in = None;
         self.resume = None;
+        self.usage = None;
     }
 
     /// Forgets everything that points at `id`, after that rule is deleted.

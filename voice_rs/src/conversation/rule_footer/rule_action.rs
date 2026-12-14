@@ -12,6 +12,7 @@ use crate::dialog::rule_form::{draft_jump, payload};
 use serde_json::Value;
 use crate::dialog::setup::snapshot;
 use crate::dialog::spec::{self, dialogue_flow::ask};
+use crate::dialog::usage_answers::card_picks as usage_card_picks;
 use crate::playbook::turn_log::TurnLog;
 use crate::replies::VoiceTurnResult;
 use crate::seal_gate::load_rules;
@@ -26,11 +27,13 @@ pub enum Action {
     Row(&'static str, String),
     /// Stage one change on the edit card: the field and the choice.
     Set(String, String),
+    /// A pick on the usage card: the field it sets and the value.
+    Usage(&'static str, &'static str),
 }
 
-/// True for the two nodes a rule card sends its actions on.
+/// True for the nodes a card sends its actions on.
 pub fn is_card_node(node: &str) -> bool {
-    node == "rule_form" || node == "rules_table"
+    node == "rule_form" || node == "rules_table" || node == "usage_card"
 }
 
 /// The action of a footer line; None for any other line, an unknown field or a malformed id.
@@ -41,6 +44,7 @@ pub fn parse(line: &FooterLine) -> Option<Action> {
             .map(Action::Jump)
             .or_else(|| staged_edits::parse_set(id).map(|(field, choice)| Action::Set(field, choice))),
         "rules_table" => payload::row_action(id).map(|(action, rule_id)| Action::Row(action, rule_id.to_string())),
+        "usage_card" => usage_card_picks::parse(id).map(|(field, value)| Action::Usage(field, value)),
         _ => None,
     }
 }
@@ -51,6 +55,7 @@ pub fn words(action: &Action) -> String {
         Action::Jump(field) => format!("Change the {field}"),
         Action::Row(verb, rule_id) => format!("{verb} {}", rule_id.replace("rule-", "rule ")),
         Action::Set(field, choice) => format!("Set {field} to {}", choice.replace('_', " ")),
+        Action::Usage(field, value) => format!("Show {field} {value}"),
     }
 }
 
@@ -60,6 +65,7 @@ fn card_reply(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Opti
     let now = ctx.clock.proof_now();
     let frame = &mut ctx.dialog.frame;
     match action {
+        Action::Usage(field, value) => Some(usage_card_picks::switch(frame, field, value).then(String::new)),
         Action::Jump(field) if frame.edit.is_none() && frame.draft.as_ref().is_some_and(|d| !d.is_applied()) => {
             Some(draft_jump::run(frame, field, rules_path))
         }
@@ -83,7 +89,7 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
     let (rule_id, verb) = match action {
         Action::Jump(field) => (frame_rule?, *field),
         Action::Row(verb, rule_id) => (rule_id.clone(), *verb),
-        Action::Set(..) => return None,
+        Action::Set(..) | Action::Usage(..) => return None,
     };
     let Some(rule) = store.rules.iter().find(|rule| rule.id == rule_id) else {
         return matches!(action, Action::Row(..)).then(|| spec::say("edit.row_gone", &[]));

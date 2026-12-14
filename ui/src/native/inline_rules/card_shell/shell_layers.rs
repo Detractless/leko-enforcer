@@ -83,6 +83,19 @@ fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, piece: &Piece
             keep.push((&*layer as &CALayer).retain());
             facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "text", "text": text, "pt": pt, "ink": g255(paint(p, *which)), "opacity": opacity, "wrap": wrap })));
         }
+        Piece::Mono { r, text, pt, paint: which } => {
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(*pt, 0.0);
+            let layer = text_layer(parent, &font, scale);
+            layer.setWrapped(false);
+            layer.setTruncationMode(unsafe { kCATruncationEnd });
+            layer.setAlignmentMode(unsafe { kCAAlignmentRight });
+            set_text(&layer, text);
+            layer.setForegroundColor(Some(&cg(paint(p, *which))));
+            layer.setFrame(rect(r.0 + ox, r.1 + oy, r.2, r.3));
+            named(&layer, "mono");
+            keep.push((&*layer as &CALayer).retain());
+            facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "mono", "text": text, "pt": pt, "ink": g255(paint(p, *which)) })));
+        }
         Piece::Icon { kind, r, paint: which, opacity } => {
             let layer = shape(parent);
             let runs = placed(*kind, (r.0 + ox, r.1 + oy, r.2, r.3));

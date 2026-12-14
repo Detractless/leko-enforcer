@@ -8,7 +8,6 @@ use super::footer::layout::view_height;
 use super::footer::mode::FooterState;
 use super::inline_rules::Hit;
 use super::palette::{think_pulse, Gray, Palette};
-use super::Rect;
 use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::corner_capsule::CornerCapsule;
@@ -38,11 +37,11 @@ const FADE_LEAD: f64 = 4.0;
 const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Inline(Hit) }
+pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Inline(_)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -127,7 +126,7 @@ impl CardLayers {
     /// Every turn to draw: the earlier ones from the thread, then the one on the card.
     fn blocks(flow: &CardFlow, thread: &Thread) -> Vec<Block> {
         let mut out: Vec<Block> = thread.turns.iter()
-            .map(|t| Block { query: cut(&t.query), reply: t.reply.clone(), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: t.has_reply().then_some(t.rated.rating), tag: tag(&t.rated, thread.note.as_ref()), ..Block::default() })
+            .map(|t| Block { query: cut(&t.query), reply: t.shown().to_string(), icon: t.icon().map(str::to_string), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: (t.has_reply() && t.settle.is_none()).then_some(t.rated.rating), tag: tag(&t.rated, thread.note.as_ref()), ..Block::default() })
             .collect();
         let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
         out.push(Block {
@@ -139,6 +138,7 @@ impl CardLayers {
             columns: flow.columns.clone(),
             rows: flow.rows.clone(),
             live: true,
+            icon: thread.rules.outcome.clone(),
             thumbs: finished.then_some(thread.live.rating),
             tag: tag(&thread.live, thread.note.as_ref()),
             inline: (!thread.rules.is_empty()).then(|| thread.rules.clone()),
@@ -218,7 +218,6 @@ impl CardLayers {
             self.scroll = self.glide.at(now);
         }
         self.scroll = self.scroll.clamp(0.0, max);
-        if (self.scroll + self.content.frame().origin.y).abs() > 0.01 { self.bubbles.hints.hide(); }
         if let Some(t) = self.trace.as_mut().filter(|t| t.len() < 400) { t.push((now, self.scroll)); }
         self.set_fade(self.scroll > 0.5, self.scroll < max - 0.5, view_h);
         self.content.setFrame(rect(0.0, -self.scroll, CARD_W, self.content_h));
@@ -259,22 +258,12 @@ impl CardLayers {
         let next = (self.scroll - dy).clamp(0.0, self.max_scroll());
         let moved = next != self.scroll;
         self.scroll = next;
-        if moved { self.glide.wheel(next); self.bubbles.hints.hide(); }
+        if moved { self.glide.wheel(next); }
         moved
     }
 
     /// Content points to global points: the card's place in the window, the window, the scroll.
     fn to_global(&self, win: (f64, f64)) -> (f64, f64) { (win.0 + self.card_x, win.1 + self.card_y + STRIP_H - self.scroll) }
-
-    /// The pointer moved over the open card. `lp` is its window point when it rests on the
-    /// thread itself (not the strip, a menu or the Show more tab); anything else hides the tooltip.
-    pub fn hover_terms(&mut self, lp: Option<(f64, f64)>, win: (f64, f64), p: &Palette, screen: Rect, primary_h: f64) {
-        let at = lp.map(|(x, y)| (x - self.card_x, y - self.card_y))
-            .filter(|&(cx, cy)| cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < STRIP_H + self.view_h())
-            .map(|(cx, cy)| (cx, cy - STRIP_H + self.scroll));
-        let to_global = self.to_global(win);
-        self.bubbles.hints.hover(at, to_global, p, screen, primary_h, self.scale);
-    }
 
     /// Debug pill only: turns the underlines on or off and rebuilds the thread.
     pub fn set_terms(&mut self, on: bool) { self.bubbles.hints.enabled = on; self.built = None; }
@@ -285,8 +274,6 @@ impl CardLayers {
         out["view"] = serde_json::json!([win.0 + self.card_x, win.1 + self.card_y + STRIP_H, CARD_W, self.view_h()]);
         out
     }
-
-    pub fn tooltip_root(&self) -> Option<(&CALayer, f64, f64)> { self.bubbles.hints.tooltip_root() }
 
     /// What a window-local point is over.
     pub fn hit(&self, x: f64, y: f64, menu_open: bool) -> CardHit {
@@ -304,8 +291,20 @@ impl CardLayers {
             if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }
         }
         if cy >= STRIP_H { if let Some(h) = self.bubbles.inline.hit(cx, sy) { return CardHit::Inline(h); } }
+        if cy >= STRIP_H { if let Some(i) = self.bubbles.hints.term_at((cx, sy)) { return CardHit::Term(i); } }
         thumb_hit(&self.bubbles.thumbs.rows, cx, cy, STRIP_H, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
     }
+
+    /// What each reply drew (card or bubble, its icon and words), for the debug probe.
+    pub fn drawn(&self) -> serde_json::Value { serde_json::json!(self.bubbles.drawn) }
+
+    /// Tints the term under the cursor, or none.
+    pub fn hot_term(&mut self, over: CardHit, p: &Palette) {
+        self.bubbles.hints.set_hot(match over { CardHit::Term(i) => Some(i), _ => None }, p, self.scale);
+    }
+
+    /// The line a click on term `i` sends, unless it repeats a click just made.
+    pub fn term_question(&mut self, i: usize, now_ms: f64) -> Option<String> { self.bubbles.hints.question(i, now_ms) }
 
     /// Lights the thumb under the cursor, or none.
     pub fn hot_thumb(&mut self, over: CardHit) {

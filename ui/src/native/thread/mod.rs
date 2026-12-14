@@ -6,6 +6,7 @@ pub mod corner_menu;
 pub mod glide_scroll;
 pub mod hold_rule;
 pub mod reply_thumbs;
+pub mod settle_bubble;
 pub mod turns;
 
 #[cfg(target_os = "macos")]
@@ -56,6 +57,7 @@ impl Thread {
     /// Keeps `turn` as an earlier turn, carrying the card reply's id and rating.
     pub fn archive(&mut self, mut turn: turns::Turn) {
         turn.rated = std::mem::take(&mut self.live);
+        settle_bubble::keep(&mut turn, &self.rules);
         self.rules.clear();
         self.turns.push(turn);
     }

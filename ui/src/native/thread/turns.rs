@@ -2,6 +2,7 @@
 //! turn that came before it is kept here, at most eleven, so the thread holds twelve.
 
 use super::reply_thumbs::reply_ratings::Rated;
+use super::settle_bubble::Settle;
 
 pub const MAX_TURNS: usize = 12;
 /// Characters of a user bubble that an earlier turn shows before the ellipsis.
@@ -15,6 +16,10 @@ pub struct Turn {
     pub rows: Vec<Vec<String>>,
     /// The reply's id and thumb rating, carried along when the turn is archived.
     pub rated: Rated,
+    /// The card's one-line summary, when the card it came from sent one.
+    pub settle: Option<Settle>,
+    /// The outcome icon (check, trash, plus or x) that starts the reply bubble.
+    pub icon: Option<String>,
 }
 
 impl Turn {
@@ -27,6 +32,12 @@ impl Turn {
         }
         out
     }
+
+    /// The words the thread draws for this turn: the settle summary, else the reply.
+    pub fn shown(&self) -> &str { self.settle.as_ref().map_or(self.reply.as_str(), |s| s.text.as_str()) }
+
+    /// The icon that starts its bubble: the settle's own, else the outcome's.
+    pub fn icon(&self) -> Option<&str> { self.settle.as_ref().map(|s| s.icon.as_str()).or(self.icon.as_deref()) }
 
     pub fn has_reply(&self) -> bool { !self.reply.trim().is_empty() || !self.rows.is_empty() }
 }

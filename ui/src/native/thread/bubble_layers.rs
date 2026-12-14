@@ -5,6 +5,7 @@
 
 use crate::native::palette::{Gray, Palette};
 use crate::native::term_hints::TermHints;
+use super::settle_bubble::{draw_icon, GAP, ICON};
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
 use super::reply_thumbs::{reply_ratings::Rating, thumb_row::ThumbRows};
 use objc2::rc::Retained;
@@ -42,6 +43,8 @@ pub struct Block {
     pub tag: Option<&'static str>,
     /// The Rule Form or Rules Table drawn under the reply bubble.
     pub inline: Option<crate::native::inline_rules::RuleViews>,
+    /// An outcome or settle icon that starts the reply bubble.
+    pub icon: Option<String>,
 }
 
 /// What a build learned: the content height, the Show more tab and where the live text sits.
@@ -64,11 +67,13 @@ pub struct BubbleLayers {
     pub thumbs: ThumbRows,
     pub inline: crate::native::inline_rules::card_shell::shell_layers::InlineLayers,
     pub count: usize,
+    /// What each reply drew, for the debug probe: card or bubble, its icon and its words.
+    pub drawn: Vec<serde_json::Value>,
 }
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0 }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0, drawn: Vec::new() }
     }
 
     /// Frees every bubble layer and its text.
@@ -79,6 +84,7 @@ impl BubbleLayers {
         (self.live, self.live_font, self.live_hint, self.count) = (None, None, None, 0);
         self.last_body.clear();
         self.hints.clear_marks();
+        self.drawn.clear();
     }
 
     fn keep(&mut self, layer: &CALayer) { self.layers.push(layer.retain()); }
@@ -165,11 +171,13 @@ impl BubbleLayers {
         let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
         let th = measure(&b.reply, &font, CONTENT_W - 28.0).1;
         let bottom = self.inline.draw(&self.content, &mut self.layers, v, p, y, th, scale);
+        self.drawn.push(serde_json::json!({ "card": true, "live": b.live, "text": b.reply }));
         let at = self.inline.prompt;
         let text = text_layer(&self.content, &font, scale);
         text.setFrame(rect(at.0, at.1, at.2, th));
         text.setForegroundColor(Some(&cg(p.ink)));
         if b.live {
+            self.live_hint = Some((b.reply.clone(), (at.0, at.1, at.2, th), scale));
             self.live_at = (at.1, at.2, 0.0);
             self.live_font = Some(font);
             self.live = Some(text.clone());
@@ -177,17 +185,24 @@ impl BubbleLayers {
             set_text(&text, &b.reply);
         }
         self.keep(&text);
+        // Terms in the inspector's wrapped values are asked about like those in the prompt.
+        let values: Vec<(crate::native::Rect, String, f64)> = self.inline.facts.iter()
+            .filter(|(_, v)| v["kind"] == "text" && v["wrap"] == true && v["ink"] == crate::native::inline_rules::card_shell::shell_layers::g255(p.ink))
+            .filter_map(|(r, v)| Some((*r, v["text"].as_str()?.to_string(), v["pt"].as_f64()?))).collect();
+        for (r, t, pt) in values { self.hints.underline(&self.content, &t, &NSFont::systemFontOfSize_weight(pt, 0.0), r, p.ink, scale); }
         bottom
     }
 
     fn reply(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64) -> f64 {
         if let Some(v) = b.inline.as_ref().filter(|v| !v.is_empty()) { return self.card_reply(b, v, p, y, scale); }
-        let bubble = !b.query.is_empty();
+        let bubble = !b.query.is_empty() || b.icon.is_some();
         let font = if bubble { small.retain() } else { NSFont::systemFontOfSize_weight(12.5, 0.0) };
-        let max_w = if bubble { CONTENT_W * 0.88 - 2.0 * BUBBLE_PAD.1 - 2.0 } else { CONTENT_W };
+        let lead = if b.icon.is_some() { ICON + GAP } else { 0.0 };
+        let max_w = if bubble { CONTENT_W * 0.88 - 2.0 * BUBBLE_PAD.1 - 2.0 - lead } else { CONTENT_W };
         let (tw, th) = measure(&b.reply, &font, max_w);
         let inset = if bubble { (BUBBLE_PAD.0 + 1.0, BUBBLE_PAD.1 + 1.0) } else { (0.0, 0.0) };
-        let (bw, bh) = (tw + 2.0 * inset.1, th + 2.0 * inset.0);
+        let (bw, bh) = (tw + lead + 2.0 * inset.1, th.max(if lead > 0.0 { ICON } else { 0.0 }) + 2.0 * inset.0);
+        self.drawn.push(serde_json::json!({ "card": false, "live": b.live, "icon": b.icon, "text": b.reply, "bubble": bubble && !b.reply.is_empty() }));
         if bubble && !b.reply.is_empty() {
             let bg = shape(&self.content);
             bg.setPath(Some(as_path(&rounded_path(PAD_LEFT + 0.5, y + 0.5, bw - 1.0, bh - 1.0, [10.5, 10.5, 10.5, 2.5]))));
@@ -198,10 +213,13 @@ impl BubbleLayers {
         }
         let text = text_layer(&self.content, &font, scale);
         let body_w = if bubble { tw } else { CONTENT_W };
-        text.setFrame(rect(PAD_LEFT + inset.1, y + inset.0, body_w, th));
+        text.setFrame(rect(PAD_LEFT + inset.1 + lead, y + inset.0, body_w, th));
+        if let Some(icon) = b.icon.as_deref().filter(|_| bubble) {
+            if let Some(l) = draw_icon(&self.content, icon, (PAD_LEFT + inset.1, y + inset.0 + (th.min(15.0) - ICON) / 2.0 + 1.0), p) { self.keep(&l); }
+        }
         text.setForegroundColor(Some(&cg(if b.label { p.muted } else { p.ink })));
         // Term hints only in Maeve's finished reply bubbles, never on status labels.
-        let frame = (PAD_LEFT + inset.1, y + inset.0, body_w, th);
+        let frame = (PAD_LEFT + inset.1 + lead, y + inset.0, body_w, th);
         if bubble && !b.label && b.live { self.live_hint = Some((b.reply.clone(), frame, scale)); }
         if bubble && !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, p.ink, scale); }
         if b.live {

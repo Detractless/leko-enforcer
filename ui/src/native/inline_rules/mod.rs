@@ -47,6 +47,9 @@ pub struct RuleViews {
     /// The composer text put aside while searching.
     pub stash: Option<String>,
     pub list_offset: f64,
+    /// What the card collapses into once archived, and the icon of a finished change.
+    pub settle: Option<crate::native::thread::settle_bubble::Settle>,
+    pub outcome: Option<String>,
 }
 
 fn read(event: &Value) -> View {
@@ -63,6 +66,7 @@ impl RuleViews {
     /// no readable card clears it, so the normal reply bubble shows.
     pub fn from_reply(&mut self, event: &Value) {
         self.view = read(event);
+        (self.settle, self.outcome) = (crate::native::thread::settle_bubble::read(event), crate::native::thread::settle_bubble::outcome_icon(event));
         (self.query, self.searching, self.list_offset, self.rev) = (String::new(), false, 0.0, self.rev + 1);
     }
 
@@ -75,6 +79,7 @@ impl RuleViews {
             (View::Edit(old), View::Edit(fresh)) => old.update(fresh),
             _ => return false,
         }
+        if let Some(s) = crate::native::thread::settle_bubble::read(event) { self.settle = Some(s); }
         self.rev += 1;
         true
     }
@@ -83,6 +88,7 @@ impl RuleViews {
     pub fn clear(&mut self) {
         if self.view != View::None { self.rev += 1; }
         (self.view, self.query, self.searching, self.list_offset) = (View::None, String::new(), false, 0.0);
+        (self.settle, self.outcome) = (None, None);
     }
 
     pub fn is_empty(&self) -> bool { self.view == View::None }

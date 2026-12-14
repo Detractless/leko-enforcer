@@ -75,6 +75,8 @@ pub struct RuleDraft {
     pub pomodoro_cycle: Option<(u32, u32, u32)>,
     /// The id of the rule once the block is applied; None while it is only a draft.
     pub applied_rule_id: Option<String>,
+    /// True while one step is asked again from the review stage; the draft returns to review after it.
+    pub returning: bool,
 }
 
 /// How the user chose to name a new rule.

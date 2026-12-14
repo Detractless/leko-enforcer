@@ -9,6 +9,7 @@ use leko_core::models::{Pass, Target, TimeBasedSchedule, UsageLimit};
 use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
+use super::card_payloads;
 use crate::dialog::setup::rule_view::seal_kind;
 
 /// The fields of the Rule Form, in the order the pill shows them. `jump_field` names one of these.
@@ -96,7 +97,17 @@ pub fn rule_form(rule: &Rule, editing: bool) -> Value {
     }
     fields.push(json!({ "field": "pass", "label": "Pass", "value": pass }));
     fields.push(json!({ "field": "seal", "label": "Seal", "value": seal_kind(&rule.seal) }));
-    json!({ "rule_form": { "rule_id": rule.id, "editing": editing, "enabled": rule.enabled, "fields": fields } })
+    let card = json!({ "rule_form": { "rule_id": rule.id, "editing": editing, "enabled": rule.enabled, "fields": fields } });
+    let settle = if editing { card_payloads::edit_settle(&rule.name) } else { card_payloads::rule_settle(&rule.name) };
+    with_settle_value(card, settle)
+}
+
+/// `card` with `settle` set as its summary.
+pub(super) fn with_settle_value(mut card: Value, settle: Value) -> Value {
+    if let Some(object) = card.as_object_mut() {
+        object.insert("settle".to_string(), settle);
+    }
+    card
 }
 
 /// The Rule Form field a guided question fills in; None for a node that is not a form step.
@@ -118,7 +129,7 @@ pub fn node_field(node: &str) -> Option<&'static str> {
 /// the user's answer for it, so a default or suggested value never shows in an unanswered box. The
 /// step being asked is `active`. Pass and seal are answered only once the rule is made.
 pub fn draft_form(draft: &crate::dialog::rule_draft::RuleDraft, node: &str) -> Option<Value> {
-    let active = node_field(node)?;
+    let active = if node == "review_rule" { "" } else { node_field(node)? };
     let target = if let Some(device) = draft.device {
         device.display_name().to_string()
     } else {
@@ -178,13 +189,18 @@ pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
                 "target": target_words(&rule.target),
                 "schedule": schedule_words(rule),
                 "modifier": penalty_words(rule).unwrap_or_else(|| "None".to_string()),
+                "penalty": penalty_words(rule).unwrap_or_else(|| "None".to_string()),
+                "seal": seal_kind(&rule.seal),
+                "pass": if rule.pass == Pass::NoPass { "No Pass" } else { "Earn Pass" },
                 "enabled": rule.enabled,
                 "sealed": sealed,
                 "actions": actions,
             })
         })
         .collect();
-    json!({ "rules_table": { "rows": rows } })
+    let on = rules.iter().filter(|rule| rule.enabled).count();
+    let card = json!({ "rules_table": { "rows": rows, "on": on, "off": rules.len() - on } });
+    with_settle_value(card, card_payloads::rules_settle(rules.len()))
 }
 
 /// The footer pick id of a field jump: `jump:<field>`.

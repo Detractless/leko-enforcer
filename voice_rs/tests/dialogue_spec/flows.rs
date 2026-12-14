@@ -172,6 +172,10 @@ fn through_schedule(kind: &str, name: &str, length: &str) -> (Thread, String, St
     if thread.open_node().as_deref() == Some("ask_rule_name") {
         applied = thread.say("use suggested name");
     }
+    // The review stage holds the rule until Save Rule.
+    if thread.open_node().as_deref() == Some("review_rule") {
+        applied = thread.say("save rule");
+    }
     (thread, asked, applied)
 }
 
@@ -194,7 +198,7 @@ fn the_schedule_question_applies_the_rule_for_every_target_kind() {
         assert!(applied.ends_with('.'), "{kind}: {applied}");
         assert_eq!(thread.saved().len(), 1, "{kind}: one rule is saved");
         assert_eq!(thread.open_node().as_deref(), Some("rule_applied"), "{kind}");
-        assert_eq!(labels(&thread), ["Add Seal", "Add Pass"], "{kind}");
+        assert_eq!(labels(&thread), ["Add Seal", "Add Pass", "Undo", "Show Rules"], "{kind}");
         assert_eq!(end_seconds(&thread), 3600, "{kind}");
     }
     // A tapped schedule option works like the spoken length.
@@ -203,7 +207,8 @@ fn the_schedule_question_applies_the_rule_for_every_target_kind() {
     tapped.say("specific websites");
     tapped.say("Reddit");
     assert_eq!(tapped.pick(Some("ask_schedule"), "2 hours").expect("open"), spec::node_say("ask_rule_name", &[("suggested", "Reddit"), ("default", "Rule 001")]));
-    let reply = tapped.pick(Some("ask_rule_name"), "Use suggested name").expect("open");
+    tapped.pick(Some("ask_rule_name"), "Use suggested name").expect("open");
+    let reply = tapped.pick(Some("review_rule"), "Save Rule").expect("open");
     assert!(reply.starts_with("Blocked Reddit"), "{reply}");
     assert_eq!(end_seconds(&tapped), 7200);
     println!("the schedule question applies the rule for every target kind: ok");
@@ -215,7 +220,7 @@ fn after_a_rule_is_made_add_seal_is_offered_and_voice_follow_ups_still_work() {
     let _lock = serial();
     let (mut thread, _, applied) = through_schedule("websites/specific websites", "Reddit", "one hour");
     assert!(applied.starts_with("Blocked Reddit"), "{applied}");
-    assert_eq!(labels(&thread), ["Add Seal", "Add Pass"]);
+    assert_eq!(labels(&thread), ["Add Seal", "Add Pass", "Undo", "Show Rules"]);
 
     let longer = thread.say("Make it 3 hours");
     assert!(longer.starts_with("Blocked") || longer.contains("3 hours"), "{longer}");

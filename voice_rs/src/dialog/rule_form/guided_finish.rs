@@ -6,7 +6,7 @@ use std::path::Path;
 use leko_core::models::Penalty;
 use leko_core::store::rules_migration::{padded_id, read_next_rule_number};
 
-use crate::dialog::actions::apply_rule::{self, default_name, draft_targets, suggested_name};
+use crate::dialog::actions::apply_rule::{default_name, draft_targets, suggested_name};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
@@ -31,7 +31,8 @@ pub fn preview_id(rules_path: &Path) -> String {
     padded_id(number)
 }
 
-/// The next unanswered question for a draft whose schedule is known; saves once all are answered.
+/// The next unanswered question for a draft whose schedule is known; opens the review once all are
+/// answered. Nothing is saved before Save Rule.
 pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> String {
     if !draft.apps.is_empty() && draft.penalty.is_none() {
         let target = draft_targets(&draft);
@@ -43,7 +44,7 @@ pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> Stri
         frame.draft = Some(draft);
         return ask(frame, "ask_rule_name", &[("suggested", &suggested), ("default", &default)]);
     }
-    apply_rule::apply(frame, draft, input.rules_path, &input.now)
+    crate::dialog::rule_form::review_step::open(frame, draft)
 }
 
 /// The words of a typed or spoken name without the "call it" lead, quotes or a trailing stop.

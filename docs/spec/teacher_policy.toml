@@ -1,6 +1,6 @@
 # Teacher spec lock. Each hash covers one part of what Leko can do or say.
 # A test prints the new hash when a part changes; paste it here with a new spec_version.
-spec_version = "2026.12.5"
+spec_version = "2026.12.6"
 extra_words = []
 
 [hashes]
@@ -13,7 +13,7 @@ penalty = "6d6d26b736c3b8c254e79b14b35c88f50fae9adfef76d2d7191fe80c48f55d38"
 edit_gate = "6f445dcf17d19e3e0d4ea2dd4f5372197f8506c8996060a5bf9755ef33c68dbb"
 terms = "53cc23c3ead40a0db6a7edf4c950eab8a081bbd6d8ed466f95a03919ebc65d76"
 ladder = "ed4aace49b05d281dae30b170188729382d7773ced7c38dce0ab800b7b601126"
-dialogue = "965c661b20d3875e7203daede3d9449e60ca3e7e4c72b098b0cd827d3c53e9d5"
+dialogue = "7bf8beca76664fa29067d900aa07c43e36a0529a6bbe4cb85a0bf55ef14fd9a6"
 
 # The Teacher: a logged in local CLI run as a child process with the prompt on stdin.
 # Every key can be overridden in teacher.toml in the support folder. No code names a CLI,

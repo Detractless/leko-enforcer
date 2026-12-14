@@ -1,0 +1,180 @@
+//! The pieces a card payload carries next to its rows: the settle summary every card collapses
+//! into, the outcome of a finished change, the stage and done steps of the guided form and the
+//! target picker lists. All of them ride as top level keys of the one held payload.
+
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use super::payload;
+use crate::dialog::candidates::{history_tail, Candidates};
+use crate::dialog::rule_draft::{NameChoice, RuleDraft};
+use crate::dialog::setup::{AppCatalog, InstalledApp};
+use crate::dialog::spec;
+
+/// The order the guided setup asks its steps in.
+const ASKED: [&str; 4] = ["target", "schedule", "penalty", "name"];
+
+/// Sites offered after the active tab and the recent pages.
+const COMMON_SITES: &[&str] = &["youtube.com", "reddit.com", "x.com", "tiktok.com", "instagram.com", "facebook.com", "netflix.com", "twitch.tv"];
+
+/// `{icon, text}`: the one line a card collapses into.
+pub fn settle(icon: &str, text: &str) -> Value {
+    json!({ "icon": icon, "text": text })
+}
+
+/// `payload` with its settle summary added; a payload that is not an object is returned as it was.
+pub fn with_settle(mut payload: Value, icon: &str, text: &str) -> Value {
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("settle".to_string(), settle(icon, text));
+    }
+    payload
+}
+
+/// The payload of a finished change: its `icon` (check, trash, plus or x) and its text, also the
+/// settle summary.
+pub fn outcome_card(icon: &str, text: &str) -> Value {
+    json!({ "outcome": settle(icon, text), "settle": settle(icon, text) })
+}
+
+/// `payload` with an `outcome` card text added next to its own keys; its settle stays as it was.
+pub fn add_outcome(mut payload: Value, icon: &str, text: &str) -> Value {
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("outcome".to_string(), settle(icon, text));
+    }
+    payload
+}
+
+/// The settle summary of a rules table of `n` rows.
+pub fn rules_settle(n: usize) -> Value {
+    settle("list", &spec::say("card.settle_rules", &[("n", &n.to_string())]))
+}
+
+/// The settle summary of an edit card.
+pub fn edit_settle(name: &str) -> Value {
+    settle("edit", &spec::say("card.settle_edit", &[("name", name)]))
+}
+
+/// The settle summary of the delete confirmation.
+pub fn delete_settle(name: &str) -> Value {
+    settle("trash", &spec::say("card.settle_delete", &[("name", name)]))
+}
+
+/// The settle summary of a rule card that is not being edited.
+pub fn rule_settle(name: &str) -> Value {
+    settle("check", &spec::say("card.settle_rule", &[("name", name)]))
+}
+
+/// The stable id of an installed app: two apps with one name in different folders differ.
+pub fn app_id(app: &InstalledApp) -> String {
+    format!("app:{}", app.path.display())
+}
+
+/// The name the draft will be saved with, for the review card.
+fn review_name(draft: &RuleDraft, rules_path: &Path) -> String {
+    use crate::dialog::actions::apply_rule::{default_name, suggested_name};
+    match &draft.name {
+        Some(NameChoice::Typed(text)) => text.clone(),
+        Some(NameChoice::Default) => default_name(&crate::dialog::spec::dialogue_flow::guided_finish::preview_id(rules_path)),
+        _ => suggested_name(draft),
+    }
+}
+
+/// The guided form with its `stage` ("step" while asking, "review" once every question is
+/// answered) and `done`: the answered steps in the order they were asked. The review stage also
+/// shows the name the rule will get.
+pub fn draft_card(draft: &RuleDraft, node: &str, rules_path: &Path) -> Option<Value> {
+    let mut card = payload::draft_form(draft, node)?;
+    let review = node == "review_rule";
+    let name = review.then(|| review_name(draft, rules_path));
+    let form = card.get_mut("rule_form")?.as_object_mut()?;
+    if let (Some(name), Some(fields)) = (name, form.get_mut("fields").and_then(Value::as_array_mut)) {
+        if let Some(field) = fields.iter_mut().find(|f| f["field"] == "name") {
+            field["value"] = Value::from(name);
+        }
+    }
+    let fields = form.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
+    let done: Vec<Value> = ASKED
+        .iter()
+        .filter_map(|key| fields.iter().find(|f| f["field"] == *key && f["chosen"] == true).cloned())
+        .map(|f| json!({ "field": f["field"], "label": f["label"], "value": f["value"] }))
+        .collect();
+    form.insert("stage".to_string(), Value::from(if review { "review" } else { "step" }));
+    form.insert("done".to_string(), Value::Array(done));
+    Some(with_settle(card, "edit", &spec::say("card.settle_setup", &[])))
+}
+
+/// The apps picker: every installed app, running ones first, each with a stable id.
+fn app_items(apps: &AppCatalog) -> Vec<Value> {
+    let mut list = apps.apps().to_vec();
+    list.sort_by_key(|app| !app.running);
+    list.iter()
+        .map(|app| {
+            let mut item = json!({ "id": app_id(app), "name": app.name });
+            if app.running {
+                item["tag"] = Value::from("Running");
+            }
+            item
+        })
+        .collect()
+}
+
+/// The websites picker: the active tab of a browser in front, then the recent pages, then the
+/// common sites, each site once.
+fn site_items(tabs: &Candidates) -> Vec<Value> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut items = Vec::new();
+    let mut add = |domain: &str, tag: Option<&str>| {
+        if seen.iter().any(|s| s == domain) {
+            return;
+        }
+        seen.push(domain.to_string());
+        let mut item = json!({ "id": domain, "name": domain });
+        if let Some(tag) = tag {
+            item["tag"] = Value::from(tag);
+        }
+        items.push(item);
+    };
+    if let Some(active) = tabs.active.as_deref() {
+        add(active, Some("Active tab"));
+    }
+    for row in history_tail::recent(&history_tail::log_path()).iter().rev().filter(|row| row.web) {
+        add(&row.domain, None);
+    }
+    for site in COMMON_SITES {
+        add(site, None);
+    }
+    items
+}
+
+/// The target picker of `node` (`pick_app` or `pick_site`) with what the draft already holds as
+/// `chosen`. None for any other node.
+pub fn target_picker(node: &str, draft: &RuleDraft, tabs: &Candidates, apps: &AppCatalog) -> Option<Value> {
+    let (kind, items, chosen, icon, text) = match node {
+        "pick_app" => {
+            let items = app_items(apps);
+            let text = spec::say("card.settle_apps", &[("n", &items.len().to_string())]);
+            ("apps", items, draft.apps.iter().map(app_id).collect::<Vec<_>>(), "apps", text)
+        }
+        "pick_site" => {
+            let items = site_items(tabs);
+            let text = spec::say("card.settle_sites", &[("n", &items.len().to_string())]);
+            ("sites", items, draft.sites.clone(), "apps", text)
+        }
+        _ => return None,
+    };
+    Some(json!({ "target_picker": { "kind": kind, "items": items, "chosen": chosen }, "settle": settle(icon, &text) }))
+}
+
+/// The payload of a guided question: the form, plus the picker while a target is being picked.
+/// The picker's summary is the one the card settles into.
+pub fn step_payload(draft: &RuleDraft, node: &str, rules_path: &Path, tabs: &Candidates, apps: &AppCatalog) -> Option<Value> {
+    let mut card = draft_card(draft, node, rules_path);
+    if let Some(picker) = target_picker(node, draft, tabs, apps) {
+        let base = card.get_or_insert_with(|| json!({}));
+        if let (Some(base), Some(extra)) = (base.as_object_mut(), picker.as_object()) {
+            base.extend(extra.clone());
+        }
+    }
+    card
+}

@@ -3,7 +3,7 @@
 //! reads what the user said or tapped for the open node and moves to the node it leads to.
 
 #[path = "true_ladder/add_pass.rs"]
-mod add_pass;
+pub(crate) mod add_pass;
 #[path = "app_discovery/app_pick.rs"]
 mod app_pick;
 #[path = "true_ladder/kind_answer.rs"]
@@ -30,8 +30,13 @@ const GUIDED: &[&str] = &[
     "speak_custom", "ask_which_app", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
     "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied", "ask_term", "ask_pomodoro", "ask_time_period",
     "ask_session_period", "ask_time_limit_weekly", "ask_time_limit_monthly", "ask_session_limit_weekly",
-    "ask_session_limit_monthly", "ask_penalty", "ask_rule_name",
+    "ask_session_limit_monthly", "ask_penalty", "ask_rule_name", "review_rule",
 ];
+
+/// The picked targets are in: continue the guided flow as after a typed answer.
+pub(crate) fn finish_pick(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> String {
+    target_answer::finish(frame, draft, input, false)
+}
 
 /// Opens `node` and returns its words.
 pub fn ask(frame: &mut DialogueFrame, node: &str, slots: &[(&str, &str)]) -> String {
@@ -89,6 +94,9 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if is_question(&said) && !matches!(node_id.as_str(), "ask_term" | "ask_rule_name") {
         frame.next_open = Some(node_id);
         return None;
+    }
+    if node_id == "review_rule" {
+        return crate::dialog::rule_form::review_step::answer(frame, &said, input);
     }
     if node_id == "rule_applied" {
         // The Add Seal option asks the seal question for the rule just made.

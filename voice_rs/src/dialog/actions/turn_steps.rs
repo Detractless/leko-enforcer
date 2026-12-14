@@ -116,6 +116,9 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     if let Some(reply) = crate::conversation::footer::target_kind::what_targets(frame, input.text) {
         return Some(reply);
     }
+    if let Some(reply) = rule_edit::undo_chips::answer(frame, input).or_else(|| crate::dialog::rule_form::target_ids::take(frame, input)) {
+        return Some(reply);
+    }
     if let Some(reply) = dialogue_flow::answer(frame, input) {
         return Some(reply);
     }

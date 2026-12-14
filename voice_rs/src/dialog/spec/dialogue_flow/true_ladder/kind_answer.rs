@@ -55,6 +55,9 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
     let mut draft = draft_of(frame);
     draft.allow_only = allow_only;
     draft.device = device_of(&rung);
+    if draft.returning && draft.device.is_some() && draft.is_complete() {
+        return Some(super::guided_finish::next(frame, draft, input));
+    }
     frame.draft = Some(draft);
     if next == "pick_app" && input.apps.apps().is_empty() {
         // No apps were found: say so, and the footer offers only "Type app name…".

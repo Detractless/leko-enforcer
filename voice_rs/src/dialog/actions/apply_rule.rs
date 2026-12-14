@@ -13,7 +13,7 @@ use leko_core::TechnologyManagementRule as Rule;
 use super::undo_step::save_noted;
 use super::{joined, DialogueFrame};
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
-use crate::dialog::rule_form::payload;
+use crate::dialog::rule_form::{card_payloads, payload};
 use crate::dialog::block_sites::say_sites;
 use crate::dialog::slots::{say_span, Span};
 use crate::dialog::spoken_length::say_minutes;
@@ -258,7 +258,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
     if let Err(reply) = save_noted(frame, rules_path, &before, &after) {
         return reply;
     }
-    frame.payload = ids.first().and_then(|id| after.rules.iter().find(|rule| &rule.id == id)).map(|rule| payload::rule_form(rule, false));
+    let made = ids.first().and_then(|id| after.rules.iter().find(|rule| &rule.id == id));
     let targets = draft_targets(&draft);
     let span = match (draft.pomodoro, draft.routine.is_some()) {
         (true, _) => spec::say("rules.span.pomodoro", &[]),
@@ -266,6 +266,10 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
         _ => say_span(draft.span(), now),
     };
     let result = result_of(&draft, &targets, &span);
+    frame.payload = made.map(|rule| {
+        let created = spec::say("outcome.created", &[("name", &rule.name), ("result", &result)]);
+        card_payloads::add_outcome(payload::rule_form(rule, false), "plus", &created)
+    });
     draft.applied_rule_id = ids.first().cloned();
     frame.last_rule_id = ids.first().cloned();
     frame.draft = Some(draft);

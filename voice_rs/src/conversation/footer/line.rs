@@ -11,15 +11,29 @@ pub enum FooterLine {
     Pick { node: String, id: String },
     Text { node: String, id: String, text: String },
     File { node: String, id: String, path: PathBuf },
+    /// Many picked targets at once: 1 to 50 ids for the open app or website picker.
+    Targets { node: String, ids: Vec<String> },
 }
 
 impl FooterLine {
     /// The open question this answer is for.
     pub fn node(&self) -> &str {
         match self {
-            FooterLine::Pick { node, .. } | FooterLine::Text { node, .. } | FooterLine::File { node, .. } => node,
+            FooterLine::Pick { node, .. }
+            | FooterLine::Text { node, .. }
+            | FooterLine::File { node, .. }
+            | FooterLine::Targets { node, .. } => node,
         }
     }
+}
+
+/// The ids of a `footer_targets` line: all strings, 1 to 50 of them, none empty.
+fn target_ids(value: &Value) -> Option<Vec<String>> {
+    let list = value.get("ids")?.as_array()?;
+    if list.is_empty() || list.len() > 50 {
+        return None;
+    }
+    list.iter().map(|id| id.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string)).collect()
 }
 
 /// True for a raw pill line that is a footer answer (not a plain action word).
@@ -31,6 +45,9 @@ pub fn is_footer_line(line: &str) -> bool {
 pub fn parse(line: &str) -> Option<FooterLine> {
     let value: Value = serde_json::from_str(line).ok()?;
     let field = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string).filter(|s| !s.trim().is_empty());
+    if value.get("action")?.as_str()? == "footer_targets" {
+        return Some(FooterLine::Targets { node: field("node")?, ids: target_ids(&value)? });
+    }
     let (node, id) = (field("node")?, field("id")?);
     match value.get("action")?.as_str()? {
         "footer_pick" => Some(FooterLine::Pick { node, id }),
@@ -48,7 +65,8 @@ pub fn spoken_words(footer: &Value, node: &str, id: &str) -> Option<String> {
     }
     let option = footer["options"].as_array()?.iter().find(|o| o["id"].as_str() == Some(id))?;
     match option["mode"].as_str()? {
-        "select" | "say" => option["label"].as_str().map(str::to_string),
+        // `says` is what the pick reads as when the label is more than the words ("Delete NAME").
+        "select" | "say" => option["says"].as_str().or_else(|| option["label"].as_str()).map(str::to_string),
         _ => None,
     }
 }

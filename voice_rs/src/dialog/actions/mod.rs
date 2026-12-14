@@ -78,6 +78,10 @@ pub struct DialogueFrame {
     pub payload: Option<serde_json::Value>,
     /// Interactive edit mode: the rule being edited and the field the pill jumped to.
     pub edit: Option<EditMode>,
+    /// The ids a `footer_targets` line carries, held for the turn that reads them.
+    pub targets_in: Option<Vec<String>>,
+    /// What "Continue" reopens after a term question.
+    pub resume: Option<super::rule_edit::resume_chip::Resume>,
 }
 
 /// Interactive edit mode of one rule.
@@ -86,6 +90,8 @@ pub struct EditMode {
     pub rule_id: String,
     /// The field a `jump_field` named; None while the user has not picked one.
     pub field: Option<String>,
+    /// Changes picked on the edit card and not saved yet: (field, choice) in the order picked.
+    pub staged: Vec<(String, String)>,
 }
 
 impl DialogueFrame {
@@ -109,6 +115,8 @@ impl DialogueFrame {
         self.timed_out = dropped || unapplied;
         self.edit = None;
         self.payload = None;
+        self.targets_in = None;
+        self.resume = None;
     }
 
     /// Forgets everything that points at `id`, after that rule is deleted.

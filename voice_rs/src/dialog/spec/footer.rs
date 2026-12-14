@@ -24,7 +24,11 @@ pub fn footer_for(open: Option<&str>, items: &dyn Fn(&str) -> Vec<String>) -> Va
     let mut options = Vec::new();
     for option in &node.options {
         let Some(source) = option.source.as_deref() else {
-            options.push(json!({ "id": option.id, "label": option.label, "mode": option.mode }));
+            let mut chip = json!({ "id": option.id, "label": option.label, "mode": option.mode });
+            if option.primary {
+                chip["primary"] = Value::Bool(true);
+            }
+            options.push(chip);
             continue;
         };
         let slot = match source {

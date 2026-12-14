@@ -6,9 +6,10 @@ use std::path::Path;
 
 use super::super::footer::line::FooterLine;
 use crate::dialog::actions::confirm_steps;
-use crate::dialog::rule_edit::edit_turn;
 use crate::dialog::rule_edit::read_edit::Edit;
-use crate::dialog::rule_form::payload;
+use crate::dialog::rule_edit::{edit_turn, staged_edits};
+use crate::dialog::rule_form::{draft_jump, payload};
+use serde_json::Value;
 use crate::dialog::setup::snapshot;
 use crate::dialog::spec::{self, dialogue_flow::ask};
 use crate::playbook::turn_log::TurnLog;
@@ -23,6 +24,8 @@ pub enum Action {
     Jump(&'static str),
     /// A table row action on the rule with this id.
     Row(&'static str, String),
+    /// Stage one change on the edit card: the field and the choice.
+    Set(String, String),
 }
 
 /// True for the two nodes a rule card sends its actions on.
@@ -34,7 +37,9 @@ pub fn is_card_node(node: &str) -> bool {
 pub fn parse(line: &FooterLine) -> Option<Action> {
     let FooterLine::Pick { node, id } = line else { return None };
     match node.as_str() {
-        "rule_form" => payload::jump_field(id).map(Action::Jump),
+        "rule_form" => payload::jump_field(id)
+            .map(Action::Jump)
+            .or_else(|| staged_edits::parse_set(id).map(|(field, choice)| Action::Set(field, choice))),
         "rules_table" => payload::row_action(id).map(|(action, rule_id)| Action::Row(action, rule_id.to_string())),
         _ => None,
     }
@@ -45,16 +50,40 @@ pub fn words(action: &Action) -> String {
     match action {
         Action::Jump(field) => format!("Change the {field}"),
         Action::Row(verb, rule_id) => format!("{verb} {}", rule_id.replace("rule-", "rule ")),
+        Action::Set(field, choice) => format!("Set {field} to {}", choice.replace('_', " ")),
     }
 }
 
+/// The turn of a pick that is not about a saved rule: a jump on an unsaved draft re-asks one step,
+/// a staged pick on the edit card stages it. None when `action` is about a saved rule.
+fn card_reply(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Option<Option<String>> {
+    let now = ctx.clock.proof_now();
+    let frame = &mut ctx.dialog.frame;
+    match action {
+        Action::Jump(field) if frame.edit.is_none() && frame.draft.as_ref().is_some_and(|d| !d.is_applied()) => {
+            Some(draft_jump::run(frame, field, rules_path))
+        }
+        Action::Set(field, choice) => Some(frame.edit.is_some().then(|| staged_edits::stage(frame, field, choice, rules_path, &now))),
+        _ => None,
+    }
+}
+
+/// True when the held payload answers in place: the card changes and nothing is said.
+fn is_in_place(ctx: &TurnContext) -> bool {
+    ctx.dialog.frame.payload.as_ref().is_some_and(|held| held["in_place"] == true)
+}
+
 fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Option<String> {
+    if let Some(reply) = card_reply(ctx, action, rules_path) {
+        return reply;
+    }
     let now = ctx.clock.proof_now();
     let store = load_rules(rules_path).ok()?;
     let frame_rule = ctx.dialog.frame.edit.as_ref().map(|mode| mode.rule_id.clone()).or_else(|| ctx.dialog.frame.last_rule_id.clone());
     let (rule_id, verb) = match action {
         Action::Jump(field) => (frame_rule?, *field),
         Action::Row(verb, rule_id) => (rule_id.clone(), *verb),
+        Action::Set(..) => return None,
     };
     let Some(rule) = store.rules.iter().find(|rule| rule.id == rule_id) else {
         return matches!(action, Action::Row(..)).then(|| spec::say("edit.row_gone", &[]));
@@ -75,17 +104,24 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
             frame.last_rule_id = Some(rule_id);
             confirm_steps::ask_delete(frame, "", &[], &snap(), &now)
         }
-        "edit" => edit_turn::start(frame, &rule_id, None, rules_path),
-        "rename" => edit_turn::start(frame, &rule_id, Some("name"), rules_path),
+        "edit" => edit_turn::start(frame, &rule_id, None, rules_path, &now),
+        "rename" => edit_turn::start(frame, &rule_id, Some("name"), rules_path, &now),
         "toggle" => {
             let applied = edit_turn::apply_to(&rule_id, &Edit::Enabled(!enabled), rules_path, &now);
-            frame.last_rule_id = Some(rule_id);
-            if let Ok(after) = load_rules(rules_path) {
-                frame.payload = Some(payload::rules_table(&after.rules));
+            frame.last_rule_id = Some(rule_id.clone());
+            let after = load_rules(rules_path).ok();
+            let changed = after.as_ref().and_then(|s| s.rules.iter().find(|r| r.id == rule_id)).is_some_and(|r| r.enabled != enabled);
+            let current = snap();
+            if let Some(after) = after {
+                let locked: Vec<bool> = after.rules.iter().map(|r| current.rule(&r.id).is_some_and(|view| view.sealed_now)).collect();
+                let mut table = payload::rules_table_gated(&after.rules, &locked);
+                // A toggle that landed answers in place; one the seal refused is a new, spoken turn.
+                table["in_place"] = Value::from(changed);
+                frame.payload = Some(table);
             }
-            applied.result.reply
+            if changed { String::new() } else { applied.result.reply }
         }
-        field => edit_turn::start(frame, &rule_id, Some(field), rules_path),
+        field => edit_turn::start(frame, &rule_id, Some(field), rules_path, &now),
     })
 }
 
@@ -97,13 +133,22 @@ pub fn run(ctx: &mut TurnContext, action: &Action, rules_path: &Path, decision_l
     ctx.dialog.frame.payload = None;
     let reply = reply_for(ctx, action, rules_path);
     let said = words(action);
-    let res = reply.map(|speech| VoiceTurnResult { predicted: "rule_action".to_string(), speech: Some(speech), draft_preserved: false });
+    let silent = is_in_place(ctx);
+    let res = reply.map(|speech| VoiceTurnResult {
+        predicted: "rule_action".to_string(),
+        speech: (!silent).then_some(speech),
+        draft_preserved: silent,
+    });
     let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
     log.finish(decision_log_path, ts_ms, &said, res.as_ref());
     let res = res?;
+    if silent {
+        // The card changed in place: the open question, the timer and the thread stay as they were.
+        return Some(res);
+    }
     ctx.dialog.note_turn(&said, res.speech.as_deref());
     let asked = ctx.dialog.frame.next_open.take();
-    crate::dialog::candidates::settle(&mut ctx.dialog.frame, asked, rules_path);
+    crate::dialog::candidates::settle(&mut ctx.dialog.frame, asked, rules_path, &ctx.apps);
     if let Some(speech) = res.speech.as_deref() {
         let now = ctx.clock.instant();
         ctx.note_reply(speech, now);

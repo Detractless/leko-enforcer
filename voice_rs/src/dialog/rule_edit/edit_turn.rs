@@ -11,6 +11,7 @@ use leko_core::TechnologyManagementRule as Rule;
 
 use super::build_edit::build;
 use super::read_edit::{read, Edit};
+use super::staged_edits;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::{undo_step, DialogueFrame, EditMode};
 use crate::dialog::applied_edit::{commit, EditResult};
@@ -117,14 +118,17 @@ fn rule_name(rule_id: &str, rules_path: &Path) -> String {
 }
 
 /// Opens edit mode on `rule_id`, optionally at one field, and asks what to change.
-pub fn start(frame: &mut DialogueFrame, rule_id: &str, field: Option<&str>, rules_path: &Path) -> String {
+pub fn start(frame: &mut DialogueFrame, rule_id: &str, field: Option<&str>, rules_path: &Path, now: &ProofNow) -> String {
     let Some(rule) = load_rules(rules_path).ok().and_then(|store| store.rules.into_iter().find(|rule| rule.id == rule_id)) else {
         frame.edit = None;
         return spec::say("edit.row_gone", &[]);
     };
-    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: field.map(str::to_string) });
+    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: field.map(str::to_string), staged: Vec::new() });
     frame.last_rule_id = Some(rule.id.clone());
-    frame.payload = Some(payload::rule_form(&rule, true));
+    staged_edits::open(frame, &rule, rules_path, now);
+    if field.is_some() {
+        frame.next_open = None;
+    }
     match field {
         Some(field) => spec::say("edit.which_value", &[("field", field), ("name", &rule.name)]),
         None => spec::say("edit.which_change", &[("name", &rule.name)]),

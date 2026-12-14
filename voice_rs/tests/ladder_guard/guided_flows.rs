@@ -36,13 +36,15 @@ pub fn walk(thread: &mut Thread, steps: &[(&str, &str)]) {
     }
 }
 
-/// Guided setup asks for the penalty (apps) and the rule name before it saves. This answers both
-/// with Force Close and the suggested name, so a rule that is ready lands on `rule_applied`.
+/// Guided setup asks for the penalty (apps) and the rule name, then stops at the review stage. This
+/// answers them with Force Close and the suggested name and saves from the review, so a rule that
+/// is ready lands on `rule_applied`.
 pub fn settle(thread: &mut Thread, mut reply: String) -> String {
-    for _ in 0..2 {
+    for _ in 0..3 {
         match thread.open_node().as_deref() {
             Some("ask_penalty") => reply = thread.say("force close"),
             Some("ask_rule_name") => reply = thread.say("use suggested name"),
+            Some("review_rule") => reply = thread.say("save rule"),
             _ => break,
         }
     }
@@ -217,6 +219,7 @@ fn a_direct_command_or_a_deeper_spoken_answer_skips_the_rungs_it_already_fills()
     let mut full = at_target();
     full.say("websites");
     full.say("YouTube for two hours");
+    settle(&mut full, String::new());
     assert_eq!(full.saved().len(), 1, "a whole request at the kind question makes the rule");
     let mut length = at_target();
     walk(&mut length, &TO_SCHEDULE);

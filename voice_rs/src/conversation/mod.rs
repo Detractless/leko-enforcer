@@ -39,6 +39,7 @@ pub fn footer_of(ctx: &TurnContext) -> Value {
         }
     };
     let mut footer = spec::footer_for(ctx.dialog.frame.open.as_deref(), &items);
+    crate::dialog::rule_edit::undo_chips::tune(&mut footer, &ctx.dialog.frame);
     if footer["node"].is_string() {
         // The pill takes the buttons away when this many seconds have passed.
         footer["ttl_s"] = Value::from(ctx.question_secs_left().unwrap_or(crate::turn_context::QUESTION_TTL_SECS));

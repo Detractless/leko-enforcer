@@ -85,7 +85,7 @@ pub fn run(tts: &dyn TtsBackend, ctx: &mut TurnContext, node: &str, path: &Path,
     let _ = tts.speak(&reply);
     ctx.dialog.note_turn(&bubble, Some(&reply));
     let asked = ctx.dialog.frame.next_open.take();
-    settle(&mut ctx.dialog.frame, asked, rules_path);
+    settle(&mut ctx.dialog.frame, asked, rules_path, &ctx.apps);
     ctx.note_reply(&reply, ctx.clock.instant());
     Some(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: true })
 }

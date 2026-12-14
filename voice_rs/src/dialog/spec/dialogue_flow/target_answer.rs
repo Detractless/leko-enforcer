@@ -143,6 +143,9 @@ pub fn named_pick(kind: &str, input: &TurnIn) -> Option<&'static str> {
 /// of real domains is named as the short list.
 pub(super) fn finish(frame: &mut DialogueFrame, mut draft: RuleDraft, input: &TurnIn, listed: bool) -> String {
     frame.open = None;
+    if draft.returning && draft.is_complete() {
+        return super::guided_finish::next(frame, draft, input);
+    }
     let span = read_span(input.text, &input.now.moment);
     if matches!(span, Span::Minutes(_) | Span::Until(_) | Span::AlwaysOn) {
         draft.set_span(span);

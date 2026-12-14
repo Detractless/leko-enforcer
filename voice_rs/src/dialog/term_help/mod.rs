@@ -11,6 +11,7 @@ pub mod urge_reply;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::block_step::plain;
+use crate::dialog::rule_edit::resume_chip;
 use crate::dialog::spec;
 
 use explain::Asked;
@@ -21,7 +22,7 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
     let asked = explain::asked(&said);
     if let Some(Asked::Term(term)) = asked {
-        return Some(explain::explain(term));
+        return Some(resume_chip::offer(frame, explain::explain(term), input));
     }
     let snap = input.snap();
     // "What is FluidVoice?" for an installed app is answered from this Mac alone.
@@ -49,9 +50,9 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
     match label {
         "ask_capability" => capability::reply(),
         "explain_term" => match explain::asked(&said) {
-            Some(Asked::Term(term)) => explain::explain(term),
+            Some(Asked::Term(term)) => resume_chip::offer(frame, explain::explain(term), input),
             _ => match terms::mentioned(&said).into_iter().next() {
-                Some(term) => explain::explain(term),
+                Some(term) => resume_chip::offer(frame, explain::explain(term), input),
                 // The menu opens only for "what terms can you explain"; a "what is X" about
                 // some other word never gets it.
                 None if explain::subject(&said).is_some() => crate::dialog::spec::spec_wording::boundary::unsupported_reply(input.text),

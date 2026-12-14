@@ -30,6 +30,8 @@ fn reddit_rule(steps: &[&str]) -> Rule {
     assert_eq!(node(&t), "ask_rule_name", "{steps:?}");
     assert!(t.saved().is_empty(), "nothing is saved before the name: {steps:?}");
     t.say("use suggested name");
+    assert!(t.saved().is_empty(), "the review step still holds the rule: {steps:?}");
+    t.say("save rule");
     let rules = t.saved();
     assert_eq!(rules.len(), 1, "{steps:?}");
     rules[0].clone()
@@ -69,7 +71,7 @@ fn every_target_and_schedule_suboption_is_reachable() {
     let mut t = thread();
     t.walk(&["make a rule", "whole device"]);
     assert_eq!(options(&t), ["lock_screen", "log_off", "restart", "shut_down"]);
-    t.walk(&["log off", "always on", "use suggested name"]);
+    t.walk(&["log off", "always on", "use suggested name", "save rule"]);
     assert!(matches!(t.saved()[0].target, Target::WholeDevice { .. }));
 
     // Schedules: Time-Based and Usage-Based, then every kind under them.
@@ -108,7 +110,8 @@ fn every_target_and_schedule_suboption_is_reachable() {
     // The saved sentence says the period the user chose.
     let mut t = thread();
     t.walk(&["make a rule", "websites", "reddit", "usage limit", "session limit", "monthly", "3 sessions"]);
-    assert!(t.say("use suggested name").contains("sessions a month"));
+    t.say("use suggested name");
+    assert!(t.say("save rule").contains("sessions a month"));
     println!("every_target_and_schedule_suboption_is_reachable: ok");
 }
 
@@ -131,22 +134,24 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     let mut t = thread();
     save_one(&mut t);
     t.walk(&["make a rule", "apps", "xcode", "always on", "force minimize"]);
-    assert!(t.say("use default name").contains("Xcode"));
+    t.say("use default name");
+    assert!(t.say("save rule").contains("Xcode"));
     let rules = t.saved();
     assert_eq!((rules[1].id.as_str(), rules[1].name.as_str()), ("rule-002", "Rule 002"));
     assert_eq!(rules[1].penalty, Some(Penalty::ForceMinimize));
 
     // The suggested name, and a typed name.
     let mut t = thread();
-    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "use suggested name"]);
+    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "use suggested name", "save rule"]);
     assert_eq!((t.saved()[0].name.as_str(), t.saved()[0].penalty), ("Xcode", Some(Penalty::ForceClosePenalty)));
     let mut t = thread();
-    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "call it Deep Work"]);
+    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "call it Deep Work", "save rule"]);
     assert_eq!(t.saved()[0].name, "Deep Work");
     let mut t = thread();
     t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "type a name"]);
     assert!(t.saved().is_empty() && node(&t) == "ask_rule_name", "asking to type a name is not a name");
     t.say("Study Hours");
+    t.say("save rule");
     assert_eq!(t.saved()[0].name, "Study Hours");
 
     // A website rule has no penalty question but still asks for the name.
@@ -154,16 +159,17 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     t.walk(&["make a rule", "websites", "reddit", "always on"]);
     assert_eq!(node(&t), "ask_rule_name");
     t.say("rule 001");
+    t.say("save rule");
     assert_eq!(t.saved()[0].name, "Rule 001");
 
     // After the save, Seal and Pass are offered and both work.
-    assert_eq!(options(&t), ["seal", "pass"]);
+    assert_eq!(options(&t), ["seal", "pass", "undo", "show_rules"]);
     t.say("add pass");
     assert_eq!(node(&t), "ask_pass_kind");
     t.say("typing pass");
     assert!(matches!(t.saved()[0].pass, Pass::EarnPass { requirement: PassRequirement::TypingPass, .. }));
     let mut t = thread();
-    t.walk(&["make a rule", "websites", "reddit", "always on", "use suggested name", "add seal"]);
+    t.walk(&["make a rule", "websites", "reddit", "always on", "use suggested name", "save rule", "add seal"]);
     assert_eq!(node(&t), "confirm_seal_countdown");
     t.say("yes");
     assert_ne!(t.saved()[0].seal, Seal::NoSeal);

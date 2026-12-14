@@ -29,7 +29,21 @@ pub fn bubble_words(ctx: &TurnContext, line: &FooterLine) -> Option<String> {
         FooterLine::Pick { node, id } => spoken_words(&footer_of(ctx), node, id),
         FooterLine::Text { text, .. } => Some(text.clone()),
         FooterLine::File { path, .. } => Some(file_name(path)),
+        FooterLine::Targets { node, ids } => targets_words(ctx, node, ids.len()),
     }
+}
+
+/// "Use N Apps" or "Use N Websites", only while that picker is the open question.
+fn targets_words(ctx: &TurnContext, node: &str, n: usize) -> Option<String> {
+    if ctx.dialog.frame.open.as_deref() != Some(node) {
+        return None;
+    }
+    let key = match node {
+        "pick_app" => "card.use_apps",
+        "pick_site" => "card.use_sites",
+        _ => return None,
+    };
+    Some(crate::dialog::spec::say(key, &[("n", &n.to_string())]))
 }
 
 /// The turn itself. None when the question is not open any more.
@@ -58,6 +72,13 @@ pub fn run_line(
             None => Ok(None),
         },
         FooterLine::Text { text, .. } => text_turn(text, ctx),
+        FooterLine::Targets { ids, .. } => match bubble_words(ctx, line) {
+            Some(words) => {
+                ctx.dialog.frame.targets_in = Some(ids.clone());
+                text_turn(&words, ctx)
+            }
+            None => Ok(None),
+        },
         FooterLine::File { path, .. } => Ok(upload_turn::run(tts, ctx, line.node(), path, rules_path)),
     }
 }

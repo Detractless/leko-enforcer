@@ -8,7 +8,7 @@ use toml::{Table, Value};
 
 const MODES: [&str; 3] = ["select", "type", "upload"];
 const NODE_KEYS: [&str; 9] = ["say", "option_set", "yes_next", "no_next", "option", "kind", "to_until", "to_countdown", "replay"];
-const OPTION_KEYS: [&str; 7] = ["id", "label", "mode", "next", "hears", "source", "value"];
+const OPTION_KEYS: [&str; 8] = ["id", "label", "mode", "next", "hears", "source", "value", "primary"];
 
 /// One tappable or sayable answer of a question node.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub struct OptionDef {
     pub hears: Vec<String>,
     pub source: Option<String>,
     pub value: Option<String>,
+    /// The pill draws this chip as the main action.
+    pub primary: bool,
 }
 
 /// A question node: what Maeve says and the answers it offers. A routing node has no words and
@@ -133,7 +135,8 @@ fn read_option(value: &Value) -> Result<OptionDef, String> {
         Some(_) => return Err("`hears` must be a list".to_string()),
     };
     let optional = |key: &str| table.get(key).and_then(Value::as_str).map(str::to_string);
-    Ok(OptionDef { id: text_of(table, "id")?, label: text_of(table, "label")?, mode, next: optional("next"), hears, source: optional("source"), value: optional("value") })
+    let primary = table.get("primary").and_then(Value::as_bool).unwrap_or(false);
+    Ok(OptionDef { id: text_of(table, "id")?, label: text_of(table, "label")?, mode, next: optional("next"), hears, source: optional("source"), value: optional("value"), primary })
 }
 
 fn read_node(table: &Table, sets: &BTreeMap<String, Vec<OptionDef>>) -> Result<Node, String> {

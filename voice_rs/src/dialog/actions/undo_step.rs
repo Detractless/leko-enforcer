@@ -21,6 +21,8 @@ pub type RuleChange = (String, Option<Rule>, Option<Rule>);
 #[derive(Debug, Clone, PartialEq)]
 pub struct UndoStep {
     pub changes: Vec<RuleChange>,
+    /// Where each removed rule stood in the list, so Undo puts it back at the same place.
+    pub places: Vec<(String, usize)>,
 }
 
 /// The rules that differ between two stores, by id.
@@ -36,7 +38,8 @@ pub fn diff(before: &NativeStore, after: &NativeStore) -> UndoStep {
         })
         .filter(|(_, old, new)| old != new)
         .collect();
-    UndoStep { changes }
+    let places = before.rules.iter().enumerate().filter(|(_, r)| !after.rules.iter().any(|a| a.id == r.id)).map(|(i, r)| (r.id.clone(), i)).collect();
+    UndoStep { changes, places }
 }
 
 /// Saves `after` through the atomic save and, once it is on disk, keeps the undo step.
@@ -89,7 +92,8 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
         let (Some(at), Some(current)) = (at, current) else {
             if let Some(old) = old {
                 restored.push(old.name.clone());
-                store.rules.push(old.clone());
+                let place = step.places.iter().find(|(place_id, _)| place_id == id).map_or(store.rules.len(), |(_, i)| (*i).min(store.rules.len()));
+                store.rules.insert(place, old.clone());
             }
             continue;
         };

@@ -126,6 +126,7 @@ fn pass_and_usage_saves_have_only_the_checked_callers() {
         ("voice_rs/src/custom_rules/pack_change.rs allow_edit", 1),
         ("voice_rs/src/dialog/actions/undo_step.rs allow_edit", 1),
         ("voice_rs/src/dialog/applied_edit.rs allow_edit", 1),
+        ("voice_rs/src/dialog/rule_edit/staged_edits.rs allow_edit", 1),
         ("voice_rs/src/dialog/setup/rule_view.rs allow_edit", 1),
         ("voice_rs/src/dialog/spec/dialogue_flow/true_ladder/add_pass.rs allow_edit", 1),
         ("voice_rs/src/seal_gate/gated_change.rs allow_edit", 1),
@@ -148,7 +149,7 @@ fn pass_and_usage_saves_have_only_the_checked_callers() {
 #[test]
 fn the_core_hashes_match_the_policy_file() {
     let policy = spec_lock::compiled();
-    assert_eq!(policy.spec_version, "2026.12.5");
+    assert_eq!(policy.spec_version, "2026.12.6");
     let wrong = spec_lock::mismatches(policy, &spec_lock::core_hashes());
     assert!(wrong.is_empty(), "paste these into docs/spec/teacher_policy.toml: {wrong:?}");
 }

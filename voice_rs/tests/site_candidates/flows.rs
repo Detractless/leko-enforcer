@@ -49,6 +49,7 @@ fn picking_a_tab_candidate_moves_on_to_the_schedule() {
     assert_eq!(busy.pick(Some("pick_site"), "Most-used tab: reddit.com").as_deref(), Some("What schedule should I use for reddit.com?"));
     busy.say("two hours");
     busy.say("use suggested name");
+    busy.say("save rule");
     let saved = busy.saved();
     assert_eq!(saved.len(), 1);
     assert!(matches!(&saved[0].target, Target::SpecificWebsites { sites } if sites == &["reddit.com".to_string()]), "{:?}", saved[0].target);
@@ -75,6 +76,7 @@ fn an_uploaded_list_fills_the_target_and_moves_to_the_schedule() {
     }
     thread.say("two hours");
     thread.say("use suggested name");
+    thread.say("save rule");
     let saved = thread.saved();
     assert_eq!(saved.len(), 1);
     assert!(matches!(&saved[0].target, Target::SpecificWebsites { sites } if sites.len() == 5), "{:?}", saved[0].target);

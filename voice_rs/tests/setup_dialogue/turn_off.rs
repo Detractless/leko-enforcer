@@ -17,7 +17,8 @@ fn turn_off_youtube_answers_from_the_real_setup_in_all_three_cases() {
     assert_eq!(none.saved().len(), 1, "the offer saves nothing");
     assert_eq!(none.say("yes"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     assert_eq!(none.say("for an hour"), spec::node_say("ask_rule_name", &[("suggested", "YouTube"), ("default", "Rule 001")]));
-    assert_eq!(none.say("use suggested name"), "Blocked YouTube for 1 hour, until 3:42 PM.");
+    none.say("use suggested name");
+    assert_eq!(none.say("save rule"), "Blocked YouTube for 1 hour, until 3:42 PM.");
     let made = none.saved().into_iter().find(|r| r.id != "rd").expect("a YouTube block");
     assert_eq!((crate::sites_of(&made), ends_after(&made)), (vec!["youtube.com".to_string()], 3600));
 

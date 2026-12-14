@@ -6,11 +6,13 @@ use std::path::Path;
 
 use leko_core::domain::ProofNow;
 use leko_core::models::Seal;
+use serde_json::json;
 
 use super::turn_off::{holds, sealed_reply};
 use super::undo_step::save_noted;
 use super::{rule_targets, DialogueFrame, PendingQuestion};
 use crate::dialog::block_step::plain;
+use crate::dialog::rule_form::{card_payloads, payload};
 use crate::dialog::setup::rule_view::clock_time;
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
 use crate::seal_gate::gated_change::{apply, Change};
@@ -96,6 +98,11 @@ pub fn ask_delete(frame: &mut DialogueFrame, text: &str, sites: &[String], snap:
     }
     let target = rule_targets(view, snap);
     frame.pending_question = Some(PendingQuestion::Delete { rule_id: view.id.clone() });
+    let (words, schedule) = (payload::target_words(&view.rule.target), payload::schedule_words(&view.rule));
+    frame.payload = Some(json!({
+        "delete_confirm": { "name": view.name, "target": words, "schedule": schedule },
+        "settle": card_payloads::delete_settle(&view.name),
+    }));
     ask(frame, "confirm_delete", &[("target", &target)])
 }
 
@@ -182,6 +189,7 @@ pub fn delete_now(frame: &mut DialogueFrame, rule_id: &str, snap: &LiveSetupSnap
     let Some(index) = after.rules.iter().position(|r| r.id == rule_id) else {
         return spec::say("errors.gone", &[]);
     };
+    let name = after.rules[index].name.clone();
     let proof = passive(&after.rules[index], rules_path, now);
     let (reply, changed) = apply(&mut after, index, Change::Delete, &now.moment, &proof);
     if !changed {
@@ -191,5 +199,8 @@ pub fn delete_now(frame: &mut DialogueFrame, rule_id: &str, snap: &LiveSetupSnap
         return failed;
     }
     frame.forget_rule(rule_id);
-    reply
+    let text = spec::say("outcome.removed", &[("name", &name)]);
+    frame.payload = Some(card_payloads::outcome_card("trash", &text));
+    frame.next_open = Some("outcome_delete".to_string());
+    text
 }

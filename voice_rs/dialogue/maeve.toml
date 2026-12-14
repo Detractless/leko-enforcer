@@ -1525,6 +1525,20 @@ mode = "select"
 next = "ask_pass_kind"
 hears = ["add pass", "add a pass"]
 
+[[node.rule_applied.option]]
+id = "undo"
+label = "Undo"
+mode = "select"
+next = "end"
+hears = ["undo"]
+
+[[node.rule_applied.option]]
+id = "show_rules"
+label = "Show Rules"
+mode = "select"
+next = "end"
+hears = ["show rules"]
+
 # was: new
 [node.ask_pass_kind]
 say = "What should earn the pass?"
@@ -1610,3 +1624,159 @@ hears = ["seal", "seals"]
 kind = "route"
 to_until = "confirm_seal_until"
 to_countdown = "confirm_seal_countdown"
+
+# =====================================================================
+# Wave 1.5 cards (rule-cards-voice-intake). Everything below is new wording.
+# =====================================================================
+[card]
+# was: new. The short summary each card collapses into once the turn is settled.
+settle_rules = "Showed {n} rules."
+settle_apps = "Showed {n} apps."
+settle_sites = "Showed {n} websites."
+settle_edit = "Opened {name} for editing."
+settle_delete = "Asked to confirm deleting {name}."
+settle_setup = "Setting up a new rule."
+settle_rule = "Showed {name}."
+use_apps = "Use {n} Apps"
+use_sites = "Use {n} Websites"
+no_targets_found = "I could not find any of those. Pick again or type a name."
+resume_gone = "That timed out, so nothing is open now. Say block to start again."
+delete_chip = "Delete {name}"
+continue_edit_chip = "Continue editing {name}"
+
+[outcome]
+# was: new. The card text of a finished change.
+updated = "Updated {name}: {changes}."
+removed = "Removed {name}."
+created = "Created {name}: {result}"
+cancelled_setup = "Cancelled the new rule. Nothing was saved."
+cancelled_edit = "Cancelled the changes to {name}. Nothing was saved."
+
+[staged]
+# was: new. Staged changes on the edit card.
+blocked = "A seal blocks changing {field} on {name}. Nothing was saved."
+refused = "A seal blocks that change to {field} on {name}."
+nothing = "There are no changes to save for {name}."
+change_set = "set {field} to {value}"
+change_on = "turned on"
+change_off = "turned off"
+change_name = "renamed to {value}"
+
+# The review stage after the name answer: nothing is saved until Save Rule.
+[node.review_rule]
+say = "Here is the rule for {target}. Save it, add a seal or pass, or cancel."
+
+[[node.review_rule.option]]
+id = "save_rule"
+label = "Save Rule"
+mode = "select"
+next = "apply"
+hears = ["save rule", "save it", "save"]
+primary = true
+
+[[node.review_rule.option]]
+id = "add_seal"
+label = "Add Seal"
+mode = "select"
+next = "ask_seal"
+hears = ["add seal", "seal it"]
+
+[[node.review_rule.option]]
+id = "add_pass"
+label = "Add Pass"
+mode = "select"
+next = "ask_pass_kind"
+hears = ["add pass", "add a pass"]
+
+[[node.review_rule.option]]
+id = "cancel_rule"
+label = "Cancel"
+mode = "select"
+next = "end"
+hears = ["cancel", "never mind", "discard"]
+
+# The edit card's footer: the staged picks are written only by Save Changes.
+[node.edit_card]
+say = "Pick the changes, then save them."
+
+[[node.edit_card.option]]
+id = "save_changes"
+label = "Save Changes"
+mode = "select"
+next = "end"
+hears = ["save changes", "save"]
+primary = true
+
+[[node.edit_card.option]]
+id = "cancel_edit"
+label = "Cancel"
+mode = "select"
+next = "end"
+hears = ["cancel", "never mind"]
+
+[node.outcome_edit]
+say = "Updated. Undo it or show your rules."
+
+[[node.outcome_edit.option]]
+id = "undo_edit"
+label = "Undo Edit"
+mode = "select"
+next = "end"
+hears = ["undo edit"]
+
+[[node.outcome_edit.option]]
+id = "show_rules"
+label = "Show Rules"
+mode = "select"
+next = "end"
+hears = ["show rules"]
+
+[node.outcome_delete]
+say = "Removed. Undo it or show your rules."
+
+[[node.outcome_delete.option]]
+id = "undo_delete"
+label = "Undo Delete"
+mode = "select"
+next = "end"
+hears = ["undo delete"]
+
+[[node.outcome_delete.option]]
+id = "show_rules"
+label = "Show Rules"
+mode = "select"
+next = "end"
+hears = ["show rules"]
+
+[node.outcome_cancel]
+say = "Cancelled. Show your rules if you like."
+
+[[node.outcome_cancel.option]]
+id = "show_rules"
+label = "Show Rules"
+mode = "select"
+next = "end"
+hears = ["show rules"]
+
+# The Continue chip after a vocabulary question.
+[node.resume_setup]
+say = "Want to pick up where you left off?"
+
+[[node.resume_setup.option]]
+id = "continue_setup"
+label = "Continue rule setup"
+mode = "select"
+next = "end"
+hears = ["continue rule setup", "continue"]
+primary = true
+
+[node.resume_edit]
+say = "Want to pick up the edit where you left off?"
+
+[[node.resume_edit.option]]
+id = "continue_edit"
+label = "Continue editing"
+mode = "select"
+next = "end"
+hears = ["continue editing", "continue"]
+primary = true

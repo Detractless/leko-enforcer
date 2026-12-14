@@ -156,6 +156,8 @@ cancel = [
 ]
 # was: replies.rs:220 (fallback after a change turn did nothing)
 done = "Done."
+# Said instead of "Done." when a change turn did nothing (new in the dialog bugfix pass).
+unclear_change = "I'm not sure what to change. Do you want to add a rule, change one or remove one?"
 # was: replies.rs:223 (fallback after an inspect turn found nothing)
 all_clear = "Everything looks clear right now."
 # was: dialog/actions/mod.rs:22 TIMED_OUT
@@ -654,6 +656,13 @@ list_on = "Topics on: {packs}."
 menu = "I can explain rule, target, schedule, penalty, pass and seal. Which one?"
 # The three target kinds, said again with the question open (new in live-footer-and-questions).
 target_kinds = "I can block Apps, Websites or the Whole Device. What target should I use?"
+# The same kinds when no rule is being made, so nothing is asked (new in the dialog bugfix pass).
+target_kinds_info = "A rule can block Apps, Websites or the Whole Device. Say add a target when you want to make one."
+# "What kinds of schedules, penalties, seals or passes are there?" (new in the dialog bugfix pass).
+schedule_kinds = "Time-Based schedules run by the clock: always on, once, on a routine or in Pomodoro blocks. Usage-Based schedules allow only so much use, as a time limit or a session limit."
+penalty_kinds = "The penalty is Force Close: a blocked app or site closes again each time you reopen it."
+seal_kinds = "Seals keep a rule from being weakened. There are countdown, delay, typing, task, edit window, active schedule, partner password, restart and verifier seals."
+pass_kinds = "A pass is a short break you earn by doing a small task first, such as typing or waiting. It never changes the rule."
 # was: dialog/term_help/terms.rs:12 TERM_LIST. Built from the term file; a test keeps them equal.
 term_list = "rule, target, schedule, penalty, pass and seal"
 # was: dialog/term_help/explain.rs:71
@@ -830,7 +839,7 @@ hears = ["yes", "yes please", "yep", "yeah", "confirm", "go ahead", "do it", "so
 id = "no"
 label = "No"
 mode = "select"
-hears = ["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forget it", "scratch that"]
+hears = ["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forget it", "scratch that", "nevermind", "cancel it", "forget that", "forget about it", "no never mind", "none never mind"]
 
 
 # =====================================================================
@@ -893,21 +902,28 @@ hears = ["apps and websites", "both"]
 
 # was: dialog/actions/confirm_steps.rs:57
 [node.confirm_seal_until]
-say = "Seal the {target} block until {time}? You won't be able to turn it off or delete it before then."
+say = "Seal the block on {target} until {time}? You won't be able to turn it off or delete it before then."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"
 
 # was: dialog/actions/confirm_steps.rs:61 (FLAG 1 settled: 10 minutes on every path)
 [node.confirm_seal_countdown]
-say = "Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
+say = "Seal the block on {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"
 
 # was: dialog/actions/confirm_steps.rs:81
 [node.confirm_delete]
-say = "Delete the {target} rule? {Target} will be open again right away."
+say = "Delete the rule for {target}? {Target} will be open again right away."
+option_set = "yes_no"
+yes_next = "end"
+no_next = "end"
+
+# "Delete all rules" (new in the dialog bugfix pass). Rules with a seal on them are left out.
+[node.confirm_delete_all]
+say = "Delete every rule without a seal: {names}? Those blocks will be open again right away."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"

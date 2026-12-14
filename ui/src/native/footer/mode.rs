@@ -28,6 +28,8 @@ pub struct FooterState {
     pub typing: Option<usize>,
     /// True while the composer mic button is dictating.
     pub dictating: bool,
+    /// A card mic press the voice has not answered with `listening` yet.
+    pub dictate_pending: bool,
     /// Dictated words waiting for the input box to open. They survive `show` and `clear`.
     pub pending_text: String,
     /// Extra height for typed lines past the first (`layout::text_grow`), set by the window.
@@ -151,6 +153,18 @@ impl FooterState {
         let line = self.question.as_mut()?.text(i, text)?;
         self.typing = None;
         Some(line)
+    }
+
+    /// A voice state reached the pill. Until the voice answers a card mic press with `listening`,
+    /// a late idle, thinking or stop from the turn before is stale and keeps the mic on, so the
+    /// second click still sends `ptt_fill`. An error always turns the mic off.
+    pub fn voice_state_seen(&mut self, state: &str) {
+        match state {
+            "listening" => self.dictate_pending = false,
+            "error" => (self.dictating, self.dictate_pending) = (false, false),
+            "thinking" | "speaking" | "idle" | "stop" | "stopped" if !self.dictate_pending => self.dictating = false,
+            _ => {}
+        }
     }
 
     /// Always-on composer send: uses the open `type` option if present, otherwise `_composer`.

@@ -89,6 +89,7 @@ impl App {
             ComposerHit::Send => self.footer_submit(),
             ComposerHit::Mic => {
                 self.ctrl.footer.dictating = !self.ctrl.footer.dictating;
+                self.ctrl.footer.dictate_pending = self.ctrl.footer.dictating;
                 // Stopping the card mic fills the box instead of sending (the hotkey still sends).
                 emit(if self.ctrl.footer.dictating { "ptt_start" } else { "ptt_fill" });
             }

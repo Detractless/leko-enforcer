@@ -10,7 +10,7 @@ use leko_voice::audio::MicCapture;
 use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
 use leko_voice::conversation::footer::{line::is_footer_line, pill_lines, turn as footer_turn};
-use leko_voice::conversation::pill_actions::{show_muted_reply, silence, Silence};
+use leko_voice::conversation::pill_actions::{end_without_reply, open_hold, show_muted_reply, silence, Silence};
 use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
@@ -200,20 +200,13 @@ fn run_ui_loop() {
                         let _ = prev.stop();
                     }
                     let sink_c = Arc::clone(&sink);
-                    match MicCapture::start(move |lvl| emit_event(&sink_c, &lvl)) {
-                        Ok(cap) => mic = Some(cap),
-                        Err(e) => {
-                            eprintln!("[leko-voice] mic error: {e}");
-                            emit_event(&sink, &event_state("error", Some(&e)));
-                            thread::sleep(Duration::from_millis(600));
-                            emit_event(&sink, &event_state("idle", None));
-                        }
-                    }
-                    glide.prespawn_on_ptt_start();
-                    stt.prespawn_on_ptt_start();
-                    isolation.prespawn_on_ptt_start(&support);
-                    hold_feed = mic.as_ref().and_then(|m| stream_feed::start(isolation, m.buffer(), &support));
-                    emit_event(&sink, &event_state("listening", None));
+                    let open_mic = || MicCapture::start(move |lvl| emit_event(&sink_c, &lvl));
+                    mic = open_hold(open_mic, &mut |e| emit_event(&sink, &e), |m| {
+                        glide.prespawn_on_ptt_start();
+                        stt.prespawn_on_ptt_start();
+                        isolation.prespawn_on_ptt_start(&support);
+                        hold_feed = m.and_then(|m| stream_feed::start(isolation, m.buffer(), &support));
+                    });
                 }
                 "ptt_cancel" | "stop" => {
                     silence(Silence::Stop, &mut conv, &mut runner, &speech_cancel, leko_voice::bluetooth_output::live());
@@ -279,9 +272,13 @@ fn run_ui_loop() {
                 TurnSignal::Done { result, .. } => {
                     glide.set_turn_cancel(None);
                     let tag = turn_tag.take().filter(|t| conv.accepts_tag(*t));
+                    let (ms, hold_open) = (runner.turn_ms(), mic.is_some());
                     match result {
                         TurnResult::Completed { speech, ctx: fresh } => {
-                            if !tag.is_some_and(|t| conv.complete(t, fresh)) { continue; }
+                            if !tag.is_some_and(|t| conv.complete(t, fresh)) {
+                                end_without_reply("stale reply", ms, hold_open, &mut |e| emit_event(&sink, &e));
+                                continue;
+                            }
                             let text = speech.unwrap_or_default();
                             if conv.muted() {
                                 show_muted_reply(&text, &mut |e| emit_event(&sink, &e), leko_voice::bluetooth_output::live());
@@ -290,8 +287,11 @@ fn run_ui_loop() {
                             }
                         }
                         TurnResult::Ignored => emit_event(&sink, &event_state("idle", None)),
-                        TurnResult::Error(msg) => emit_event(&sink, &event_state("error", Some(&msg))),
-                        TurnResult::Cancelled => {}
+                        TurnResult::Error(msg) => {
+                            eprintln!("[leko-voice] turn error turn_ms={ms}: {msg}");
+                            emit_event(&sink, &event_state("error", Some(&msg)));
+                        }
+                        TurnResult::Cancelled => end_without_reply("cancelled", ms, hold_open, &mut |e| emit_event(&sink, &e)),
                     }
                 }
             }

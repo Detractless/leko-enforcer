@@ -69,11 +69,11 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
         }
         "seal" => {
             frame.last_rule_id = Some(rule_id);
-            confirm_steps::ask_seal(frame, &[], &snap(), &now)
+            confirm_steps::ask_seal(frame, "", &[], &snap(), &now)
         }
         "delete" => {
             frame.last_rule_id = Some(rule_id);
-            confirm_steps::ask_delete(frame, &[], &snap(), &now)
+            confirm_steps::ask_delete(frame, "", &[], &snap(), &now)
         }
         "edit" => edit_turn::start(frame, &rule_id, None, rules_path),
         "rename" => edit_turn::start(frame, &rule_id, Some("name"), rules_path),

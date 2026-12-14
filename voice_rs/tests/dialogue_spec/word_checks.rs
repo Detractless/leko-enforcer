@@ -38,11 +38,7 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
         "I can explain rule, target, schedule, penalty, pass and seal. Which one?",
     ),
     // teacher-spec-lock-and-playbook: plain wording, singular counts and no repeated tails.
-    (
-        "general.unsupported",
-        "I can't do that yet. I can help with blocking rules, schedules, timers, and passes.",
-        "I'm not built for that. I can help with blocking rules, schedules, timers and passes.",
-    ),
+    ("general.unsupported", "I can't do that yet. I can help with blocking rules, schedules, timers, and passes.", "I'm not built for that. I can help with blocking rules, schedules, timers and passes."),
     ("pill.theme_light", "Switched the pill to light theme.", "Switched to light mode."),
     ("pill.theme_dark", "Switched the pill to dark theme.", "Switched to dark mode."),
     ("pill.anchor_moved", "Moved the pill anchor to {corner}.", "Moved to the {corner}."),
@@ -80,6 +76,10 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     // AC-014 (decision T-D7): canonical words, no "policy pack" and no "seal a block".
     ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."),
     ("rules.phrase_app", "the {app} app", "the application {app}"), // AC-012
+    // Dialog bugfix pass: an app target reads "the application Anki", so "the {target} block" said "the the".
+    ("node.confirm_seal_until", "Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.", "Seal the block on {target} until {time}? You won't be able to turn it off or delete it before then."),
+    ("node.confirm_seal_countdown", "Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait.", "Seal the block on {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."),
+    ("node.confirm_delete", "Delete the {target} rule? {Target} will be open again right away.", "Delete the rule for {target}? {Target} will be open again right away."),
 ];
 
 #[test]

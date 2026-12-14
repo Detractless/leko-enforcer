@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
@@ -227,6 +228,7 @@ pub struct TurnRunner {
     active_id: u64,
     next_id: u64,
     handle: Option<JoinHandle<()>>,
+    started_at: Instant,
 }
 
 impl Default for TurnRunner {
@@ -236,10 +238,13 @@ impl Default for TurnRunner {
 impl TurnRunner {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, cancel_token: Arc::new(AtomicBool::new(false)), active_id: u64::MAX, next_id: 1, handle: None }
+        Self { tx, rx, cancel_token: Arc::new(AtomicBool::new(false)), active_id: u64::MAX, next_id: 1, handle: None, started_at: Instant::now() }
     }
 
     pub fn is_current(&self, turn_id: u64) -> bool { self.active_id == turn_id }
+
+    /// Milliseconds since the last turn started, for the log line when a turn ends.
+    pub fn turn_ms(&self) -> u128 { self.started_at.elapsed().as_millis() }
 
     /// Cancels the running turn. Its late signals are no longer current and are dropped.
     pub fn cancel(&mut self) {
@@ -267,6 +272,7 @@ impl TurnRunner {
         let turn_id = self.next_id;
         self.next_id += 1;
         self.active_id = turn_id;
+        self.started_at = Instant::now();
         glide.set_turn_cancel(Some(Arc::clone(&token)));
         let tx = self.tx.clone();
         self.handle = Some(spawn_guarded_turn(tx, turn_id, move |tx| turn(&token, tx, turn_id)));

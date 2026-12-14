@@ -226,7 +226,7 @@ fn turn_body(
     let speech = if help.is_some() { help } else { match out.predicted.as_str() {
         "change_state" => turn_steps::after_route(&mut ctx.dialog.frame, &out.stage0, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
-            .or_else(|| Some(spec::say("general.done", &[]))),
+            .or_else(|| Some(turn_steps::unhandled_change(&mut ctx.dialog.frame, &out.sub_label, &active_text))),
         "inspect_state" => turn_steps::inspect(&mut ctx.dialog.frame, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
             .or_else(|| Some(spec::say("general.all_clear", &[]))),
@@ -312,9 +312,10 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     if !isolate_turn(&mut pcm, &req.pcm, gain, feed, &req.support_dir, Some(cancel)) {
         return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Ignored };
     }
+    let stt_at = std::time::Instant::now();
     let initial = match req.stt.transcribe_primary_cancellable(&pcm, cancel) {
         Ok(text) => text,
-        Err(e) => { req.stt.finish_turn(); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
+        Err(e) => { req.stt.finish_turn(); eprintln!("[leko-voice] stt failed stt_ms={} speech_ms={speech_ms}: {e}", stt_at.elapsed().as_millis()); return if cancel.load(Ordering::Relaxed) { TurnResult::Cancelled } else { TurnResult::Error(e) }; }
     };
     req.stt.finish_turn();
     crate::isolation::worker_client::client().send_text_verdict(crate::speaker_enrollment::ring::text_is_enrollable(&initial));

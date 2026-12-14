@@ -15,7 +15,7 @@ const QUESTION_STARTS: &[&str] = &["what", "which", "how", "why", "who", "when",
 const APP_WORDS: &[&str] = &["app", "apps", "application", "applications"];
 const SITE_WORDS: &[&str] = &["website", "websites", "site", "sites"];
 const DEVICE_WORDS: &[&str] = &["device", "computer", "mac"];
-const WAYS_TO_ASK: &[&str] = &["can i pick", "can i choose", "kinds", "kind", "types", "pick from", "choose from", "are there"];
+const WAYS_TO_ASK: &[&str] = &["can i pick", "can i choose", "kinds", "kind", "types", "type", "pick from", "choose from", "are there"];
 
 /// The question to open for the kind words the sentence used, or the target question itself.
 fn node_for(kinds: &[&str]) -> &'static str {
@@ -31,10 +31,10 @@ fn node_for(kinds: &[&str]) -> &'static str {
     }
 }
 
-/// The kind words between "a"/"an" and "rule" ("an app rule"); empty for "a new rule".
-/// None when the noun phrase is not an indefinite one ("the rule", "to the rule").
+/// The kind words between "a"/"an" and "rule" or "target" ("an app rule"); empty for "a new
+/// rule" and "add a target". None when the noun phrase is not an indefinite one ("the rule").
 fn rule_kinds<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    let at = words.iter().position(|w| *w == "rule" || *w == "rules")?;
+    let at = words.iter().position(|w| matches!(*w, "rule" | "rules" | "target" | "targets"))?;
     let mut kinds = Vec::new();
     for word in words[..at].iter().rev() {
         if DETERMINERS.contains(word) {
@@ -70,8 +70,19 @@ pub fn open_for_create(frame: &mut DialogueFrame, input: &TurnIn) -> Option<Stri
     Some(ask(frame, node_for(&kinds), &[]))
 }
 
-/// "What targets can I pick?": the three kinds, with the target question open. While that
-/// question is open "What targets do I have?" and "What are my options?" ask the same thing.
+/// The kinds line for "what types of schedules are there" and the like.
+fn other_kinds(words: &[&str]) -> Option<&'static str> {
+    let has = |a: &str, b: &str| words.iter().any(|w| *w == a || *w == b);
+    [("schedule", "schedules", "terms.schedule_kinds"), ("penalty", "penalties", "terms.penalty_kinds"), ("seal", "seals", "terms.seal_kinds"), ("pass", "passes", "terms.pass_kinds")]
+        .into_iter()
+        .find(|(one, many, _)| has(one, many))
+        .map(|(_, _, key)| key)
+}
+
+/// "What targets can I pick?": the three kinds. With a create under way the target question
+/// opens (or stays open); with none it is only answered. While that question is open "What
+/// targets do I have?" and "What are my options?" ask the same thing. "What kinds of seals are
+/// there?" is answered the same way for schedules, penalties, seals and passes.
 pub fn what_targets(frame: &mut DialogueFrame, text: &str) -> Option<String> {
     let said = plain(text);
     let words: Vec<&str> = said.split(' ').collect();
@@ -79,13 +90,22 @@ pub fn what_targets(frame: &mut DialogueFrame, text: &str) -> Option<String> {
         return None;
     }
     let open = frame.open.as_deref() == Some("ask_target_kind");
-    let targets = words.contains(&"targets");
     let padded = format!(" {said} ");
     let asks = WAYS_TO_ASK.iter().any(|way| padded.contains(&format!(" {way} ")));
+    let targets = words.contains(&"targets") || (asks && words.contains(&"target"));
+    if asks && !targets {
+        let key = other_kinds(&words)?;
+        frame.next_open = frame.open.clone();
+        return Some(spec::say(key, &[]));
+    }
     if !((open && (targets || words.contains(&"options"))) || (targets && asks)) {
         return None;
     }
     frame.misses = 0;
+    let creating = frame.open.as_deref().is_some_and(|node| node != "rule_applied") || frame.draft.as_ref().is_some_and(|draft| !draft.is_applied());
+    if !creating {
+        return Some(spec::say("terms.target_kinds_info", &[]));
+    }
     frame.next_open = Some("ask_target_kind".to_string());
     Some(spec::say("terms.target_kinds", &[]))
 }

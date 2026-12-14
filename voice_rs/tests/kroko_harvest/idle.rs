@@ -16,19 +16,19 @@ fn secs(d: Duration) -> u64 {
 }
 
 #[test]
-fn speech_unloads_after_fifteen_idle_seconds_and_isolation_keeps_three_hundred() {
-    let name = "speech unloads after fifteen idle seconds and isolation keeps three hundred";
+fn speech_and_isolation_both_keep_three_hundred_idle_seconds() {
+    let name = "speech and isolation both keep three hundred idle seconds";
     println!("{name}");
     std::env::remove_var(SPEECH);
     std::env::remove_var(ISOLATION);
-    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (15, 300), "defaults");
+    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 300), "defaults");
 
     // Each setting moves only its own worker.
     std::env::set_var(SPEECH, "40");
     assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (40, 300), "speech override");
     std::env::remove_var(SPEECH);
     std::env::set_var(ISOLATION, "600");
-    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (15, 600), "isolation override");
+    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 600), "isolation override");
 
     // Zero means never unload; empty or text falls back to the default.
     std::env::set_var(ISOLATION, "0");
@@ -36,12 +36,12 @@ fn speech_unloads_after_fifteen_idle_seconds_and_isolation_keeps_three_hundred()
     for bad in ["", "soon", "-5", "1.5"] {
         std::env::set_var(SPEECH, bad);
         std::env::set_var(ISOLATION, bad);
-        assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (15, 300), "value {bad:?}");
+        assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 300), "value {bad:?}");
     }
     std::env::remove_var(SPEECH);
     std::env::remove_var(ISOLATION);
 
-    // The worker built with no override really starts with the 15 s speech timeout.
+    // The worker built with no override really starts with the 300 s speech timeout.
     let worker = KrokoSttWorker::default();
     assert!(!worker.maybe_unload_if_idle() && !worker.is_loaded());
 }

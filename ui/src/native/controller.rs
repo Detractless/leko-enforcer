@@ -213,7 +213,7 @@ impl Controller {
             if late && (self.local_pressed || now < self.stale_until) { return; }
             if late || next == "listening" { self.thread.cancelled = false; }
         }
-        if matches!(next, "thinking" | "speaking" | "idle" | "stop" | "stopped") { self.footer.dictating = false; }
+        self.footer.voice_state_seen(next);
         match next {
             "force_release" => self.release_hold(true, now),
             "outside_click" => { if self.card.can_dismiss_outside() { self.dismiss_card(now); } }
@@ -249,7 +249,6 @@ impl Controller {
         if next == "held" && !self.local_pressed { return; }
         if self.local_pressed && (self.state == "held" || self.state == "listening") && next == "idle" { return; }
         if self.stopped_guard() && matches!(next, "idle" | "speaking" | "listening") { return; }
-        if matches!(next, "thinking" | "speaking" | "idle" | "stop" | "stopped") { self.footer.dictating = false; }
         match next {
             "speaking" => { self.local_pressed = false; self.card.on_speaking(now, event); self.set_state("speaking", now); }
             "idle" => { self.local_pressed = false; self.empty_answer(now); self.card.on_idle(now); self.rest(now); }

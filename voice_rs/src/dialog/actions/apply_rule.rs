@@ -133,6 +133,19 @@ fn chosen_name(draft: &RuleDraft, first: bool, id: &str, suggested: String) -> S
     }
 }
 
+/// `name`, or "YouTube 2", "YouTube 3" and so on when a saved rule already has it.
+fn unique_name(rules: &[Rule], name: String) -> String {
+    let taken = |text: &str| rules.iter().any(|rule| rule.name.eq_ignore_ascii_case(text));
+    if !taken(&name) {
+        return name;
+    }
+    let mut number = 2;
+    while taken(&format!("{name} {number}")) {
+        number += 1;
+    }
+    format!("{name} {number}")
+}
+
 /// The name made from the draft's first target, said the way the user said it.
 pub fn suggested_name(draft: &RuleDraft) -> String {
     if !draft.sites.is_empty() {
@@ -212,7 +225,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
             false => Target::SpecificWebsites { sites: draft.sites.clone() },
         };
         let id = free_id(&after, rules_path);
-        let name = chosen_name(&draft, ids.is_empty(), &id, suggested);
+        let name = unique_name(&after.rules, chosen_name(&draft, ids.is_empty(), &id, suggested));
         let rule = new_rule(id, name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
@@ -226,14 +239,14 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
         };
         let suggested = spec::say("rules.name_apps", &[("apps", &joined(&names))]);
         let id = free_id(&after, rules_path);
-        let name = chosen_name(&draft, ids.is_empty(), &id, suggested);
+        let name = unique_name(&after.rules, chosen_name(&draft, ids.is_empty(), &id, suggested));
         let rule = new_rule(id, name, target, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);
     }
     if let Some(action) = draft.device {
         let id = free_id(&after, rules_path);
-        let name = chosen_name(&draft, ids.is_empty(), &id, action.display_name().to_string());
+        let name = unique_name(&after.rules, chosen_name(&draft, ids.is_empty(), &id, action.display_name().to_string()));
         let rule = new_rule(id, name, Target::WholeDevice { action }, time_based.clone(), &draft, now);
         ids.push(rule.id.clone());
         after.rules.push(rule);

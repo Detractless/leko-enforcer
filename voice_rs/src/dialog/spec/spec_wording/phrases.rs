@@ -63,11 +63,29 @@ pub fn canned(text: &str) -> Option<(&'static str, String)> {
     canned_from(lists(), text)
 }
 
+/// Words a presence check may start or end with ("hey, um, is anyone there right now").
+const PRESENCE_LEADS: &[&str] = &["hello", "hey", "hi", "oh", "um", "uh", "so", "okay", "ok"];
+const PRESENCE_TAILS: &[&str] = &["currently", "now", "right", "still", "please", "at", "all", "today", "yet", "anymore"];
+
+/// The words with presence leads and tails taken off; at least two words are always kept.
+fn presence_core(words: &str) -> String {
+    let mut list: Vec<&str> = words.split(' ').collect();
+    while list.len() > 2 && PRESENCE_LEADS.contains(&list[0]) {
+        list.remove(0);
+    }
+    while list.len() > 2 && list.last().is_some_and(|w| PRESENCE_TAILS.contains(w)) {
+        list.pop();
+    }
+    list.join(" ")
+}
+
 /// `canned` against given lists, so a test can use its own.
 pub fn canned_from(lists: &BTreeMap<String, Vec<String>>, text: &str) -> Option<(&'static str, String)> {
     let words = plain_words(text);
     let is = |name: &str| lists.get(name).is_some_and(|phrases| phrases.iter().any(|p| plain_words(p) == words));
-    if is("presence") {
+    let core = presence_core(&words);
+    let presence = lists.get("presence").is_some_and(|phrases| phrases.iter().any(|p| plain_words(p) == core));
+    if is("presence") || presence {
         Some(("presence", spec::say("general.presence", &[])))
     } else if is("greeting") {
         Some(("greeting", spec::say("general.greeting", &[])))

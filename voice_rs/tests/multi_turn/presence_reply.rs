@@ -22,7 +22,7 @@ fn a_presence_reply_is_spoken_and_carded_like_any_reply() {
     // A reply from before the router that opens a question is spoken once and returned too.
     let mut thread = Thread::open();
     let result = thread.turn("What targets can I pick from?");
-    assert_eq!(result.speech.as_deref(), Some(spec::say("terms.target_kinds", &[]).as_str()));
+    assert_eq!(result.speech.as_deref(), Some(spec::say("terms.target_kinds_info", &[]).as_str()));
     assert_eq!(thread.said.lock().unwrap().len(), 1, "spoken once");
     println!("a presence reply is spoken and carded like any reply: ok");
 }

@@ -90,7 +90,7 @@ fn cancel_during_routing_prevents_speech() {
         &CountingTts(Arc::clone(&tts_calls)),
         &mut ctx,
         &[],
-        "hello there",
+        "change to dark mode",
         Path::new(""),
         Path::new(""),
         Path::new(""),

@@ -4,7 +4,13 @@
 use super::spoken_length::{small_number, unit_minutes};
 
 pub const YES: &[&str] = &["yes", "yes please", "yep", "yeah", "confirm", "go ahead", "do it", "sounds good", "yes confirm"];
-pub const NO: &[&str] = &["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forget it", "scratch that"];
+pub const NO: &[&str] = &[
+    "no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forget it", "scratch that", "nevermind", "cancel it",
+    "forget that", "forget about it",
+];
+/// Words that may come before a no ("none, never mind", "oh forget it") or after it ("cancel that please").
+const NO_LEADS: &[&str] = &["no", "none", "nope", "nah", "oh", "ok", "okay", "actually", "um", "uh", "just", "please", "then", "so", "well"];
+const NO_TAILS: &[&str] = &["please", "then", "thanks", "anyway"];
 const LENGTH_FILLER: &[&str] = &["for", "about", "make", "it", "just", "only", "a", "an", "half", "and", "maybe", "um", "uh"];
 /// Words that ask for a block without naming one.
 pub const VAGUE: &[&str] = &["something", "a site", "a website", "some sites", "some websites", "some stuff"];
@@ -18,8 +24,13 @@ pub fn is_yes(said: &str) -> bool {
     YES.contains(&said)
 }
 
+/// A no or a natural cancel, with only lead words ("no, never mind") and polite tails around it.
 pub fn is_no(said: &str) -> bool {
-    NO.contains(&said)
+    let mut words: Vec<&str> = said.split(' ').collect();
+    while words.len() > 1 && words.last().is_some_and(|w| NO_TAILS.contains(w)) {
+        words.pop();
+    }
+    (0..words.len()).any(|at| words[..at].iter().all(|w| NO_LEADS.contains(w)) && NO.contains(&words[at..].join(" ").as_str()))
 }
 
 /// True when every word is part of a spoken length, such as "for two hours" or "90 minutes".

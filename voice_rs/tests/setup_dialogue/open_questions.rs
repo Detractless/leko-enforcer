@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::{Said, Thread};
 
-const CREATES: &[&str] = &["I would like to create a rule.", "Make a new rule", "Add a rule", "Set up a rule"];
+const CREATES: &[&str] =
+    &["I would like to create a rule.", "Make a new rule", "Add a rule", "Set up a rule", "I would like to add a target", "Set up a target"];
 
 fn labels(thread: &Thread) -> Vec<String> {
     let footer = footer_of(&thread.ctx);
@@ -150,13 +151,54 @@ fn asking_what_targets_there_are_lists_the_three_kinds_and_keeps_the_question_op
         assert_eq!(open(&thread), Some("ask_target_kind"), "{text}: the question stays open");
         assert_eq!(labels(&thread), ["Apps", "Websites", "Whole Device"], "{text}: same 3 buttons");
     }
+    // With no rule being made the kinds are only answered: nothing asks "What target should I use?".
     for text in ["What targets can I pick from?", "What kinds of targets are there?"] {
         let mut thread = Thread::open();
-        assert_eq!(thread.say(text), kinds, "{text}");
-        assert_eq!(open(&thread), Some("ask_target_kind"), "{text}: no question was open, now it is");
-        assert_eq!(labels(&thread), ["Apps", "Websites", "Whole Device"], "{text}");
+        assert_eq!(thread.say(text), spec::say("terms.target_kinds_info", &[]), "{text}");
+        assert_eq!(open(&thread), None, "{text}: no question was open, and none opens");
     }
     println!("asking what targets there are lists the three kinds and keeps the question open: ok");
+}
+
+/// Live feedback: a natural cancel ends the question, and a question asked mid-way is answered
+/// while the open question stays open.
+#[test]
+fn a_natural_cancel_ends_the_question_and_a_side_question_keeps_it_open() {
+    let cancels = spec::default_spec().lists["general.cancel"].clone();
+    for text in ["None, never mind.", "Nevermind", "Forget about it", "Cancel it please"] {
+        let mut thread = Thread::open();
+        thread.say("Make a new rule");
+        let reply = thread.say(text);
+        assert!(cancels.contains(&reply), "{text}: {reply}");
+        assert_eq!(open(&thread), None, "{text}: the question closed");
+    }
+    let mut thread = Thread::open();
+    thread.say("Make a new rule");
+    assert_eq!(thread.say("What types of schedules are there?"), spec::say("terms.schedule_kinds", &[]));
+    assert_eq!(open(&thread), Some("ask_target_kind"), "the target question stays open");
+    assert_eq!(thread.say("An app."), spec::node_say("ask_app_kind", &[]), "and still takes its answer");
+    println!("a natural cancel ends the question and a side question keeps it open: ok");
+}
+
+/// Live feedback: delete all lists the unsealed rules and asks once; a sealed rule is kept.
+#[test]
+fn delete_all_rules_asks_once_and_keeps_sealed_rules() {
+    let sealed = crate::site_rule("rd", "Block Reddit", &["reddit.com"], crate::COUNTDOWN);
+    let mut thread = Thread::with(vec![crate::youtube(leko_core::models::Seal::NoSeal), sealed]);
+    let reply = thread.say("Delete all rules");
+    assert!(reply.starts_with("Delete every rule without a seal: Block YouTube?"), "{reply}");
+    assert_eq!(thread.saved().len(), 2, "asking deletes nothing");
+    thread.say("yes");
+    let left: Vec<String> = thread.saved().iter().map(|r| r.id.clone()).collect();
+    assert_eq!(left, ["rd"], "only the sealed rule is left");
+
+    // A new rule never takes the name of one already saved.
+    let mut named = Thread::with(vec![crate::youtube(leko_core::models::Seal::NoSeal)]);
+    named.say("Block YouTube for 1 hour");
+    let names: Vec<String> = named.saved().iter().map(|r| r.name.to_lowercase()).collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1], "{names:?}");
+    println!("delete all rules asks once and keeps sealed rules: ok");
 }
 
 /// AC-007: "an open question lasts fifteen minutes and plain context still lasts fifty seconds"

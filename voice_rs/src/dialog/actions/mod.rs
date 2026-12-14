@@ -31,6 +31,8 @@ pub enum PendingQuestion {
     Clash { app: InstalledApp, site: String, span: Span },
     Seal { rule_id: String, seal: Seal },
     Delete { rule_id: String },
+    /// "Delete every rule without a seal: A and B?"
+    DeleteAll { rule_ids: Vec<String> },
     /// "Want me to block YouTube and Reddit for an hour so you can focus?"
     FocusBlock { sites: Vec<String> },
     /// "Block Reddit is off. Want me to turn it on for an hour so you can focus?"
@@ -46,6 +48,7 @@ impl PendingQuestion {
             PendingQuestion::Clash { app, site, .. } => format!("block the {} app, the {site} website, or both", app.name),
             PendingQuestion::Seal { rule_id, .. } => format!("sealing rule {rule_id}"),
             PendingQuestion::Delete { rule_id } => format!("deleting rule {rule_id}"),
+            PendingQuestion::DeleteAll { rule_ids } => format!("deleting rules {}", rule_ids.join(", ")),
             PendingQuestion::FocusBlock { sites } => format!("an offer to block {} for an hour", say_sites(sites)),
             PendingQuestion::TurnOnFor { rule_id } => format!("an offer to turn rule {rule_id} on for an hour"),
         }

@@ -74,8 +74,8 @@ fn voice_turning_packs_and_custom_rules_off_never_gets_around_a_seal() {
         ("turn off the sports streaming rule", "The seal blocks turning off the sports streaming rule."),
         ("enable email sites", "The seal on the social media pack blocks turning on the email pack."),
         ("Turn off the knitting pack", spec::say("packs.unknown", &[]).as_str()),
-        ("remove the custom rule about knitting", "I couldn't find that custom rule, so nothing changed."),
-        ("remove the celebrity rule", "2 custom rules match, so nothing changed. Which one: celebrity gossip or celebrity news?"),
+        ("remove the custom rule about knitting", "I couldn't find that custom rule."),
+        ("remove the celebrity rule", "2 custom rules match. Which one: celebrity gossip or celebrity news?"),
     ] {
         let reply = say(text, &path);
         assert_plain(&reply);

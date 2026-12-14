@@ -83,6 +83,7 @@ fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &Turn
         }
         PendingQuestion::Seal { rule_id, seal } => confirm_steps::seal_now(frame, &rule_id, seal, input.rules_path, &input.now),
         PendingQuestion::Delete { rule_id } => confirm_steps::delete_now(frame, &rule_id, &input.snap(), input.rules_path, &input.now),
+        PendingQuestion::DeleteAll { rule_ids } => confirm_steps::delete_all_now(frame, &rule_ids, input.rules_path, &input.now),
         PendingQuestion::FocusBlock { sites } => focus_offer::block_now(frame, sites, input.rules_path, &input.now),
         PendingQuestion::TurnOnFor { rule_id } => focus_offer::turn_on_now(frame, &rule_id, input.rules_path, &input.now),
     }
@@ -266,11 +267,15 @@ fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if has("undo") {
         return Some(undo_step::undo(frame, input.rules_path, &input.now));
     }
+    let every = has("all") && (has("rules") || has("blocks")) || has("everything");
+    if (has("delete") || has("remove")) && every && sites.is_empty() {
+        return Some(confirm_steps::ask_delete_all(frame, &input.snap()));
+    }
     if has("delete") || (has("remove") && (has("rule") || has("block") && sites.is_empty())) {
-        return Some(confirm_steps::ask_delete(frame, &sites, &input.snap(), &input.now));
+        return Some(confirm_steps::ask_delete(frame, input.text, &sites, &input.snap(), &input.now));
     }
     if has("seal") || has("lock") {
-        return Some(confirm_steps::ask_seal(frame, &sites, &input.snap(), &input.now));
+        return Some(confirm_steps::ask_seal(frame, input.text, &sites, &input.snap(), &input.now));
     }
     if input.says(OFF) || (input.says(OFF_IT) && !has("until")) {
         return turn_off::turn_off(frame, &sites, &input.snap(), input.rules_path, &input.now).or_else(|| delegate(input));
@@ -312,8 +317,21 @@ pub fn after_route(frame: &mut DialogueFrame, stage0: &str, input: &TurnIn) -> O
     if scratch.pending_question.is_some() {
         frame.pending_question = scratch.pending_question;
     }
+    if scratch.next_open.is_some() {
+        frame.next_open = scratch.next_open;
+    }
     frame.undo = scratch.undo;
     reply
+}
+
+/// A change turn nothing took: a create with no target opens the target question, anything
+/// else asks what to change. Never a "Done." for a change that did not happen.
+pub fn unhandled_change(frame: &mut DialogueFrame, sub_label: &str, text: &str) -> String {
+    const MAKES: &[&str] = &["add", "create", "make", "set", "new", "block", "target", "rule", "targets", "rules"];
+    if sub_label == "create_rule" && plain(text).split(' ').any(|w| MAKES.contains(&w)) {
+        return ask(frame, "ask_target_kind", &[]);
+    }
+    spec::say("general.unclear_change", &[])
 }
 
 /// An inspect turn from the live setup; None when the sentence asks about none of it.

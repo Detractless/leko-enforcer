@@ -1,6 +1,7 @@
 //! What the pill actions that end or silence a turn do, and what a muted reply sends back.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -28,6 +29,39 @@ pub fn silence(kind: Silence, conv: &mut Conversation, runner: &mut TurnRunner, 
     match kind {
         Silence::Hush => conv.hush(),
         Silence::Stop | Silence::ThreadEnd => conv.reset(),
+    }
+}
+
+/// A press: the mic opens and `listening` goes out before any worker warms, so a cold prespawn
+/// never delays the capture or the cue and the first words are not clipped into a short tap.
+/// `warm` runs last and gets the open mic. Returns the mic, or none when it failed to open.
+pub fn open_hold<M>(open_mic: impl FnOnce() -> Result<M, String>, emit: &mut dyn FnMut(Value), warm: impl FnOnce(Option<&M>)) -> Option<M> {
+    let start = Instant::now();
+    let mic = match open_mic() {
+        Ok(m) => {
+            emit(event_state("listening", None));
+            Some(m)
+        }
+        Err(e) => {
+            eprintln!("[leko-voice] mic error: {e}");
+            emit(event_state("error", Some(&e)));
+            std::thread::sleep(Duration::from_millis(600));
+            emit(event_state("idle", None));
+            None
+        }
+    };
+    let mic_ms = start.elapsed().as_millis();
+    warm(mic.as_ref());
+    eprintln!("[leko-voice] ptt_start mic_ms={mic_ms} warm_ms={}", start.elapsed().as_millis() - mic_ms);
+    mic
+}
+
+/// A turn that ended with no reply: one log line with why and how long it ran. The pill goes
+/// back to idle unless a new hold has begun since, so it never stays on "Thinking".
+pub fn end_without_reply(reason: &str, turn_ms: u128, busy: bool, emit: &mut dyn FnMut(Value)) {
+    eprintln!("[leko-voice] turn ended without a reply reason={reason} turn_ms={turn_ms} hold_open={busy}");
+    if !busy {
+        emit(event_state("idle", None));
     }
 }
 

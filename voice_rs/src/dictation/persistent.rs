@@ -3,7 +3,7 @@
 //! Cancel kills the child. A worker that dies or breaks falls back to a one-turn child for that
 //! turn; a missing or bad model file is reported as is. `LEKO_STT_PERSISTENT=0` forces one-turn
 //! children. Every child that is dropped is killed and then reaped with `wait`. Push-to-talk
-//! start prespawns the worker; the idle gate kills it after `LEKO_STT_IDLE_UNLOAD_SECONDS` (15 s).
+//! start prespawns the worker; the idle gate kills it after `LEKO_STT_IDLE_UNLOAD_SECONDS` (300 s).
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};

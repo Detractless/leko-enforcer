@@ -72,7 +72,7 @@ fn yes_and_no_answer_the_pending_question_and_a_new_request_never_runs_the_old_a
 
     // A new request drops the waiting delete; a later yes deletes nothing.
     let mut switch = Thread::with(vec![youtube(leko_core::models::Seal::NoSeal)]);
-    assert!(switch.say("Delete the YouTube rule").starts_with("Delete the YouTube rule?"));
+    assert!(switch.say("Delete the YouTube rule").starts_with("Delete the rule for YouTube?"));
     assert_eq!(switch.say("Block Reddit for 1 hour"), "Blocked Reddit for 1 hour, until 3:42 PM.");
     assert_eq!(switch.ctx.dialog.frame.pending_question, None, "the old question was dropped");
     switch.say("yes");

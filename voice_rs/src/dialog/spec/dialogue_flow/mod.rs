@@ -68,14 +68,32 @@ fn starts_command(said: &str) -> bool {
     said.split_whitespace().next().is_some_and(|word| COMMANDS.contains(&word))
 }
 
+/// True when the sentence asks something ("what is a pass", "can I pick two apps") rather than
+/// answering the open question. "How about an hour" is still an answer.
+fn is_question(said: &str) -> bool {
+    let mut words = said.split(' ');
+    let (first, second) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+    match first {
+        "what" | "which" | "why" | "who" | "where" | "is" | "are" | "does" => !second.is_empty(),
+        "how" => !matches!(second, "" | "about"),
+        "can" | "could" => matches!(second, "i" | "you" | "leko"),
+        _ => false,
+    }
+}
+
 /// Before routing: the answer to the open guided node, or None when the sentence is not one.
+/// A question goes on to the usual help, and the open question stays open for the next turn.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let node_id = frame.open.clone().filter(|id| is_guided(id))?;
     let said = plain(input.text);
+    if is_question(&said) && !matches!(node_id.as_str(), "ask_term" | "ask_rule_name") {
+        frame.next_open = Some(node_id);
+        return None;
+    }
     if node_id == "rule_applied" {
         // The Add Seal option asks the seal question for the rule just made.
         if said.split_whitespace().any(|word| word == "seal") {
-            return Some(crate::dialog::actions::confirm_steps::ask_seal(frame, &[], &input.snap(), &input.now));
+            return Some(crate::dialog::actions::confirm_steps::ask_seal(frame, "", &[], &input.snap(), &input.now));
         }
         return add_pass::offer(frame, &said);
     }

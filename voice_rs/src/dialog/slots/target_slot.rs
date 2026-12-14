@@ -27,7 +27,7 @@ impl Aim {
 const FILLER: &[&str] = &[
     "it", "them", "that", "this", "something", "some", "stuff", "things", "a", "an", "the", "me", "my", "site", "sites",
     "website", "websites", "app", "apps", "for", "please", "now", "too", "also", "again", "one", "thing", "out", "off",
-    "on", "and", "to", "of", "i", "want", "can", "you", "everything", "anything", "all", "rule", "new",
+    "on", "and", "to", "of", "i", "want", "can", "you", "everything", "anything", "all", "rule", "new", "do",
 ];
 
 /// Words that end the name part of a block sentence.

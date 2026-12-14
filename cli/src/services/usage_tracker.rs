@@ -325,23 +325,3 @@ pub fn parse_site_from_heartbeats(bytes: &[u8], bundle_id: &str) -> Option<Strin
     }
     None
 }
-
-pub fn parse_site_from_eval_log(text: &str) -> Option<String> {
-    for line in text.lines().rev() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        for field in ["domain", "active_site", "site", "url"] {
-            if let Some(raw) = entry.get(field).and_then(|v| v.as_str()) {
-                if let Some(domain) = normalize_domain(raw) {
-                    return Some(domain);
-                }
-            }
-        }
-    }
-    None
-}

@@ -5,6 +5,7 @@
 
 pub mod in_flight;
 pub mod page_tokens;
+pub mod usage_log;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

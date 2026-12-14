@@ -106,6 +106,11 @@ async fn get_history(State(st): State<Arc<AppState>>) -> Response {
     )
 }
 
+/// The last web page judged, from memory: `{"domain": ..., "seen_at": unix_ms}`.
+async fn get_active_site(State(st): State<Arc<AppState>>) -> Response {
+    json_resp(StatusCode::OK, st.service.active_site.to_json())
+}
+
 async fn bridge_next() -> Response {
     let mut resp = StatusCode::NO_CONTENT.into_response();
     resp.headers_mut().extend(cors_headers());
@@ -199,6 +204,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/rules-version", get(get_policy_version).options(handle_options))
         .route("/api/rules-events", get(policy_events).options(handle_options))
         .route("/api/history", get(get_history).options(handle_options))
+        .route("/api/active-site", get(get_active_site).options(handle_options))
         .route("/bridge/next", get(bridge_next).options(handle_options))
         .route("/api/evaluate", post(post_evaluate).options(handle_options))
         .route("/api/block-handoff", post(post_block_handoff).options(handle_options))

@@ -3,6 +3,7 @@ pub mod pass_state;
 pub mod recipe;
 pub mod runner;
 pub mod snapshot_pin;
+pub mod usage_days;
 pub mod usage_state;
 pub mod verifier;
 

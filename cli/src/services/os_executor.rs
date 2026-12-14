@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use leko_core::enforcement::browser_guard::fold_to_browser;
 use leko_core::models::DeviceAction;
 use leko_platform_macos as macos;
 
@@ -47,9 +46,24 @@ pub trait OsExecutor {
         None
     }
 
+    /// True while the screen is locked; no usage is credited then.
+    fn screen_locked(&mut self) -> bool {
+        false
+    }
+
     /// The OS the browser guard looks at and closes browsers through; None turns the guard off.
     fn app_system(&mut self) -> Option<&mut dyn AppSystem> {
         None
+    }
+}
+
+/// A callback a test hangs on `MockExecutor::sleep`; it gets the number of the tick that just ended.
+#[derive(Default)]
+pub struct OnSleep(pub Option<Box<dyn Fn(usize)>>);
+
+impl std::fmt::Debug for OnSleep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnSleep")
     }
 }
 
@@ -70,6 +84,13 @@ pub struct MockExecutor {
     pub foreground_cursor: usize,
     pub clock_ticks: Vec<String>,
     pub tick_cursor: usize,
+    /// Locked or not, tick by tick; the last entry repeats. Empty means never locked.
+    pub locked_sequence: Vec<bool>,
+    pub locked_cursor: usize,
+    /// Stop the loop after this many sleeps (ticks), as a shutdown request would.
+    pub stop_after: Option<usize>,
+    pub sleep_count: std::cell::Cell<usize>,
+    pub on_sleep: OnSleep,
 }
 
 impl ForegroundObserver for MockExecutor {
@@ -106,14 +127,26 @@ impl OsExecutor for MockExecutor {
         Ok(())
     }
 
-    fn sleep(&self, _millis: u64) {}
+    fn sleep(&self, _millis: u64) {
+        self.sleep_count.set(self.sleep_count.get() + 1);
+        if let Some(hook) = &self.on_sleep.0 {
+            hook(self.sleep_count.get());
+        }
+    }
 
     fn shutdown_requested(&self) -> bool {
-        self.shutdown
+        self.shutdown || self.stop_after.is_some_and(|limit| self.sleep_count.get() >= limit)
     }
 
     fn observe_foreground(&mut self) -> Result<Option<ForegroundActivity>, String> {
         ForegroundObserver::observe_foreground(self)
+    }
+
+    fn screen_locked(&mut self) -> bool {
+        let Some(last) = self.locked_sequence.len().checked_sub(1) else { return false };
+        let idx = self.locked_cursor.min(last);
+        self.locked_cursor += 1;
+        self.locked_sequence[idx]
     }
 
     fn tick_moment_override(&mut self) -> Option<String> {
@@ -133,15 +166,15 @@ impl OsExecutor for MockExecutor {
 pub struct SystemExecutor {
     shutdown: Arc<AtomicBool>,
     heartbeats_path: Option<PathBuf>,
-    eval_log_path: Option<PathBuf>,
     apps: MacosApps,
 }
 
+/// The front app and the apps in view. A browser's site comes from the heartbeats file when one
+/// is given; otherwise the enforce loop asks the daemon, so no page log is read here.
 pub fn observe_with_frontmost<F, V>(
     frontmost_fn: F,
     visible_fn: V,
     heartbeats_path: Option<&Path>,
-    eval_log_path: Option<&Path>,
 ) -> Result<Option<ForegroundActivity>, String>
 where
     F: FnOnce() -> Result<Option<macos::Application>, String>,
@@ -152,18 +185,10 @@ where
     if bundle_id.is_none() && visible_apps.is_empty() {
         return Ok(None);
     }
-    let is_browser = bundle_id.as_deref().is_some_and(|id| fold_to_browser(id).is_some());
     let mut site = None;
     if let (Some(bid), Some(path)) = (bundle_id.as_deref(), heartbeats_path.filter(|p| p.is_file())) {
         if let Ok(bytes) = fs::read(path) {
             site = crate::services::usage_tracker::parse_site_from_heartbeats(&bytes, bid);
-        }
-    }
-    if site.is_none() && is_browser {
-        if let Some(path) = eval_log_path.filter(|p| p.exists()) {
-            if let Ok(text) = fs::read_to_string(path) {
-                site = crate::services::usage_tracker::parse_site_from_eval_log(&text);
-            }
         }
     }
     Ok(Some(ForegroundActivity {
@@ -175,23 +200,12 @@ where
 
 impl SystemExecutor {
     pub fn new(heartbeats_path: Option<PathBuf>) -> Result<Self, String> {
-        let eval_log_path = std::env::var_os("WAE_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("evaluations.jsonl"));
-        Self::new_with_sources(heartbeats_path, eval_log_path)
-    }
-
-    pub fn new_with_sources(
-        heartbeats_path: Option<PathBuf>,
-        eval_log_path: Option<PathBuf>,
-    ) -> Result<Self, String> {
         let shutdown = Arc::new(AtomicBool::new(false));
         let copy = shutdown.clone();
         let _ = ctrlc::set_handler(move || copy.store(true, Ordering::SeqCst));
         Ok(SystemExecutor {
             shutdown,
             heartbeats_path,
-            eval_log_path,
             apps: MacosApps,
         })
     }
@@ -199,12 +213,7 @@ impl SystemExecutor {
 
 impl ForegroundObserver for SystemExecutor {
     fn observe_foreground(&mut self) -> Result<Option<ForegroundActivity>, String> {
-        observe_with_frontmost(
-            macos::frontmost,
-            macos::visible_apps,
-            self.heartbeats_path.as_deref(),
-            self.eval_log_path.as_deref(),
-        )
+        observe_with_frontmost(macos::frontmost, macos::visible_apps, self.heartbeats_path.as_deref())
     }
 }
 
@@ -240,6 +249,10 @@ impl OsExecutor for SystemExecutor {
 
     fn observe_foreground(&mut self) -> Result<Option<ForegroundActivity>, String> {
         ForegroundObserver::observe_foreground(self)
+    }
+
+    fn screen_locked(&mut self) -> bool {
+        crate::services::usage_clock::screen_lock::screen_is_locked()
     }
 
     fn app_system(&mut self) -> Option<&mut dyn AppSystem> {
@@ -278,25 +291,22 @@ mod tests {
             || Ok(Some(macos::Application { pid: 9, bundle: Some("com.apple.Safari".into()) })),
             || Ok(vec!["com.apple.Notes".into()]),
             Some(&hb),
-            Some(&eval),
         ).unwrap().unwrap();
         assert_eq!(from_hb.bundle_id.as_deref(), Some("com.apple.Safari"));
         assert_eq!(from_hb.site.as_deref(), Some("www.reddit.com"));
         assert_eq!(from_hb.visible_apps, vec!["com.apple.Notes".to_string()]);
 
-        let from_eval = observe_with_frontmost(
+        let no_eval_read = observe_with_frontmost(
             || Ok(Some(macos::Application { pid: 10, bundle: Some("com.google.Chrome".into()) })),
             || Ok(Vec::new()),
             Some(&hb),
-            Some(&eval),
         ).unwrap().unwrap();
-        assert_eq!(from_eval.site.as_deref(), Some("news.ycombinator.com"));
+        assert_eq!(no_eval_read.site, None, "the page log beside the heartbeats is not read");
 
         let non_browser = observe_with_frontmost(
             || Ok(Some(macos::Application { pid: 11, bundle: Some("com.apple.TextEdit".into()) })),
             || Ok(Vec::new()),
             Some(&hb),
-            Some(&eval),
         ).unwrap().unwrap();
         assert_eq!(non_browser.bundle_id.as_deref(), Some("com.apple.TextEdit"));
         assert_eq!(non_browser.site, None);

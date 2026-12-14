@@ -7,4 +7,5 @@ pub mod output_human;
 #[path = "output/output_json.rs"]
 pub mod output_json;
 pub mod penalty_minimize;
+pub mod usage_clock;
 pub mod usage_tracker;

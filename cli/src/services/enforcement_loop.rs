@@ -5,9 +5,7 @@ use chrono_tz::Tz;
 use leko_core::clock::Moment;
 use leko_core::domain::{decide_tracked, PassState, UsageState};
 use leko_core::models::Target;
-use leko_core::services::{
-    domain_usage, load_pass_state, load_usage_state, UsageStateFile,
-};
+use leko_core::services::{domain_usage, load_pass_state};
 use leko_core::store::load;
 
 use crate::arguments::CliArgs;
@@ -18,10 +16,8 @@ use crate::clock::CliClock;
 use crate::commands::{refused, CommandResult};
 use crate::services::os_executor::{ObservedApp, OsExecutor, SystemExecutor};
 use crate::services::penalty_minimize::{action_for, enforce_app, AppAction};
-use crate::services::usage_tracker::{
-    pass_state_path_for, save_usage_safe, update_tick,
-    usage_state_path_for, write_pill_state,
-};
+use crate::services::usage_clock::UsageClock;
+use crate::services::usage_tracker::{pass_state_path_for, update_tick, usage_state_path_for, write_pill_state};
 
 const USAGE: &str = "Usage: leko enforce STORE.json [--once] [--dry-run] [--interval-ms N] [--heartbeats DIR] [--guard-events FILE] [--pill-events PATH]";
 
@@ -123,6 +119,8 @@ fn terminate_apps<E: OsExecutor>(
     Ok(())
 }
 
+/// The moment of this tick and whether it is a stated `--at` time. Moments a test executor hands
+/// out count as the real clock, so the same 2 s tick cap holds for them.
 fn tick_moment<E: OsExecutor>(args: &CliArgs, executor: &mut E) -> Result<(Moment, bool), (String, i32)> {
     if let Some(raw) = executor.tick_moment_override() {
         let zone_name = args.flags.get("zone").map(String::as_str).unwrap_or("UTC");
@@ -131,7 +129,7 @@ fn tick_moment<E: OsExecutor>(args: &CliArgs, executor: &mut E) -> Result<(Momen
             .map_err(|_| refused(format!("The timezone {} is not known.", zone_name), 1))?;
         let moment = Moment::parse(&raw, zone)
             .map_err(|error| refused(format!("The timestamp {} is not valid: {}", raw, error), 1))?;
-        return Ok((moment, true));
+        return Ok((moment, false));
     }
     let clock = CliClock::from_args(args).map_err(|error| refused(error, 1))?;
     Ok((clock.moment, args.flags.contains_key("at")))
@@ -162,8 +160,7 @@ pub fn enforce_with<E: OsExecutor>(
     let pass_path = pass_state_path_for(args, &path);
     let mut guard = GuardConfig::from_args(args).map(|config| GuardRuntime::start(config, wall_clock_ms(), err));
     let mut last_problem: Option<String> = None;
-    let mut last_usage_problem: Option<String> = None;
-    let mut usage_file = UsageStateFile::default();
+    let mut clock = UsageClock::new(&usage_path, options.interval_ms);
     let mut ticks = 0usize;
 
     loop {
@@ -184,25 +181,10 @@ pub fn enforce_with<E: OsExecutor>(
             }
         }
 
-        let usage_corrupt = match load_usage_state(&usage_path) {
-            Ok(loaded) => {
-                usage_file = loaded;
-                last_usage_problem = None;
-                false
-            }
-            Err(problem) => {
-                let message = problem.to_string();
-                if last_usage_problem.as_deref() != Some(message.as_str()) {
-                    let _ = writeln!(err, "Usage state unreadable; using safe defaults: {}", message);
-                    last_usage_problem = Some(message);
-                }
-                true
-            }
-        };
-
-        let (moment, injected) = tick_moment(args, executor)?;
+        clock.reload(err);
+        let (moment, stated_time) = tick_moment(args, executor)?;
         apply_queued(&path, &mut store, &moment, options.dry_run, err);
-        let activity = match executor.observe_foreground() {
+        let mut activity = match executor.observe_foreground() {
             Ok(found) => found,
             Err(problem) => {
                 let _ = writeln!(err, "Foreground observation failed: {}", problem);
@@ -210,19 +192,18 @@ pub fn enforce_with<E: OsExecutor>(
             }
         };
         let mut pass_file = load_pass_state(&pass_path).unwrap_or_default();
-        let max_gap = if injected { 3600 } else { (options.interval_ms / 1000).max(1).saturating_mul(5).max(10) };
+        let locked = executor.screen_locked();
+        clock.record(&moment, &mut activity, locked, stated_time, err);
 
-        if !store.rules.is_empty() {
-            update_tick(
-                &mut usage_file, &mut pass_file, &pass_path, &store.rules, &moment,
-                activity.as_ref(), options.debounce_seconds, max_gap,
-            );
-            if !usage_corrupt {
-                if let Err(problem) = save_usage_safe(&usage_path, &usage_file) {
-                    let _ = writeln!(err, "Could not save usage state: {}", problem);
-                }
-            }
+        if !store.rules.is_empty() && !locked {
+            clock.update(|usage, cap| {
+                update_tick(
+                    usage, &mut pass_file, &pass_path, &store.rules, &moment,
+                    activity.as_ref(), options.debounce_seconds, cap,
+                );
+            });
         }
+        let usage_file = clock.state().clone();
 
         let manual_usage = usage_override(args);
         let mut enforced_targets: Vec<&Target> = Vec::new();
@@ -238,6 +219,9 @@ pub fn enforce_with<E: OsExecutor>(
                 }
             };
             let answer = decide_tracked(rule, &moment, &usage, session_open, &pass);
+            if rule.schedule.usage_based.is_some() {
+                clock.mark_enforced(&rule.id, answer.enforced);
+            }
             if !answer.enforced {
                 continue;
             }
@@ -299,6 +283,7 @@ pub fn enforce_with<E: OsExecutor>(
             write_pill_state(args, blocked_ref, timer, &moment.utc.to_rfc3339());
         }
 
+        clock.end_tick(&moment, err);
         ticks += 1;
         if options.once {
             break;
@@ -306,16 +291,12 @@ pub fn enforce_with<E: OsExecutor>(
         executor.sleep(options.interval_ms);
     }
 
+    clock.finish(err);
     writeln!(out, "Enforcement ticks: {}", ticks).map_err(|error| refused(error.to_string(), 1))
 }
 
 pub fn enforce(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> CommandResult {
     let heartbeats = args.flags.get("heartbeats").map(PathBuf::from);
-    let eval_log = args.flags.get("eval-log").map(PathBuf::from).or_else(|| {
-        std::env::var_os("WAE_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("evaluations.jsonl"))
-    });
     if GuardConfig::from_args(args).is_some() {
         host_install::repair_on_enforcer_start(err);
     }
@@ -332,7 +313,6 @@ pub fn enforce(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write) -> Comm
             }
         }
     }
-    let mut executor =
-        SystemExecutor::new_with_sources(heartbeats, eval_log).map_err(|message| refused(message, 1))?;
+    let mut executor = SystemExecutor::new(heartbeats).map_err(|message| refused(message, 1))?;
     enforce_with(args, out, err, &mut executor)
 }

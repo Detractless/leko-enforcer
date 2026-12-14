@@ -1,5 +1,4 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -12,9 +11,11 @@ use serde_json::{json, Value};
 use crate::custom_rules::rules_file::{zone_from_env, ActiveRules, RulesFile};
 use crate::custom_rules::{merge_rules, rules_hash, score_rules, with_passes, RulesOutcome};
 use crate::live_cache::in_flight::{wait_for, Flight, InFlight, Waited, WAIT_LIMIT};
+use crate::live_cache::usage_log::page_log::append_line;
 use crate::live_cache::{CachedVerdict, PageKey, VerdictCache};
 use crate::page_facts::page_facts_line;
 use crate::site_routes::section_match::{blocking_section, section_record};
+use crate::site_routes::usage_site::active_site::ActiveSite;
 use crate::site_routes::with_route;
 use crate::workers::{resolve_tesseract_bin, GlideScore, WorkerPool};
 
@@ -112,6 +113,8 @@ pub struct DaemonService {
     pub workers: Arc<WorkerPool>,
     pub runtime_dir: PathBuf,
     pub rules_file: RulesFile,
+    /// The last web page judged, for `/api/active-site`.
+    pub active_site: ActiveSite,
     cache: Mutex<VerdictCache>,
     in_flight: InFlight<EvaluationRecord>,
 }
@@ -127,6 +130,7 @@ impl DaemonService {
             workers,
             runtime_dir,
             rules_file: RulesFile::new(rules_path, zone_from_env()),
+            active_site: ActiveSite::default(),
             cache: Mutex::new(VerdictCache::new()),
             in_flight: InFlight::new(),
         }
@@ -168,14 +172,8 @@ impl DaemonService {
     }
 
     fn append_record(&self, record: &EvaluationRecord, is_test: bool) {
-        let path = self.eval_log_path(is_test);
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
-            if let Ok(line) = serde_json::to_string(record) {
-                let _ = writeln!(f, "{line}");
-            }
+        if let Ok(line) = serde_json::to_string(record) {
+            append_line(&self.eval_log_path(is_test), &line);
         }
     }
 
@@ -274,6 +272,9 @@ impl DaemonService {
     /// `force_evaluate` skips the cache lookup and the dedupe but still stores its verdict.
     pub async fn evaluate_page(&self, req: EvaluateRequest) -> EvaluationRecord {
         let started = Instant::now();
+        if !req.is_test {
+            self.active_site.record(&req.url);
+        }
         let domain = url::Url::parse(&req.url)
             .ok()
             .and_then(|u| u.host_str().map(str::to_string))

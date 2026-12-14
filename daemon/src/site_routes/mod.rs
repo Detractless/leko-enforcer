@@ -3,6 +3,7 @@
 //! trailing slashes, query strings and mobile or legacy hosts do not change the route.
 
 pub mod section_match;
+pub mod usage_site;
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};

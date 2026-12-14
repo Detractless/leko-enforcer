@@ -179,6 +179,18 @@ fn packages(lock: &str) -> usize {
     lock.matches("[[package]]").count()
 }
 
+/// The only daemon paths Wave 2A usage-day-store may add or change: the 7 approved source
+/// entries and its own `daemon/tests/active_site/` evidence. `page_facts.rs` stays locked.
+const WAVE2A_DAEMON: [&str; 7] = [
+    "daemon/src/site_routes/usage_site/",
+    "daemon/src/live_cache/usage_log/",
+    "daemon/src/evaluate.rs",
+    "daemon/src/server.rs",
+    "daemon/src/site_routes/mod.rs",
+    "daemon/src/live_cache/mod.rs",
+    "daemon/tests/active_site/",
+];
+
 /// AC-013: "the layout rules hold and no daemon or extension file changes"
 #[test]
 fn the_layout_rules_hold_and_no_daemon_or_extension_file_changes() {
@@ -203,10 +215,16 @@ fn the_layout_rules_hold_and_no_daemon_or_extension_file_changes() {
         }
     }
     // No daemon, extension, page-region or enforcer file changed since 9903fb9, the approved
-    // vocabulary alignment (the last intended daemon change after the first contract, 46c48d7).
+    // vocabulary alignment (the last intended daemon change after the first contract, 46c48d7),
+    // except the daemon files Wave 2A usage-day-store was approved to add or change (AC-007, AC-009).
+    let wave2a = |p: &str| WAVE2A_DAEMON.iter().any(|ok| if ok.ends_with('/') { p.starts_with(ok) } else { p == *ok });
     for path in ["daemon", "src/blocker-extension", "src/page-regions/regions.mjs", "enforcers"] {
-        assert!(git(&["diff", "--name-only", "9903fb9", "--", path]).trim().is_empty(), "{path} changed");
-        assert!(git(&["status", "--porcelain", "--", path]).trim().is_empty(), "{path} has local changes");
+        let committed = git(&["diff", "--name-only", "9903fb9", "--", path]);
+        let local = git(&["status", "--porcelain", "--untracked-files=all", "--", path]);
+        let changed = committed.lines().chain(local.lines().map(|l| l.get(3..).unwrap_or(l))).map(str::trim);
+        for file in changed.filter(|f| !f.is_empty()) {
+            assert!(wave2a(file), "{path} changed: {file}");
+        }
     }
     assert_eq!(packages(&std::fs::read_to_string(root.join("Cargo.lock")).unwrap()), packages(&git(&["show", "HEAD:Cargo.lock"])), "Cargo.lock gained a package");
     assert_eq!(std::fs::read_to_string(root.join("voice_rs/src/main.rs")).unwrap().lines().count(), 348);

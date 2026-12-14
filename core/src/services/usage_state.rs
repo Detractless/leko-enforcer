@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::DateTime;
@@ -85,15 +84,7 @@ pub fn save(path: &Path, state: &UsageStateFile) -> CoreResult<()> {
     }
     let bytes =
         serde_json::to_vec_pretty(state).map_err(|error| CoreError::Parse(error.to_string()))?;
-    let temp = path.with_extension("tmp");
-    let mut file = File::create(&temp).map_err(|error| CoreError::Io(error.to_string()))?;
-    file.write_all(&bytes)
-        .map_err(|error| CoreError::Io(error.to_string()))?;
-    file.sync_all()
-        .map_err(|error| CoreError::Io(error.to_string()))?;
-    drop(file);
-    fs::rename(&temp, path).map_err(|error| CoreError::Io(error.to_string()))?;
-    Ok(())
+    crate::services::usage_days::write_atomic(path, &bytes)
 }
 
 pub fn domain_usage(state: &UsageStateFile, rule_id: &str) -> (UsageState, u64, bool) {

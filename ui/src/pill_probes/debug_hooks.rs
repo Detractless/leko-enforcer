@@ -20,6 +20,13 @@ impl App {
                 let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("drag") => NSEventType::LeftMouseDragged, _ => NSEventType::MouseMoved };
                 if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
             }
+            // A wheel turn at global (x, y): over an inner list only the list moves, else the thread.
+            "wheel" => {
+                let list = self.card.list_wheel(p.0 - self.win.0, p.1 - self.win.1, num("dy"));
+                if let Some(offset) = list { self.ctrl.thread.rules.list_offset = offset; } else { self.card.scroll_by(num("dy")); }
+                out["list"] = json!(list);
+                self.refresh();
+            }
             "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
             "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
             // A button press in another app: it is heard only while the watcher is installed.

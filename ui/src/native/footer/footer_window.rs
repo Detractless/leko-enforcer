@@ -40,6 +40,7 @@ impl App {
     /// Draws the composer and keeps the passive input aligned with it.
     pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
         if reply_notes::stale(&self.ctrl.thread, visible) { self.end_note(true); }
+        self.ctrl.footer.flat = self.ctrl.thread.rules.is_picker();
         if visible {
             let has_text = !self.typer.text().trim().is_empty() || !self.ctrl.footer.pending_text.is_empty();
             self.card.render_footer(&self.ctrl.footer, self.palette, has_text, now);
@@ -54,7 +55,9 @@ impl App {
                     self.typer.set_frame(self.win.3, at);
                 }
                 self.typer.set_theme(self.palette);
-                self.typer.set_placeholder(reply_notes::hint(self.ctrl.thread.note.as_ref(), self.ctrl.footer.dictating));
+                self.search_sync();
+                let hint = if self.ctrl.thread.rules.searching { "" } else { reply_notes::hint(self.ctrl.thread.note.as_ref(), self.ctrl.footer.dictating) };
+                self.typer.set_placeholder(hint);
                 self.take_dictation();
                 self.fit_box();
             }
@@ -71,6 +74,7 @@ impl App {
     /// and the box takes focus with the caret at the end.
     fn take_dictation(&mut self) {
         let Some(words) = self.ctrl.footer.take_pending() else { return };
+        if self.ctrl.thread.rules.searching { self.ctrl.footer.dictating = false; return; }
         self.typer.set_text(&fill_text(&self.typer.text(), &words));
         self.ctrl.footer.dictating = false;
         panel::allow_key_focus(true);
@@ -157,6 +161,7 @@ impl App {
 
     /// Return or the send button: a note box saves its note; otherwise the box is sent.
     fn footer_submit(&mut self) {
+        if self.ctrl.thread.rules.searching { return self.search_submit(); }
         if self.end_note(true) { return; }
         let text = self.typer.text();
         if let Some(line) = self.ctrl.footer.submit_composer(&text) {
@@ -178,7 +183,9 @@ impl App {
     pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool, letter: Option<char>) -> Option<bool> {
         if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
         // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
-        if app_discovery::route_key(&mut self.ctrl.footer, code, letter, self.typer.text().is_empty()) { refresh_soon(); return Some(true); }
+        let searching = self.ctrl.thread.rules.searching;
+        if searching && code == 53 { self.search_escape(); refresh_soon(); return Some(true); }
+        if !searching && app_discovery::route_key(&mut self.ctrl.footer, code, letter, self.typer.text().is_empty()) { refresh_soon(); return Some(true); }
         let focused = self.typer.is_focused(&self.panel.window);
         match box_key(code, newline_mod) {
             BoxKey::Send => { self.footer_submit(); Some(true) }
@@ -198,7 +205,12 @@ impl App {
     pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
         match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open) {
             CardHit::Footer(x, y) => !(self.typer.is_open() && self.composer().on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating)),
-            _ => self.card.scroll_by(event.scrollingDeltaY() * step),
+            _ => {
+                let dy = event.scrollingDeltaY() * step;
+                let at = (p.0 - self.win.0, p.1 - self.win.1);
+                // Over an inner list only the list moves; the offset is kept for the next draw.
+                if let Some(offset) = self.card.list_wheel(at.0, at.1, dy) { self.ctrl.thread.rules.list_offset = offset; true } else { self.card.scroll_by(dy) }
+            }
         }
     }
 }

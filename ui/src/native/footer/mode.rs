@@ -34,6 +34,8 @@ pub struct FooterState {
     pub pending_text: String,
     /// Extra height for typed lines past the first (`layout::text_grow`), set by the window.
     pub grow: f64,
+    /// Set by the window each draw: a live target picker hides the chip row.
+    pub flat: bool,
     wheel: f64,
 }
 
@@ -74,7 +76,7 @@ pub fn fill_text(typed: &str, added: &str) -> String {
 }
 
 impl FooterState {
-    pub fn count(&self) -> usize { self.question.as_ref().map_or(0, |q| q.footer.options.len()) }
+    pub fn count(&self) -> usize { self.options().len() }
 
     pub fn height(&self) -> f64 { composer_height(self.count(), self.grow) }
 
@@ -82,7 +84,11 @@ impl FooterState {
 
     pub fn current(&self) -> Option<&Choice> { self.question.as_ref()?.footer.options.get(self.index) }
 
-    pub fn options(&self) -> &[Choice] { self.question.as_ref().map_or(&[], |q| &q.footer.options) }
+    /// The chips of the live question. While `flat` (a rule card draws its own list and bar) the
+    /// footer shows no chip row and no chevrons.
+    pub fn options(&self) -> &[Choice] {
+        self.question.as_ref().filter(|_| !self.flat).map_or(&[], |q| &q.footer.options)
+    }
 
     /// A new reply: a new question that starts on option 1, with type mode closed.
     pub fn show(&mut self, footer: Option<Footer>) {

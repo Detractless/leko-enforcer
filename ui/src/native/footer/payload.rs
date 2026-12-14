@@ -11,7 +11,8 @@ pub const MAX_LABEL_CHARS: usize = 80;
 pub enum Mode { Select, Say, Type, Upload }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Choice { pub id: String, pub label: String, pub mode: Mode }
+pub struct Choice { pub id: String, pub label: String, pub mode: Mode, /// Drawn as a filled chip.
+    pub primary: bool }
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Footer {
@@ -53,7 +54,8 @@ fn read(raw: &Value) -> Result<Footer, String> {
             "upload" => Mode::Upload,
             other => return Err(format!("unknown mode {other}")),
         };
-        options.push(Choice { id: id.to_string(), label: label.to_string(), mode });
+        let primary = item.get("primary").and_then(Value::as_bool).unwrap_or(false);
+        options.push(Choice { id: id.to_string(), label: label.to_string(), mode, primary });
     }
     let ttl_s = raw.get("ttl_s").and_then(Value::as_f64).filter(|t| t.is_finite() && *t >= 0.0);
     Ok(Footer { node: node.to_string(), options, ttl_s })

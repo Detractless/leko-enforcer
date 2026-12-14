@@ -263,6 +263,7 @@ impl Controller {
     fn reply_card(&mut self, event: &Value, now: f64) {
         self.local_pressed = false;
         if self.stopped_guard() { return; }
+        if self.thread.rules.in_place(event) { self.footer.on_reply(event); self.footer.arm(now); return; }
         if self.state != "speaking" { self.rest(now); }
         let (text, mut columns, mut rows) = crate::card::parse_card_payload(event);
         let (body, md_columns, md_rows) = crate::card::split_markdown_table(&text);
@@ -280,6 +281,7 @@ impl Controller {
         let turn_id = event.get("turn_id").and_then(Value::as_u64).unwrap_or(0);
         self.thread.land_turn(crate::native::thread::reply_thumbs::reply_ratings::wall_ms(), turn_id);
         self.thread.rules.from_reply(event);
+        self.footer.flat = self.thread.rules.is_picker();
     }
 
     pub fn next_deadline(&self) -> Option<f64> {

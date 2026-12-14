@@ -140,7 +140,6 @@ impl App {
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
         self.card.hot_thumb(over);
-        self.card.hot_inline(over, self.palette);
         panel::point_hand(inside(self.capsule(), p) || hand, p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
@@ -186,9 +185,7 @@ impl App {
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
             self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
             let on_thread = (hit == CardHit::Card && !self.ctrl.thread.menu.open).then_some((p.0 - self.win.0, p.1 - self.win.1));
-            if let CardHit::Inline(h) = hit { self.card.hover_inline(h, &self.ctrl.thread.rules, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h); } else {
-                self.card.hover_terms(on_thread, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h);
-            }
+            self.card.hover_terms(on_thread, (self.win.0, self.win.1), self.palette, self.visible_for(self.slot), self.primary_h);
         }
     }
 
@@ -215,7 +212,7 @@ impl App {
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
             let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
-            if !matches!(hit, CardHit::Footer(..)) { self.blur_box(); }
+            if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
             if inside(self.capsule(), p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {

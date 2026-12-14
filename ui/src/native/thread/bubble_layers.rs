@@ -62,7 +62,7 @@ pub struct BubbleLayers {
     live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
     pub hints: TermHints,
     pub thumbs: ThumbRows,
-    pub inline: crate::native::inline_rules::form_layers::InlineLayers,
+    pub inline: crate::native::inline_rules::card_shell::shell_layers::InlineLayers,
     pub count: usize,
 }
 
@@ -160,7 +160,28 @@ impl BubbleLayers {
         (x, y, w, TAB_H)
     }
 
+    /// A reply that carries a rule card: no separate bubble, the card's own prompt holds the words.
+    fn card_reply(&mut self, b: &Block, v: &crate::native::inline_rules::RuleViews, p: &Palette, y: f64, scale: f64) -> f64 {
+        let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
+        let th = measure(&b.reply, &font, CONTENT_W - 28.0).1;
+        let bottom = self.inline.draw(&self.content, &mut self.layers, v, p, y, th, scale);
+        let at = self.inline.prompt;
+        let text = text_layer(&self.content, &font, scale);
+        text.setFrame(rect(at.0, at.1, at.2, th));
+        text.setForegroundColor(Some(&cg(p.ink)));
+        if b.live {
+            self.live_at = (at.1, at.2, 0.0);
+            self.live_font = Some(font);
+            self.live = Some(text.clone());
+        } else {
+            set_text(&text, &b.reply);
+        }
+        self.keep(&text);
+        bottom
+    }
+
     fn reply(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64) -> f64 {
+        if let Some(v) = b.inline.as_ref().filter(|v| !v.is_empty()) { return self.card_reply(b, v, p, y, scale); }
         let bubble = !b.query.is_empty();
         let font = if bubble { small.retain() } else { NSFont::systemFontOfSize_weight(12.5, 0.0) };
         let max_w = if bubble { CONTENT_W * 0.88 - 2.0 * BUBBLE_PAD.1 - 2.0 } else { CONTENT_W };
@@ -193,7 +214,6 @@ impl BubbleLayers {
         self.keep(&text);
         let mut bottom = y + bh;
         if !b.rows.is_empty() { bottom = self.table(b, p, bottom + 10.0, scale); }
-        if let Some(v) = &b.inline { bottom = self.inline.draw(&self.content, &mut self.layers, v, p, bottom, scale); }
         bottom
     }
 

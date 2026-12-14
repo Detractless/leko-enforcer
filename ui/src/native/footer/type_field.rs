@@ -233,6 +233,14 @@ impl TypeField {
         }
     }
 
+    /// Shows or hides what the box draws (text, hint and caret) while it keeps taking keys: used
+    /// while the typed words belong to an inline search box instead.
+    pub fn set_echo(&mut self, shown: bool) {
+        let Some(scroll) = &self.scroll else { return };
+        let alpha: f64 = if shown { 1.0 } else { 0.0 };
+        unsafe { let _: () = msg_send![&**scroll, setAlphaValue: alpha]; }
+    }
+
     /// What is typed so far, with every line break as a plain new line.
     pub fn text(&self) -> String {
         let Some(field) = &self.field else { return String::new() };

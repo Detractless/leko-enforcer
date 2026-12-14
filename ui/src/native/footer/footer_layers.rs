@@ -50,6 +50,8 @@ pub struct FooterLayers {
     send_icon: Retained<CAShapeLayer>,
     wave_bars: [Retained<CALayer>; 5],
     shown: Vec<String>,
+    /// Per shown chip: its fill and text levels (0-255), for the probe.
+    looks: Vec<(u8, u8)>,
     /// Input cell in card coordinates while the card is open.
     pub input: Option<(f64, f64, f64, f64)>,
 }
@@ -110,7 +112,7 @@ impl FooterLayers {
             b
         });
 
-        let layers = FooterLayers { chip_bgs, chip_texts, composer_box, mic_bg, mic_icon, send_bg, send_icon, wave_bars, shown: Vec::new(), input: None };
+        let layers = FooterLayers { chip_bgs, chip_texts, composer_box, mic_bg, mic_icon, send_bg, send_icon, wave_bars, shown: Vec::new(), looks: Vec::new(), input: None };
         layers.hide();
         layers
     }
@@ -134,27 +136,31 @@ impl FooterLayers {
     /// Draws the quick-reply chips and always-on composer at `y` across `width`.
     pub fn render(&mut self, state: &FooterState, p: &Palette, y: f64, width: f64, has_text: bool, now: f64) {
         self.shown.clear();
+        self.looks.clear();
         let labels: Vec<&str> = state.options().iter().map(|o| o.label.as_str()).collect();
         let lay = composer_layout_for(width, &labels, state.grow, state.index);
         // Chevron mode draws the chip, then the two arrows, in the first three slots.
-        let mut cells: Vec<(String, (f64, f64, f64, f64))> = lay.chips.iter()
-            .map(|&(k, r)| (if lay.arrows.is_some() { app_discovery::chip_text(&labels, k, width) } else { cut(&labels[k], 22) }, r)).collect();
-        if let Some((p, n)) = lay.arrows { cells.push(("\u{2039}".into(), p)); cells.push(("\u{203a}".into(), n)); }
+        let mut cells: Vec<(String, (f64, f64, f64, f64), bool)> = lay.chips.iter()
+            .map(|&(k, r)| (if lay.arrows.is_some() { app_discovery::chip_text(&labels, k, width) } else { cut(&labels[k], 22) }, r, state.options()[k].primary)).collect();
+        if let Some((p, n)) = lay.arrows { cells.push(("\u{2039}".into(), p, false)); cells.push(("\u{203a}".into(), n, false)); }
         for i in 0..4 {
-            let Some((text, r)) = cells.get(i).cloned() else {
+            let Some((text, r, primary)) = cells.get(i).cloned() else {
                 self.chip_bgs[i].setHidden(true);
                 self.chip_texts[i].setHidden(true);
                 continue;
             };
             self.chip_bgs[i].setHidden(false);
             self.chip_bgs[i].setFrame(rect(r.0, y + r.1, r.2, r.3));
-            self.chip_bgs[i].setBackgroundColor(Some(&cg(p.bot_bubble)));
-            self.chip_bgs[i].setBorderColor(Some(&cg(p.close_border)));
+            // A primary option is a filled ink chip with fill-colored text.
+            self.chip_bgs[i].setBackgroundColor(Some(&cg(if primary { p.ink } else { p.bot_bubble })));
+            self.chip_bgs[i].setBorderColor(Some(&cg(if primary { p.ink } else { p.close_border })));
             self.chip_texts[i].setHidden(false);
             set_text(&self.chip_texts[i], &text);
-            self.chip_texts[i].setForegroundColor(Some(&cg(p.ink)));
+            self.chip_texts[i].setForegroundColor(Some(&cg(if primary { p.fill } else { p.ink })));
             self.chip_texts[i].setFrame(rect(r.0 + 6.0, y + r.1 + 4.5, (r.2 - 12.0).max(1.0), 15.0));
             self.shown.push(text);
+            let (fill, ink) = if primary { (p.ink, p.fill) } else { (p.bot_bubble, p.ink) };
+            self.looks.push(((fill.level * 255.0).round() as u8, (ink.level * 255.0).round() as u8));
         }
 
         let box_fill = if p.fill.level < 0.5 { Gray { level: 0x16 as f64 / 255.0, alpha: 1.0 } } else { p.hover };
@@ -196,6 +202,6 @@ impl FooterLayers {
 
     pub fn report(&self, state: &FooterState, y: f64) -> Value {
         json!({ "options": state.count(), "dictating": state.dictating, "height": state.height(),
-            "top": y, "texts": self.shown, "input": self.input })
+            "top": y, "texts": self.shown, "chip_looks": self.looks, "input": self.input })
     }
 }

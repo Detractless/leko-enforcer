@@ -1,165 +1,163 @@
-//! The inline Rule Form and Rules Table under a reply bubble. This file is the pure state:
-//! the payload a `reply_card` carries, what a field or row click sends, and the composer chips
-//! a clicked row loads. Geometry and colors sit beside it; the layers are macOS only. Every
-//! hit test is plain rect math, and drawing uses Core Animation layers only.
+//! The Wave 1.5 rule cards under Maeve's prompt. This file is the pure state: which card the
+//! newest `reply_card` carries, the inline search text and the list offset, and what a click on a
+//! piece sends. Each card kind has its own folder; geometry is plain rect math and drawing (macOS
+//! only) uses Core Animation layers.
 
-pub mod form_layout;
+pub mod card_shell;
+pub mod edit_cards;
 pub mod rule_colors;
-pub mod table_layout;
+pub mod rule_setup;
+pub mod rule_targets;
+pub mod rules_viewer;
 
-#[cfg(target_os = "macos")]
-pub mod form_layers;
-#[cfg(target_os = "macos")]
-pub mod table_layers;
-
-use crate::native::footer::payload::{Choice, Footer, Mode};
+use card_shell::shell_layout::{compose, Measure, Scene};
+use edit_cards::delete_card::DeleteCard;
+use edit_cards::Edit;
+use rule_setup::Setup;
+use rule_targets::Picker;
+use rules_viewer::Viewer;
 use serde_json::{json, Value};
 
-/// One field of the Rule Form; `chosen` is false while the step has no value yet.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Field { pub key: String, pub label: String, pub value: String, pub chosen: bool }
-
-/// One rule of the Rules Table. `actions` holds only the actions the voice side allowed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Row {
-    pub id: String,
-    pub name: String,
-    pub target: String,
-    pub schedule: String,
-    pub modifier: String,
-    pub enabled: bool,
-    pub sealed: bool,
-    pub actions: Vec<String>,
+/// What the pointer is over on a card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
+    Pick(usize), Bar(usize), Choice(usize, usize), FieldRow(usize),
 }
 
+/// What the app does after a click.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act { None, Redraw, Send(String), Search, ClearSearch, Leave }
+
+/// The `footer_pick` wire line of `id` on footer `node`.
+pub fn pick_line(node: &str, id: &str) -> String { json!({ "action": "footer_pick", "id": id, "node": node }).to_string() }
+
 #[derive(Clone, Debug, Default, PartialEq)]
-pub enum View { #[default] None, Form(Vec<Field>), Table(Vec<Row>) }
+pub enum View { #[default] None, Setup(Setup), Viewer(Viewer), Edit(Edit), Delete(DeleteCard), Picker(Picker) }
 
-/// What the pointer is over: a form field by grid slot, or a table row.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit { Field(usize), Row(usize) }
-
-/// The inline view of the newest reply, plus its selected row and active step.
+/// The card of the newest reply, plus its search text and list offset.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RuleViews {
     pub view: View,
-    pub selected: Option<usize>,
-    /// The step being asked, when the payload names one; else the first Pending field.
-    pub active: Option<String>,
     /// Counts changes that need a redraw, so the card rebuilds once.
     pub rev: u64,
+    pub query: String,
+    /// True while the one composer field types into the inline search box.
+    pub searching: bool,
+    /// The composer text put aside while searching.
+    pub stash: Option<String>,
+    pub list_offset: f64,
 }
 
-fn text(v: &Value, key: &str) -> String { v.get(key).and_then(Value::as_str).unwrap_or("").to_string() }
-
-fn read_field(v: &Value) -> Option<Field> {
-    let key = text(v, "field");
-    if key.is_empty() { return None; }
-    let value = text(v, "value");
-    let chosen = v.get("chosen").and_then(Value::as_bool).unwrap_or(true) && !value.is_empty();
-    Some(Field { label: if text(v, "label").is_empty() { key.clone() } else { text(v, "label") }, key, value, chosen })
-}
-
-fn read_row(v: &Value) -> Option<Row> {
-    let id = text(v, "id");
-    if id.is_empty() { return None; }
-    let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
-    let actions = v.get("actions").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|a| ["edit", "rename", "toggle", "delete"].contains(a)).map(str::to_string).collect()).unwrap_or_default();
-    let modifier = text(v, "modifier");
-    Some(Row { name: text(v, "name"), target: text(v, "target"), schedule: text(v, "schedule"), modifier: if modifier.is_empty() { "None".into() } else { modifier }, enabled: flag("enabled"), sealed: flag("sealed"), actions, id })
+fn read(event: &Value) -> View {
+    if let Some(d) = edit_cards::delete_card::parse(event) { return View::Delete(d); }
+    if let Some(v) = rules_viewer::parse(event) { return View::Viewer(v); }
+    if let Some(p) = rule_targets::parse(event) { return View::Picker(p); }
+    if let Some(e) = edit_cards::parse(event) { return View::Edit(e); }
+    if let Some(s) = rule_setup::parse(event) { return View::Setup(s); }
+    View::None
 }
 
 impl RuleViews {
-    /// A `reply_card` event: its form or table replaces the view; a reply with neither, or with
-    /// no fields or rows, clears it.
+    /// A `reply_card` event: its card replaces the view and the search starts empty; a reply with
+    /// no readable card clears it, so the normal reply bubble shows.
     pub fn from_reply(&mut self, event: &Value) {
-        let form = event.get("rule_form").filter(|f| f.is_object());
-        let fields: Vec<Field> = form.and_then(|f| f.get("fields")).and_then(Value::as_array).map(|a| a.iter().filter_map(read_field).collect()).unwrap_or_default();
-        let rows: Vec<Row> = event.get("rules_table").and_then(|t| t.get("rows")).and_then(Value::as_array).map(|a| a.iter().filter_map(read_row).collect()).unwrap_or_default();
-        self.active = form.and_then(|f| f.get("active")).and_then(Value::as_str).map(str::to_string);
-        self.view = if !fields.is_empty() { View::Form(fields) } else if !rows.is_empty() { View::Table(rows) } else { View::None };
-        (self.selected, self.rev) = (None, self.rev + 1);
+        self.view = read(event);
+        (self.query, self.searching, self.list_offset, self.rev) = (String::new(), false, 0.0, self.rev + 1);
+    }
+
+    /// An `in_place` reply: the same kind of card swaps its data and keeps the search, offset and
+    /// selection. True when it was taken in place, false when the reply is a normal new turn.
+    pub fn in_place(&mut self, event: &Value) -> bool {
+        if event.get("in_place").and_then(Value::as_bool) != Some(true) { return false; }
+        match (&mut self.view, read(event)) {
+            (View::Viewer(old), View::Viewer(fresh)) => old.update(fresh),
+            (View::Edit(old), View::Edit(fresh)) => old.update(fresh),
+            _ => return false,
+        }
+        self.rev += 1;
+        true
     }
 
     /// The card closed.
     pub fn clear(&mut self) {
         if self.view != View::None { self.rev += 1; }
-        (self.view, self.selected, self.active) = (View::None, None, None);
+        (self.view, self.query, self.searching, self.list_offset) = (View::None, String::new(), false, 0.0);
     }
 
     pub fn is_empty(&self) -> bool { self.view == View::None }
 
-    /// The key of the step being asked: the payload's, else the first Pending field in grid order.
-    pub fn active_key(&self) -> Option<String> {
-        if let Some(a) = &self.active { return Some(a.clone()); }
-        let View::Form(fields) = &self.view else { return None };
-        form_layout::GRID.iter().find(|k| fields.iter().any(|f| f.key == **k && !f.chosen)).map(|k| k.to_string())
-    }
+    pub fn is_picker(&self) -> bool { matches!(self.view, View::Picker(_)) }
 
-    /// A field click makes that step the active one.
-    pub fn activate(&mut self, slot: usize) {
-        if let Some(key) = self.field_at(slot).map(|f| f.key.clone()) { self.active = Some(key); self.rev += 1; }
-    }
+    /// True for the cards with an inline search box.
+    pub fn is_searchable(&self) -> bool { matches!(self.view, View::Viewer(_) | View::Picker(_)) }
 
-    /// The field drawn in grid `slot`, if the form has one there.
-    pub fn field_at(&self, slot: usize) -> Option<&Field> {
-        let View::Form(fields) = &self.view else { return None };
-        let key = form_layout::GRID.get(slot)?;
-        fields.iter().find(|f| f.key == *key)
-    }
-
-    pub fn row(&self, i: usize) -> Option<&Row> {
-        match &self.view { View::Table(rows) => rows.get(i), _ => None }
-    }
-
-    /// Selects row `i` (a click on it).
-    pub fn select(&mut self, i: usize) {
-        if self.row(i).is_some() && self.selected != Some(i) { self.selected = Some(i); self.rev += 1; }
-    }
-
-    /// The `footer_pick` line of a field click: the field-jump action.
-    pub fn jump_line(&self, slot: usize) -> Option<String> {
-        let field = self.field_at(slot)?;
-        Some(json!({ "action": "footer_pick", "node": "rule_form", "id": format!("jump:{}", field.key) }).to_string())
-    }
-
-    /// The composer chips of row `i`: Edit, Rename..., Turn On or Off, Delete, but only those the
-    /// row's allowed actions name. A denied action has no chip at all.
-    pub fn row_chips(&self, i: usize) -> Option<Footer> {
-        let row = self.row(i)?;
-        let label = |a: &str| match a {
-            "edit" => "Edit".to_string(),
-            "rename" => "Rename\u{2026}".to_string(),
-            "toggle" => if row.enabled { "Turn Off".to_string() } else { "Turn On".to_string() },
-            _ => "Delete".to_string(),
+    /// The whole card for a `prompt_h` tall prompt; None when there is no card.
+    pub fn scene(&self, m: Measure, prompt_h: f64) -> Option<Scene> {
+        let body = match &self.view {
+            View::None => return None,
+            View::Setup(s) => rule_setup::setup_layout::body(m, s),
+            View::Viewer(v) => rules_viewer::viewer_layout::body(m, v, &self.query, self.searching),
+            View::Edit(e) => edit_cards::edit_layout::body(m, e),
+            View::Delete(d) => edit_cards::delete_card::body(m, d),
+            View::Picker(p) => rule_targets::picker_layout::body(m, p, &self.query, self.searching),
         };
-        let options: Vec<Choice> = ["edit", "rename", "toggle", "delete"].iter().filter(|a| row.actions.iter().any(|x| x == *a))
-            .map(|a| Choice { id: format!("{a}:{}", row.id), label: label(a), mode: Mode::Select }).collect();
-        (!options.is_empty()).then(|| Footer { node: "rules_table".into(), options, ttl_s: None })
+        Some(compose(prompt_h, body))
     }
 
-    /// The tooltip words for what the pointer is over.
-    pub fn detail(&self, hit: Hit) -> Option<String> {
-        match hit {
-            Hit::Field(slot) => {
-                let f = self.field_at(slot)?;
-                let now = if f.chosen { f.value.clone() } else { "Pending. Nothing chosen yet.".to_string() };
-                Some(format!("{}: {}\nClick to change this field.", f.label, now))
-            }
-            Hit::Row(i) => {
-                let r = self.row(i)?;
-                Some(format!("{}\nTarget: {}\nSchedule: {}\nModifier: {}\nState: {}", table_layout::rule_cell(&r.id, &r.name), r.target, r.schedule, r.modifier, table_layout::state_word(r.enabled, r.sealed)))
-            }
-        }
-    }
-
-    /// The view's pieces for a probe report.
-    pub fn report(&self) -> Value {
+    /// The text the search box shows when empty.
+    pub fn placeholder(&self) -> String {
         match &self.view {
-            View::None => json!({ "kind": "none" }),
-            View::Form(f) => json!({ "kind": "form", "active": self.active_key(), "fields": f.iter().map(|f| json!({ "field": f.key, "label": f.label, "value": f.value, "chosen": f.chosen })).collect::<Vec<_>>() }),
-            View::Table(r) => json!({ "kind": "table", "selected": self.selected, "rows": r.iter().map(|r| json!({ "id": r.id, "state": table_layout::state_word(r.enabled, r.sealed), "actions": r.actions })).collect::<Vec<_>>() }),
+            View::Picker(p) => p.placeholder(),
+            View::Viewer(v) => format!("Search {} rules...", v.rows.len()),
+            _ => String::new(),
         }
+    }
+
+    /// A click on `hit`. Search starts the search, Leave ends it, and the rest follow the card.
+    pub fn click(&mut self, hit: Hit) -> Act {
+        let act = match &mut self.view {
+            View::None => Act::None,
+            View::Setup(s) => s.click(hit),
+            View::Viewer(v) => v.click(hit),
+            View::Edit(e) => e.click(hit),
+            View::Delete(d) => d.click(hit),
+            View::Picker(p) => p.click(hit),
+        };
+        match act {
+            Act::Search => self.searching = true,
+            Act::ClearSearch => (self.query, self.list_offset) = (String::new(), 0.0),
+            Act::Leave => (self.query, self.searching, self.list_offset) = (String::new(), false, 0.0),
+            _ => {}
+        }
+        if matches!(act, Act::Search | Act::ClearSearch | Act::Leave | Act::Redraw) { self.rev += 1; }
+        act
+    }
+
+    /// Leaves search mode with an empty filter.
+    pub fn end_search(&mut self) {
+        if self.searching || !self.query.is_empty() { self.rev += 1; }
+        (self.query, self.searching, self.list_offset) = (String::new(), false, 0.0);
+    }
+
+    /// The typed filter text changed.
+    pub fn set_query(&mut self, query: &str) {
+        if self.query != query { (self.query, self.list_offset, self.rev) = (query.to_string(), 0.0, self.rev + 1); }
+    }
+
+    /// Return in the picker's search: the text becomes a checked custom target when nothing in
+    /// the list matches it. True when it was added.
+    pub fn submit_search(&mut self) -> bool {
+        let View::Picker(p) = &mut self.view else { return false };
+        if !p.add_custom(&self.query) { return false; }
+        (self.query, self.list_offset, self.rev) = (String::new(), 0.0, self.rev + 1);
+        true
+    }
+
+    /// The view's facts for a probe report.
+    pub fn report(&self) -> Value {
+        let kind = match &self.view { View::None => "none", View::Setup(_) => "setup", View::Viewer(_) => "viewer", View::Edit(_) => "edit", View::Delete(_) => "delete", View::Picker(_) => "picker" };
+        json!({ "kind": kind, "query": self.query, "searching": self.searching, "offset": self.list_offset })
     }
 }
 
@@ -167,71 +165,38 @@ impl RuleViews {
 mod tests {
     use super::*;
 
-    fn form(values: [&str; 6]) -> Value {
-        let keys = ["name", "target", "schedule", "penalty", "pass", "seal"];
-        let fields: Vec<Value> = keys.iter().zip(values).map(|(k, v)| json!({ "field": k, "label": k.to_uppercase(), "value": v })).collect();
-        json!({ "rule_form": { "rule_id": "rule-001", "fields": fields } })
+    fn table(on: bool) -> Value {
+        json!({ "rules_table": { "rows": [{ "id": "rule-001", "name": "News", "enabled": on }, { "id": "rule-002", "name": "Video" }] } })
     }
 
     #[test]
-    fn an_empty_value_is_pending_and_the_first_pending_field_is_active() {
+    fn an_in_place_reply_keeps_the_search_and_a_new_turn_resets_it() {
         let mut v = RuleViews::default();
-        v.from_reply(&form(["Study", "reddit.com", "", "", "No Pass", "No Seal"]));
-        assert!(v.field_at(0).unwrap().chosen);
-        assert!(!v.field_at(2).unwrap().chosen);
-        assert_eq!(v.active_key().as_deref(), Some("schedule"));
-        println!("an_empty_value_is_pending_and_the_first_pending_field_is_active: ok");
-    }
-
-    #[test]
-    fn a_payload_with_no_fields_clears_the_view() {
-        let mut v = RuleViews::default();
-        v.from_reply(&form(["a", "b", "c", "d", "e", "f"]));
-        assert!(!v.is_empty());
-        v.from_reply(&json!({ "rule_form": { "fields": [] } }));
-        assert!(v.is_empty());
-        v.from_reply(&form(["a", "b", "c", "d", "e", "f"]));
+        v.from_reply(&table(true));
+        assert!(v.is_searchable());
+        assert_eq!(v.click(Hit::Search), Act::Search);
+        v.set_query("vid");
+        let mut event = table(false);
+        assert!(!v.in_place(&event), "no in_place flag means a new turn");
+        event["in_place"] = json!(true);
+        assert!(v.in_place(&event));
+        assert_eq!((v.query.as_str(), v.searching), ("vid", true));
+        v.from_reply(&table(true));
+        assert_eq!((v.query.as_str(), v.searching), ("", false));
+        assert!(!v.in_place(&json!({ "in_place": true, "text": "hi" })));
         v.from_reply(&json!({ "text": "hi" }));
-        assert!(v.is_empty());
-        println!("a_payload_with_no_fields_clears_the_view: ok");
+        assert!(v.is_empty() && v.scene(&card_shell::shell_layout::fake, 14.0).is_none());
     }
 
     #[test]
-    fn a_field_click_sends_the_jump_line() {
+    fn return_in_the_picker_adds_a_custom_target_only_without_a_match() {
         let mut v = RuleViews::default();
-        v.from_reply(&form(["a", "b", "c", "d", "e", "f"]));
-        let line: Value = serde_json::from_str(&v.jump_line(4).unwrap()).unwrap();
-        assert_eq!((line["node"].as_str(), line["id"].as_str()), (Some("rule_form"), Some("jump:seal")));
-        assert!(v.jump_line(9).is_none());
-        v.activate(1);
-        assert_eq!(v.active_key().as_deref(), Some("target"));
-        println!("a_field_click_sends_the_jump_line: ok");
-    }
-
-    #[test]
-    fn a_denied_action_is_never_a_chip() {
-        let mut v = RuleViews::default();
-        v.from_reply(&json!({ "rules_table": { "rows": [
-            { "id": "rule-001", "name": "A", "enabled": true, "actions": ["edit", "rename", "toggle", "delete"] },
-            { "id": "rule-002", "name": "B", "enabled": false, "sealed": true, "actions": ["edit", "rename", "bogus"] },
-            { "id": "rule-003", "name": "C", "actions": [] }] } }));
-        let labels = |i| v.row_chips(i).map(|f| f.options.iter().map(|o| o.label.clone()).collect::<Vec<_>>());
-        assert_eq!(labels(0).unwrap(), ["Edit", "Rename\u{2026}", "Turn Off", "Delete"]);
-        assert_eq!(labels(1).unwrap(), ["Edit", "Rename\u{2026}"]);
-        assert!(labels(2).is_none());
-        assert_eq!(v.row_chips(0).unwrap().options[2].id, "toggle:rule-001");
-        v.select(1);
-        assert_eq!(v.selected, Some(1));
-        println!("a_denied_action_is_never_a_chip: ok");
-    }
-
-    #[test]
-    fn row_detail_lists_the_whole_rule() {
-        let mut v = RuleViews::default();
-        v.from_reply(&json!({ "rules_table": { "rows": [{ "id": "rule-001", "name": "YouTube", "target": "Websites: youtube.com", "schedule": "Always On", "enabled": true, "modifier": "Strict" }] } }));
-        let d = v.detail(Hit::Row(0)).unwrap();
-        assert!(d.starts_with("#001 YouTube") && d.contains("Websites: youtube.com") && d.contains("Always On") && d.contains("Strict") && d.contains("On"));
-        assert!(v.detail(Hit::Row(5)).is_none());
-        println!("row_detail_lists_the_whole_rule: ok");
+        v.from_reply(&json!({ "target_picker": { "kind": "sites", "items": [{ "id": "x.com", "name": "x.com" }], "chosen": [] } }));
+        assert!(v.is_picker());
+        v.set_query("x");
+        assert!(!v.submit_search());
+        v.set_query("reddit.com");
+        assert!(v.submit_search() && v.query.is_empty());
+        assert_eq!(v.click(Hit::Bar(0)), Act::Send(r#"{"action":"footer_targets","ids":["reddit.com"],"node":"pick_site"}"#.into()));
     }
 }

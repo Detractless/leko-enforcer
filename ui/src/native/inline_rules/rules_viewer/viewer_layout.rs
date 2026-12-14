@@ -42,7 +42,7 @@ fn list(m: Measure, viewer: &Viewer, shown: &[usize], current: Option<usize>) ->
         let name_w = if row.sealed { tx - 6.0 - 11.0 - 6.0 - 10.0 } else { tx - 6.0 - 10.0 };
         let th = m(&row.name, BODY_PT, 1.0e4).1;
         spec.pieces.push(Piece::Text { r: (10.0, y + (ROW_H - th) / 2.0, name_w, th), text: row.name.clone(), pt: BODY_PT, paint: Paint::Ink, opacity: 1.0, right: false, wrap: false });
-        if row.sealed { spec.pieces.push(Piece::Icon { kind: IconKind::Lock, r: (tx - 6.0 - 11.0, y + 10.5, 11.0, 11.0), paint: Paint::Muted, opacity: 1.0 }); }
+        if row.sealed { spec.pieces.push(Piece::Icon { kind: IconKind::Padlock, r: (tx - 6.0 - 11.0, y + 10.5, 11.0, 11.0), paint: Paint::Muted, opacity: 1.0 }); }
         toggle(row.enabled, row.sealed, tx, y + (ROW_H - 17.0) / 2.0, &mut spec.pieces);
         spec.hits.push(((tx - 4.0, y, 38.0, ROW_H), Hit::Toggle(i)));
         spec.hits.push(((0.0, y, w, ROW_H), Hit::Row(i)));
@@ -124,7 +124,7 @@ mod tests {
         assert!(spec.hits.iter().filter(|(_, h)| matches!(h, Hit::Row(_))).all(|(r, _)| r.3 == 32.0));
         let sel = spec.pieces.iter().find_map(|p| match p { Piece::Box { radii, fill, stroke, name: "row-selected", .. } => Some((*radii, *fill, *stroke)), _ => None }).unwrap();
         assert_eq!(sel, ([7.0; 4], Paint::UserBubble, Paint::ListenBorder));
-        let locks = spec.pieces.iter().filter(|p| matches!(p, Piece::Icon { kind: IconKind::Lock, r, .. } if r.2 == 11.0)).count();
+        let locks = spec.pieces.iter().filter(|p| matches!(p, Piece::Icon { kind: IconKind::Padlock, r, .. } if r.2 == 11.0)).count();
         assert_eq!(locks, 1, "only the sealed row shows a lock");
         let track = spec.pieces.iter().find_map(|p| match p { Piece::Box { r, name: "toggle-track", .. } => Some((r.2, r.3)), _ => None }).unwrap();
         assert_eq!(track, (30.0, 17.0));

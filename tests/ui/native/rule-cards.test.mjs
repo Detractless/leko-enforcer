@@ -8,7 +8,7 @@ import { hitRect, press, report, showCard, texts, wire } from './rule-card-probe
 const rows = (videoOn) => [
   { id: 'rule-001', name: 'News', target: 'Websites: news.com', schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: false },
   { id: 'rule-002', name: 'Video', target: 'Websites: youtube.com', schedule: 'Weekdays 09:00 to 17:00', penalty: 'Minimize', enabled: videoOn, sealed: false },
-  { id: 'rule-003', name: 'Night', target: 'Whole Device', schedule: 'Always On', penalty: 'Lock', enabled: true, sealed: true },
+  { id: 'rule-003', name: 'Night', target: 'Whole Device', schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: true },
 ];
 const table = (videoOn, extra = {}) => ({ rules_table: { rows: rows(videoOn) }, ...extra });
 const picks = (pill) => wire(pill, 'footer_pick').map((l) => l.id);

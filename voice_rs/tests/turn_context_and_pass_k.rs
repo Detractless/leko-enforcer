@@ -205,14 +205,14 @@ fn voice_seal_delete_and_pass_never_get_around_a_seal() {
     assert!(say("delete", &path).contains("Which rule"));
     assert!(say("remove that rule", &path).contains("Which rule"));
     assert!(say("delete reddit.com", &path).contains("No matching unsealed"));
-    assert!(say("edit reddit.com", &path).contains("leko app"));
+    assert!(say("edit reddit.com", &path).contains("Leko app"));
     assert_eq!(std::fs::read(&path).unwrap(), before, "seal, delete or edit got around the seal");
     assert_eq!(saved(&path)[0].seal, LONG_SEAL);
 
     let pass_path = pass_state_path(&path);
     assert!(say("pass for x.com", &path).contains("has no pass"));
     assert!(say("give me a pass for youtube.com", &path).contains("countdown"));
-    assert!(say("pass for tiktok.com", &path).contains("30 focus seconds and 0"));
+    assert!(say("pass for tiktok.com", &path).contains("It needs 30 seconds of focus, and you have 0 seconds so far."));
     assert!(!pass_path.exists(), "a pass was recorded without its requirement");
 
     let usage_path = usage_state_path(&path);
@@ -231,7 +231,9 @@ fn voice_seal_delete_and_pass_never_get_around_a_seal() {
     assert!(say("credit x.com", &path).contains("Created a rule blocking x.com"));
     let rules = saved(&path);
     assert!(rules.iter().take(4).all(|rule| rule.enabled), "\"credit\" turned a rule off");
-    assert_eq!(rules[4].id, "rule-6", "a new rule must not reuse a taken id");
+    // Since 3619231 a new id is padded and comes from the saved counter: rule-001 for this file.
+    assert_eq!(rules[4].id, "rule-001");
+    assert!(rules.iter().take(4).all(|rule| rule.id != rules[4].id), "a new rule must not reuse a taken id");
     let created = Moment::parse(&rules[4].created_at, start.zone).unwrap();
     assert!((created.utc - start.utc).num_seconds().abs() < 120, "created_at is not the real time");
 
@@ -280,13 +282,13 @@ fn maeve_starts_a_countdown_unlock_and_refuses_challenge_seals() {
     let before = std::fs::read(&path).unwrap();
     for (site, id) in [("reddit.com", "rule-2"), ("news.com", "rule-3")] {
         let reply = say(&format!("start unlock for {site}"), &path);
-        assert!(reply.contains("unlock it in the leko app") && reply.contains("Nothing changed"), "{site}: {reply}");
+        assert!(reply.contains("unlock it in the Leko app") && reply.contains("Nothing changed"), "{site}: {reply}");
         assert!(say(&format!("turn off {site}"), &path).contains("seal blocks"), "{site}");
         assert!(say(&format!("delete {site}"), &path).contains("No matching unsealed"), "{site}");
         assert!(!load_proof_state(&proofs).unwrap().unseal_requests.contains_key(id), "{site} got a start");
     }
-    assert!(say("pass for reddit.com", &path).contains("leko app"), "a typing pass needs the app");
-    assert!(say("unlock reddit.com", &path).contains("leko app"));
+    assert!(say("pass for reddit.com", &path).contains("Leko app"), "a typing pass needs the app");
+    assert!(say("unlock reddit.com", &path).contains("Leko app"));
     assert!(say("start unlock", &path).contains("Which rule"));
     assert_eq!(std::fs::read(&path).unwrap(), before, "a challenge seal changed by voice");
     assert!(load_proof_state(&proofs).unwrap().unseal_requests.len() == 1);

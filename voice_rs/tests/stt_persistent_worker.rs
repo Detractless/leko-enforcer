@@ -159,7 +159,8 @@ fn persistent_worker_matches_in_process_transcripts() {
     let stt = KrokoSttWorker::default();
     let model = msi_kroko_stt::open(&stt.kroko_model_dir.join("kroko-asr-xl-en.krokom")).expect("open krokom");
     for clip in clips() {
-        let oneshot = model.transcribe(&clip.pcm).text.trim().to_string();
+        // The worker hears the 250 ms Kroko pad on each side (33ce62a), so the one-shot run does too.
+        let oneshot = model.transcribe(&leko_voice::voice_resample::pad_for_kroko(&clip.pcm)).text.trim().to_string();
         let persistent = stt.transcribe_primary(&clip.pcm).expect("persistent decode");
         assert!(stt.is_loaded(), "{}: the persistent worker fell back to one-shot", clip.name);
         assert_eq!(persistent, oneshot, "{}: persistent text differs from one-shot", clip.name);

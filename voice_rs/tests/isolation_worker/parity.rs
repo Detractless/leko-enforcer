@@ -199,17 +199,31 @@ fn native_clip(models: &alkove_core::Models, name: &str, dir: &Path) -> (&'stati
     (if v.matched { "MATCH" } else { "REJECT" }, raw)
 }
 
+/// A temp folder holding the print A the reference was recorded with. Self-enrollment rewrites the
+/// live print, so it is found by its recorded hash in the live file or its `.prev` copy (read only).
+fn recorded_print_dir(doc: &Value, tmp: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let want = doc["clips"].as_array().unwrap().iter().find(|c| c["print"] == "A").and_then(|c| c["voiceprint_file_sha256"].as_str()).expect("print A hash");
+    let found = ["voiceprint.json", "voiceprint.json.prev"].iter().find_map(|n| fs::read(support_dir().join(n)).ok().filter(|b| format!("{:x}", Sha256::digest(b)) == want));
+    let bytes = found.unwrap_or_else(|| panic!("no voiceprint with the recorded hash {want} in {}", support_dir().display()));
+    let dir = tmp.join("print-a");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("voiceprint.json"), bytes).unwrap();
+    dir
+}
+
 #[test]
 fn native_isolation_stays_within_the_approved_fma_tolerance() {
     let doc = reference();
     let tmp = tempfile::tempdir().unwrap();
-    write_print_b(&support_dir().join("voiceprint.json"), tmp.path());
+    let print_a = recorded_print_dir(&doc, tmp.path());
+    write_print_b(&print_a.join("voiceprint.json"), tmp.path());
     let (models, hash_ms) = load_models(&models_dir()).expect("alkove models");
     let client = native_client();
     let mut wrong = Vec::new();
     for want in doc["clips"].as_array().unwrap() {
         let (name, print) = (want["name"].as_str().unwrap(), want["print"].as_str().unwrap());
-        let dir = if print == "A" { support_dir() } else { tmp.path().to_path_buf() };
+        let dir = if print == "A" { print_a.clone() } else { tmp.path().to_path_buf() };
         let (verdict, raw) = native_clip(&models, name, &dir);
         let worker = client_verdict(&client, &turn_input(name).0, &dir);
         // The engine's own RMS verdict still matches the Python reference; the worker now gates on

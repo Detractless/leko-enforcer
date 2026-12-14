@@ -29,6 +29,9 @@ fn kroko_matches_the_recorded_sherpa_transcripts_byte_for_byte() {
         "set LEKO_KROKO_MODEL_DIR to the folder holding kroko-asr-xl-en.krokom (looked in {})",
         stt.kroko_model_dir.display()
     );
+    // Engine parity is checked on the clip as recorded. The worker adds a 250 ms pad (33ce62a), and
+    // stt_persistent_worker checks that the worker matches the engine on that padded clip.
+    let model = msi_kroko_stt::open(&stt.kroko_model_dir.join("kroko-asr-xl-en.krokom")).expect("open krokom");
     let mut checked = Vec::new();
     for key in want.as_object().unwrap().keys() {
         let pcm = if key == "clip-03s.wav" {
@@ -36,7 +39,8 @@ fn kroko_matches_the_recorded_sherpa_transcripts_byte_for_byte() {
         } else {
             read_wav_pcm(&corpus.join(key)).unwrap_or_else(|e| panic!("{key}: {e}")).0
         };
-        let got = stt.transcribe_primary(&pcm).unwrap_or_else(|e| panic!("{key}: {e}"));
+        let got = model.transcribe(&pcm).text.trim().to_string();
+        stt.transcribe_primary(&pcm).unwrap_or_else(|e| panic!("{key}: {e}"));
         assert!(stt.is_loaded(), "{key}: the persistent worker was not used");
         let expected = want[key.as_str()].as_str().or_else(|| want[key.as_str()]["text"].as_str()).unwrap_or_else(|| panic!("{key}: no text in baseline"));
         assert_eq!(got.as_bytes(), expected.trim().as_bytes(), "{key}: transcript differs from the recorded sherpa text");

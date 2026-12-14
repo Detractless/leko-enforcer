@@ -172,8 +172,9 @@ fn kroko_files_keep_the_layout_rules_and_no_model_is_tracked() {
     println!("kroko files keep the layout rules and no model is tracked");
     let new_names = ["voice_rs/src/dictation/idle_settings.rs", "voice_rs/src/dictation/kroko_model_file.rs"];
     let mut files: Vec<String> = new_names.iter().map(|s| s.to_string()).collect();
-    for line in git(&["diff", "--name-only", "--diff-filter=AM", "main", "--"]).lines().chain(git(&["ls-files", "--others", "--exclude-standard"]).lines()) {
-        if line.ends_with(".rs") && !files.iter().any(|f| f == line) {
+    // The Rust files the Kroko swap (140953e) added or changed, plus any new local file.
+    for line in git(&["diff", "--name-only", "--diff-filter=AM", "140953e^", "140953e", "--"]).lines().chain(git(&["ls-files", "--others", "--exclude-standard"]).lines()) {
+        if line.ends_with(".rs") && repo().join(line).is_file() && !files.iter().any(|f| f == line) {
             files.push(line.to_string());
         }
     }

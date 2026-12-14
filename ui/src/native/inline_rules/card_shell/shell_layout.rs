@@ -48,7 +48,7 @@ pub fn paint(p: &Palette, paint: Paint) -> Gray {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum IconKind { Check, Trash, Pencil, Lock, X, Search, Apps, Caret, List, Plus }
+pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus }
 
 #[derive(Clone, Debug)]
 pub enum Piece {

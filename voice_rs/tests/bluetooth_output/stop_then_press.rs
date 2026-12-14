@@ -108,7 +108,9 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
     ordered(stop, &["silence(Silence::Stop", "live())", "hold_feed = None", "cap.stop()", "event_state(\"idle\""], "stop");
     // The silence step itself: turn, speech, then the tone, then the context. It never waits.
     let conversation = include_str!("../../src/conversation/pill_actions.rs");
-    let silence = &conversation[conversation.find("pub fn silence").expect("silence")..conversation.find("pub fn show_muted_reply").expect("muted")];
+    // Only the body of `silence`, up to its closing brace (open_hold now sits right after it).
+    let start = conversation.find("pub fn silence").expect("silence");
+    let silence = &conversation[start..start + conversation[start..].find("\n}\n").expect("end of silence")];
     ordered(silence, &["runner.cancel()", "speech_cancel.store(true", "warmer.settle()", "conv.hush()", "conv.reset()"], "silence");
     assert!(!silence.contains("sleep") && !silence.contains("join"), "silence must not wait");
     assert!(!stop.contains("sleep") && !stop.contains("join"), "a stop must not wait, the press right behind it opens the mic");
@@ -117,11 +119,16 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
     let press = cut("\"ptt_start\" =>", "\"ptt_cancel\" | \"stop\" =>");
     ordered(
         press,
-        &["runner.cancel()", "speech_cancel.store(true", "live().press()", "prev.stop()", "MicCapture::start", "prespawn_on_ptt_start", "stream_feed::start", "event_state(\"listening\""],
+        &["runner.cancel()", "speech_cancel.store(true", "live().press()", "prev.stop()", "MicCapture::start", "open_hold(", "prespawn_on_ptt_start", "stream_feed::start"],
         "ptt_start",
     );
     let before_mic = &press[..press.find("MicCapture::start").unwrap()];
     assert!(!before_mic.contains("sleep"), "nothing waits between the press and the open mic");
+    // open_hold (39d79f3): the mic opens, `listening` goes out, and only then do the workers warm.
+    let hold = &conversation[conversation.find("pub fn open_hold").expect("open_hold")..];
+    let hold = &hold[..hold.find("\n}\n").expect("end of open_hold")];
+    ordered(hold, &["open_mic()", "event_state(\"listening\"", "warm(mic"], "open_hold");
+    assert!(!hold[..hold.find("event_state(\"listening\"").unwrap()].contains("sleep"), "nothing waits before listening");
 
     // The old reply stops playing within one 40 ms level step.
     let audio = include_str!("../../src/audio.rs");

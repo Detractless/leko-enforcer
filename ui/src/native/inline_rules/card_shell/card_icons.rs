@@ -16,7 +16,7 @@ pub fn runs(kind: IconKind) -> Vec<Run> {
         IconKind::X => vec![vec![(6.0, 6.0), (18.0, 18.0)], vec![(18.0, 6.0), (6.0, 18.0)]],
         IconKind::Trash => vec![vec![(4.0, 7.0), (20.0, 7.0)], vec![(9.0, 7.0), (9.0, 4.0), (15.0, 4.0), (15.0, 7.0)], vec![(6.0, 7.0), (7.0, 20.0), (17.0, 20.0), (18.0, 7.0)], vec![(10.0, 11.0), (10.0, 16.0)], vec![(14.0, 11.0), (14.0, 16.0)]],
         IconKind::Pencil => vec![vec![(4.0, 20.0), (5.0, 15.0), (16.0, 4.0), (20.0, 8.0), (9.0, 19.0), (4.0, 20.0)], vec![(14.0, 6.0), (18.0, 10.0)]],
-        IconKind::Lock => vec![vec![(5.0, 11.0), (19.0, 11.0), (19.0, 21.0), (5.0, 21.0), (5.0, 11.0)], vec![(8.0, 11.0), (8.0, 7.0), (10.0, 4.0), (14.0, 4.0), (16.0, 7.0), (16.0, 11.0)]],
+        IconKind::Padlock => vec![vec![(5.0, 11.0), (19.0, 11.0), (19.0, 21.0), (5.0, 21.0), (5.0, 11.0)], vec![(8.0, 11.0), (8.0, 7.0), (10.0, 4.0), (14.0, 4.0), (16.0, 7.0), (16.0, 11.0)]],
         IconKind::Search => vec![circle(10.5, 10.5, 6.5), vec![(15.5, 15.5), (21.0, 21.0)]],
         IconKind::Apps => vec![vec![(4.0, 4.0), (10.0, 4.0), (10.0, 10.0), (4.0, 10.0), (4.0, 4.0)], vec![(14.0, 4.0), (20.0, 4.0), (20.0, 10.0), (14.0, 10.0), (14.0, 4.0)], vec![(4.0, 14.0), (10.0, 14.0), (10.0, 20.0), (4.0, 20.0), (4.0, 14.0)], vec![(14.0, 14.0), (20.0, 14.0), (20.0, 20.0), (14.0, 20.0), (14.0, 14.0)]],
         IconKind::Caret => vec![vec![(12.0, 3.0), (12.0, 21.0)]],
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn every_icon_stays_inside_its_box() {
-        for kind in [IconKind::Check, IconKind::Trash, IconKind::Pencil, IconKind::Lock, IconKind::X, IconKind::Search, IconKind::Apps, IconKind::Caret, IconKind::List, IconKind::Plus] {
+        for kind in [IconKind::Check, IconKind::Trash, IconKind::Pencil, IconKind::Padlock, IconKind::X, IconKind::Search, IconKind::Apps, IconKind::Caret, IconKind::List, IconKind::Plus] {
             for run in placed(kind, (10.0, 20.0, 12.0, 12.0)) {
                 assert!(run.iter().all(|&(x, y)| (10.0..=22.0).contains(&x) && (20.0..=32.0).contains(&y)), "{kind:?}");
             }

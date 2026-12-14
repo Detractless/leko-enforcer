@@ -42,10 +42,11 @@ pub fn the_teacher_keeps_layout_caps_and_leaves_protected_files_unchanged() {
     let same = git(&["diff", "--quiet", BASE, "--", "src/blocker-extension", "glide/src/msi", "Cargo.lock"]);
     assert!(same.status.success(), "a protected path changed");
 
-    // The voice entry file grew by at most one line.
+    // The voice entry file grew by at most one line (net: lines added minus lines removed).
     let numstat = String::from_utf8(git(&["diff", "--numstat", BASE, "--", "voice_rs/src/main.rs"]).stdout).unwrap();
-    let added: u32 = numstat.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0);
-    assert!(added <= 1, "voice_rs/src/main.rs gained {added} lines");
+    let mut counts = numstat.split_whitespace().map(|n| n.parse::<i64>().unwrap_or(0));
+    let (added, removed) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
+    assert!(added - removed <= 1, "voice_rs/src/main.rs grew by {} lines", added - removed);
 
     // The structure check of the repository passes.
     let check = Command::new("python3").current_dir(&root).arg("tools/contract-runtime/check_structure.py").output().unwrap();

@@ -202,9 +202,10 @@ fn the_layout_rules_hold_and_no_daemon_or_extension_file_changes() {
             assert!(!sentence.is_match(line), "{shown} holds a sentence that belongs in maeve.toml: {line}");
         }
     }
-    // No daemon, extension, page-region or enforcer file changed since the first contract.
+    // No daemon, extension, page-region or enforcer file changed since 9903fb9, the approved
+    // vocabulary alignment (the last intended daemon change after the first contract, 46c48d7).
     for path in ["daemon", "src/blocker-extension", "src/page-regions/regions.mjs", "enforcers"] {
-        assert!(git(&["diff", "--name-only", "46c48d7", "--", path]).trim().is_empty(), "{path} changed");
+        assert!(git(&["diff", "--name-only", "9903fb9", "--", path]).trim().is_empty(), "{path} changed");
         assert!(git(&["status", "--porcelain", "--", path]).trim().is_empty(), "{path} has local changes");
     }
     assert_eq!(packages(&std::fs::read_to_string(root.join("Cargo.lock")).unwrap()), packages(&git(&["show", "HEAD:Cargo.lock"])), "Cargo.lock gained a package");

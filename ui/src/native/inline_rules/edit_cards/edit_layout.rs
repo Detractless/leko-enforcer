@@ -27,7 +27,7 @@ pub fn body(m: Measure, edit: &Edit) -> Scene {
         out.text((LABEL_X, y + (ROW_H - lh) / 2.0, LABEL_W, lh), &field.label, SMALL_PT, Paint::Muted, 1.0, false, false);
         out.text((VALUE_X, y + (ROW_H - vh) / 2.0, value_w, vh), &field.value, BODY_PT, Paint::Ink, 1.0, false, false);
         if field.locked {
-            out.icon(IconKind::Lock, (CARD_W - PAD_R - 11.0, y + (ROW_H - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
+            out.icon(IconKind::Padlock, (CARD_W - PAD_R - 11.0, y + (ROW_H - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
         }
         out.hits.push(((0.0, y, CARD_W, ROW_H), Hit::FieldRow(i)));
         y += ROW_H;
@@ -74,7 +74,7 @@ mod tests {
     /// AC-007: locked rows do not expand, and the bottom bar counts the staged changes.
     #[test]
     fn locked_rows_do_not_expand_and_bottom_bar_counts_changes() {
-        let locks: Vec<_> = body(&fake, &edit(None, 0)).pieces.into_iter().filter_map(|p| match p { Piece::Icon { kind: IconKind::Lock, r, opacity, .. } => Some((r.2, opacity)), _ => None }).collect();
+        let locks: Vec<_> = body(&fake, &edit(None, 0)).pieces.into_iter().filter_map(|p| match p { Piece::Icon { kind: IconKind::Padlock, r, opacity, .. } => Some((r.2, opacity)), _ => None }).collect();
         assert_eq!(locks, vec![(11.0, 0.52)], "one lock for the one locked field");
         let closed = body(&fake, &edit(None, 0));
         assert!(!closed.hits.iter().any(|(_, h)| matches!(h, Hit::Choice(..))), "no pills until a row opens");

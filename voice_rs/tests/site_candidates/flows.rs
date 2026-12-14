@@ -145,7 +145,7 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
     let mut unknown = at_apps();
     for _ in 0..3 {
         let reply = unknown.pick(Some("pick_app"), "Flibbertigibbet Pro").unwrap();
-        assert_eq!(reply, "I don't know Flibbertigibbet Pro. Which app did you mean?");
+        assert_eq!(reply, "I can't find an app called Flibbertigibbet Pro on this Mac. Which app did you mean?");
         assert_eq!(unknown.open_node().as_deref(), Some("pick_app"));
     }
     assert!(unknown.ctx.dialog.frame.draft.as_ref().is_none_or(|draft| draft.apps.is_empty()));
@@ -157,12 +157,13 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
         let mut thread = Thread::open();
         to_kind(&mut thread);
         thread.say("a policy pack");
-        assert_eq!(thread.open_node().as_deref(), Some("pick_pack"));
+        // The pack question is node pick_topic since the True ladder (491b2be).
+        assert_eq!(thread.open_node().as_deref(), Some("pick_topic"));
         thread
     };
     let (mut spoken, mut typed) = (at_packs(), at_packs());
     let by_voice = spoken.say(name);
-    let by_type = typed.pick(Some("pick_pack"), name).unwrap();
+    let by_type = typed.pick(Some("pick_topic"), name).unwrap();
     assert_eq!(by_voice, by_type);
     assert_eq!(typed.ctx.dialog.frame.draft.as_ref().unwrap().packs, [POLICY_PACKS[0].id]);
     assert_eq!(typed.open_node().as_deref(), Some("ask_schedule"));
@@ -176,6 +177,9 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
     assert_eq!(by_voice, by_type);
     spoken.say("use suggested name");
     typed.say("use suggested name");
+    assert!(spoken.saved().is_empty() && typed.saved().is_empty(), "nothing saves before the save step");
+    spoken.say("save rule");
+    typed.say("save rule");
     assert_eq!(spoken.saved().len(), 1);
     assert_eq!(typed.saved().len(), 1);
     let mut unclear = at_site_question();

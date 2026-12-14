@@ -54,10 +54,17 @@ pub fn cancelled_turn_kills_the_call_and_saves_nothing() {
     let mut lab = Lab::new();
     lab.slow();
     let cancel = AtomicBool::new(false);
+    let pid_file = lab.rec.join("helper.pid");
     let started = Instant::now();
     let result = std::thread::scope(|scope| {
         scope.spawn(|| {
+            // Cancel once the helper is running (at least 200 ms in), so a slow machine cannot
+            // cancel before the fake CLI has started it.
             std::thread::sleep(Duration::from_millis(200));
+            let end = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < end && std::fs::read_to_string(&pid_file).unwrap_or_default().trim().is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             cancel.store(true, Ordering::SeqCst);
         });
         lab.try_run(UNSUPPORTED, Some(&cancel))

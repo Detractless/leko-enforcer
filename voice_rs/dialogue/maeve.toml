@@ -295,6 +295,8 @@ removing_sites_from = "removing sites from"
 changing = "changing"
 # was: new (Add Pass on a sealed rule)
 adding_pass = "adding a pass to"
+# was: new (quick add of the front tab's site to a rule)
+adding_sites_to = "adding sites to"
 # was: new (rename and edit of any rule type)
 renaming = "renaming"
 
@@ -1684,6 +1686,33 @@ no_targets_found = "I could not find any of those. Pick again or type a name."
 resume_gone = "That timed out, so nothing is open now. Say block to start again."
 delete_chip = "Delete {name}"
 continue_edit_chip = "Continue editing {name}"
+
+# was: new. Quick add of the front tab's site; {domain} is the site, {name} a rule name.
+[quick_add]
+already_blocked = "{domain} is already blocked until {time}."
+already_in = "{domain} is already in {name}."
+added = "Added {domain} to {name}."
+which_rule = "Which rule should I add {domain} to?"
+app_rule = "{name} holds apps, not websites."
+no_sites = "{name} does not hold websites."
+
+# was: new. The reply after a quick add; {result} is the sentence to say.
+[node.quick_added]
+say = "{result}"
+
+[[node.quick_added.option]]
+id = "undo"
+label = "Undo"
+mode = "select"
+next = "end"
+hears = ["undo"]
+
+[[node.quick_added.option]]
+id = "show_rules"
+label = "Show Rules"
+mode = "select"
+next = "end"
+hears = ["show rules"]
 
 [outcome]
 # was: new. The card text of a finished change.

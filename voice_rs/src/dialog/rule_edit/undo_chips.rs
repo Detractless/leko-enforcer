@@ -13,7 +13,7 @@ use crate::dialog::block_step::plain;
 use crate::dialog::rule_form::card_payloads::outcome_card;
 
 /// The nodes whose chips are an undo and Show Rules.
-const OUTCOME_NODES: [&str; 4] = ["outcome_edit", "outcome_delete", "outcome_cancel", "rule_applied"];
+const OUTCOME_NODES: [&str; 5] = ["outcome_edit", "outcome_delete", "outcome_cancel", "rule_applied", "quick_added"];
 
 /// The answer to a chip of the open node, or None when the sentence is not one.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {

@@ -28,6 +28,7 @@ pub mod rule_edit {
 pub mod block_sites;
 pub mod block_step;
 pub mod candidates;
+pub mod quick_add;
 pub mod history;
 pub mod setup;
 pub mod slots;

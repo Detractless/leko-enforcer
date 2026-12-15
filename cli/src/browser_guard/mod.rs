@@ -13,7 +13,7 @@ pub mod running_browsers;
 
 pub use browser_setup::{browser_discovery, host_install};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -79,6 +79,8 @@ pub struct GuardRuntime {
     /// The home folder and host binary used to rescan and rewrite host manifests when an
     /// unprotected browser appears. Set only for the real Leko support folder or by `with_home`.
     reprovision: Option<(PathBuf, PathBuf)>,
+    /// Browsers seen this tick whose extension runs with private-window access off.
+    private_off: HashSet<String>,
 }
 
 impl GuardRuntime {
@@ -105,6 +107,7 @@ impl GuardRuntime {
             discovery: BrowserDiscovery::default(),
             limiter: RescanLimiter::default(),
             reprovision,
+            private_off: HashSet::new(),
         }
     }
 
@@ -144,6 +147,7 @@ impl GuardRuntime {
             self.reprovision_if_due(&observed, now_ms, err);
         }
         let names: HashMap<String, String> = observed.iter().map(|item| (item.bundle_id.clone(), item.name.clone())).collect();
+        self.private_off = observed.iter().filter(|item| item.private_off).map(|item| item.bundle_id.clone()).collect();
         let output = self.state.tick(now_ms, armed, &observed);
         if output.reset {
             let _ = writeln!(err, "Browser guard saw a sleep or clock jump; every browser gets a fresh 20 second window.");
@@ -189,11 +193,13 @@ impl GuardRuntime {
     ) {
         let name_of = |bundle_id: &str| names.get(bundle_id).cloned().unwrap_or_default();
         let events = &self.config.events_path;
+        let private = |bundle_id: &str| self.private_off.contains(bundle_id);
         match action {
             GuardAction::Warn { bundle_id, seconds_left } => {
+                let kind = if private(bundle_id) { GuardEventKind::WarningPrivate } else { GuardEventKind::Warning };
                 if dry_run {
                     let _ = writeln!(err, "Dry run: would warn {bundle_id}.");
-                } else if let Err(error) = append_named_guard_event(events, GuardEventKind::Warning, bundle_id, &name_of(bundle_id), *seconds_left, now_ms) {
+                } else if let Err(error) = append_named_guard_event(events, kind, bundle_id, &name_of(bundle_id), *seconds_left, now_ms) {
                     let _ = writeln!(err, "Browser guard could not save its warning: {error}");
                 }
                 let _ = writeln!(err, "Browser {bundle_id} has no healthy Leko extension; it closes in {} seconds.", COUNTDOWN_MS / 1000);
@@ -203,7 +209,8 @@ impl GuardRuntime {
                     let _ = writeln!(err, "Dry run: would close {bundle_id}.");
                     return;
                 }
-                if let Err(error) = append_named_guard_event(events, GuardEventKind::Closed, bundle_id, &name_of(bundle_id), 0, now_ms) {
+                let kind = if private(bundle_id) { GuardEventKind::ClosedPrivate } else { GuardEventKind::Closed };
+                if let Err(error) = append_named_guard_event(events, kind, bundle_id, &name_of(bundle_id), 0, now_ms) {
                     let _ = writeln!(err, "Browser guard could not save its close notice: {error}");
                 }
                 self.step(system, CloseStep::AskToQuit, bundle_id, *pid, err);

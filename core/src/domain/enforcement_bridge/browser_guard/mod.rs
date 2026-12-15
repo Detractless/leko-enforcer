@@ -24,7 +24,7 @@ pub use heartbeat_file::{
     PINNED_EXTENSION_ID, PINNED_GECKO_ID,
 };
 pub use heartbeat_judge::{
-    heartbeat_age_ms, judge_heartbeat, CLOCK_JUMP_MS, COUNTDOWN_MS, FORCE_QUIT_AFTER_MS, FRESH_FOR_MS, FUTURE_SKEW_MS,
+    heartbeat_age_ms, judge_heartbeat, private_access_off, CLOCK_JUMP_MS, COUNTDOWN_MS, FORCE_QUIT_AFTER_MS, FRESH_FOR_MS, FUTURE_SKEW_MS,
     HEARTBEAT_EVERY_MS, STARTUP_GRACE_MS,
 };
 pub use host_manifests::{host_binary_path, manifest_path, repair_host_manifests, repair_in_roots, repair_summary, RepairOutcome, RepairResult};

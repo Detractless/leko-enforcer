@@ -2,7 +2,9 @@ use std::fs;
 use std::path::Path;
 
 use leko_core::domain::pomodoro_started_text;
-use leko_core::enforcement::browser_guard::{event_line, repair_line, GuardEvent, GuardEventKind};
+use leko_core::enforcement::browser_guard::{
+    event_line, private_access_off, repair_line, GuardEvent, GuardEventKind, HeartbeatRecord, JsonRead, PINNED_EXTENSION_ID,
+};
 use leko_core::models::TimeBasedSchedule;
 use leko_voice::dialog::spec::{self, DEFAULT_SOURCE};
 
@@ -123,4 +125,42 @@ fn no_user_facing_sentence_is_hardcoded_in_core() {
     assert_eq!(event_line(&closed), "Vivaldi got shut because the Leko extension was off.");
     spec::detach();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// A running extension with private-window access off gets the named fix, not "not on"; a missing,
+/// stale or foreign heartbeat keeps the plain warning.
+#[test]
+fn private_access_off_names_the_switch_to_turn_on() {
+    let record = |incognito_allowed: bool, received_at_ms: i64, extension_id: &str| {
+        JsonRead::Ok(HeartbeatRecord {
+            bundle_id: "com.vivaldi.Vivaldi".into(),
+            extension_id: extension_id.into(),
+            extension_version: "0.1.0".into(),
+            incognito_allowed,
+            seq: 1,
+            sent_at_ms: received_at_ms,
+            received_at_ms,
+        })
+    };
+    let now = 100_000;
+    assert!(private_access_off(&record(false, now - 400, PINNED_EXTENSION_ID), "com.vivaldi.Vivaldi", now));
+    assert!(!private_access_off(&record(true, now - 400, PINNED_EXTENSION_ID), "com.vivaldi.Vivaldi", now), "allowed is healthy");
+    assert!(!private_access_off(&record(false, now - 60_000, PINNED_EXTENSION_ID), "com.vivaldi.Vivaldi", now), "stale is not on");
+    assert!(!private_access_off(&record(false, now - 400, "someotherextensionid"), "com.vivaldi.Vivaldi", now), "foreign id");
+    assert!(!private_access_off(&record(false, now - 400, PINNED_EXTENSION_ID), "com.google.Chrome", now), "other browser");
+    assert!(!private_access_off(&JsonRead::Missing, "com.vivaldi.Vivaldi", now));
+
+    let fix = "Open your browser's extension settings, find Leko Enforcer Blocker, and turn on Allow in Incognito or Allow in Private;";
+    let warn = GuardEvent { kind: GuardEventKind::WarningPrivate, ..warning(30) };
+    assert_eq!(
+        event_line(&warn),
+        format!("Vivaldi has the Leko extension, but it isn't allowed in private windows. {fix} Vivaldi will close in 30 seconds unless you do.")
+    );
+    assert!(event_line(&GuardEvent { seconds_left: 1, ..warn.clone() }).ends_with("close in 1 second unless you do."));
+    let closed = GuardEvent { kind: GuardEventKind::ClosedPrivate, ..warning(0) };
+    assert_eq!(
+        event_line(&closed),
+        "Vivaldi was closed because the Leko extension isn't allowed in private windows. In your browser's extension settings, turn on Allow in Incognito or Allow in Private for Leko Enforcer Blocker, then reopen Vivaldi."
+    );
+    assert!(!event_line(&warning(30)).contains("private"), "a missing extension keeps the plain warning");
 }

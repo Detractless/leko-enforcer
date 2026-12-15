@@ -37,14 +37,16 @@ pub fn join_names(names: &[String]) -> String {
 
 /// The spoken line for one guard event.
 pub fn event_line(event: &GuardEvent) -> String {
-    match event.kind {
-        GuardEventKind::Warning => {
-            let left = event.seconds_left.max(1);
-            let key = if left == 1 { "browser.warning_one" } else { "browser.warning" };
-            sentence_start(say(key, &[("browser", &speakable_name(&event.name)), ("seconds", &left.to_string())]))
-        }
-        GuardEventKind::Closed => sentence_start(say("browser.closed", &[("browser", &speakable_name(&event.name))])),
-    }
+    let browser = speakable_name(&event.name);
+    let stem = match event.kind {
+        GuardEventKind::Closed => return sentence_start(say("browser.closed", &[("browser", &browser)])),
+        GuardEventKind::ClosedPrivate => return sentence_start(say("browser.closed_private", &[("browser", &browser)])),
+        GuardEventKind::Warning => "browser.warning",
+        GuardEventKind::WarningPrivate => "browser.warning_private",
+    };
+    let left = event.seconds_left.max(1);
+    let key = if left == 1 { format!("{stem}_one") } else { stem.to_string() };
+    sentence_start(say(&key, &[("browser", &browser), ("seconds", &left.to_string())]))
 }
 
 /// The key for a one-or-many sentence: `browser.protected_one` or `browser.protected_many`.

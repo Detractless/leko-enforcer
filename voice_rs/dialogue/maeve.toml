@@ -785,6 +785,12 @@ join_and = "{first} and {second}"
 warning_one = "{browser} is not protected by Leko. It will close in {seconds} second unless the Leko extension is on."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:43
 closed = "{browser} was closed because the Leko extension was not on."
+# Used instead of `warning` when the extension runs but is not allowed in private windows.
+warning_private = "{browser} has the Leko extension, but it isn't allowed in private windows. Open your browser's extension settings, find Leko Enforcer Blocker, and turn on Allow in Incognito or Allow in Private; {browser} will close in {seconds} seconds unless you do."
+# Used instead of `warning_private` when {seconds} is 1.
+warning_private_one = "{browser} has the Leko extension, but it isn't allowed in private windows. Open your browser's extension settings, find Leko Enforcer Blocker, and turn on Allow in Incognito or Allow in Private; {browser} will close in {seconds} second unless you do."
+# Used instead of `closed` when the extension ran but was not allowed in private windows.
+closed_private = "{browser} was closed because the Leko extension isn't allowed in private windows. In your browser's extension settings, turn on Allow in Incognito or Allow in Private for Leko Enforcer Blocker, then reopen {browser}."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:11
 browser_fallback = "a browser"
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:59

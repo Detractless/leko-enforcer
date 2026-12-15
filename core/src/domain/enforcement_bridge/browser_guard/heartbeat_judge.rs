@@ -43,6 +43,18 @@ pub fn judge_heartbeat(read: &JsonRead<HeartbeatRecord>, bundle_id: &str, now_ms
     ExtensionStatus::Healthy
 }
 
+/// True when the pinned extension is running and fresh but not allowed in private windows: the
+/// one fix the user needs is the browser's Allow in Incognito or Allow in Private switch.
+pub fn private_access_off(read: &JsonRead<HeartbeatRecord>, bundle_id: &str, now_ms: i64) -> bool {
+    let JsonRead::Ok(record) = read else { return false };
+    let age = now_ms.saturating_sub(record.received_at_ms);
+    record.bundle_id == bundle_id
+        && is_pinned_extension(&record.extension_id)
+        && !record.incognito_allowed
+        && age <= FRESH_FOR_MS
+        && record.received_at_ms <= now_ms.saturating_add(FUTURE_SKEW_MS)
+}
+
 /// Age of a readable heartbeat at `now_ms` (negative when stamped in the future).
 pub fn heartbeat_age_ms(read: &JsonRead<HeartbeatRecord>, now_ms: i64) -> Option<i64> {
     match read {

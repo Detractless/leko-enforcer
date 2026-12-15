@@ -23,6 +23,8 @@ pub struct Observed {
     pub launched_ms: Option<i64>,
     pub protected: bool,
     pub heartbeat_age_ms: Option<i64>,
+    /// The extension runs but is not allowed in private windows, so the warning names that fix.
+    pub private_off: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use leko_core::enforcement::browser_guard::{
-    fold_to_browser, heartbeat_age_ms, judge_heartbeat, read_heartbeat, HostManifestKind, JsonRead, KNOWN_BROWSERS,
+    fold_to_browser, heartbeat_age_ms, judge_heartbeat, private_access_off, read_heartbeat, HostManifestKind, JsonRead, KNOWN_BROWSERS,
 };
 use leko_core::enforcement::ExtensionStatus;
 use leko_platform_macos as macos;
@@ -176,6 +176,7 @@ pub fn observe_running_browsers(
                 launched_ms: browser.launched_ms,
                 protected,
                 heartbeat_age_ms: heartbeat_age_ms(&read, now_ms),
+                private_off: supported && private_access_off(&read, &browser.bundle_id, now_ms),
             }
         })
         .collect()

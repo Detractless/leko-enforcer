@@ -85,7 +85,7 @@ pub fn config(dir: &Path) -> GuardConfig {
 }
 
 pub fn seen(bundle: &str, pid: i32, launched_ms: Option<i64>, protected: bool) -> Observed {
-    Observed { bundle_id: bundle.to_string(), name: "Vivaldi".to_string(), pid, launched_ms, protected, heartbeat_age_ms: None }
+    Observed { bundle_id: bundle.to_string(), name: "Vivaldi".to_string(), pid, launched_ms, protected, heartbeat_age_ms: None, private_off: false }
 }
 
 pub fn warns(actions: &[GuardAction]) -> usize {

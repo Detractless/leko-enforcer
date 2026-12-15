@@ -167,6 +167,10 @@ pub enum GuardEventKind {
     Warning,
     /// The browser was closed because it stayed unprotected.
     Closed,
+    /// Like `Warning`, but the extension runs and only its private-window access is off.
+    WarningPrivate,
+    /// Like `Closed`, but the extension ran and only its private-window access was off.
+    ClosedPrivate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]

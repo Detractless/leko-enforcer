@@ -1,10 +1,11 @@
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -14,6 +15,7 @@ use serde_json::{json, Value};
 
 use crate::evaluate::{DaemonService, EvaluateRequest};
 use crate::policy::{build_v2_policy, format_block_speech, HandoffDebouncer};
+use crate::site_routes::usage_site::countdown::time_left::time_left_json;
 
 pub struct AppState {
     pub port: u16,
@@ -111,7 +113,13 @@ async fn get_active_site(State(st): State<Arc<AppState>>) -> Response {
     json_resp(StatusCode::OK, st.service.active_site.to_json())
 }
 
-async fn bridge_next() -> Response {
+/// Seconds left today on a time-limited site: `?domain=netflix.com`.
+async fn get_time_left(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Response {
+    let domain = query.get("domain").map(String::as_str).unwrap_or("");
+    json_resp(StatusCode::OK, time_left_json(&st.settings_path, domain))
+}
+
+async fn bridge_next()-> Response {
     let mut resp = StatusCode::NO_CONTENT.into_response();
     resp.headers_mut().extend(cors_headers());
     resp
@@ -205,6 +213,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/rules-events", get(policy_events).options(handle_options))
         .route("/api/history", get(get_history).options(handle_options))
         .route("/api/active-site", get(get_active_site).options(handle_options))
+        .route("/api/time-left", get(get_time_left).options(handle_options))
         .route("/bridge/next", get(bridge_next).options(handle_options))
         .route("/api/evaluate", post(post_evaluate).options(handle_options))
         .route("/api/block-handoff", post(post_block_handoff).options(handle_options))

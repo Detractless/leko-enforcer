@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "queue": "pill-and-limits",
+  "state": "active",
+  "created": "2026-12-16",
+  "minFreeMb": null,
+  "contracts": [
+    "setup-step-labels",
+    "page-countdown-pill",
+    "site-limit-sharing"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "queue open pill-and-limits",
+    "date": "2026-12-16",
+    "branch": "feat/pill-and-limits"
+  },
+  "snapshots": {
+    "setup-step-labels": {
+      "goal": "While a new rule is being set up, each step's bubble says which part of the rule was settled (\"Picked the rule type.\", \"Set the limit.\", \"Named the rule.\") instead of repeating \"Setting up a new rule.\" every time.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "Every guided setup step shows the label of its group: what to limit -> \"Chose what to limit.\", rule type and period -> \"Picked the rule type.\", amount -> \"Set the limit.\", hours or block length -> \"Set the hours.\", penalty -> \"Chose what happens next.\", passes -> \"Chose the passes.\", name -> \"Named the rule.\", shared or separate -> \"Chose shared or separate limits.\"",
+        "AC-002": "In the daily-limit flow (rule type, then limit, then name) the three bubbles show three different labels, and no setup label contains the word \"Asked\".",
+        "AC-003": "The website and app pickers still show their own count label, an edit still shows \"Opened No_TV for editing.\" (with the rule's name), and a saved rule still shows \"Showed No_TV.\" (with the rule's name).",
+        "AC-004": "Every setup label comes from maeve.toml, is at most 34 characters, ends in a period and uses the pencil icon.",
+        "AC-005": "A step with no group (a node added later, or the review step) falls back to \"Setting up a new rule.\" instead of showing an empty bubble."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/rule_cards/setup_labels.rs \"each_setup_step_has_its_group_label\"",
+        "AC-002": "voice_rs/tests/rule_cards/setup_labels.rs \"daily_limit_flow_shows_three_different_labels\"",
+        "AC-003": "voice_rs/tests/rule_cards/setup_labels.rs \"picker_edit_and_saved_labels_are_unchanged\"",
+        "AC-004": "voice_rs/tests/rule_cards/setup_labels.rs \"setup_labels_are_short_worded_and_use_the_pencil\"",
+        "AC-005": "voice_rs/tests/rule_cards/setup_labels.rs \"unknown_step_falls_back_to_the_general_label\""
+      },
+      "breakers": {
+        "AC-001": "one node (for example ask_time_limit_weekly or ask_session_period) is left out of the table and still shows the old \"Setting up a new rule.\" text.",
+        "AC-002": "the label is still attached once in draft_card, so every step repeats the same text.",
+        "AC-003": "the new step label overwrites the picker's count label or the saved rule's label.",
+        "AC-004": "a label is typed straight into the Rust code, or is too long and gets cut off in the pill.",
+        "AC-005": "an unknown node gives an empty or missing settle text and the pill shows a blank bubble."
+      },
+      "checklist": {
+        "UI-1": "AC-005",
+        "UI-2": "out-of-scope: the labels are text only; they add no action to click, tap or type.",
+        "UI-3": "AC-004"
+      },
+      "edges": {
+        "the user jumps back to an earlier field from the Rule Form, so the same step opens twice": "AC-001",
+        "a picker step (pick_site, pick_app) that already sets its own count label": "AC-003",
+        "a node with no group, such as review_rule or a node added later": "AC-005",
+        "the shared-or-separate step does not exist until site-limit-sharing is built": "AC-001",
+        "the label is shown in another language": "out-of-scope: Leko speaks English only today."
+      },
+      "outOfScope": [
+        "Changing the labels for showing usage, rules lists, deletes or edits.",
+        "Changing the pill's settle bubble look or its icon list.",
+        "Changing what the user's answer bubble says."
+      ],
+      "decisions": [
+        "Label by the node being asked, using a new table next to node_field in voice_rs/src/dialog/rule_form/ | node_field already groups nodes, but too coarsely (rule type and limit share \"schedule\") | REVERSIBLE",
+        "ask_pomodoro (work and break length) gets \"Set the hours.\" | it sets how long the block runs, like a one-time length | REVERSIBLE",
+        "ask_limit_sharing gets its label now, before the node exists | contract site-limit-sharing then needs no label work | REVERSIBLE",
+        "Keep \"Setting up a new rule.\" only as the fallback | a blank bubble is worse than a general one | REVERSIBLE"
+      ]
+    },
+    "page-countdown-pill": {
+      "goal": "On a site with a time limit, the countdown is a thin floating pill instead of a circle, and the user can drag it anywhere in the tab; it stays where they leave it on that site.",
+      "domains": "ui, web",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "The pill is about 84 by 28 px, shows the time left as m:ss in 13 px text with a bar under it that empties, and the bar turns red under 1:00.",
+        "AC-002": "Dragging the pill moves it and it stays where it is dropped; clicks on the page outside the pill still reach the page.",
+        "AC-003": "The spot is saved per site, so after a reload or a new tab on the same site the pill comes back where it was left.",
+        "AC-004": "The pill always stays fully inside the window: after a resize, or when a saved spot would be off screen, it is pulled back in.",
+        "AC-005": "The pill can be moved without a mouse: Tab focuses it, the arrow keys move it 10 px (50 px with Shift), and Home puts it back in the bottom-right corner.",
+        "AC-006": "A missing, broken or unreadable saved spot puts the pill in the bottom-right corner and nothing else breaks.",
+        "AC-007": "One drag saves the spot once, on drop; a drag never also counts as a click.",
+        "AC-008": "When Leko does not answer within 2 seconds, or answers with something bad, the pill stays hidden and blocking still works."
+      },
+      "evidence": {
+        "AC-001": "tests/js/countdown-pill.test.mjs \"the pill shows minutes and seconds and its bar empties\"",
+        "AC-002": "tests/js/countdown-pill.test.mjs \"dragging moves the pill and page clicks outside it pass through\"",
+        "AC-003": "tests/js/countdown-pill.test.mjs \"the pill comes back to its saved spot on the same site\"",
+        "AC-004": "tests/js/countdown-pill.test.mjs \"the pill stays inside the window after a resize\"",
+        "AC-005": "tests/js/countdown-pill.test.mjs \"arrow keys move the focused pill and Home resets it\"",
+        "AC-006": "tests/js/countdown-pill.test.mjs \"a bad saved spot falls back to the corner\"",
+        "AC-007": "tests/js/countdown-pill.test.mjs \"one drop saves once and is not a click\"",
+        "AC-008": "tests/js/countdown-circle.test.mjs \"no answer or a bad answer hides the circle\""
+      },
+      "breakers": {
+        "AC-001": "the bar width is not tied to seconds left, or the red color never turns on under one minute.",
+        "AC-002": "the pill's wrapper catches pointer events for the whole page, or the pill snaps back after the drop.",
+        "AC-003": "the spot is kept only in memory, or saved under one key for every site.",
+        "AC-004": "a spot saved in a big window puts the pill off screen in a small one.",
+        "AC-005": "the pill cannot take focus, or keys move it without saving the new spot.",
+        "AC-006": "a saved value that is not two numbers, or a storage error, throws and the pill never shows.",
+        "AC-007": "the spot is saved on every pointer move, or a short drag fires a click on the pill.",
+        "AC-008": "the pill shows 0:00 or NaN:NaN when the daemon is down."
+      },
+      "checklist": {
+        "UI-1": "AC-008",
+        "UI-2": "AC-005",
+        "UI-3": "AC-004",
+        "WEB-1": "AC-008",
+        "WEB-2": "AC-006",
+        "WEB-3": "AC-007"
+      },
+      "edges": {
+        "the user drops the pill half outside the window": "AC-004",
+        "the window shrinks after the pill was placed near the right edge": "AC-004",
+        "the saved spot is text, a negative number or missing": "AC-006",
+        "storage is full or denied": "AC-006",
+        "the page moves to a new address on the same site without a reload": "AC-003",
+        "a video goes full screen": "out-of-scope: the browser shows only the video element in full screen, so the pill cannot show there.",
+        "the user drags the pill over an iframe": "AC-002"
+      },
+      "outOfScope": [
+        "Hiding or closing the pill by hand.",
+        "Moving the pill between tabs live; a new spot applies the next time the page loads.",
+        "Any change to the time-left count, the re-sync timing or the block at 0:00."
+      ],
+      "decisions": [
+        "Keep the file countdown/countdown-circle.js and its 6 test names; draw a pill in it and put dragging in a new countdown/pill-drag.js | the closed page-countdown-circle contract points at those test names | REVERSIBLE",
+        "Save the spot per site (domain without www.) in chrome.storage.local | the user asked to leave it where they put it on the page | REVERSIBLE",
+        "Store the spot as a fraction of the window width and height | it stays in the same place when the window size changes | REVERSIBLE",
+        "Default spot is bottom-right, 16 px from the edges | same corner as the circle | REVERSIBLE"
+      ]
+    },
+    "site-limit-sharing": {
+      "goal": "A website time-limit rule with two or more sites can either share one limit across all its sites or give each site its own full limit, for example 5 minutes each for chatgpt.com, gemini.google.com and claude.ai.",
+      "domains": "ui, data",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "A time-limit rule has a sharing setting, \"shared\" or \"separate\"; a rule saved before this change loads as \"shared\" and works exactly as it does today.",
+        "AC-002": "With \"separate\", each site has its own full limit: 5 minutes on chatgpt.com leaves gemini.google.com with all 5 of its minutes.",
+        "AC-003": "With \"shared\", every site of the rule still draws from one counter.",
+        "AC-004": "With \"separate\", when one site runs out only that site is blocked; the rule's other sites stay open.",
+        "AC-005": "With \"separate\", the countdown on each site shows that site's own time left.",
+        "AC-006": "The usage file written before this change still loads with today's counts, and per-site counts are saved with the same write-then-rename save, so a crash leaves the last good file.",
+        "AC-007": "During voice setup, the question \"Should these sites share one limit, or each get their own?\" comes right after the limit amount, only when the rule has two or more websites, and the answer is saved on the rule.",
+        "AC-008": "The Rule Form shows \"Limit: Shared\" or \"Limit: Separate\" for such a rule, and the user can change it by editing the rule."
+      },
+      "evidence": {
+        "AC-001": "core/tests/limit_sharing.rs \"old_rules_load_as_shared\"",
+        "AC-002": "core/tests/limit_sharing.rs \"separate_limits_count_each_site_alone\"",
+        "AC-003": "core/tests/limit_sharing.rs \"shared_limit_counts_all_sites_together\"",
+        "AC-004": "daemon/tests/limit_sharing.rs \"only_the_spent_site_is_blocked\"",
+        "AC-005": "daemon/tests/limit_sharing.rs \"time_left_is_per_site_when_separate\"",
+        "AC-006": "core/tests/limit_sharing.rs \"old_usage_file_still_loads_and_saves_safely\"",
+        "AC-007": "voice_rs/tests/setup_dialogue/limit_sharing.rs \"sharing_question_only_for_two_or_more_sites\"",
+        "AC-008": "voice_rs/tests/rule_cards/limit_sharing_form.rs \"rule_form_shows_and_edits_sharing\""
+      },
+      "breakers": {
+        "AC-001": "the new field is required, so an old rules.json fails to load or its rules come back as separate.",
+        "AC-002": "time is still added to the rule's single counter, so one site uses up the others.",
+        "AC-003": "shared rules are switched to per-site counting by mistake.",
+        "AC-004": "the daemon still adds every site of the rule to the block list when one runs out.",
+        "AC-005": "/api/time-left still answers with the rule's shared count.",
+        "AC-006": "the file version or shape changes so the old file is dropped and today's used minutes reset to zero.",
+        "AC-007": "the question is asked for a one-site rule, or the answer is not written to the saved rule.",
+        "AC-008": "the form has no field for it, or an edit leaves the old setting in place."
+      },
+      "checklist": {
+        "UI-1": "AC-008",
+        "UI-2": "AC-007",
+        "UI-3": "AC-008",
+        "DATA-1": "AC-006",
+        "DATA-2": "out-of-scope: a corrupt usage file is handled as it is today (version check in usage_state.rs); this feature only adds keys inside the same file.",
+        "DATA-3": "AC-001"
+      },
+      "edges": {
+        "a rule saved before this change has no sharing field": "AC-001",
+        "the usage file from yesterday's version is on disk at upgrade": "AC-006",
+        "a separate rule is switched back to shared mid-day": "AC-003",
+        "a rule with one website": "AC-007",
+        "the same site appears in two rules, one shared and one separate": "AC-004",
+        "the app crashes half-way through saving usage": "AC-006",
+        "visit limits and app rules with several apps": "out-of-scope: this round covers website time limits only."
+      },
+      "outOfScope": [
+        "Visit (session) limits per site.",
+        "Per-app limits for app rules.",
+        "Changing rule-011 or any existing rule by itself; the user picks the setting."
+      ],
+      "decisions": [
+        "Field `sharing` on the time limit, values `shared` and `separate`, default `shared` | old rules keep today's behavior | REVERSIBLE",
+        "Website time limits only this round | the request was about websites; visit and app limits can follow | REVERSIBLE",
+        "Counter key is the rule id for shared and `rule_id::site` for separate, in the same usage file and version | old files load as they are | REVERSIBLE",
+        "Switching from separate to shared mid-day starts the shared count from the rule's existing counter | no time is wiped or added by a switch | REVERSIBLE",
+        "The question comes right after the limit amount | it is about that amount, so it reads naturally there | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "setup-step-labels": {
+      "command": "cargo test --offline --locked -p leko-voice --test rule_cards -- --nocapture",
+      "time": "2026-12-16T22:25:32.298Z",
+      "criteria": 5
+    }
+  },
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

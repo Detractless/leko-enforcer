@@ -101,7 +101,8 @@ pub fn draft_card(draft: &RuleDraft, node: &str, rules_path: &Path) -> Option<Va
         .collect();
     form.insert("stage".to_string(), Value::from(if review { "review" } else { "step" }));
     form.insert("done".to_string(), Value::Array(done));
-    Some(with_settle(card, "edit", &spec::say("card.settle_setup", &[])))
+    let key = payload::node_label_key(node).unwrap_or("card.settle_setup");
+    Some(with_settle(card, "edit", &spec::say(key, &[])))
 }
 
 /// The apps picker: every installed app, running ones first, each with a stable id.

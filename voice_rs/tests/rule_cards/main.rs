@@ -3,6 +3,7 @@
 //! config folder named by `LEKO_PILL_CONFIG_DIR` and its own temporary Applications folder.
 
 mod resume_chip;
+mod setup_labels;
 mod setup_review;
 mod staged_edits;
 mod target_intake;

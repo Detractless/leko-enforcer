@@ -103,7 +103,7 @@ pub fn default_handoff_path() -> PathBuf {
 
 /// The rules in a rules file, one by one: a rule of a kind this build does not know, or a broken
 /// one, is skipped instead of failing the whole file. A missing or unreadable file has none.
-fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
+pub(crate) fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
     let Ok(bytes) = fs::read(path) else { return Vec::new() };
     let Ok(file) = serde_json::from_slice::<Value>(&bytes) else { return Vec::new() };
     let rows = file.get("rules").and_then(Value::as_array).cloned().unwrap_or_default();

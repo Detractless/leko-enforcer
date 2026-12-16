@@ -6,22 +6,17 @@ const DAEMON_URL = "http://127.0.0.1:8765/api/evaluate";
 const DAEMON_TIMEOUT_MS = 8000;
 const registry = new AdapterRegistry();
 registry.init();
-
 // In-memory cache for recent evaluations (URL -> Result)
 const decisionCache = new Map();
 const inFlightRequests = new Map(); // URL -> Promise
 const CACHE_TTL_MS = 60000; // 1 minute
 const lastNavigatedUrls = new Map(); // tabId -> normalizedUrl
-
 function normalizeUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
     return `${u.origin}${u.pathname}${u.search}`;
-  } catch (e) {
-    return (rawUrl || "").split("#")[0];
-  }
+  } catch (e) { return (rawUrl || "").split("#")[0]; }
 }
-
 async function fetchImageAsBase64(imageUrl) {
   try {
     const res = await fetch(imageUrl);
@@ -33,11 +28,8 @@ async function fetchImageAsBase64(imageUrl) {
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(blob);
     });
-  } catch (err) {
-    return null;
-  }
+  } catch (err) { return null; }
 }
-
 function shouldFetchImage(url, wordCount, hasImages) {
   if (!hasImages) return false;
   if (wordCount < 30) return true;
@@ -52,7 +44,6 @@ function shouldFetchImage(url, wordCount, hasImages) {
   } catch (e) {}
   return false;
 }
-
 async function evaluateWithDaemon(payload) {
   if (!payload.force_evaluate) {
     const cached = decisionCache.get(payload.url);
@@ -63,23 +54,19 @@ async function evaluateWithDaemon(payload) {
       return inFlightRequests.get(payload.url);
     }
   }
-
   const exec = async () => {
     let imageB64 = null;
     const words = (payload.text || "").trim().split(/\s+/).filter(Boolean);
     const hasImages = Array.isArray(payload.images) && payload.images.length > 0;
-
     if (shouldFetchImage(payload.url, words.length, hasImages)) {
       imageB64 = await fetchImageAsBase64(payload.images[0]);
     }
-
     const body = {
       url: payload.url, title: payload.title, html: payload.html, text: payload.text,
       dom_method: payload.dom_method, page_type: payload.page_type || "webpage",
       chunks: payload.chunks || null, total_extracted: payload.total_extracted || 0,
       image_b64: imageB64, force_evaluate: Boolean(payload.force_evaluate)
     };
-
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DAEMON_TIMEOUT_MS);
     let res;
@@ -93,32 +80,38 @@ async function evaluateWithDaemon(payload) {
     } finally {
       clearTimeout(timeoutId);
     }
-
     if (!res.ok) {
       throw new Error(`Daemon returned HTTP ${res.status}`);
     }
-
     const result = await res.json();
     if (result.verdict !== "PENDING") {
       decisionCache.set(payload.url, { result, timestamp: Date.now() });
     }
-
     return result;
   };
-
   const promise = exec().finally(() => {
     inFlightRequests.delete(payload.url);
   });
-
   if (!payload.force_evaluate) {
     inFlightRequests.set(payload.url, promise);
   }
-
   return promise;
 }
 
+// Seconds left on a time-limited site, from the daemon (2 s timeout); null on any failure.
+async function timeLeft(domain) {
+  const controller = new AbortController(), timeoutId = setTimeout(() => controller.abort(), 2000);
+  try {
+    const res = await fetch(`http://127.0.0.1:8765/api/time-left?domain=${encodeURIComponent(domain)}`, { cache: "no-store", signal: controller.signal });
+    return res.ok ? await res.json() : null;
+  } catch (err) { return null; } finally { clearTimeout(timeoutId); }
+}
+const toBlockPage = (tabId) => chrome.tabs.update(tabId, { url: chrome.runtime.getURL("ui/blocked.html") }).catch(() => {});
+
 // Runtime message listener
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === "LEKO_TIME_LEFT") { timeLeft(message.domain).then(sendResponse); return true; }
+  if (message.type === "LEKO_TIME_UP") { if (sender.tab) toBlockPage(sender.tab.id); return false; }
   if (message.type === "EVALUATE_PAGE") {
     evaluateWithDaemon(message.payload)
       .then((res) => sendResponse(res))
@@ -192,7 +185,7 @@ function siteBlocked(domain, policy) {
 // A new rule only stops new page loads, so tabs already on a blocked site go to the block page.
 async function moveBlockedTabs(policy) {
   for (const tab of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] })) {
-    if (siteBlocked(hostOf(tab.url), policy)) chrome.tabs.update(tab.id, { url: chrome.runtime.getURL("ui/blocked.html") }).catch(() => {});
+    if (siteBlocked(hostOf(tab.url), policy)) toBlockPage(tab.id);
   }
 }
 

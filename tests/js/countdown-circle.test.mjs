@@ -1,0 +1,230 @@
+// Contract page-countdown-circle, AC-003 to AC-007: the time-left circle, headless with the fake DOM.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { makeEnv, readExt } from './fake-dom-recorder.mjs';
+
+const require = createRequire(import.meta.url);
+const circle = require('../../src/blocker-extension/countdown/countdown-circle.js');
+const { HOST_ID, formatTime, ringOffset, cleanReply, nextState, createCountdown } = circle;
+const CIRCUMFERENCE = 2 * Math.PI * 24;
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const answer = (left, limit = 1800) => ({ domain: 'netflix.com', seconds_left: left, limit_seconds: limit });
+
+function rig(reply, { visible = true, href = 'https://www.netflix.com/browse' } = {}) {
+  const env = makeEnv();
+  const page = { visible, href, reply };
+  const sent = [];
+  const send = (message) => {
+    sent.push(message);
+    if (message.type !== 'LEKO_TIME_LEFT') return Promise.resolve({ ok: true });
+    return page.reply instanceof Error ? Promise.reject(page.reply) : Promise.resolve(page.reply);
+  };
+  const make = () => createCountdown({
+    document: env.document, send, setTimeout: env.ctx.setTimeout, clearTimeout: env.ctx.clearTimeout,
+    hostname: () => new URL(page.href).hostname, href: () => page.href, visible: () => page.visible,
+  });
+  const hosts = () => { const out = []; env.document.documentElement.walk((n) => { if (n.id === HOST_ID) out.push(n); }); return out; };
+  const text = () => { const host = hosts()[0]; return host ? host.shadow.querySelector('.time').textContent : null; };
+  const ring = () => hosts()[0].shadow.querySelector('.ring');
+  const asks = (type) => sent.filter((m) => m.type === type);
+  const run = async (ms) => { for (let i = 0; i < ms / 1000; i++) { env.advance(1000); await flush(); } };
+  return { env, page, sent, make, hosts, text, ring, asks, run };
+}
+
+test('the circle shows minutes and seconds and empties as time runs out', async () => {
+  assert.equal(formatTime(42), '0:42');
+  assert.equal(formatTime(725), '12:05');
+  assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
+  assert.equal(formatTime(0), '0:00');
+  assert.equal(formatTime(60), '1:00');
+  assert.equal(ringOffset(1800, 1800), 0, 'full at the limit');
+  assert.ok(Math.abs(ringOffset(0, 1800) - CIRCUMFERENCE) < 1e-9, 'empty at zero');
+  assert.ok(ringOffset(900, 1800) > ringOffset(1200, 1800), 'less time left leaves a smaller ring');
+  assert.ok(Math.abs(ringOffset(900, 1800) - CIRCUMFERENCE / 2) < 1e-9);
+
+  const t = rig(answer(7));
+  const countdown = t.make();
+  countdown.start();
+  await flush();
+  assert.equal(t.text(), '0:07');
+  assert.equal(t.hosts().length, 1);
+  const host = t.hosts()[0];
+  assert.match(host.style.cssText, /position:fixed/);
+  assert.match(host.style.cssText, /right:16px;bottom:16px/);
+  assert.match(host.style.cssText, /pointer-events:none/);
+  assert.match(host.style.cssText, /z-index:2147483647/);
+  assert.match(host.style.cssText, /width:56px;height:56px/);
+  assert.equal(t.ring().attrs.r, '24');
+  const css = host.shadow.children[0].textContent;
+  for (const piece of ['rgba(17,17,17,.82)', '#98af91', '#e0827d', 'stroke-width:4', 'tabular-nums', '17px', '#fff']) {
+    assert.ok(css.includes(piece), piece);
+  }
+  assert.ok(t.hosts()[0].shadow.querySelector('.disc').className.includes('low'), 'under a minute the ring turns red');
+  const first = Number(t.ring().attrs['stroke-dashoffset']);
+  await t.run(3000);
+  assert.equal(t.text(), '0:04');
+  assert.ok(Number(t.ring().attrs['stroke-dashoffset']) > first, 'the ring empties as time falls');
+  await t.run(4000);
+  assert.equal(t.text(), '0:00');
+  assert.ok(Math.abs(Number(t.ring().attrs['stroke-dashoffset']) - CIRCUMFERENCE) < 0.01, 'empty at zero');
+
+  const long = rig(answer(1500));
+  long.make().start();
+  await flush();
+  assert.equal(long.text(), '25:00');
+  assert.ok(!long.hosts()[0].shadow.querySelector('.disc').className.includes('low'), 'green above a minute');
+  assert.equal(Number(long.ring().attrs['stroke-dashoffset']), Number(ringOffset(1500, 1800).toFixed(2)));
+});
+
+test('the circle counts only while the tab is visible and re-syncs with the daemon', async () => {
+  assert.deepEqual(nextState({ left: 10, limit: 20 }, true), { left: 9, limit: 20 });
+  assert.deepEqual(nextState({ left: 10, limit: 20 }, false), { left: 10, limit: 20 });
+  assert.deepEqual(nextState({ left: 0, limit: 20 }, true), { left: 0, limit: 20 });
+
+  const t = rig(answer(100));
+  t.make().start();
+  await flush();
+  assert.equal(t.text(), '1:40');
+  await t.run(3000);
+  assert.equal(t.text(), '1:37', 'one second per second while visible');
+  t.page.visible = false;
+  await t.run(5000);
+  assert.equal(t.text(), '1:37', 'nothing counts in a hidden tab');
+  assert.equal(t.asks('LEKO_TIME_LEFT').length, 1, 'a hidden tab does not ask the daemon either');
+  t.page.visible = true;
+  t.page.reply = answer(50);
+  await t.run(6000);
+  assert.equal(t.asks('LEKO_TIME_LEFT').length, 1, 'ten visible seconds have not passed yet');
+  await t.run(1000);
+  assert.equal(t.asks('LEKO_TIME_LEFT').length, 2, 'ten visible seconds after the first ask it asks again');
+  assert.equal(t.text(), '0:50', 'the daemon number replaces the local one');
+  assert.deepEqual(t.asks('LEKO_TIME_LEFT')[1], { type: 'LEKO_TIME_LEFT', domain: 'www.netflix.com' });
+  await t.run(10000);
+  assert.equal(t.asks('LEKO_TIME_LEFT').length, 3, 'and again every 10 s');
+});
+
+test('at zero the tab asks for the block page', async () => {
+  const t = rig(answer(2));
+  t.make().start();
+  await flush();
+  assert.equal(t.asks('LEKO_TIME_UP').length, 0, 'not before zero');
+  await t.run(1000);
+  assert.equal(t.text(), '0:01');
+  assert.equal(t.asks('LEKO_TIME_UP').length, 0);
+  await t.run(1000);
+  assert.equal(t.text(), '0:00');
+  assert.equal(t.asks('LEKO_TIME_UP').length, 1, 'the worker is asked to move this tab');
+  assert.deepEqual(t.asks('LEKO_TIME_UP')[0], { type: 'LEKO_TIME_UP' });
+  await t.run(3000);
+  assert.equal(t.asks('LEKO_TIME_UP').length, 1, 'asked once, not every second');
+  // Usage already over the limit when the page opens: zero from the first answer.
+  const spent = rig(answer(0));
+  spent.make().start();
+  await flush();
+  assert.equal(spent.text(), '0:00');
+  assert.equal(spent.asks('LEKO_TIME_UP').length, 1);
+  // The page never asks the daemon itself: only the worker is messaged.
+  assert.ok(!readExt('countdown/countdown-circle.js').includes('fetch('), 'no direct daemon fetch from a page');
+  const manifest = JSON.parse(readExt('manifest.json'));
+  const entry = manifest.content_scripts.find((c) => c.js.includes('countdown/countdown-circle.js'));
+  assert.ok(entry, 'the content script is in the manifest');
+  assert.deepEqual(entry.matches, ['http://*/*', 'https://*/*']);
+  assert.equal(entry.all_frames, false);
+  const worker = readExt('background.js');
+  assert.ok(worker.includes('LEKO_TIME_UP') && worker.includes('ui/blocked.html') && worker.includes('/api/time-left'));
+  assert.ok(worker.split('\n').length <= 350, 'background.js stays within the 350 line cap');
+});
+
+test('no answer or a bad answer hides the circle', async () => {
+  assert.equal(cleanReply(null), null);
+  assert.equal(cleanReply({ limit: null }), null);
+  assert.equal(cleanReply(answer(-1)), null);
+  assert.equal(cleanReply(answer('12')), null);
+  assert.equal(cleanReply(answer(NaN)), null);
+  assert.equal(cleanReply(answer(Infinity)), null);
+  assert.equal(cleanReply(answer(5, 0)), null);
+  assert.deepEqual(cleanReply(answer(5.9, 60)), { left: 5, limit: 60 });
+  const bad = [undefined, null, 'text', 42, {}, { limit: null }, answer(-3), answer('9'), answer(NaN), answer(5, -1),
+    { seconds_left: 5 }, new Error('daemon down')];
+  for (const reply of bad) {
+    const t = rig(reply);
+    t.make().start();
+    await flush();
+    await t.run(2000);
+    assert.equal(t.hosts().length, 0, 'no circle for ' + String(reply && reply.message ? reply.message : JSON.stringify(reply)));
+    const dump = t.env.created.map((n) => n.textContent).join('');
+    assert.ok(!dump.includes('NaN'), 'never NaN on screen');
+    assert.equal(t.asks('LEKO_TIME_UP').length, 0, 'a bad answer never moves the tab');
+  }
+  // A circle already showing goes away when the next answer is bad, and returns with a good one.
+  const t = rig(answer(100));
+  t.make().start();
+  await flush();
+  assert.equal(t.hosts().length, 1);
+  t.page.reply = new Error('daemon stopped');
+  await t.run(10000);
+  assert.equal(t.hosts().length, 0, 'a stuck circle is removed');
+  t.page.reply = answer(30);
+  await t.run(30000);
+  assert.equal(t.hosts().length, 1);
+});
+
+test('a reload or in-page move keeps one circle', async () => {
+  const t = rig(answer(300));
+  const countdown = t.make();
+  countdown.start();
+  await flush();
+  assert.equal(t.hosts().length, 1);
+  const before = t.hosts()[0];
+  // Netflix-style move: the address changes without a page load.
+  t.page.href = 'https://www.netflix.com/watch/81234567';
+  t.page.reply = answer(250);
+  await t.run(1000);
+  assert.equal(t.hosts().length, 1, 'one circle after the move');
+  assert.equal(t.hosts()[0], before, 'the same host element is reused');
+  assert.equal(t.text(), '4:10', 'and it shows the fresh answer');
+  t.page.href = 'https://www.netflix.com/title/70143836';
+  await t.run(1000);
+  assert.equal(t.hosts().length, 1);
+  // Moving to a site without a limit takes the circle away; coming back brings back exactly one.
+  t.page.href = 'https://help.example.org/';
+  t.page.reply = { domain: 'help.example.org', limit: null };
+  await t.run(1000);
+  assert.equal(t.hosts().length, 0);
+  t.page.href = 'https://www.netflix.com/browse';
+  t.page.reply = answer(200);
+  await t.run(1000);
+  assert.equal(t.hosts().length, 1);
+  // A second injection of the script (extension reload) replaces the old host, never stacks one.
+  const second = t.make();
+  second.start();
+  await flush();
+  assert.equal(t.hosts().length, 1);
+  assert.equal(t.text(), '3:20');
+});
+
+test('the page script starts itself once, in the top frame only', async () => {
+  const boot = (top) => {
+    const t = rig(answer(90));
+    const ctx = t.env.ctx;
+    const messages = [];
+    ctx.chrome.runtime.sendMessage = (message, done) => { messages.push(message); done(message.type === 'LEKO_TIME_LEFT' ? answer(90) : { ok: true }); };
+    ctx.document.visibilityState = 'visible';
+    ctx.document.addEventListener = () => {};
+    ctx.location = { hostname: 'www.netflix.com', href: 'https://www.netflix.com/browse' };
+    t.env.vmGet(top ? 'this.top = globalThis' : 'this.top = {}');
+    t.env.load('countdown/countdown-circle.js');
+    t.env.load('countdown/countdown-circle.js');
+    return { t, messages };
+  };
+  const top = boot(true);
+  await flush();
+  assert.equal(top.messages.length, 1, 'a second load does not start a second loop');
+  assert.equal(top.t.hosts().length, 1);
+  assert.equal(top.t.text(), '1:30');
+  const frame = boot(false);
+  await flush();
+  assert.equal(frame.messages.length, 0, 'a frame inside a page gets no circle');
+  assert.equal(frame.t.hosts().length, 0);
+});

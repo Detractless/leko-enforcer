@@ -125,6 +125,24 @@ pub fn node_field(node: &str) -> Option<&'static str> {
     })
 }
 
+/// The maeve.toml key of the settle label a guided question shows; None for a node with no group,
+/// which settles into the general `card.settle_setup` line.
+pub fn node_label_key(node: &str) -> Option<&'static str> {
+    Some(match node {
+        "ask_target_kind" | "ask_app_kind" | "ask_website_kind" | "ask_device_action" | "pick_site" | "pick_app" | "pick_topic"
+        | "speak_custom" | "ask_which_app" | "ask_term" => "card.settle_setup_target",
+        "ask_schedule" | "ask_time_kind" | "ask_usage_kind" | "ask_time_period" | "ask_session_period" => "card.settle_setup_type",
+        "ask_time_limit" | "ask_session_limit" | "ask_time_limit_weekly" | "ask_time_limit_monthly" | "ask_session_limit_weekly"
+        | "ask_session_limit_monthly" => "card.settle_setup_limit",
+        "ask_one_time_length" | "ask_routine_hours" | "ask_pomodoro" => "card.settle_setup_hours",
+        "ask_penalty" => "card.settle_setup_penalty",
+        "ask_pass_kind" => "card.settle_setup_pass",
+        "ask_rule_name" => "card.settle_setup_name",
+        "ask_limit_sharing" => "card.settle_setup_sharing",
+        _ => return None,
+    })
+}
+
 /// The Rule Form while a guided create is still asking: a field is `chosen` only when the draft holds
 /// the user's answer for it, so a default or suggested value never shows in an unanswered box. The
 /// step being asked is `active`. Pass and seal are answered only once the rule is made.

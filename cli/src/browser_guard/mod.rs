@@ -156,6 +156,15 @@ impl GuardRuntime {
         for action in &output.actions {
             self.carry_out(action, system, &names, now_ms, dry_run, err, &mut closed);
         }
+        for (bundle_id, private) in &output.restored {
+            let kind = if *private { GuardEventKind::RestoredPrivate } else { GuardEventKind::Restored };
+            let name = names.get(bundle_id).cloned().unwrap_or_default();
+            if dry_run {
+                let _ = writeln!(err, "Dry run: would thank the user for protecting {bundle_id}.");
+            } else if let Err(error) = append_named_guard_event(&self.config.events_path, kind, bundle_id, &name, 0, now_ms) {
+                let _ = writeln!(err, "Browser guard could not save its thank-you: {error}");
+            }
+        }
         if !dry_run {
             let status = GuardStatus { written_at_ms: now_ms, armed, browsers: output.entries };
             if let Err(error) = write_json_atomic(&status_path(&self.config.support_dir), &status) {

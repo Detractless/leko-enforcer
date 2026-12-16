@@ -164,3 +164,11 @@ fn private_access_off_names_the_switch_to_turn_on() {
     );
     assert!(!event_line(&warning(30)).contains("private"), "a missing extension keeps the plain warning");
 }
+
+/// A warned browser that got protected before its close thanks the user and says it stays open.
+#[test]
+fn a_restored_browser_gets_thanked_and_stays_open() {
+    let thanks = |kind| event_line(&GuardEvent { kind, ..warning(0) });
+    assert_eq!(thanks(GuardEventKind::Restored), "Thanks, the Leko extension is on in Vivaldi now. Vivaldi will stay open.");
+    assert_eq!(thanks(GuardEventKind::RestoredPrivate), "Thanks, Leko can now see private windows in Vivaldi. Vivaldi will stay open.");
+}

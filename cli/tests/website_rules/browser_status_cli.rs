@@ -290,3 +290,28 @@ fn browser_status_names_unlisted_browsers_by_their_app_name() {
     fs::remove_dir_all(home).unwrap();
     fs::remove_dir_all(support).unwrap();
 }
+
+/// A warned browser that gets protected before its close saves one thank-you event and stays open.
+#[test]
+fn a_browser_protected_during_its_countdown_saves_a_thank_you_and_stays_open() {
+    use super::guard_fakes::{beat, config, old_app, temp, FakeApps, VIVALDI};
+    use leko_core::enforcement::browser_guard::{events_after, write_heartbeat, GuardEventKind as Kind, HeartbeatRecord};
+    for (private, warning, thanks) in [(false, Kind::Warning, Kind::Restored), (true, Kind::WarningPrivate, Kind::RestoredPrivate)] {
+        let dir = temp(if private { "thanks-private" } else { "thanks-plain" });
+        let fake = FakeApps::with(vec![old_app(7, VIVALDI)]);
+        let mut system = fake.clone();
+        let mut runtime = GuardRuntime::start(config(&dir), NOW, &mut std::io::sink());
+        for second in 1..=70 {
+            let now = NOW + second * 1000;
+            if private || second >= 40 {
+                write_heartbeat(&config(&dir).heartbeat_dir, &HeartbeatRecord { incognito_allowed: second >= 40, ..beat(VIVALDI, now) }).unwrap();
+            }
+            runtime.run(&mut system, true, now, false, &mut std::io::sink());
+        }
+        let events = events_after(&config(&dir).events_path, 0);
+        let kinds: Vec<(Kind, i64, &str)> = events.iter().map(|e| (e.kind, e.seconds_left, e.name.as_str())).collect();
+        assert_eq!(kinds, vec![(warning, 30, "Vivaldi"), (thanks, 0, "Vivaldi")]);
+        assert!(fake.0.borrow().asked.is_empty(), "the browser stays open");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

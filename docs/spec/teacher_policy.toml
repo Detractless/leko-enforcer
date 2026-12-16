@@ -13,7 +13,7 @@ penalty = "6d6d26b736c3b8c254e79b14b35c88f50fae9adfef76d2d7191fe80c48f55d38"
 edit_gate = "6f445dcf17d19e3e0d4ea2dd4f5372197f8506c8996060a5bf9755ef33c68dbb"
 terms = "53cc23c3ead40a0db6a7edf4c950eab8a081bbd6d8ed466f95a03919ebc65d76"
 ladder = "ed4aace49b05d281dae30b170188729382d7773ced7c38dce0ab800b7b601126"
-dialogue = "3b2e86c53e986c94facfb229f916b91d2ac057ea2c9384d5fa2f4de9ac879b61"
+dialogue = "70d572ef0004ca756a636ef397d8965e1dd8fd996a98dfabbdeb681ab0645a2a"
 
 # The Teacher: a logged in local CLI run as a child process with the prompt on stdin.
 # Every key can be overridden in teacher.toml in the support folder. No code names a CLI,

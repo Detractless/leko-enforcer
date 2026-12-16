@@ -791,6 +791,10 @@ warning_private = "{browser} has the Leko extension, but it isn't allowed in pri
 warning_private_one = "{browser} has the Leko extension, but it isn't allowed in private windows. Open your browser's extension settings, find Leko Enforcer Blocker, and turn on Allow in Incognito or Allow in Private; {browser} will close in {seconds} second unless you do."
 # Used instead of `closed` when the extension ran but was not allowed in private windows.
 closed_private = "{browser} was closed because the Leko extension isn't allowed in private windows. In your browser's extension settings, turn on Allow in Incognito or Allow in Private for Leko Enforcer Blocker, then reopen {browser}."
+# Used when a warned browser's Leko extension came on before the close, so it stays open.
+restored = "Thanks, the Leko extension is on in {browser} now. {browser} will stay open."
+# Used instead of `restored` when the warning was about private windows and that access came on.
+restored_private = "Thanks, Leko can now see private windows in {browser}. {browser} will stay open."
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:11
 browser_fallback = "a browser"
 # was: core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs:59

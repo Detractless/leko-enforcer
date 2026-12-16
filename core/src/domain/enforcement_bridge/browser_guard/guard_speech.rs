@@ -41,6 +41,8 @@ pub fn event_line(event: &GuardEvent) -> String {
     let stem = match event.kind {
         GuardEventKind::Closed => return sentence_start(say("browser.closed", &[("browser", &browser)])),
         GuardEventKind::ClosedPrivate => return sentence_start(say("browser.closed_private", &[("browser", &browser)])),
+        GuardEventKind::Restored => return sentence_start(say("browser.restored", &[("browser", &browser)])),
+        GuardEventKind::RestoredPrivate => return sentence_start(say("browser.restored_private", &[("browser", &browser)])),
         GuardEventKind::Warning => "browser.warning",
         GuardEventKind::WarningPrivate => "browser.warning_private",
     };

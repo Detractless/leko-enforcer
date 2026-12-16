@@ -5256,3 +5256,11 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** A missing, negative, text or NaN answer hides the circle; a daemon that never answers leaves no circle.
 **Criterion:** AC-003: the circle shows m:ss and its ring empties as time runs out.
 **Split justification:** This is the browser page script, a different language and runtime from the daemon route that answers the seconds left.
+
+### src/blocker-extension/countdown/pill-drag.js
+**Purpose:** Content-script module that drags, key-moves, clamps and saves the countdown pill spot per site.
+**Feature:** page-countdown-pill
+**Existing code checked:** `rg -n -e pointerdown -e setPointerCapture src/blocker-extension` shows no existing drag code in the extension.
+**Failure paths:** A missing, broken or unreadable saved spot or a storage error falls back to the bottom-right corner without throwing.
+Criterion: page-countdown-pill AC-002
+**Split justification:** Dragging and saved-spot logic is a separate responsibility from drawing the pill and counting time.

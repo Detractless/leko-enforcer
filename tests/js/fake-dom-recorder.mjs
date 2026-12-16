@@ -14,7 +14,7 @@ class FakeEl {
     this.env = env; this.tag = tag; this.ns = ns || null;
     this.attrs = {}; this.children = []; this.parentNode = null;
     this.style = { cssText: '' }; this.className = ''; this.textContent = ''; this.id = '';
-    this.classes = new Set();
+    this.classes = new Set(); this.listeners = {};
     this.classList = {
       add: (c) => { this.classes.add(c); env.classAdds.push(c); },
       remove: (c) => { this.classes.delete(c); },
@@ -26,6 +26,17 @@ class FakeEl {
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
   removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  // Dispatch a fake event to this element's listeners; returns the event so tests can read preventDefault.
+  fire(type, props = {}) {
+    const e = { type, target: this, defaultPrevented: false, stopped: false, ...props,
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } };
+    (this.listeners[type] || []).forEach((fn) => fn(e));
+    return e;
+  }
+  focus() { this.env.activeElement = this; }
+  setPointerCapture(id) { this.env.captures.push({ el: this, id, on: true }); }
+  releasePointerCapture(id) { this.env.captures.push({ el: this, id, on: false }); }
   get firstChild() { return this.children[0] || null; }
   attachShadow() { this.shadow = new FakeEl(this.env, '#shadow'); return this.shadow; }
   hasClass(c) { return this.classes.has(c) || this.className.split(' ').includes(c); }
@@ -81,6 +92,20 @@ export function makeEnv({ reduced = false, fontThrows = false } = {}) {
       due.fn();
     }
     env.now = end;
+  };
+  env.captures = []; env.activeElement = null;
+  // A window with a size and a resize event, for pill placement.
+  env.makeWindow = (innerWidth = 1000, innerHeight = 700) => {
+    const win = { innerWidth, innerHeight, handlers: {}, addEventListener(t, fn) { (win.handlers[t] = win.handlers[t] || []).push(fn); } };
+    win.resize = (w, h) => { win.innerWidth = w; win.innerHeight = h; (win.handlers.resize || []).forEach((fn) => fn({ type: 'resize' })); };
+    return win;
+  };
+  // A fake chrome.storage.local (callback style) that counts writes and can be made to fail.
+  env.makeStorage = (data = {}) => {
+    const s = { data, sets: [], getError: false, setError: false,
+      get(key, done) { if (s.getError) throw new Error('storage denied'); done(key in s.data ? { [key]: s.data[key] } : {}); },
+      set(obj, done) { if (s.setError) throw new Error('storage full'); s.sets.push(obj); Object.assign(s.data, obj); if (done) done(); } };
+    return s;
   };
   env.all = (tag) => env.created.filter((n) => n.tag === tag);
   env.live = (tag) => { const out = []; docEl.walk((n) => { if (n.tag === tag) out.push(n); });

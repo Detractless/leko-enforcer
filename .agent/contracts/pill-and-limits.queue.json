@@ -9,7 +9,7 @@
     "page-countdown-pill",
     "site-limit-sharing"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "queue open pill-and-limits",
     "date": "2026-12-16",
@@ -198,9 +198,16 @@
       "command": "cargo test --offline --locked -p leko-voice --test rule_cards -- --nocapture",
       "time": "2026-12-16T22:25:32.298Z",
       "criteria": 5
+    },
+    "page-countdown-pill": {
+      "command": "node --test tests/js/*.test.mjs",
+      "time": "2026-12-16T22:28:15.416Z",
+      "criteria": 8
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "setup-step-labels": "e86a510429e2cc0e7de7e3cfdb996f2aaf3568dd"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

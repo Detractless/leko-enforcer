@@ -1,28 +1,27 @@
-// Time-left circle: a small disc in the bottom-right corner of a page whose site has a daily
-// time limit. It shows m:ss with a ring that empties, counts down on its own each second while
-// the tab is visible, takes the daemon's number again every 10 s (asked through the background
-// worker, which alone can reach 127.0.0.1) and, at zero, asks the worker for the block page.
-// Any missing, negative or non-number answer hides the circle. Pure helpers are exported for
-// the headless tests in tests/js/countdown-circle.test.mjs.
+// Time-left pill: a thin floating pill (84x28 px) on a page whose site has a daily time limit.
+// It shows m:ss with a bar under the text that empties (red under 1:00), counts down on its own
+// each second while the tab is visible, takes the daemon's number again every 10 s (asked
+// through the background worker, which alone can reach 127.0.0.1) and, at zero, asks the worker
+// for the block page. Any missing, negative or non-number answer hides the pill. Dragging and
+// the saved spot live in pill-drag.js. Pure helpers are exported for the headless tests.
 (function (root) {
   'use strict';
   const HOST_ID = '__leko_countdown_host__';
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const RADIUS = 24;
-  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
   const LOW_SECONDS = 60;
   const SYNC_SECONDS = 10;
   const IDLE_SYNC_SECONDS = 30;
-  const HOST_CSS = 'all:initial;position:fixed;right:16px;bottom:16px;width:56px;height:56px;' +
-    'z-index:2147483647;pointer-events:none;';
-  const CSS = '.disc{position:relative;width:56px;height:56px;border-radius:50%;' +
-    'background:rgba(17,17,17,.82);box-shadow:0 4px 14px rgba(0,0,0,.35);display:grid;place-items:center;pointer-events:none}' +
-    'svg{position:absolute;inset:0;transform:rotate(-90deg)}' +
-    '.track{fill:none;stroke:rgba(242,242,242,.18);stroke-width:4}' +
-    '.ring{fill:none;stroke:#98af91;stroke-width:4;stroke-linecap:round;transition:stroke-dashoffset .95s linear,stroke .3s}' +
-    '.disc.low .ring{stroke:#e0827d}' +
-    '.time{position:relative;font:17px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
-    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}';
+  const HOST_CSS = 'all:initial;position:fixed;width:84px;height:28px;z-index:2147483647;pointer-events:none;';
+  const FALLBACK_SPOT = 'right:16px;bottom:16px;'; // used only when no pill-drag controller is given
+  const CSS = '.pill{position:relative;box-sizing:border-box;width:84px;height:28px;border-radius:14px;overflow:hidden;' +
+    'background:rgba(17,17,17,.82);box-shadow:0 2px 10px rgba(0,0,0,.35);display:grid;place-items:center;' +
+    'pointer-events:auto;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}' +
+    '.pill:focus-visible{box-shadow:0 0 0 2px #98af91,0 2px 10px rgba(0,0,0,.35)}' +
+    '.pill:active{cursor:grabbing}' +
+    '.time{font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
+    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em;margin-bottom:3px}' +
+    '.track{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px;background:rgba(242,242,242,.18)}' +
+    '.bar{height:100%;border-radius:2px;background:#98af91;transition:width .95s linear,background .3s}' +
+    '.pill.low .bar{background:#e0827d}';
 
   // 42 -> "0:42", 725 -> "12:05": seconds always take two digits.
   function formatTime(seconds) {
@@ -31,10 +30,9 @@
     return Math.floor(total / 60) + ':' + (rest < 10 ? '0' : '') + rest;
   }
 
-  // Dash offset of the ring: 0 (full) at the limit, the whole circumference (empty) at zero.
-  function ringOffset(left, limit) {
-    const share = limit > 0 ? Math.min(1, Math.max(0, left / limit)) : 0;
-    return CIRCUMFERENCE * (1 - share);
+  // Share of the bar still filled: 1 at the limit, 0 at zero.
+  function barShare(left, limit) {
+    return limit > 0 ? Math.min(1, Math.max(0, left / limit)) : 0;
   }
 
   // The daemon's answer as { left, limit }, or null for anything that is not two good numbers.
@@ -53,7 +51,8 @@
     return { left: state.left - 1, limit: state.limit };
   }
 
-  // deps: document, send(message) -> Promise, setTimeout, clearTimeout, hostname(), href(), visible().
+  // deps: document, send(message) -> Promise, setTimeout, clearTimeout, hostname(), href(), visible(),
+  // and optionally pillDrag (from pill-drag.js) which places the pill and keeps its saved spot.
   function createCountdown(deps) {
     const doc = deps.document;
     let state = null;
@@ -70,40 +69,37 @@
     }
 
     function build() {
-      removeHost(); // never two circles: a host left by an earlier injection goes first
+      removeHost(); // never two pills: a host left by an earlier injection goes first
       const host = doc.createElement('div');
       host.id = HOST_ID;
-      host.style.cssText = HOST_CSS;
+      host.style.cssText = HOST_CSS + (deps.pillDrag ? '' : FALLBACK_SPOT);
       const shadow = host.attachShadow({ mode: 'open' });
       const style = doc.createElement('style');
       style.textContent = CSS;
-      const disc = doc.createElement('div');
-      disc.className = 'disc';
-      const svg = doc.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 56 56');
-      const track = doc.createElementNS(SVG_NS, 'circle');
-      const ring = doc.createElementNS(SVG_NS, 'circle');
-      track.setAttribute('class', 'track');
-      ring.setAttribute('class', 'ring');
-      for (const c of [track, ring]) {
-        c.setAttribute('cx', '28'); c.setAttribute('cy', '28'); c.setAttribute('r', String(RADIUS));
-      }
-      ring.setAttribute('stroke-dasharray', CIRCUMFERENCE.toFixed(2));
+      const pill = doc.createElement('div');
+      pill.className = 'pill';
+      pill.setAttribute('role', 'timer');
+      pill.setAttribute('aria-label', 'Time left on this site');
       const time = doc.createElement('span');
       time.className = 'time';
-      svg.appendChild(track); svg.appendChild(ring);
-      disc.appendChild(svg); disc.appendChild(time);
-      shadow.appendChild(style); shadow.appendChild(disc);
+      const track = doc.createElement('div');
+      track.className = 'track';
+      const bar = doc.createElement('div');
+      bar.className = 'bar';
+      track.appendChild(bar);
+      pill.appendChild(time); pill.appendChild(track);
+      shadow.appendChild(style); shadow.appendChild(pill);
       (doc.body || doc.documentElement).appendChild(host);
-      parts = { host, disc, ring, time };
+      parts = { host, pill, bar, time };
+      if (deps.pillDrag) deps.pillDrag.bind(host, pill);
     }
 
     function render() {
       if (!state) return;
       if (!parts || doc.getElementById(HOST_ID) !== parts.host) build();
       parts.time.textContent = formatTime(state.left);
-      parts.ring.setAttribute('stroke-dashoffset', ringOffset(state.left, state.limit).toFixed(2));
-      parts.disc.className = state.left < LOW_SECONDS ? 'disc low' : 'disc';
+      parts.bar.style.width = (barShare(state.left, state.limit) * 100).toFixed(1) + '%';
+      parts.pill.className = state.left < LOW_SECONDS ? 'pill low' : 'pill';
     }
 
     function timeUp() {
@@ -147,7 +143,7 @@
     return { start, sync, tick, apply, current: () => state };
   }
 
-  const api = { HOST_ID, formatTime, ringOffset, cleanReply, nextState, createCountdown };
+  const api = { HOST_ID, formatTime, barShare, cleanReply, nextState, createCountdown };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!root.document || !root.chrome || !root.chrome.runtime || root.top !== root) return;
   if (root.__lekoCountdown) return;
@@ -157,8 +153,13 @@
       if (root.chrome.runtime.lastError) reject(new Error(root.chrome.runtime.lastError.message)); else resolve(reply);
     });
   });
+  const dragApi = root.LekoPillDrag; // loaded just before this file (see manifest.json)
+  const pillDrag = dragApi ? dragApi.createPillDrag({
+    window: root, hostname: root.location.hostname,
+    storage: root.chrome.storage && root.chrome.storage.local,
+  }) : null;
   const countdown = createCountdown({
-    document: root.document, send,
+    document: root.document, send, pillDrag,
     setTimeout: (fn, ms) => root.setTimeout(fn, ms), clearTimeout: (id) => root.clearTimeout(id),
     hostname: () => root.location.hostname, href: () => root.location.href,
     visible: () => root.document.visibilityState === 'visible',

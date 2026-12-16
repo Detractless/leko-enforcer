@@ -6,8 +6,7 @@ import { makeEnv, readExt } from './fake-dom-recorder.mjs';
 
 const require = createRequire(import.meta.url);
 const circle = require('../../src/blocker-extension/countdown/countdown-circle.js');
-const { HOST_ID, formatTime, ringOffset, cleanReply, nextState, createCountdown } = circle;
-const CIRCUMFERENCE = 2 * Math.PI * 24;
+const { HOST_ID, formatTime, barShare, cleanReply, nextState, createCountdown } = circle;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const answer = (left, limit = 1800) => ({ domain: 'netflix.com', seconds_left: left, limit_seconds: limit });
 
@@ -26,7 +25,7 @@ function rig(reply, { visible = true, href = 'https://www.netflix.com/browse' } 
   });
   const hosts = () => { const out = []; env.document.documentElement.walk((n) => { if (n.id === HOST_ID) out.push(n); }); return out; };
   const text = () => { const host = hosts()[0]; return host ? host.shadow.querySelector('.time').textContent : null; };
-  const ring = () => hosts()[0].shadow.querySelector('.ring');
+  const ring = () => hosts()[0].shadow.querySelector('.bar'); // the pill's bar (was the ring)
   const asks = (type) => sent.filter((m) => m.type === type);
   const run = async (ms) => { for (let i = 0; i < ms / 1000; i++) { env.advance(1000); await flush(); } };
   return { env, page, sent, make, hosts, text, ring, asks, run };
@@ -38,10 +37,10 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
   assert.equal(formatTime(0), '0:00');
   assert.equal(formatTime(60), '1:00');
-  assert.equal(ringOffset(1800, 1800), 0, 'full at the limit');
-  assert.ok(Math.abs(ringOffset(0, 1800) - CIRCUMFERENCE) < 1e-9, 'empty at zero');
-  assert.ok(ringOffset(900, 1800) > ringOffset(1200, 1800), 'less time left leaves a smaller ring');
-  assert.ok(Math.abs(ringOffset(900, 1800) - CIRCUMFERENCE / 2) < 1e-9);
+  assert.equal(barShare(1800, 1800), 1, 'full at the limit');
+  assert.equal(barShare(0, 1800), 0, 'empty at zero');
+  assert.ok(barShare(900, 1800) < barShare(1200, 1800), 'less time left leaves a smaller bar');
+  assert.equal(barShare(900, 1800), 0.5);
 
   const t = rig(answer(7));
   const countdown = t.make();
@@ -51,30 +50,29 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(t.hosts().length, 1);
   const host = t.hosts()[0];
   assert.match(host.style.cssText, /position:fixed/);
-  assert.match(host.style.cssText, /right:16px;bottom:16px/);
+  assert.match(host.style.cssText, /right:16px;bottom:16px/, 'without a drag controller the pill sits in the corner');
   assert.match(host.style.cssText, /pointer-events:none/);
   assert.match(host.style.cssText, /z-index:2147483647/);
-  assert.match(host.style.cssText, /width:56px;height:56px/);
-  assert.equal(t.ring().attrs.r, '24');
+  assert.match(host.style.cssText, /width:84px;height:28px/);
   const css = host.shadow.children[0].textContent;
-  for (const piece of ['rgba(17,17,17,.82)', '#98af91', '#e0827d', 'stroke-width:4', 'tabular-nums', '17px', '#fff']) {
+  for (const piece of ['rgba(17,17,17,.82)', '#98af91', '#e0827d', 'tabular-nums', '13px', '#fff']) {
     assert.ok(css.includes(piece), piece);
   }
-  assert.ok(t.hosts()[0].shadow.querySelector('.disc').className.includes('low'), 'under a minute the ring turns red');
-  const first = Number(t.ring().attrs['stroke-dashoffset']);
+  assert.ok(t.hosts()[0].shadow.querySelector('.pill').className.includes('low'), 'under a minute the bar turns red');
+  const first = parseFloat(t.ring().style.width);
   await t.run(3000);
   assert.equal(t.text(), '0:04');
-  assert.ok(Number(t.ring().attrs['stroke-dashoffset']) > first, 'the ring empties as time falls');
+  assert.ok(parseFloat(t.ring().style.width) < first, 'the bar empties as time falls');
   await t.run(4000);
   assert.equal(t.text(), '0:00');
-  assert.ok(Math.abs(Number(t.ring().attrs['stroke-dashoffset']) - CIRCUMFERENCE) < 0.01, 'empty at zero');
+  assert.equal(parseFloat(t.ring().style.width), 0, 'empty at zero');
 
   const long = rig(answer(1500));
   long.make().start();
   await flush();
   assert.equal(long.text(), '25:00');
-  assert.ok(!long.hosts()[0].shadow.querySelector('.disc').className.includes('low'), 'green above a minute');
-  assert.equal(Number(long.ring().attrs['stroke-dashoffset']), Number(ringOffset(1500, 1800).toFixed(2)));
+  assert.ok(!long.hosts()[0].shadow.querySelector('.pill').className.includes('low'), 'green above a minute');
+  assert.equal(parseFloat(long.ring().style.width), Number((barShare(1500, 1800) * 100).toFixed(1)));
 });
 
 test('the circle counts only while the tab is visible and re-syncs with the daemon', async () => {

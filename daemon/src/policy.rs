@@ -6,8 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use leko_core::clock::Moment;
 use leko_core::domain::decision::decide_tracked;
-use leko_core::domain::{PassState, UsageState};
-use leko_core::services::{domain_state, load_pass_state, pass_state_path};
+use leko_core::domain::PassState;
+use leko_core::io::clock_mark::system_zone;
+use leko_core::services::{
+    domain_state, domain_usage, load_pass_state, load_usage_state, pass_state_path, usage_state_path,
+};
 use leko_core::models::Target;
 use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
@@ -112,26 +115,35 @@ fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
 
 /// Build the extension policy from the rules file: sites of every enforced specific-websites
 /// rule are blocked; the first enforced allow-only rule turns allow-only on with its sites.
+/// It runs in the Mac's own zone, so a daily limit turns over at the user's midnight.
 pub fn build_v2_policy(settings_path: &Path) -> V2Policy {
-    build_v2_policy_at(settings_path, chrono::Utc::now())
+    let moment = Moment { utc: chrono::Utc::now(), zone: system_zone() };
+    build_v2_policy_in(settings_path, &moment)
 }
 
-/// The policy at `now`. A rule whose earned pass (from the pass state file next to the rules
-/// file) is active right now is lifted; an unreadable pass state lifts nothing.
+/// The policy at `now`, read in UTC.
 pub fn build_v2_policy_at(settings_path: &Path, now: chrono::DateTime<chrono::Utc>) -> V2Policy {
+    build_v2_policy_in(settings_path, &Moment { utc: now, zone: chrono_tz::UTC })
+}
+
+/// The policy at `moment`. Usage comes from the usage state file next to the rules file, so a
+/// rule whose time or session limit is used up blocks its sites. A rule whose earned pass (from
+/// the pass state file next to the rules file) is active right now is lifted. An unreadable
+/// state file counts as nothing used and no pass.
+pub fn build_v2_policy_in(settings_path: &Path, moment: &Moment) -> V2Policy {
     let rules = readable_rules(settings_path);
     let passes = load_pass_state(&pass_state_path(settings_path)).unwrap_or_default();
-    let moment = Moment { utc: now, zone: chrono_tz::UTC };
-    let empty_usage = UsageState { period_key: String::new(), used_minutes: 0, sessions: 0 };
+    let usage_file = load_usage_state(&usage_state_path(settings_path)).unwrap_or_default();
     let mut blocked: Vec<EnforcedSite> = Vec::new();
     let mut allowed = Vec::new();
     let mut allow_only = None;
     let mut lifted = 0;
     for rule in &rules {
         let pass = domain_state(&passes, &rule.id);
-        if !decide_tracked(rule, &moment, &empty_usage, false, &pass).enforced {
+        let (usage, _, session_open) = domain_usage(&usage_file, &rule.id);
+        if !decide_tracked(rule, moment, &usage, session_open, &pass).enforced {
             let no_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };
-            lifted += usize::from(pass.earned_at.is_some() && decide_tracked(rule, &moment, &empty_usage, false, &no_pass).enforced);
+            lifted += usize::from(pass.earned_at.is_some() && decide_tracked(rule, moment, &usage, session_open, &no_pass).enforced);
             continue;
         }
         match &rule.target {

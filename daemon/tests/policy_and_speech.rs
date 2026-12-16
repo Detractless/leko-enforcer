@@ -267,3 +267,40 @@ fn policy_lifts_a_rule_only_while_its_earned_pass_is_active() {
     assert_ne!(open_key, closed_key, "a cached ALLOW from the pass never outlives it");
     assert_ne!(with_passes(1, &["words@a".into()]), with_passes(1, &[]), "the lifted set alone changes the key");
 }
+
+/// A daily time limit that is used up blocks its sites in /api/policy, read in the Mac's zone.
+#[test]
+fn policy_blocks_a_site_once_its_daily_time_limit_is_used_up() {
+    use chrono::{TimeZone, Utc};
+    use leko_core::clock::Moment;
+    use leko_core::models::{Period, Target, UsageLimit};
+    use leko_core::services::{save_usage_state, usage_state_path, RuleUsage, UsageStateFile};
+    use leko_daemon::policy::build_v2_policy_in;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("rules.json");
+    let mut rule = leko_core::domain::pack_rule("games", "gaming", "2026-01-01T00:00:00Z");
+    rule.id = "tv".into();
+    rule.target = Target::SpecificWebsites { sites: vec!["netflix.example".into()] };
+    rule.schedule.usage_based = Some(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily });
+    leko_core::store::save(&path, &leko_core::store::NativeStore { version: 1, rules: vec![rule] }).unwrap();
+
+    // 22:00 in New York on Dec 15 is already Dec 16 in UTC.
+    let utc = Utc.with_ymd_and_hms(2026, 12, 16, 3, 0, 0).unwrap();
+    let local = Moment { utc, zone: chrono_tz::America::New_York };
+    let domains = |moment: &Moment| build_v2_policy_in(&path, moment).blocked.into_iter().map(|site| site.domain).collect::<Vec<_>>();
+    assert!(domains(&local).is_empty(), "no usage yet, the site is open");
+
+    let save = |seconds: u64| {
+        let mut usage = UsageStateFile::default();
+        let entry = RuleUsage { rule_id: "tv".into(), period_key: "2026-12-15".into(), active_seconds: seconds, ..Default::default() };
+        usage.rules.insert("tv".into(), entry);
+        save_usage_state(&usage_state_path(&path), &usage).unwrap();
+    };
+    save(59);
+    assert!(domains(&local).is_empty(), "a second is left, the site is open");
+    save(114);
+    assert_eq!(domains(&local), ["netflix.example"], "the minute is used up, the site is blocked");
+    let utc_moment = Moment { utc, zone: chrono_tz::UTC };
+    assert!(domains(&utc_moment).is_empty(), "a new UTC day starts fresh, so the zone matters");
+}

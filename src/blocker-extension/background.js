@@ -74,16 +74,10 @@ async function evaluateWithDaemon(payload) {
     }
 
     const body = {
-      url: payload.url,
-      title: payload.title,
-      html: payload.html,
-      text: payload.text,
-      dom_method: payload.dom_method,
-      page_type: payload.page_type || "webpage",
-      chunks: payload.chunks || null,
-      total_extracted: payload.total_extracted || 0,
-      image_b64: imageB64,
-      force_evaluate: Boolean(payload.force_evaluate)
+      url: payload.url, title: payload.title, html: payload.html, text: payload.text,
+      dom_method: payload.dom_method, page_type: payload.page_type || "webpage",
+      chunks: payload.chunks || null, total_extracted: payload.total_extracted || 0,
+      image_b64: imageB64, force_evaluate: Boolean(payload.force_evaluate)
     };
 
     const controller = new AbortController();
@@ -188,15 +182,29 @@ function domainMatch(domain, entry) {
   return Boolean(target && target !== "*" && (domain === target || domain.endsWith("." + target)));
 }
 
+// A site is blocked when a rule names it, or allow-only is on and it is not an allowed site.
+function siteBlocked(domain, policy) {
+  if (!domain || EXCLUDED_DOMAINS.includes(domain)) return false;
+  if ((policy.allowed || []).some((item) => domainMatch(domain, item))) return false;
+  return Boolean(policy.allow_only) || (policy.blocked || []).some((item) => domainMatch(domain, item));
+}
+
+// A new rule only stops new page loads, so tabs already on a blocked site go to the block page.
+async function moveBlockedTabs(policy) {
+  for (const tab of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] })) {
+    if (siteBlocked(hostOf(tab.url), policy)) chrome.tabs.update(tab.id, { url: chrome.runtime.getURL("ui/blocked.html") }).catch(() => {});
+  }
+}
+
+// Chrome's redirect action takes `redirect.extensionPath`; any other shape fails the whole update.
+const BLOCK_ACTION = { type: "redirect", redirect: { extensionPath: "/ui/blocked.html" } };
+
 async function applyDnrRules(policy) {
   const rules = [];
   let id = 1;
   if (policy.allow_only) {
-    rules.push({
-      id: id++, priority: 1,
-      action: { type: "redirect", redirectUrl: chrome.runtime.getURL("ui/blocked.html") },
-      condition: { urlFilter: "*", resourceTypes: ["main_frame"], excludedRequestDomains: EXCLUDED_DOMAINS }
-    });
+    rules.push({ id: id++, priority: 1, action: BLOCK_ACTION,
+      condition: { urlFilter: "*", resourceTypes: ["main_frame"], excludedRequestDomains: EXCLUDED_DOMAINS } });
     const allowed = [...new Set((policy.allowed || []).map((item) => String(item)))];
     if (allowed.length) {
       rules.push({ id: id++, priority: 2, action: { type: "allow" },
@@ -205,12 +213,8 @@ async function applyDnrRules(policy) {
   } else {
     for (const entry of (policy.blocked || [])) {
       if (!domainMatch("x." + entry.domain, entry)) continue;
-      rules.push({
-        id: id++, priority: 1,
-        action: { type: "redirect", redirectUrl: chrome.runtime.getURL("ui/blocked.html") },
-        condition: { requestDomains: [entry.domain], resourceTypes: ["main_frame"],
-          excludedRequestDomains: EXCLUDED_DOMAINS }
-      });
+      rules.push({ id: id++, priority: 1, action: BLOCK_ACTION, condition: {
+        requestDomains: [entry.domain], resourceTypes: ["main_frame"], excludedRequestDomains: EXCLUDED_DOMAINS } });
     }
   }
   const current = await chrome.declarativeNetRequest.getDynamicRules();
@@ -232,6 +236,7 @@ async function syncPolicy(force) {
     decisionCache.clear();
     await chrome.storage.local.set({ "leko-v2-policy": next });
     await applyDnrRules(next);
+    await moveBlockedTabs(next);
   } catch (err) {
     console.warn("[Leko Blocker Background] policy sync failed", err);
   }
@@ -239,10 +244,8 @@ async function syncPolicy(force) {
 
 async function maybeHandoff(url) {
   const domain = hostOf(url);
-  if (!domain) return;
-  if ((v2Policy.allowed || []).some((item) => domainMatch(domain, item))) return;
+  if (!siteBlocked(domain, v2Policy)) return;
   const entry = (v2Policy.blocked || []).find((item) => domainMatch(domain, item));
-  if (!entry && !v2Policy.allow_only) return;
   const now = Date.now();
   if (now - lastHandoffAt < 3000) return;
   lastHandoffAt = now;
@@ -276,15 +279,14 @@ async function connectPolicyStream() {
   setTimeout(connectPolicyStream, 1000);
 }
 
-chrome.runtime.onStartup.addListener(() => {
-  chrome.storage.local.get("leko-v2-policy", (data) => {
-    if (data && data["leko-v2-policy"]) v2Policy = data["leko-v2-policy"];
-    applyDnrRules(v2Policy).catch(() => {});
-  });
-  chrome.alarms.create("leko-v2-policy", { periodInMinutes: 0.5 });
+// Every worker start (browser start, install, reload, or turning the extension back on) restores
+// the last policy, refreshes it, and listens for changes. onStartup alone misses all but the first.
+chrome.storage.local.get("leko-v2-policy", (data) => {
+  if (data && data["leko-v2-policy"] && !v2Policy.version) v2Policy = data["leko-v2-policy"];
   syncPolicy(true);
-  connectPolicyStream();
 });
+chrome.alarms.create("leko-v2-policy", { periodInMinutes: 0.5 });
+connectPolicyStream();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "leko-v2-policy") syncPolicy(true);

@@ -148,12 +148,12 @@ fn a_turn_gets_the_snapshot_in_under_one_millisecond_and_sees_a_changed_rules_fi
     // Turns read the snapshot without a rescan, and a changed rules file shows in the next turn.
     thread.ctx.apps = catalog.clone();
     let first = thread.say("What rules do I have?");
-    assert!(first.starts_with("You have 50 rules and 50 on"), "{first}");
+    assert!(first.starts_with("Here are the 50 rules"), "{first}");
     let mut more = rules;
     more.push(site_rule("r50", "Block site 50", &["site50.example"], Seal::NoSeal));
     save_rules(&thread.rules, more);
     let second = thread.say("What rules do I have?");
-    assert!(second.starts_with("You have 51 rules and 51 on"), "the changed file is seen: {second}");
+    assert!(second.starts_with("Here are the 51 rules"), "the changed file is seen: {second}");
     assert_eq!(snapshot(&thread.rules, &catalog, &now).rules.len(), 51);
     assert_eq!(running.0.load(Ordering::SeqCst), 1, "turns never rescan the apps");
     println!("a turn gets the snapshot in under one millisecond and sees a changed rules file: ok");

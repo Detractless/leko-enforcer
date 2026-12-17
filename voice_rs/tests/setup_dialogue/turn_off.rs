@@ -109,7 +109,7 @@ fn the_rule_list_reply_names_real_rules_and_their_seals() {
     rules[5].enabled = false;
     let mut thread = Thread::with(rules);
     let reply = thread.say("What rules do I have?");
-    assert_eq!(reply, "You have 6 rules and 5 on, all in the table.");
+    assert_eq!(reply, "Here are the 6 rules you've set up so far.");
     let table = thread.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
     assert!(table.contains("\"sealed\":true") && table.contains("\"enabled\":false"), "the table carries the seal and the off rule: {table}");
     assert!(!reply.contains("Facebook"), "an off rule is not listed as on");

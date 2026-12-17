@@ -363,9 +363,10 @@ routine = "on a routine"
 # CHOSEN wording for the rule list (see FLAG 2). {count} is "1 rule" or "3 rules".
 # was: dialog/actions/setup_answers.rs:84, turn_context.rs:189
 list_header = "You have {count} on. {items}."
-# One concise sentence for "What rules do I have?"; the rules are in the table, never listed aloud.
-# {total} is "1 rule" or "3 rules", {on} is a number.
-table_summary = "You have {total} and {on} on, all in the table."
+# One concise sentence for "What rules do I have?"; the rules are in the table, never listed aloud,
+# and the table shows which are on, so the sentence never counts them. {n} is a number above 1.
+table_summary = "Here are the {n} rules you've set up so far."
+table_summary_one = "Here's the one rule you've set up so far."
 # was: turn_context.rs:187 "You have no active rules right now." (unified)
 list_none_plain = "You have no rules on right now."
 # was: dialog/actions/setup_answers.rs:78

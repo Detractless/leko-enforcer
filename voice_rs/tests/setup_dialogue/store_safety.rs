@@ -45,7 +45,7 @@ fn saves_are_atomic_and_a_broken_rules_file_is_reported_and_left_alone() {
     // An older file loads with every rule, and a change keeps the other rules.
     let mut older = Thread::open();
     std::fs::write(&older.rules, OLDER_FILE).unwrap();
-    assert!(older.say("What rules do I have?").starts_with("You have 4 rules and 4 on"));
+    assert!(older.say("What rules do I have?").starts_with("Here are the 4 rules"));
     older.say("Block TikTok for 1 hour");
     let ids: Vec<String> = older.saved().into_iter().map(|r| r.id).collect();
     assert_eq!(ids.len(), 5, "{ids:?}");

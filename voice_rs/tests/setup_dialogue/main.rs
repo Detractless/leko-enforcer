@@ -5,7 +5,6 @@
 mod apps;
 mod follow_ups;
 mod frame;
-mod limit_sharing;
 mod open_questions;
 mod rule_names;
 mod slots;

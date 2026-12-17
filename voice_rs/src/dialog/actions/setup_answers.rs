@@ -71,12 +71,10 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
         frame.pending_question = Some(PendingQuestion::OfferStart);
         return ask(frame, if rules.is_empty() { "offer_first_rule" } else { "offer_rule_none_on" }, &[]);
     }
-    let total = if rules.len() == 1 {
-        spec::say("status.count_one", &[])
-    } else {
-        spec::say("status.count_many", &[("n", &rules.len().to_string())])
-    };
-    spec::say("status.table_summary", &[("total", &total), ("on", &on.to_string())])
+    if rules.len() == 1 {
+        return spec::say("status.table_summary_one", &[]);
+    }
+    spec::say("status.table_summary", &[("n", &rules.len().to_string())])
 }
 
 /// An inspect turn: pack and custom rule lists first, then a named site, then the rule list.

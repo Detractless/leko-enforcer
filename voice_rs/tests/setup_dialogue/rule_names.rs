@@ -50,7 +50,7 @@ fn the_rule_list_strips_old_names_and_reads_cleanly() {
     thread.install(&[("Vivaldi", "com.vivaldi.Vivaldi"), ("Anki", "net.ankiweb.dtop")]);
     // The reply is one sentence; the rules are named in the rules table payload, not in the text.
     let reply = thread.turn("What rules do I have?").speech.unwrap();
-    assert_eq!(reply, "You have 3 rules and 3 on, all in the table.");
+    assert_eq!(reply, "Here are the 3 rules you've set up so far.");
     let rows = thread.ctx.dialog.frame.payload.as_ref().and_then(|p| p["rules_table"]["rows"].as_array().cloned()).unwrap_or_default();
     assert_eq!(rows.len(), 3, "one table row per rule");
     assert!(!reply.contains("Block ") && !reply.contains(" app,"), "{reply}");

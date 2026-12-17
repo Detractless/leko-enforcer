@@ -6,6 +6,8 @@ use leko_voice::dialog::spec;
 
 use crate::{ends_after, sites_of, start_now, time, Thread};
 
+mod limit_sharing;
+
 /// AC-006: "spoken sites and sections become the right targets"
 #[test]
 fn spoken_sites_and_sections_become_the_right_targets() {

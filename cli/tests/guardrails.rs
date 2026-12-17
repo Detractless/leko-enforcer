@@ -65,9 +65,9 @@ fn the_full_workspace_builds_with_the_native_core() {
     assert_eq!(DeviceAction::Restart, DeviceAction::Restart);
 }
 
-const PROTECTED_DIGEST: &str = "d6109e63db3c0d1c9e4f22f43b71b9dc02416f81251f0da947a19623480dc3c8";
+const PROTECTED_DIGEST: &str = "374a96efbb27fa03d326cdb1c62c2c1feaf01a02350e7032f011cfec59f920ee";
 
-/// Sha256 over the names and bytes of the 28 protected files (repinned 2026-12-17 for the countdown pill).
+/// Sha256 over the names and bytes of the 28 protected files (repinned 2026-12-17 for the countdown notch).
 fn protected_digest(root: &Path) -> String {
     let output = std::process::Command::new("git")
         .args([

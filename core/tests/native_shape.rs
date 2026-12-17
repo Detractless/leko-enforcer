@@ -96,8 +96,8 @@ fn protected_paths_are_byte_identical_to_main() {
     }
     assert_eq!(
         text,
-        // Repinned 2026-12-17 for the countdown pill (28 files).
-        "d6109e63db3c0d1c9e4f22f43b71b9dc02416f81251f0da947a19623480dc3c8",
+        // Repinned 2026-12-17 for the countdown notch that snaps to a window edge (28 files).
+        "374a96efbb27fa03d326cdb1c62c2c1feaf01a02350e7032f011cfec59f920ee",
         "a protected path was modified"
     );
 }

@@ -6,7 +6,7 @@ import { makeEnv, readExt } from './support/fake-dom-recorder.mjs';
 
 const require = createRequire(import.meta.url);
 const circle = require('../../src/blocker-extension/countdown/countdown-circle.js');
-const { HOST_ID, formatTime, barShare, cleanReply, nextState, createCountdown } = circle;
+const { HOST_ID, formatTime, cleanReply, nextState, createCountdown } = circle;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const answer = (left, limit = 1800) => ({ domain: 'netflix.com', seconds_left: left, limit_seconds: limit });
 
@@ -25,10 +25,9 @@ function rig(reply, { visible = true, href = 'https://www.netflix.com/browse' } 
   });
   const hosts = () => { const out = []; env.document.documentElement.walk((n) => { if (n.id === HOST_ID) out.push(n); }); return out; };
   const text = () => { const host = hosts()[0]; return host ? host.shadow.querySelector('.time').textContent : null; };
-  const ring = () => hosts()[0].shadow.querySelector('.bar'); // the pill's bar (was the ring)
   const asks = (type) => sent.filter((m) => m.type === type);
   const run = async (ms) => { for (let i = 0; i < ms / 1000; i++) { env.advance(1000); await flush(); } };
-  return { env, page, sent, make, hosts, text, ring, asks, run };
+  return { env, page, sent, make, hosts, text, asks, run };
 }
 
 test('the circle shows minutes and seconds and empties as time runs out', async () => {
@@ -37,10 +36,7 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
   assert.equal(formatTime(0), '0:00');
   assert.equal(formatTime(60), '1:00');
-  assert.equal(barShare(1800, 1800), 1, 'full at the limit');
-  assert.equal(barShare(0, 1800), 0, 'empty at zero');
-  assert.ok(barShare(900, 1800) < barShare(1200, 1800), 'less time left leaves a smaller bar');
-  assert.equal(barShare(900, 1800), 0.5);
+  assert.equal(circle.barShare, undefined, 'the notch has no bar');
 
   const t = rig(answer(7));
   const countdown = t.make();
@@ -50,29 +46,36 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(t.hosts().length, 1);
   const host = t.hosts()[0];
   assert.match(host.style.cssText, /position:fixed/);
-  assert.match(host.style.cssText, /right:16px;bottom:16px/, 'without a drag controller the pill sits in the corner');
+  assert.match(host.style.cssText, /right:16px;bottom:0/, 'without a drag controller the notch sits on the bottom edge');
+  assert.equal(host.getAttribute('data-edge'), 'bottom');
   assert.match(host.style.cssText, /pointer-events:none/);
   assert.match(host.style.cssText, /z-index:2147483647/);
-  assert.match(host.style.cssText, /width:84px;height:28px/);
+  assert.match(host.style.cssText, /width:88px;height:26px/, '64 px notch plus a 12 px shoulder each side');
   const css = host.shadow.children[0].textContent;
-  for (const piece of ['rgba(17,17,17,.82)', '#98af91', '#e0827d', 'tabular-nums', '13px', '#fff']) {
+  for (const piece of ['#151515', 'drop-shadow(0 0 .6px rgba(255,255,255,.75))', '#98af91', 'tabular-nums', '600 13px', '#fff',
+    ':host([data-edge=bottom]) .pill{left:12px;bottom:0;width:64px;height:26px;border-radius:12px 12px 0 0}',
+    ':host([data-edge=right]) .pill{right:0;top:12px;width:26px;height:64px;border-radius:12px 0 0 12px}',
+    'radial-gradient(circle at 0 0,transparent 11.5px,#151515 12px)', 'writing-mode:vertical-rl', 'rotate(180deg)']) {
     assert.ok(css.includes(piece), piece);
   }
-  assert.ok(t.hosts()[0].shadow.querySelector('.pill').className.includes('low'), 'under a minute the bar turns red');
-  const first = parseFloat(t.ring().style.width);
+  for (const gone of ['.bar', '.track', '#e0827d', '.low']) assert.ok(!css.includes(gone), 'no ' + gone);
+  for (const edge of ['top', 'bottom', 'left', 'right']) {
+    assert.ok(css.includes(':host([data-edge=' + edge + ']) .pill::before{') && css.includes(':host([data-edge=' + edge + ']) .pill::after{'),
+      edge + ' has both shoulders');
+  }
+  const pill = host.shadow.querySelector('.pill');
+  assert.equal(pill.children.length, 1, 'only the time inside the notch');
+  assert.equal(pill.className, 'pill', 'no colour change under a minute');
   await t.run(3000);
   assert.equal(t.text(), '0:04');
-  assert.ok(parseFloat(t.ring().style.width) < first, 'the bar empties as time falls');
   await t.run(4000);
   assert.equal(t.text(), '0:00');
-  assert.equal(parseFloat(t.ring().style.width), 0, 'empty at zero');
+  assert.equal(pill.className, 'pill');
 
   const long = rig(answer(1500));
   long.make().start();
   await flush();
   assert.equal(long.text(), '25:00');
-  assert.ok(!long.hosts()[0].shadow.querySelector('.pill').className.includes('low'), 'green above a minute');
-  assert.equal(parseFloat(long.ring().style.width), Number((barShare(1500, 1800) * 100).toFixed(1)));
 });
 
 test('the circle counts only while the tab is visible and re-syncs with the daemon', async () => {

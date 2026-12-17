@@ -1,24 +1,38 @@
-// Pill placement for the time-left countdown: drag with the pointer, move with the keyboard,
-// stay fully inside the window, and remember the spot per site in chrome.storage.local as two
-// fractions (0..1) of the window width and height. A missing or broken saved value, or any
-// storage error, means the default bottom-right corner. Tests: tests/js/countdown-pill.test.mjs.
+// Notch placement for the time-left countdown: the notch always hugs one window edge (top,
+// bottom, left or right). Dragging snaps it to the edge nearest the pointer and slides it along
+// that edge; the keyboard slides it too. The spot is saved per site in chrome.storage.local as
+// { edge, at } where at (0..1) is how far along the edge it sits. Spots saved by the old floating
+// pill ({ x, y } fractions) move to their nearest edge. A missing or broken saved value, or any
+// storage error, means the default: bottom edge, at the right. Tests: tests/js/countdown-pill.test.mjs.
 (function (root) {
   'use strict';
-  const PILL_W = 84;
-  const PILL_H = 28;
-  const MARGIN = 16;
+  const NOTCH_LONG = 88; // along the edge: the 64 px notch plus a 12 px shoulder on each side
+  const NOTCH_DEEP = 26; // out from the edge
+  const MARGIN = 16; // kept clear of the window corners
   const STEP = 10;
   const BIG_STEP = 50;
   const DRAG_SLOP = 3;
   const KEY_PREFIX = 'leko_pill_spot:';
+  const EDGES = ['top', 'bottom', 'left', 'right'];
+  const DEFAULT_SPOT = { edge: 'bottom', at: 1 };
 
   const siteKey = (hostname) => KEY_PREFIX + String(hostname || '').replace(/^www\./i, '').toLowerCase();
+  const isFlat = (edge) => edge === 'top' || edge === 'bottom';
 
-  // A saved spot is exactly { x, y } with both numbers in 0..1; anything else is null.
+  // The edge closest to the point (x, y) inside a w x h box, and how far along that edge (0..1).
+  function nearestEdge(x, y, w, h) {
+    const gap = { top: y, bottom: h - y, left: x, right: w - x };
+    const edge = EDGES.reduce((a, b) => (gap[a] <= gap[b] ? a : b));
+    return { edge, at: isFlat(edge) ? x / w : y / h };
+  }
+
+  // A saved spot is { edge, at } with a known edge and at in 0..1, or an old { x, y } pair of
+  // 0..1 fractions (moved to its nearest edge); anything else is null.
   function cleanSpot(value) {
     if (!value || typeof value !== 'object') return null;
     const ok = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-    return ok(value.x) && ok(value.y) ? { x: value.x, y: value.y } : null;
+    if (EDGES.includes(value.edge) && ok(value.at)) return { edge: value.edge, at: value.at };
+    return ok(value.x) && ok(value.y) ? nearestEdge(value.x, value.y, 1, 1) : null;
   }
 
   // deps: window (innerWidth, innerHeight, addEventListener), storage (chrome.storage.local or null), hostname.
@@ -27,33 +41,46 @@
     const key = siteKey(deps.hostname);
     let host = null;
     let pill = null;
-    let spot = null; // { x, y } fractions once the user (or storage) chose a place; null = corner
-    let left = 0;
-    let top = 0;
+    let spot = { ...DEFAULT_SPOT }; // { edge, at }: the user's (or storage's) choice, else the default
+    let pos = 0; // px from the left (top/bottom edge) or from the top (left/right edge)
     let drag = null;
     let blockClick = false;
 
     const size = () => ({ w: Math.max(1, Number(win.innerWidth) || 0), h: Math.max(1, Number(win.innerHeight) || 0) });
-    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
-    function corner() { const s = size(); return { left: s.w - PILL_W - MARGIN, top: s.h - PILL_H - MARGIN }; }
+    // The px range the notch can slide over on an edge, kept MARGIN clear of both corners.
+    function range(edge) {
+      const s = size();
+      const hi = (isFlat(edge) ? s.w : s.h) - NOTCH_LONG - MARGIN;
+      return { lo: Math.min(MARGIN, Math.max(0, hi)), hi: Math.max(0, hi) };
+    }
 
     function place() {
-      const s = size();
-      const base = spot ? { left: spot.x * s.w, top: spot.y * s.h } : corner();
-      left = clamp(base.left, 0, s.w - PILL_W);
-      top = clamp(base.top, 0, s.h - PILL_H);
+      const r = range(spot.edge);
+      pos = r.lo + spot.at * (r.hi - r.lo);
+      show();
+    }
+
+    // Put the notch on an edge at a px position along it (clamped), and remember it as a fraction.
+    function moveTo(edge, at) {
+      const r = range(edge);
+      pos = Math.min(Math.max(at, r.lo), r.hi);
+      spot = { edge, at: r.hi > r.lo ? (pos - r.lo) / (r.hi - r.lo) : 0 };
       show();
     }
 
     function show() {
       if (!host) return;
-      host.style.left = Math.round(left) + 'px';
-      host.style.top = Math.round(top) + 'px';
+      const flat = isFlat(spot.edge);
+      const st = host.style;
+      host.setAttribute('data-edge', spot.edge);
+      st.width = (flat ? NOTCH_LONG : NOTCH_DEEP) + 'px';
+      st.height = (flat ? NOTCH_DEEP : NOTCH_LONG) + 'px';
+      st.left = ''; st.right = ''; st.top = ''; st.bottom = '';
+      st[spot.edge] = '0px';
+      st[flat ? 'left' : 'top'] = Math.round(pos) + 'px';
     }
 
     function save() {
-      const s = size();
-      spot = { x: left / s.w, y: top / s.h };
       try {
         const store = deps.storage;
         if (store) { const r = store.set({ [key]: spot }, () => {}); if (r && r.catch) r.catch(() => {}); }
@@ -73,16 +100,9 @@
       } catch (e) { /* unreadable: stay in the corner */ }
     }
 
-    function moveTo(l, t) {
-      const s = size();
-      left = clamp(l, 0, s.w - PILL_W);
-      top = clamp(t, 0, s.h - PILL_H);
-      show();
-    }
-
     function onDown(e) {
       if (e.button) return; // primary button or touch only
-      drag = { id: e.pointerId, dx: e.clientX - left, dy: e.clientY - top, sx: e.clientX, sy: e.clientY, moved: false };
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
       blockClick = false;
       try { pill.setPointerCapture(e.pointerId); } catch (err) { /* no capture: moves still reach the pill while over it */ }
     }
@@ -91,7 +111,11 @@
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < DRAG_SLOP) return;
       drag.moved = true;
-      moveTo(e.clientX - drag.dx, e.clientY - drag.dy);
+      const s = size();
+      const x = Math.min(Math.max(e.clientX, 0), s.w);
+      const y = Math.min(Math.max(e.clientY, 0), s.h);
+      const edge = nearestEdge(x, y, s.w, s.h).edge; // snap to the closest edge, centred on the pointer
+      moveTo(edge, (isFlat(edge) ? x : y) - NOTCH_LONG / 2);
     }
 
     function onUp(e) {
@@ -109,11 +133,16 @@
       e.stopPropagation();
     }
 
+    // Arrows along the edge slide the notch; an arrow across it jumps to that side's edge,
+    // keeping how far along it sits. Shift slides further. Home goes back to the default spot.
     function onKey(e) {
       const step = e.shiftKey ? BIG_STEP : STEP;
-      const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-      if (e.key === 'Home') { const c = corner(); moveTo(c.left, c.top); }
-      else if (move) moveTo(left + move[0], top + move[1]);
+      const flat = isFlat(spot.edge);
+      const slide = flat ? { ArrowLeft: -step, ArrowRight: step } : { ArrowUp: -step, ArrowDown: step };
+      const jump = flat ? { ArrowUp: 'top', ArrowDown: 'bottom' } : { ArrowLeft: 'left', ArrowRight: 'right' };
+      if (e.key === 'Home') { spot = { ...DEFAULT_SPOT }; place(); }
+      else if (e.key in slide) moveTo(spot.edge, pos + slide[e.key]);
+      else if (e.key in jump) { spot = { edge: jump[e.key], at: spot.at }; place(); }
       else return;
       e.preventDefault();
       save();
@@ -135,10 +164,10 @@
 
     if (typeof win.addEventListener === 'function') win.addEventListener('resize', place);
     load();
-    return { bind, place, position: () => ({ left, top }), key };
+    return { bind, place, position: () => ({ edge: spot.edge, at: spot.at, pos }), key };
   }
 
-  const api = { PILL_W, PILL_H, MARGIN, siteKey, cleanSpot, createPillDrag };
+  const api = { NOTCH_LONG, NOTCH_DEEP, MARGIN, siteKey, nearestEdge, cleanSpot, createPillDrag };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.LekoPillDrag = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

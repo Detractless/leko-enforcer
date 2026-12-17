@@ -1,38 +1,52 @@
-// Time-left pill: a thin floating pill (84x28 px) on a page whose site has a daily time limit.
-// It shows m:ss with a bar under the text that empties (red under 1:00), counts down on its own
-// each second while the tab is visible, takes the daemon's number again every 10 s (asked
-// through the background worker, which alone can reach 127.0.0.1) and, at zero, asks the worker
-// for the block page. Any missing, negative or non-number answer hides the pill. Dragging and
-// the saved spot live in pill-drag.js. Pure helpers are exported for the headless tests.
+// Time-left notch: a small notch (64x26 px) that hugs one window edge on a page whose site has a
+// daily time limit, with curved shoulders that melt it into the edge and a faint light outline so
+// it shows on dark pages. On the left and right edges the same shape turns on its side and the
+// time reads along the edge. It shows m:ss, counts down on its own each second while the tab is
+// visible, takes the daemon's number again every 10 s (asked through the background worker, which
+// alone can reach 127.0.0.1) and, at zero, asks the worker for the block page. Any missing,
+// negative or non-number answer hides it. The edge, dragging and the saved spot live in
+// pill-drag.js, which sets the host's data-edge. Pure helpers are exported for the headless tests.
 (function (root) {
   'use strict';
   const HOST_ID = '__leko_countdown_host__';
-  const LOW_SECONDS = 60;
   const SYNC_SECONDS = 10;
   const IDLE_SYNC_SECONDS = 30;
-  const HOST_CSS = 'all:initial;position:fixed;width:84px;height:28px;z-index:2147483647;pointer-events:none;';
-  const FALLBACK_SPOT = 'right:16px;bottom:16px;'; // used only when no pill-drag controller is given
-  const CSS = '.pill{position:relative;box-sizing:border-box;width:84px;height:28px;border-radius:14px;overflow:hidden;' +
-    'background:rgba(17,17,17,.82);box-shadow:0 2px 10px rgba(0,0,0,.35);display:grid;place-items:center;' +
+  const HOST_CSS = 'all:initial;position:fixed;width:88px;height:26px;z-index:2147483647;pointer-events:none;';
+  const FALLBACK_SPOT = 'right:16px;bottom:0;'; // used only when no pill-drag controller is given
+  const FILL = '#151515';
+  const shoulder = (at) => 'background:radial-gradient(circle at ' + at + ',transparent 11.5px,' + FILL + ' 12px)';
+  // Per edge: the notch box, then its two shoulders (12 px curves on either side, flush with the edge).
+  const EDGE_CSS = {
+    top: ['left:12px;top:0;width:64px;height:26px;border-radius:0 0 12px 12px',
+      'left:-12px;top:0;' + shoulder('0 100%'), 'right:-12px;top:0;' + shoulder('100% 100%')],
+    bottom: ['left:12px;bottom:0;width:64px;height:26px;border-radius:12px 12px 0 0',
+      'left:-12px;bottom:0;' + shoulder('0 0'), 'right:-12px;bottom:0;' + shoulder('100% 0')],
+    right: ['right:0;top:12px;width:26px;height:64px;border-radius:12px 0 0 12px',
+      'right:0;top:-12px;' + shoulder('0 0'), 'right:0;bottom:-12px;' + shoulder('0 100%')],
+    left: ['left:0;top:12px;width:26px;height:64px;border-radius:0 12px 12px 0',
+      'left:0;top:-12px;' + shoulder('100% 0'), 'left:0;bottom:-12px;' + shoulder('100% 100%')],
+  };
+  const EDGE_RULES = Object.keys(EDGE_CSS).map((edge) => {
+    const at = ':host([data-edge=' + edge + ']) .pill';
+    const [box, before, after] = EDGE_CSS[edge];
+    return at + '{' + box + '}' + at + '::before{' + before + '}' + at + '::after{' + after + '}';
+  }).join('');
+  const CSS = '.pill{position:absolute;box-sizing:border-box;background:' + FILL + ';display:grid;place-items:center;' +
+    'filter:drop-shadow(0 0 .6px rgba(255,255,255,.75)) drop-shadow(0 2px 6px rgba(0,0,0,.35));' +
     'pointer-events:auto;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}' +
-    '.pill:focus-visible{box-shadow:0 0 0 2px #98af91,0 2px 10px rgba(0,0,0,.35)}' +
+    '.pill:focus-visible{outline:2px solid #98af91;outline-offset:2px}' +
     '.pill:active{cursor:grabbing}' +
-    '.time{font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
-    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em;margin-bottom:3px}' +
-    '.track{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px;background:rgba(242,242,242,.18)}' +
-    '.bar{height:100%;border-radius:2px;background:#98af91;transition:width .95s linear,background .3s}' +
-    '.pill.low .bar{background:#e0827d}';
+    '.pill::before,.pill::after{content:"";position:absolute;width:12px;height:12px}' +
+    '.time{font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
+    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}' +
+    ':host([data-edge=left]) .time,:host([data-edge=right]) .time{writing-mode:vertical-rl}' +
+    ':host([data-edge=left]) .time{transform:rotate(180deg)}' + EDGE_RULES;
 
   // 42 -> "0:42", 725 -> "12:05": seconds always take two digits.
   function formatTime(seconds) {
     const total = Math.max(0, Math.floor(seconds));
     const rest = total % 60;
     return Math.floor(total / 60) + ':' + (rest < 10 ? '0' : '') + rest;
-  }
-
-  // Share of the bar still filled: 1 at the limit, 0 at zero.
-  function barShare(left, limit) {
-    return limit > 0 ? Math.min(1, Math.max(0, left / limit)) : 0;
   }
 
   // The daemon's answer as { left, limit }, or null for anything that is not two good numbers.
@@ -73,6 +87,7 @@
       const host = doc.createElement('div');
       host.id = HOST_ID;
       host.style.cssText = HOST_CSS + (deps.pillDrag ? '' : FALLBACK_SPOT);
+      host.setAttribute('data-edge', 'bottom');
       const shadow = host.attachShadow({ mode: 'open' });
       const style = doc.createElement('style');
       style.textContent = CSS;
@@ -82,15 +97,10 @@
       pill.setAttribute('aria-label', 'Time left on this site');
       const time = doc.createElement('span');
       time.className = 'time';
-      const track = doc.createElement('div');
-      track.className = 'track';
-      const bar = doc.createElement('div');
-      bar.className = 'bar';
-      track.appendChild(bar);
-      pill.appendChild(time); pill.appendChild(track);
+      pill.appendChild(time);
       shadow.appendChild(style); shadow.appendChild(pill);
       (doc.body || doc.documentElement).appendChild(host);
-      parts = { host, pill, bar, time };
+      parts = { host, pill, time };
       if (deps.pillDrag) deps.pillDrag.bind(host, pill);
     }
 
@@ -98,8 +108,6 @@
       if (!state) return;
       if (!parts || doc.getElementById(HOST_ID) !== parts.host) build();
       parts.time.textContent = formatTime(state.left);
-      parts.bar.style.width = (barShare(state.left, state.limit) * 100).toFixed(1) + '%';
-      parts.pill.className = state.left < LOW_SECONDS ? 'pill low' : 'pill';
     }
 
     function timeUp() {
@@ -143,7 +151,7 @@
     return { start, sync, tick, apply, current: () => state };
   }
 
-  const api = { HOST_ID, formatTime, barShare, cleanReply, nextState, createCountdown };
+  const api = { HOST_ID, formatTime, cleanReply, nextState, createCountdown };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!root.document || !root.chrome || !root.chrome.runtime || root.top !== root) return;
   if (root.__lekoCountdown) return;

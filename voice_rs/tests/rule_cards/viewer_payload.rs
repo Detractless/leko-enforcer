@@ -64,6 +64,30 @@ fn toggle_reply_is_in_place_silent_and_stays_gated() {
     assert_eq!(old.payload().unwrap()["rules_table"]["rows"].as_array().unwrap().len(), 2);
 }
 
+/// A landed toggle opens no question bubble (that would file the list away) and its silent reply
+/// still sends the fresh list to the pill before idle; a refused one sends only idle.
+#[test]
+fn a_landed_toggle_sends_the_list_back_without_a_bubble() {
+    use leko_voice::conversation::footer::line::parse;
+    use leko_voice::conversation::pill_actions::silent_reply_for;
+    use leko_voice::conversation::rule_footer::rule_action::answers_in_place;
+    let in_place = |id: &str| answers_in_place(&parse(&line("rules_table", id)).unwrap());
+    assert!(in_place("toggle:rule-001"));
+    assert!(!in_place("edit:rule-001") && !in_place("delete:rule-001"), "other row picks keep their bubble");
+    assert!(answers_in_place(&parse(&line("usage_card", "view:week")).unwrap()));
+
+    let mut t = Thread::with(vec![site_rule("rule-001", "News", &["news.com"], Seal::NoSeal), site_rule("rule-002", "Video", &["youtube.com"], sealed())]);
+    t.say("What rules do I have?");
+    let sent = |held: Option<Value>| {
+        let mut out = Vec::new();
+        silent_reply_for(held.as_ref(), &mut |e| out.push(e["type"].as_str().unwrap_or("").to_string() + ":" + e["state"].as_str().unwrap_or("")));
+        out
+    };
+    t.pick(&line("rules_table", "toggle:rule-001")).expect("the pick runs");
+    assert_eq!(sent(t.payload()), ["reply_card:", "state:idle"], "the fresh list goes back before idle");
+    assert_eq!(sent(None), ["state:idle"]);
+}
+
 fn settle_of(t: &Thread) -> (String, String) {
     let payload = t.payload().expect("a payload");
     let settle = &payload["settle"];

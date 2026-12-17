@@ -10,7 +10,7 @@ use leko_voice::audio::MicCapture;
 use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
 use leko_voice::conversation::footer::{line::is_footer_line, pill_lines, turn as footer_turn};
-use leko_voice::conversation::pill_actions::{end_without_reply, open_hold, show_muted_reply, silence, Silence};
+use leko_voice::conversation::pill_actions::{end_without_reply, open_hold, show_muted_reply, silence, silent_reply, Silence};
 use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::{
     consume_block_handoff, default_handoff_path, event_card_dismiss, event_reply_card,
@@ -118,7 +118,7 @@ fn spawn_speech(
     let cancel = Arc::new(AtomicBool::new(false));
     *speech_cancel = Arc::clone(&cancel);
     if text.trim().is_empty() {
-        emit_event(sink, &event_state("idle", None));
+        silent_reply(&mut |e| emit_event(sink, &e));
         return;
     }
     let tts = Arc::clone(tts);

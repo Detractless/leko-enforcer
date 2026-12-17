@@ -96,6 +96,8 @@ pub fn start(
     let stale = stale_pick::is_stale(conv.context(), &line);
     // A late pick still runs: it is replayed or answered with the timed out reply.
     let query = if stale { "…".to_string() } else { bubble_words(conv.context(), &line)? };
+    // A pick that changes the card in place shows no bubble: a new bubble would file the card away.
+    let query = if !stale && rule_action::answers_in_place(&line) { String::new() } else { query };
     let [rules, config, log] = paths.map(PathBuf::from);
     let mut ctx = conv.context().clone();
     let scorer = Arc::clone(glide);

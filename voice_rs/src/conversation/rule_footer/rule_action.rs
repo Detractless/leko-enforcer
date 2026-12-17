@@ -49,6 +49,12 @@ pub fn parse(line: &FooterLine) -> Option<Action> {
     }
 }
 
+/// True for a pick that answers in place when it lands: a toggle, a staged edit or a usage flip.
+/// Its turn opens no question bubble, so the card it changes stays on screen.
+pub fn answers_in_place(line: &FooterLine) -> bool {
+    matches!(parse(line), Some(Action::Row("toggle", _) | Action::Set(..) | Action::Usage(..)))
+}
+
 /// The short words the user's bubble shows for `action`.
 pub fn words(action: &Action) -> String {
     match action {

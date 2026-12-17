@@ -68,9 +68,25 @@ pub fn end_without_reply(reason: &str, turn_ms: u128, busy: bool, emit: &mut dyn
 /// A reply while the voice is muted: the card text, then idle. No speaking message, no speech,
 /// no audio process; the wake tone is let go in the usual short time.
 pub fn show_muted_reply(text: &str, emit: &mut dyn FnMut(Value), warmer: &Warmer) {
-    if !text.trim().is_empty() {
+    if text.trim().is_empty() {
+        silent_reply(emit);
+    } else {
         emit(event_reply_card(text));
+        emit(event_state("idle", None));
+    }
+    warmer.settle();
+}
+
+/// A turn with nothing to say, then idle. A card that changed in place (a toggle, a staged edit, a
+/// usage flip) goes back first with no text, so the pill swaps its rows and keeps the card open.
+pub fn silent_reply(emit: &mut dyn FnMut(Value)) {
+    silent_reply_for(crate::dialog::rule_form::payload::current().as_ref(), emit);
+}
+
+/// `silent_reply` for the held payload `held`.
+pub fn silent_reply_for(held: Option<&Value>, emit: &mut dyn FnMut(Value)) {
+    if held.is_some_and(|held| held["in_place"] == true) {
+        emit(event_reply_card(""));
     }
     emit(event_state("idle", None));
-    warmer.settle();
 }

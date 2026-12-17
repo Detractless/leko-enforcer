@@ -217,7 +217,7 @@ fn pill_plist_targets_native_leko_voice_binary() {
 
 /// `main` just before F5 (covers F5's files after it merges); protected paths use PROTECTED_BASE (2026-12-17).
 const F5_BASE: &str = "2ebc835be1d272c99bb925ff7ee388efece4051f";
-const PROTECTED_BASE: &str = "efb77f8"; // the pill-and-limits tip; the countdown pill changed the extension
+const PROTECTED_BASE: &str = "ada9829"; // the countdown notch (2026-12-17) last changed the extension
 
 fn git_lines(args: &[&str]) -> Vec<String> {
     let output = std::process::Command::new("git").args(args).current_dir(workspace()).output().unwrap();

@@ -26,7 +26,7 @@ fn rule(id: &str, sites: &[&str], enabled: bool, minutes: Option<u32>) -> Techno
         enabled,
         target: Target::SpecificWebsites { sites: sites.iter().map(|s| s.to_string()).collect() },
         schedule: Schedule {
-            usage_based: minutes.map(|minutes| UsageLimit::TimeLimit { minutes, period: Period::Daily }),
+            usage_based: minutes.map(|minutes| UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() }),
             ..Schedule::default()
         },
         penalty: Some(Penalty::ForceClosePenalty),

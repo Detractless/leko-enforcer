@@ -141,7 +141,7 @@ fn every_ladder_type_has_a_title_case_display_name() {
         PassLength::RestOfDayPass.display_name(),
         PassCap::LimitedPasses { max_per_window: 1 }.display_name(),
         PassCap::UnlimitedPasses.display_name(),
-        UsageLimit::TimeLimit { minutes: 5, period: Period::Daily }.display_name(),
+        UsageLimit::TimeLimit { minutes: 5, period: Period::Daily, sharing: Default::default() }.display_name(),
         UsageLimit::SessionLimit { max_sessions: 3, period: Period::Daily }.display_name(),
         Seal::NoSeal.display_name(),
         Seal::CountdownSeal { wait_seconds: 1, unseal_requested_at: None }.display_name(),

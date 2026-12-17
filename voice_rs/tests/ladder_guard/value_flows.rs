@@ -94,7 +94,7 @@ fn at_limit(limit: &str, node: &str) -> Thread {
 /// The AC-016 check; its test is in guided_flows.rs.
 pub fn usage_limits_save_minutes_or_sessions_per_day() {
     let _lock = serial();
-    let minutes = |minutes| Some(UsageLimit::TimeLimit { minutes, period: Period::Daily });
+    let minutes = |minutes| Some(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() });
     let sessions = |max_sessions| Some(UsageLimit::SessionLimit { max_sessions, period: Period::Daily });
     for (tap, want) in [("30 minutes a day", 30), ("1 hour a day", 60)] {
         let mut thread = at_limit("time limit", "ask_time_limit");

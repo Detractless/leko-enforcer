@@ -46,7 +46,7 @@ pub fn usage_allows_tracked(
 ) -> bool {
     match usage {
         None => false,
-        Some(UsageLimit::TimeLimit { minutes, period }) => {
+        Some(UsageLimit::TimeLimit { minutes, period, .. }) => {
             let key = period_key(*period, moment);
             let used = if state.period_key == key {
                 state.used_minutes
@@ -82,7 +82,7 @@ pub fn budget_status(
     moment: &Moment,
 ) -> Option<UsageBudgetStatus> {
     match usage? {
-        UsageLimit::TimeLimit { minutes, period } => {
+        UsageLimit::TimeLimit { minutes, period, .. } => {
             let key = period_key(*period, moment);
             let same = state.period_key == key;
             let used_seconds = if same {
@@ -183,7 +183,7 @@ pub fn rule_countdowns(
     let time_active = is_time_active(&rule.schedule.time_based, moment);
 
     if rule.enabled && time_active && !p_active {
-        if let Some(UsageLimit::TimeLimit { minutes, period }) = &rule.schedule.usage_based {
+        if let Some(UsageLimit::TimeLimit { minutes, period, .. }) = &rule.schedule.usage_based {
             let (u_state, active_seconds, _) = domain_usage(usage_file, &rule.id);
             let key = period_key(*period, moment);
             let used = if u_state.period_key == key {

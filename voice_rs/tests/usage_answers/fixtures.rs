@@ -185,7 +185,7 @@ fn base_rule(id: &str, name: &str, usage_based: Option<UsageLimit>) -> Technolog
 
 /// A Time Limit rule: `minutes` a day.
 pub fn time_limit(id: &str, name: &str, minutes: u32) -> TechnologyManagementRule {
-    base_rule(id, name, Some(UsageLimit::TimeLimit { minutes, period: Period::Daily }))
+    base_rule(id, name, Some(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() }))
 }
 
 /// A Session Limit rule: `opens` a week.

@@ -3,7 +3,7 @@
 //! schedule or target change is. An edit the rule type cannot take builds nothing.
 
 use leko_core::domain::{direction_of, ProofNow};
-use leko_core::models::{Schedule, Target, TimeBasedSchedule};
+use leko_core::models::{Schedule, Target, TimeBasedSchedule, UsageLimit};
 use leko_core::TechnologyManagementRule as Rule;
 
 use super::read_edit::{field_of, Edit};
@@ -55,7 +55,13 @@ fn retime(old: &Rule, edit: &Edit, now: &ProofNow) -> Option<Schedule> {
             },
             None,
         ),
-        Edit::Usage(limit) => (TimeBasedSchedule::AlwaysOnSchedule, Some(limit.clone())),
+        Edit::Usage(limit) => {
+            let mut limit = limit.clone();
+            if let (Some(UsageLimit::TimeLimit { sharing: old_sharing, .. }), UsageLimit::TimeLimit { sharing, .. }) = (&old.schedule.usage_based, &mut limit) {
+                *sharing = *old_sharing;
+            }
+            (TimeBasedSchedule::AlwaysOnSchedule, Some(limit))
+        }
         _ => return None,
     };
     let new = Schedule { time_based, usage_based };
@@ -80,6 +86,14 @@ pub fn build(old: &Rule, edit: &Edit, now: &ProofNow) -> Option<Change> {
         }
         Edit::Span(_) | Edit::Routine(..) | Edit::Pomodoro(..) | Edit::Usage(_) => {
             new.schedule = retime(old, edit, now)?;
+            "rules.verbs.changing"
+        }
+        Edit::Sharing(choice) => {
+            let many = matches!(&old.target, Target::SpecificWebsites { sites } if sites.len() >= 2);
+            match (&mut new.schedule.usage_based, many) {
+                (Some(UsageLimit::TimeLimit { sharing, .. }), true) if sharing != choice => *sharing = *choice,
+                _ => return None,
+            }
             "rules.verbs.changing"
         }
         Edit::Sites { .. } | Edit::Apps { .. } | Edit::Device(_) => {

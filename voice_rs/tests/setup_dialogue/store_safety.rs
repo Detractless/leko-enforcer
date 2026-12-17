@@ -183,6 +183,16 @@ fn replies_are_short_and_dash_free_and_the_layout_rules_hold() {
     }
     let repo = crate_dir.parent().unwrap();
     assert!(untouched(repo, "daemon/src/page_facts.rs"), "page_facts.rs changed");
-    assert!(untouched(repo, "src/blocker-extension"), "the blocker extension changed");
+    // The countdown circle and pill (approved 2026-12-16) may change these extension files only.
+    let countdown = ["countdown/", "background.js", "manifest.json"];
+    let extension = std::fs::read_dir(repo.join("src/blocker-extension")).unwrap();
+    for entry in extension.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let is_dir = entry.path().is_dir();
+        let key = if is_dir { format!("{name}/") } else { name.clone() };
+        if !countdown.contains(&key.as_str()) {
+            assert!(untouched(repo, &format!("src/blocker-extension/{name}")), "the blocker extension changed: {name}");
+        }
+    }
     println!("replies are short and dash free and the layout rules hold: ok");
 }

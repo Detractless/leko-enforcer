@@ -30,7 +30,7 @@ enum Fill {
 }
 
 fn daily(minutes: u32) -> Fill {
-    Fill::Usage(UsageLimit::TimeLimit { minutes, period: Period::Daily })
+    Fill::Usage(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() })
 }
 
 fn sessions(max_sessions: u32) -> Fill {
@@ -98,7 +98,7 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
             .map_or(Fill::Retry("errors.ask_routine_again"), |(days, window)| Fill::Routine(days, window)),
         "ask_time_limit" | "ask_time_limit_weekly" | "ask_time_limit_monthly" => amount(
             value_parse::minutes_up_to(input.text, max_minutes(&period_of(node)))
-                .map(|minutes| Fill::Usage(UsageLimit::TimeLimit { minutes, period: period_of(node) })),
+                .map(|minutes| Fill::Usage(UsageLimit::TimeLimit { minutes, period: period_of(node), sharing: Default::default() })),
         ),
         "ask_session_limit" | "ask_session_limit_weekly" | "ask_session_limit_monthly" => amount(
             value_parse::sessions(input.text).map(|max_sessions| Fill::Usage(UsageLimit::SessionLimit { max_sessions, period: period_of(node) })),
@@ -117,6 +117,8 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
 /// Puts a chosen value in the draft; a new value replaces the one before it.
 fn store(draft: &mut RuleDraft, fill: Fill) {
     (draft.pomodoro, draft.pomodoro_cycle, draft.routine, draft.usage) = (false, None, None, None);
+    // A new limit asks the sharing question again.
+    draft.sharing_asked = false;
     match fill {
         Fill::Span(span) => draft.set_span(span),
         Fill::Pomodoro(work, rest, cycles) => (draft.pomodoro, draft.pomodoro_cycle) = (true, Some((work, rest, cycles))),

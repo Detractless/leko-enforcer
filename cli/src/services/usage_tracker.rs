@@ -8,6 +8,7 @@ use leko_core::services::{
     load_usage_state, pass_state_path, record_pass, reset_engagement, save_pass_state,
     save_usage_state, usage_state_path, PassStateFile, UsageStateFile,
 };
+use leko_core::services::limit_sharing::{advance_separate, counter_key, is_separate};
 use leko_core::TechnologyManagementRule;
 
 use crate::arguments::CliArgs;
@@ -183,11 +184,16 @@ pub fn update_tick(
         let p_active = pass_active(&rule.pass, &p_state, moment);
         let t_active = usage_target_matches(rule, activity);
         let e_active = engagement_matches(&rule.pass, activity);
+        let separate = is_separate(rule);
+        if separate {
+            let host = activity.and_then(|a| a.site.as_deref());
+            advance_separate(usage_file, rule, moment, host, p_active, debounce_seconds, max_gap_seconds);
+        }
         let outcome = advance_rule_usage(
             usage_file,
             rule,
             moment,
-            t_active,
+            t_active && !separate,
             e_active,
             p_active,
             debounce_seconds,
@@ -222,7 +228,7 @@ pub fn active_time_limit_remaining(
         if !rule.enabled || !is_time_active(&rule.schedule.time_based, moment) {
             continue;
         }
-        let Some(UsageLimit::TimeLimit { minutes, period }) = &rule.schedule.usage_based else {
+        let Some(UsageLimit::TimeLimit { minutes, period, .. }) = &rule.schedule.usage_based else {
             continue;
         };
         let p_state = domain_state(pass_file, &rule.id);
@@ -232,7 +238,8 @@ pub fn active_time_limit_remaining(
         if !target_or_visible_matches(&rule.target, activity) {
             continue;
         }
-        let (u_state, active_seconds, _) = domain_usage(usage_file, &rule.id);
+        let counter = counter_key(rule, activity.and_then(|a| a.site.as_deref()));
+        let (u_state, active_seconds, _) = domain_usage(usage_file, &counter);
         let key = period_key(*period, moment);
         let used = if u_state.period_key == key {
             active_seconds

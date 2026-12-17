@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use leko_core::domain::{allow_edit, EditDecision, ProofNow, ProposedEdit};
-use leko_core::models::Penalty;
+use leko_core::models::{Penalty, Sharing};
 use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
@@ -22,7 +22,7 @@ use crate::seal_gate::load_rules;
 use crate::seal_gate::unlock_start::passive;
 
 /// The fields a pick may stage, in the order the card shows them.
-const STAGED_FIELDS: [&str; 4] = ["penalty", "schedule", "enabled", "name"];
+const STAGED_FIELDS: [&str; 5] = ["penalty", "schedule", "sharing", "enabled", "name"];
 
 /// The footer pick id that stages `choice` for `field`.
 pub fn set_id(field: &str, choice: &str) -> String {
@@ -43,6 +43,8 @@ fn to_edit(field: &str, choice: &str) -> Option<Edit> {
         ("penalty", "force_close_penalty") => Edit::Penalty(Penalty::ForceClosePenalty),
         ("penalty", "force_minimize_penalty") => Edit::Penalty(Penalty::ForceMinimize),
         ("schedule", "always_on") => Edit::Span(Span::AlwaysOn),
+        ("sharing", "shared") => Edit::Sharing(Sharing::Shared),
+        ("sharing", "separate") => Edit::Sharing(Sharing::Separate),
         ("enabled", "on") => Edit::Enabled(true),
         ("enabled", "off") => Edit::Enabled(false),
         ("name", name) => Edit::Rename(name.trim().to_string()),
@@ -56,6 +58,8 @@ fn choice_words(field: &str, choice: &str) -> String {
         ("penalty", "force_close_penalty") => Penalty::ForceClosePenalty.display_name().to_string(),
         ("penalty", "force_minimize_penalty") => Penalty::ForceMinimize.display_name().to_string(),
         ("schedule", "always_on") => "Always On".to_string(),
+        ("sharing", "shared") => "Shared".to_string(),
+        ("sharing", "separate") => "Separate".to_string(),
         ("enabled", "on") => "On".to_string(),
         ("enabled", "off") => "Off".to_string(),
         _ => choice.to_string(),
@@ -67,6 +71,7 @@ fn choices(field: &str) -> Vec<Value> {
     let list: &[&str] = match field {
         "penalty" => &["force_close_penalty", "force_minimize_penalty"],
         "schedule" => &["always_on"],
+        "sharing" => &["shared", "separate"],
         "enabled" => &["on", "off"],
         _ => &[],
     };

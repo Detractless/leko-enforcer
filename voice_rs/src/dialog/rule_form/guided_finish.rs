@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use leko_core::models::Penalty;
+use leko_core::models::{Penalty, Sharing, UsageLimit};
 use leko_core::store::rules_migration::{padded_id, read_next_rule_number};
 
 use crate::dialog::actions::apply_rule::{default_name, draft_targets, suggested_name};
@@ -31,9 +31,26 @@ pub fn preview_id(rules_path: &Path) -> String {
     padded_id(number)
 }
 
+/// True when the draft is a time limit on two or more websites and shared or separate is not
+/// answered yet. A one-site rule, an app rule or a session limit never asks.
+pub fn asks_sharing(draft: &RuleDraft) -> bool {
+    matches!(draft.usage, Some(UsageLimit::TimeLimit { .. }))
+        && draft.sites.len() >= 2
+        && draft.apps.is_empty()
+        && draft.packs.is_empty()
+        && draft.topics.is_empty()
+        && draft.device.is_none()
+        && !draft.allow_only
+        && !draft.sharing_asked
+}
+
 /// The next unanswered question for a draft whose schedule is known; opens the review once all are
 /// answered. Nothing is saved before Save Rule.
 pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> String {
+    if asks_sharing(&draft) {
+        frame.draft = Some(draft);
+        return ask(frame, "ask_limit_sharing", &[]);
+    }
     if !draft.apps.is_empty() && draft.penalty.is_none() {
         let target = draft_targets(&draft);
         frame.draft = Some(draft);
@@ -76,6 +93,19 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
                 return miss(frame, node_id, &[("target", &target)]);
             }
         };
+    } else if node_id == "ask_limit_sharing" {
+        let chosen = match rung.as_deref() {
+            Some("limit_shared") => Sharing::Shared,
+            Some("limit_separate") => Sharing::Separate,
+            _ => {
+                frame.draft = Some(draft);
+                return miss(frame, node_id, &[]);
+            }
+        };
+        if let Some(UsageLimit::TimeLimit { sharing, .. }) = draft.usage.as_mut() {
+            *sharing = chosen;
+        }
+        draft.sharing_asked = true;
     } else {
         // "type a name" asks for the name itself; it is not the name.
         let wants_to_type = ["a name", "type a name", "type name", "my own name", "custom name", "another name"];

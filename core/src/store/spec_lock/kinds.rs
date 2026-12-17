@@ -111,7 +111,7 @@ pub fn schedule_samples() -> Vec<TimeBasedSchedule> {
 }
 
 pub fn usage_samples() -> Vec<UsageLimit> {
-    vec![UsageLimit::TimeLimit { minutes: 30, period: Period::Daily }, UsageLimit::SessionLimit { max_sessions: 3, period: Period::Daily }]
+    vec![UsageLimit::TimeLimit { minutes: 30, period: Period::Daily, sharing: Default::default() }, UsageLimit::SessionLimit { max_sessions: 3, period: Period::Daily }]
 }
 
 /// One of every seal, in a fixed order.

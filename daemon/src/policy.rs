@@ -12,6 +12,7 @@ use leko_core::services::{
     domain_state, domain_usage, load_pass_state, load_usage_state, pass_state_path, usage_state_path,
 };
 use leko_core::models::Target;
+use leko_core::services::limit_sharing::{is_separate, spent_sites};
 use leko_core::TechnologyManagementRule;
 use serde::{Deserialize, Serialize};
 
@@ -140,6 +141,21 @@ pub fn build_v2_policy_in(settings_path: &Path, moment: &Moment) -> V2Policy {
     let mut lifted = 0;
     for rule in &rules {
         let pass = domain_state(&passes, &rule.id);
+        if is_separate(rule) {
+            // Each site has its own counter: only the sites that used theirs up are blocked.
+            for site in spent_sites(rule, &usage_file, &pass, moment) {
+                let domain = display_site(&site);
+                if !blocked.iter().any(|b| b.domain == domain) {
+                    blocked.push(EnforcedSite {
+                        domain,
+                        rule_id: rule.id.clone(),
+                        rule_title: rule.name.clone(),
+                        mechanic: "schedule".to_string(),
+                    });
+                }
+            }
+            continue;
+        }
         let (usage, _, session_open) = domain_usage(&usage_file, &rule.id);
         if !decide_tracked(rule, moment, &usage, session_open, &pass).enforced {
             let no_pass = PassState { earned_at: None, used_in_window: 0, window_key: String::new() };

@@ -39,7 +39,7 @@ pub fn limits(rules_path: &Path, now: &ProofNow) -> Option<Vec<Limit>> {
         let Some(limit) = rule.schedule.usage_based.as_ref() else { continue };
         let counter = state.rules.get(&rule.id).filter(|c| c.period_key == budget_period_key(rule, &now.moment));
         let (opens, used, max, period) = match limit {
-            UsageLimit::TimeLimit { minutes, period } => (false, counter.map_or(0, |c| (c.active_seconds / 60) as u32), *minutes, *period),
+            UsageLimit::TimeLimit { minutes, period, .. } => (false, counter.map_or(0, |c| (c.active_seconds / 60) as u32), *minutes, *period),
             UsageLimit::SessionLimit { max_sessions, period } => (true, counter.map_or(0, |c| c.sessions), *max_sessions, *period),
         };
         let period = match period {

@@ -14,7 +14,7 @@ fn every_type() -> Thread {
     let mut pomodoro = site_rule("rule-004", "Pomodoro Rule", &["b.com"], Seal::NoSeal);
     pomodoro.schedule = Schedule { time_based: TimeBasedSchedule::PomodoroSchedule { work_minutes: 25, break_minutes: 5, cycles: 4, started_at: None }, usage_based: None };
     let mut limit = site_rule("rule-005", "Limit Rule", &["c.com"], Seal::NoSeal);
-    limit.schedule = Schedule { time_based: TimeBasedSchedule::AlwaysOnSchedule, usage_based: Some(UsageLimit::TimeLimit { minutes: 30, period: Period::Daily }) };
+    limit.schedule = Schedule { time_based: TimeBasedSchedule::AlwaysOnSchedule, usage_based: Some(UsageLimit::TimeLimit { minutes: 30, period: Period::Daily, sharing: Default::default() }) };
     let mut device = site_rule("rule-006", "Device Rule", &[], Seal::NoSeal);
     device.target = Target::WholeDevice { action: DeviceAction::LockScreen };
     device.penalty = None;
@@ -51,7 +51,7 @@ fn every_rule_type_and_rename_is_editable() {
     t.say("change Pomodoro Rule to pomodoro 50 10 3");
     assert!(matches!(rule_of(&t, "rule-004").schedule.time_based, TimeBasedSchedule::PomodoroSchedule { work_minutes: 50, break_minutes: 10, cycles: 3, .. }));
     t.say("set Limit Rule time limit 90 minutes weekly");
-    assert_eq!(rule_of(&t, "rule-005").schedule.usage_based, Some(UsageLimit::TimeLimit { minutes: 90, period: Period::Weekly }));
+    assert_eq!(rule_of(&t, "rule-005").schedule.usage_based, Some(UsageLimit::TimeLimit { minutes: 90, period: Period::Weekly, sharing: Default::default() }));
     // Whole Device: the action.
     t.say("change Device Rule to restart");
     assert!(matches!(rule_of(&t, "rule-006").target, Target::WholeDevice { action: DeviceAction::Restart }));

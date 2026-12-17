@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use leko_core::models::{Pass, Target, TimeBasedSchedule, UsageLimit};
+use leko_core::models::{Pass, Sharing, Target, TimeBasedSchedule, UsageLimit};
 use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
@@ -13,7 +13,7 @@ use super::card_payloads;
 use crate::dialog::setup::rule_view::seal_kind;
 
 /// The fields of the Rule Form, in the order the pill shows them. `jump_field` names one of these.
-pub const FIELDS: [&str; 6] = ["name", "target", "schedule", "penalty", "pass", "seal"];
+pub const FIELDS: [&str; 7] = ["name", "target", "schedule", "sharing", "penalty", "pass", "seal"];
 
 /// The row actions of the rules table.
 pub const ROW_ACTIONS: [&str; 4] = ["edit", "rename", "toggle", "delete"];
@@ -58,7 +58,7 @@ fn clock(minute: u32) -> String {
 /// When the rule is on, as plain words.
 pub fn schedule_words(rule: &Rule) -> String {
     let usage = match &rule.schedule.usage_based {
-        Some(UsageLimit::TimeLimit { minutes, period }) => Some(format!("Time Limit: {minutes} minutes {period:?}")),
+        Some(UsageLimit::TimeLimit { minutes, period, .. }) => Some(format!("Time Limit: {minutes} minutes {period:?}")),
         Some(UsageLimit::SessionLimit { max_sessions, period }) => Some(format!("Session Limit: {max_sessions} sessions {period:?}")),
         None => None,
     };
@@ -83,6 +83,16 @@ fn penalty_words(rule: &Rule) -> Option<String> {
     rule.penalty.map(|penalty| penalty.display_name().to_string())
 }
 
+/// "Shared" or "Separate" for a website time limit on two or more sites; None for any other rule.
+pub fn sharing_words(rule: &Rule) -> Option<&'static str> {
+    match (&rule.schedule.usage_based, &rule.target) {
+        (Some(UsageLimit::TimeLimit { sharing, .. }), Target::SpecificWebsites { sites }) if sites.len() >= 2 => {
+            Some(if *sharing == Sharing::Separate { "Separate" } else { "Shared" })
+        }
+        _ => None,
+    }
+}
+
 /// The Rule Form of one rule: one entry per field, each with its words. A Whole Device rule has no
 /// penalty field. `editing` is true while the pill edits an existing rule.
 pub fn rule_form(rule: &Rule, editing: bool) -> Value {
@@ -92,6 +102,9 @@ pub fn rule_form(rule: &Rule, editing: bool) -> Value {
         json!({ "field": "target", "label": "Target", "value": target_words(&rule.target) }),
         json!({ "field": "schedule", "label": "Schedule", "value": schedule_words(rule) }),
     ];
+    if let Some(sharing) = sharing_words(rule) {
+        fields.push(json!({ "field": "sharing", "label": "Limit", "value": sharing }));
+    }
     if let Some(penalty) = penalty_words(rule) {
         fields.push(json!({ "field": "penalty", "label": "Penalty", "value": penalty }));
     }
@@ -117,7 +130,7 @@ pub fn node_field(node: &str) -> Option<&'static str> {
         | "speak_custom" | "ask_which_app" | "ask_term" => "target",
         "ask_schedule" | "ask_time_kind" | "ask_one_time_length" | "ask_routine_hours" | "ask_usage_kind" | "ask_time_limit"
         | "ask_session_limit" | "ask_pomodoro" | "ask_time_period" | "ask_session_period" | "ask_time_limit_weekly"
-        | "ask_time_limit_monthly" | "ask_session_limit_weekly" | "ask_session_limit_monthly" => "schedule",
+        | "ask_time_limit_monthly" | "ask_session_limit_weekly" | "ask_session_limit_monthly" | "ask_limit_sharing" => "schedule",
         "ask_pass_kind" => "pass",
         "ask_penalty" => "penalty",
         "ask_rule_name" => "name",

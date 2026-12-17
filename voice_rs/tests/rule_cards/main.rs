@@ -2,6 +2,7 @@
 //! the Continue chip. Every thread runs on a scripted clock, with its rules file in a temporary
 //! config folder named by `LEKO_PILL_CONFIG_DIR` and its own temporary Applications folder.
 
+mod limit_sharing_form;
 mod resume_chip;
 mod setup_labels;
 mod setup_review;

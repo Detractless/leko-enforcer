@@ -135,7 +135,7 @@ fn time_limit_counts_visible_window_and_pauses_when_hidden_while_session_ignores
         target: Target::SpecificApps { apps: vec!["com.example.Bad".into()] },
         schedule: Schedule {
             time_based: TimeBasedSchedule::AlwaysOnSchedule,
-            usage_based: Some(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily }),
+            usage_based: Some(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily, sharing: Default::default() }),
         },
         penalty: Some(Penalty::ForceClosePenalty), pass: Pass::NoPass, seal: Seal::NoSeal,
         created_at: "2026-01-01T00:00:00Z".into(), updated_at: "2026-01-01T00:00:00Z".into(),
@@ -251,7 +251,7 @@ fn countdowns_command_sorts_by_remaining_and_urgency_in_json_and_title_case() {
             target: Target::SpecificApps { apps: vec!["com.example.C".into()] },
             schedule: Schedule {
                 time_based: TimeBasedSchedule::AlwaysOnSchedule,
-                usage_based: Some(UsageLimit::TimeLimit { minutes: 5, period: Period::Daily }),
+                usage_based: Some(UsageLimit::TimeLimit { minutes: 5, period: Period::Daily, sharing: Default::default() }),
             },
             penalty: Some(Penalty::ForceClosePenalty), pass: Pass::NoPass, seal: Seal::NoSeal,
             created_at: "2026-01-01T00:00:00Z".into(), updated_at: "2026-01-01T00:00:00Z".into(),

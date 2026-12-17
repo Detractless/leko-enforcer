@@ -50,7 +50,7 @@ fn a_zero_budget_enforces_at_once_and_limits_reset_on_the_period() {
 
     assert!(!usage_allows(None, &state, &moment));
 
-    let minutes = UsageLimit::TimeLimit { minutes: 60, period: Period::Daily };
+    let minutes = UsageLimit::TimeLimit { minutes: 60, period: Period::Daily, sharing: Default::default() };
     assert!(usage_allows(Some(&minutes), &state, &moment));
     let exhausted = UsageState { used_minutes: 60, ..state.clone() };
     assert!(!usage_allows(Some(&minutes), &exhausted, &moment));
@@ -132,7 +132,7 @@ fn unified_countdowns_cover_all_five_types_at_injected_clock() {
     let rules = vec![
         mk("tl", "TimeLimitRule", Schedule {
             time_based: TimeBasedSchedule::AlwaysOnSchedule,
-            usage_based: Some(UsageLimit::TimeLimit { minutes: 10, period: Period::Daily }),
+            usage_based: Some(UsageLimit::TimeLimit { minutes: 10, period: Period::Daily, sharing: Default::default() }),
         }, Pass::NoPass, Seal::NoSeal),
         mk("tp", "TimedPassRule", Schedule::default(), Pass::EarnPass {
             requirement: PassRequirement::PhysicalPass,

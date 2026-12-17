@@ -190,7 +190,7 @@ fn per_key(period: &leko_core::models::Period) -> &'static str {
 /// The sentence after a saved rule: blocked, allow-only, a device action or a usage limit.
 fn result_of(draft: &RuleDraft, targets: &str, span: &str) -> String {
     match &draft.usage {
-        Some(UsageLimit::TimeLimit { minutes, period }) => {
+        Some(UsageLimit::TimeLimit { minutes, period, .. }) => {
             let period = spec::say(per_key(period), &[]);
             spec::say("rules.result_usage_time", &[("targets", targets), ("minutes", &say_minutes(*minutes)), ("period", &period)])
         }

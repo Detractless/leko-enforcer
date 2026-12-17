@@ -1516,6 +1516,24 @@ label = "Type sessions…"
 mode = "type"
 next = "apply"
 
+# was: new. Asked right after a time-limit amount, only when the rule has two or more websites.
+[node.ask_limit_sharing]
+say = "Should these sites share one limit, or each get their own?"
+
+[[node.ask_limit_sharing.option]]
+id = "limit_shared"
+label = "Share one limit"
+mode = "select"
+next = "ask_rule_name"
+hears = ["share one limit", "shared", "share", "together", "one limit", "one for all"]
+
+[[node.ask_limit_sharing.option]]
+id = "limit_separate"
+label = "Each gets its own"
+mode = "select"
+next = "ask_rule_name"
+hears = ["each get their own", "separate", "separately", "their own", "each its own", "each one"]
+
 # was: new. Asked for app rules before the name step.
 [node.ask_penalty]
 say = "What should happen when {target} is opened?"

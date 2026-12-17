@@ -14,7 +14,7 @@ pub mod vocabulary;
 pub use pass::{Pass, PassCap, PassLength, PassRequirement};
 pub use penalty::Penalty;
 pub use rule::TechnologyManagementRule;
-pub use schedule::{Period, Schedule, TimeBasedSchedule, UsageLimit, Window};
+pub use schedule::{Period, Schedule, Sharing, TimeBasedSchedule, UsageLimit, Window};
 pub use seal::{QueuedEdit, Seal, TypingMode};
 pub use target::{DeviceAction, Target};
 pub use vocabulary::{

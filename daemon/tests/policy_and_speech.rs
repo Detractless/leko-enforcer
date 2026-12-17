@@ -282,7 +282,7 @@ fn policy_blocks_a_site_once_its_daily_time_limit_is_used_up() {
     let mut rule = leko_core::domain::pack_rule("games", "gaming", "2026-01-01T00:00:00Z");
     rule.id = "tv".into();
     rule.target = Target::SpecificWebsites { sites: vec!["netflix.example".into()] };
-    rule.schedule.usage_based = Some(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily });
+    rule.schedule.usage_based = Some(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily, sharing: Default::default() });
     leko_core::store::save(&path, &leko_core::store::NativeStore { version: 1, rules: vec![rule] }).unwrap();
 
     // 22:00 in New York on Dec 15 is already Dec 16 in UTC.

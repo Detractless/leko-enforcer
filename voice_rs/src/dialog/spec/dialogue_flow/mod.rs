@@ -30,7 +30,7 @@ const GUIDED: &[&str] = &[
     "speak_custom", "ask_which_app", "ask_schedule", "ask_time_kind", "ask_one_time_length", "ask_routine_hours", "ask_usage_kind",
     "ask_time_limit", "ask_session_limit", "ask_pass_kind", "rule_applied", "ask_term", "ask_pomodoro", "ask_time_period",
     "ask_session_period", "ask_time_limit_weekly", "ask_time_limit_monthly", "ask_session_limit_weekly",
-    "ask_session_limit_monthly", "ask_penalty", "ask_rule_name", "review_rule",
+    "ask_session_limit_monthly", "ask_limit_sharing", "ask_penalty", "ask_rule_name", "review_rule",
 ];
 
 /// The picked targets are in: continue the guided flow as after a typed answer.
@@ -127,7 +127,7 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         "ask_pass_kind" => add_pass::answer(frame, input),
         "ask_which_app" => app_pick::which(frame, input),
         "pick_site" | "pick_app" | "pick_topic" | "speak_custom" => target_answer::answer(frame, &node_id, input),
-        "ask_penalty" => guided_finish::answer(frame, &node_id, input),
+        "ask_penalty" | "ask_limit_sharing" => guided_finish::answer(frame, &node_id, input),
         _ => schedule_answer::answer(frame, &node_id, input),
     };
     if reply.is_some() {

@@ -9,6 +9,7 @@ use leko_core::clock::Moment;
 use leko_core::domain::{is_time_active, pass_active, period_key};
 use leko_core::io::clock_mark::system_zone;
 use leko_core::models::{Target, UsageLimit};
+use leko_core::services::limit_sharing::{is_separate, site_key};
 use leko_core::services::{domain_state, domain_usage, load_pass_state, load_usage_state, pass_state_path, usage_state_path};
 use serde_json::{json, Value};
 
@@ -30,19 +31,23 @@ pub fn time_left_at(settings_path: &Path, domain: &str, moment: &Moment) -> Opti
     let usage_file = load_usage_state(&usage_state_path(settings_path)).unwrap_or_default();
     let mut best: Option<(u64, u64)> = None;
     for rule in readable_rules(settings_path) {
-        let Some(UsageLimit::TimeLimit { minutes, period }) = &rule.schedule.usage_based else { continue };
+        let Some(UsageLimit::TimeLimit { minutes, period, .. }) = &rule.schedule.usage_based else { continue };
         let Target::SpecificWebsites { sites } = &rule.target else { continue };
         if !rule.enabled || !is_time_active(&rule.schedule.time_based, moment) {
             continue;
         }
-        let covers = sites
+        let covering = sites
             .iter()
             .filter(|site| !is_section_entry(site))
-            .any(|site| host_matches(&host, &display_site(site).to_lowercase()));
-        if !covers || pass_active(&rule.pass, &domain_state(&passes, &rule.id), moment) {
+            .filter(|site| host_matches(&host, &display_site(site).to_lowercase()))
+            .max_by_key(|site| display_site(site).len());
+        let Some(site) = covering else { continue };
+        if pass_active(&rule.pass, &domain_state(&passes, &rule.id), moment) {
             continue;
         }
-        let (state, active_seconds, _) = domain_usage(&usage_file, &rule.id);
+        // A separate rule keeps one counter per site, so the answer is that site's own time left.
+        let counter = if is_separate(&rule) { site_key(&rule.id, site) } else { rule.id.clone() };
+        let (state, active_seconds, _) = domain_usage(&usage_file, &counter);
         let used = if state.period_key == period_key(*period, moment) { active_seconds } else { 0 };
         let limit = u64::from(*minutes).saturating_mul(60);
         let left = limit.saturating_sub(used);

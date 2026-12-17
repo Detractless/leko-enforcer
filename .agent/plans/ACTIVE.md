@@ -5264,3 +5264,10 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Failure paths:** A missing, broken or unreadable saved spot or a storage error falls back to the bottom-right corner without throwing.
 Criterion: page-countdown-pill AC-002
 **Split justification:** Dragging and saved-spot logic is a separate responsibility from drawing the pill and counting time.
+
+### core/src/services/limit_sharing/mod.rs
+**Purpose:** Keys, advances and reads one usage counter per site for a website time limit set to separate.
+**Feature:** site-limit-sharing
+**Existing code checked:** `rg -n -e domain_usage -e advance_rule_usage core/src` shows counters keyed by rule id only.
+**Failure paths:** A rule that is not a separate website time limit, or a host that matches no site, changes no counter.
+Criterion: site-limit-sharing AC-002

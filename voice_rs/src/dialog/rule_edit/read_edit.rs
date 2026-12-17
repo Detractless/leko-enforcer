@@ -2,7 +2,7 @@
 //! on, a length, routine hours or a Pomodoro), a usage limit, the sites or apps of the target or
 //! the action of a Whole Device rule. A sentence that names no change reads as nothing.
 
-use leko_core::models::{DeviceAction, Penalty, Period, UsageLimit, Window};
+use leko_core::models::{DeviceAction, Penalty, Period, Sharing, UsageLimit, Window};
 use leko_core::Moment;
 
 use crate::dialog::block_sites::named_sites;
@@ -22,6 +22,7 @@ pub enum Edit {
     Routine(Vec<u32>, Window),
     Pomodoro(u32, u32, u32),
     Usage(UsageLimit),
+    Sharing(Sharing),
     Sites { sites: Vec<String>, remove: bool },
     Apps { apps: Vec<InstalledApp>, remove: bool },
     Device(DeviceAction),
@@ -33,6 +34,7 @@ pub fn field_of(edit: &Edit) -> &'static str {
         Edit::Rename(_) => "name",
         Edit::Enabled(_) => "enabled",
         Edit::Penalty(_) => "penalty",
+        Edit::Sharing(_) => "sharing",
         Edit::Span(_) | Edit::Routine(..) | Edit::Pomodoro(..) | Edit::Usage(_) => "schedule",
         Edit::Sites { .. } | Edit::Apps { .. } | Edit::Device(_) => "target",
     }
@@ -101,7 +103,7 @@ fn read_usage(text: &str, w: &[String]) -> Option<UsageLimit> {
     if w.iter().any(|x| x == "session" || x == "sessions") {
         return value_parse::sessions(text).map(|max_sessions| UsageLimit::SessionLimit { max_sessions, period });
     }
-    value_parse::minutes_up_to(text, 31 * 24 * 60).map(|minutes| UsageLimit::TimeLimit { minutes, period })
+    value_parse::minutes_up_to(text, 31 * 24 * 60).map(|minutes| UsageLimit::TimeLimit { minutes, period, sharing: Default::default() })
 }
 
 /// Reads the edit a sentence asks for. With `field` set (edit mode after a jump) the sentence is
@@ -118,6 +120,14 @@ pub fn read(text: &str, field: Option<&str>, apps: &[InstalledApp], now: &Moment
     if matches!(field, None | Some("penalty")) {
         if let Some(penalty) = read_penalty(text, &w, field.is_some()) {
             return Some(Edit::Penalty(penalty));
+        }
+    }
+    if matches!(field, None | Some("sharing")) {
+        if has("separate") || has("separately") || has("own") || has("each") {
+            return Some(Edit::Sharing(Sharing::Separate));
+        }
+        if has("shared") || has("share") || has("together") || has("one") {
+            return Some(Edit::Sharing(Sharing::Shared));
         }
     }
     if matches!(field, None | Some("schedule")) {

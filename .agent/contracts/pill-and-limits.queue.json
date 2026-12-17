@@ -9,11 +9,13 @@
     "page-countdown-pill",
     "site-limit-sharing"
   ],
-  "position": 1,
+  "position": 2,
   "approval": {
     "words": "queue open pill-and-limits",
     "date": "2026-12-16",
-    "branch": "feat/pill-and-limits"
+    "branch": "feat/pill-and-limits",
+    "resumeWords": "queue resume pill-and-limits",
+    "resumed": "2026-12-17"
   },
   "snapshots": {
     "setup-step-labels": {
@@ -203,10 +205,16 @@
       "command": "node --test tests/js/*.test.mjs",
       "time": "2026-12-16T22:28:15.416Z",
       "criteria": 8
+    },
+    "site-limit-sharing": {
+      "command": "cargo test --offline --locked -p leko-core --test limit_sharing -- --nocapture && cargo test --offline --locked -p leko-daemon --test limit_sharing -- --nocapture && cargo test --offline --locked -p leko-voice --test setup_dialogue -- --nocapture && cargo test --offline --locked -p leko-voice --test rule_cards -- --nocapture",
+      "time": "2026-12-17T01:34:27.480Z",
+      "criteria": 8
     }
   },
   "checkpoints": {
-    "setup-step-labels": "e86a510429e2cc0e7de7e3cfdb996f2aaf3568dd"
+    "setup-step-labels": "e86a510429e2cc0e7de7e3cfdb996f2aaf3568dd",
+    "page-countdown-pill": "2610f2583a61163d5aa4dc790628d3074ad8c25a"
   },
   "amendments": {},
   "pause": null,

@@ -87,8 +87,36 @@ impl Default for TimeBasedSchedule {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UsageLimit {
-    TimeLimit { minutes: u32, period: Period },
+    TimeLimit {
+        minutes: u32,
+        period: Period,
+        /// A rule saved before this setting existed has none and shares one counter.
+        #[serde(default, skip_serializing_if = "Sharing::is_shared")]
+        sharing: Sharing,
+    },
     SessionLimit { max_sessions: u32, period: Period },
+}
+
+/// Whether a website time limit is one counter for all the rule's sites or one per site.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Sharing {
+    #[default]
+    Shared,
+    Separate,
+}
+
+impl Sharing {
+    pub fn is_shared(&self) -> bool {
+        *self == Sharing::Shared
+    }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Sharing::Shared => "shared",
+            Sharing::Separate => "separate",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]

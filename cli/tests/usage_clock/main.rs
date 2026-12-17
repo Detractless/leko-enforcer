@@ -30,7 +30,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn rule(minutes: Option<u32>) -> TechnologyManagementRule {
-    let usage_based = minutes.map(|minutes| UsageLimit::TimeLimit { minutes, period: Period::Daily });
+    let usage_based = minutes.map(|minutes| UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() });
     TechnologyManagementRule {
         id: "r1".to_string(),
         name: "Study".to_string(),

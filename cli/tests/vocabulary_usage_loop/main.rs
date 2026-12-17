@@ -41,7 +41,7 @@ fn foreground_observer_is_injected_and_deterministic() {
     fs::create_dir_all(&dir).unwrap();
     let store = dir.join("store.json");
     let usage = dir.join("usage.json");
-    let limit = UsageLimit::TimeLimit { minutes: 5, period: Period::Daily };
+    let limit = UsageLimit::TimeLimit { minutes: 5, period: Period::Daily, sharing: Default::default() };
     leko_core::store::save(&store, &NativeStore { version: 1, rules: vec![usage_rule(limit)] }).unwrap();
     let mut mock = MockExecutor::default();
     mock.foreground = watching();
@@ -60,7 +60,7 @@ fn time_and_session_limits_enforce_when_exhausted() {
     fs::create_dir_all(&dir).unwrap();
     let store = dir.join("store.json");
     let usage = dir.join("usage.json");
-    let t_rule = usage_rule(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily });
+    let t_rule = usage_rule(UsageLimit::TimeLimit { minutes: 1, period: Period::Daily, sharing: Default::default() });
     leko_core::store::save(&store, &NativeStore { version: 1, rules: vec![t_rule] }).unwrap();
     let mut mock = MockExecutor::default();
     mock.apps.push(ObservedApp { pid: 21, bundle: Some("com.example.Bad".into()) });

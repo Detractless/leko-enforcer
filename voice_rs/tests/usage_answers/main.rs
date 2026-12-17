@@ -4,7 +4,7 @@
 
 mod fixtures;
 
-use fixtures::{plain_rule, session_limit, time_limit, week_of_use, Thread};
+use fixtures::{plain_rule, separate_limit, session_limit, time_limit, week_of_use, Thread};
 use serde_json::Value;
 
 /// AC-001: "spent answers come from the day files with no Teacher call".
@@ -50,6 +50,18 @@ fn left_reads_each_limit_from_its_rule_counter() {
 
     let mut none = Thread::with(vec![plain_rule("rule-001", "News")]);
     assert_eq!(none.say("How much time is left on my limits?"), "You have no time or session limits.");
+}
+
+/// site-limit-sharing follow-up: a separate rule tells each site's own time left.
+#[test]
+fn left_tells_each_site_of_a_separate_rule() {
+    let rules = vec![separate_limit("rule-011", "AI", 5, &["chatgpt.com", "gemini.google.com"])];
+    let mut t = Thread::with(rules.clone());
+    t.counters(&rules, &[("rule-011::chatgpt.com", 4 * 60, 0)]);
+    assert_eq!(t.say("How much time is left on my limits?"), "AI on chatgpt.com has 1 minute left today. AI on gemini.google.com has 5 minutes left today.");
+    assert_eq!(t.say("How much time is left on AI?"), "AI on chatgpt.com has 1 minute left today. AI on gemini.google.com has 5 minutes left today.");
+    assert_eq!(t.say("How much time is left on gemini?"), "AI on gemini.google.com has 5 minutes left today.");
+    println!("left_tells_each_site_of_a_separate_rule: ok");
 }
 
 /// AC-004: "show my usage sends one usage card payload".

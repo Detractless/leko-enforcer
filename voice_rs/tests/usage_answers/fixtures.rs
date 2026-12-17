@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use leko_core::domain::ProofNow;
-use leko_core::models::{Pass, Penalty, Period, Schedule, Seal, Target, UsageLimit};
+use leko_core::models::{Pass, Penalty, Period, Schedule, Seal, Sharing, Target, UsageLimit};
 use leko_core::services::usage_days::{days_dir, AppDay, DayFile, SiteDay};
 use leko_core::services::{budget_period_key, usage_state_path};
 use leko_core::store::native_json::NativeStore;
@@ -161,7 +161,8 @@ impl Thread {
         let moment = start_now().moment;
         let mut state = serde_json::json!({"version": 1, "rules": {}});
         for (id, seconds, sessions) in used {
-            let rule = rules.iter().find(|rule| rule.id == *id).unwrap();
+            // A site counter of a separate rule is keyed `rule_id::site`.
+            let rule = rules.iter().find(|rule| rule.id == id.split("::").next().unwrap()).unwrap();
             state["rules"][*id] = serde_json::json!({"rule_id": id, "period_key": budget_period_key(rule, &moment), "active_seconds": seconds, "sessions": sessions});
         }
         std::fs::write(usage_state_path(&self.rules), serde_json::to_vec(&state).unwrap()).unwrap();
@@ -186,6 +187,13 @@ fn base_rule(id: &str, name: &str, usage_based: Option<UsageLimit>) -> Technolog
 /// A Time Limit rule: `minutes` a day.
 pub fn time_limit(id: &str, name: &str, minutes: u32) -> TechnologyManagementRule {
     base_rule(id, name, Some(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() }))
+}
+
+/// A Time Limit rule whose `sites` each get their own `minutes` a day.
+pub fn separate_limit(id: &str, name: &str, minutes: u32, sites: &[&str]) -> TechnologyManagementRule {
+    let mut rule = base_rule(id, name, Some(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Sharing::Separate }));
+    rule.target = Target::SpecificWebsites { sites: sites.iter().map(|site| site.to_string()).collect() };
+    rule
 }
 
 /// A Session Limit rule: `opens` a week.

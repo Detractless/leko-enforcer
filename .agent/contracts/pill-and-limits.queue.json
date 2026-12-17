@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "pill-and-limits",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-16",
   "minFreeMb": null,
   "contracts": [
@@ -214,7 +214,8 @@
   },
   "checkpoints": {
     "setup-step-labels": "e86a510429e2cc0e7de7e3cfdb996f2aaf3568dd",
-    "page-countdown-pill": "2610f2583a61163d5aa4dc790628d3074ad8c25a"
+    "page-countdown-pill": "2610f2583a61163d5aa4dc790628d3074ad8c25a",
+    "site-limit-sharing": "76c8e2efff177fd32ed16cd8c604dc00f120617d"
   },
   "amendments": {},
   "pause": null,

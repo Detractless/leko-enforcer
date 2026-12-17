@@ -20,7 +20,7 @@ fn call(args: &[&str]) -> (i32, String, String) {
 /// Every in-process call names its store, so the live rules file is never touched.
 /// Unlock commands take no `--at`; they run on a scripted clock that starts at AT with no typed answers.
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&args[0]);
+    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&leko_cli::arguments::current_command(args[0]).as_str());
     let mut all = vec![args[0], "--store", store.to_str().unwrap()];
     if !unlock {
         all.extend(["--at", AT]);

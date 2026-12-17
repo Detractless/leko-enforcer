@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXT, makeEnv, readExt } from './fake-dom-recorder.mjs';
+import { EXT, makeEnv, readExt } from './support/fake-dom-recorder.mjs';
 
 function boot(opts) {
   const env = makeEnv(opts);

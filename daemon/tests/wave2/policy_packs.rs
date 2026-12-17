@@ -132,7 +132,7 @@ async fn batch_after(service: &DaemonService, mock: &MockGlide, step: &str) -> O
 async fn voice_rule_and_pack_edits_reach_the_next_evaluate_without_restart() {
     use leko_core::Clock;
     use leko_voice::custom_rules::handle;
-    use leko_voice::seal_gate::UNREADABLE;
+    use leko_voice::dialog::spec;
 
     let mock = MockGlide::new();
     let path = mock.dir.path().join("rules.json");
@@ -156,7 +156,7 @@ async fn voice_rule_and_pack_edits_reach_the_next_evaluate_without_restart() {
 
     for broken in ["{ not json", ""] {
         std::fs::write(&path, broken).unwrap();
-        assert_eq!(say("Block gaming sites"), UNREADABLE);
+        assert_eq!(say("Block gaming sites"), spec::say("errors.unreadable", &[]));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "voice must never overwrite a bad rules file");
     }
 }

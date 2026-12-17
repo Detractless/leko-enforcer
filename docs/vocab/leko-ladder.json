@@ -45,6 +45,8 @@
     {"id": "daily_session_limit", "layer": 4, "parent": "session_limit", "display_name": "Daily Session Limit", "rust": null, "aliases": ["daily", "a day", "per day", "each day", "every day"]},
     {"id": "weekly_session_limit", "layer": 4, "parent": "session_limit", "display_name": "Weekly Session Limit", "rust": null, "aliases": ["weekly", "a week", "per week", "each week", "every week"]},
     {"id": "monthly_session_limit", "layer": 4, "parent": "session_limit", "display_name": "Monthly Session Limit", "rust": null, "aliases": ["monthly", "a month", "per month", "each month", "every month"]},
+    {"id": "limit_shared", "layer": 4, "parent": "time_limit", "display_name": "Share One Limit", "rust": null, "aliases": ["shared limit", "one limit for all"]},
+    {"id": "limit_separate", "layer": 4, "parent": "time_limit", "display_name": "Each Gets Its Own", "rust": null, "aliases": ["separate limits", "own limit"]},
     {"id": "force_close_penalty", "layer": 2, "parent": "penalty", "display_name": "Force Close Penalty", "rust": "Penalty::ForceClosePenalty", "aliases": ["force close", "close", "close it", "quit"]},
     {"id": "force_minimize_penalty", "layer": 2, "parent": "penalty", "display_name": "Force Minimize Penalty", "rust": "Penalty::ForceMinimize", "aliases": ["force minimize", "minimize", "minimise", "minimize it", "hide"]},
     {"id": "rule_name", "layer": 1, "parent": "technology_management_rule", "display_name": "Rule Name", "rust": null, "aliases": ["name", "rule names"]},
@@ -95,11 +97,13 @@
     "ask_time_limit_monthly": "time_limit",
     "ask_session_limit_weekly": "session_limit",
     "ask_session_limit_monthly": "session_limit",
+    "ask_limit_sharing": "time_limit",
     "ask_pomodoro": "pomodoro_schedule",
     "ask_penalty": "penalty",
     "ask_rule_name": "rule_name",
     "clash": "target",
     "rule_applied": "technology_management_rule",
+    "quick_added": "technology_management_rule",
     "ask_pass_kind": "earn_pass"
   }
 }

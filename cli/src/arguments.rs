@@ -50,7 +50,8 @@ const GROUPED: &[(&str, &str, &str)] = &[
     ("custom-verifier", "verify", "verify-addon"),
 ];
 
-fn current_command(name: &str) -> String {
+/// The current name of a command, mapping an old alias to it.
+pub fn current_command(name: &str) -> String {
     COMMAND_ALIASES.iter().find(|(old, _)| *old == name).map_or(name, |(_, new)| *new).to_string()
 }
 

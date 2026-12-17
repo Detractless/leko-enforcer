@@ -18,7 +18,7 @@ fn call(args: &[&str]) -> (i32, String, String) {
 
 /// Every in-process call names its store, so the live rules file is never touched.
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&args[0]);
+    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&leko_cli::arguments::current_command(args[0]).as_str());
     let mut all = vec![args[0], "--store", store.to_str().unwrap()];
     if !unlock {
         all.extend(["--at", AT]);
@@ -81,10 +81,10 @@ fn pack_commands_obey_seals_refuse_hard_safety_and_report_errors() {
     assert!(text.contains("- ai_chatbots [Off] AI chatbot (block pack)"), "{text}");
 
     refused_unchanged(&path, &["enable-pack", "--id", "short_video"], 1, "No pack has the id short_video");
-    refused_unchanged(&path, &["disable-pack", "--id", "gaming"], 1, "No pack has the id gaming");
-    refused_unchanged(&path, &["enable-pack"], 2, "Usage: leko enable-pack --id ID");
-    refused_unchanged(&path, &["disable-pack", "--id", " "], 2, "Usage: leko disable-pack --id ID");
-    refused_unchanged(&path, &["list-packs", "extra"], 2, "Usage: leko list-packs");
+    refused_unchanged(&path, &["disable-pack", "--id", "nonexistent"], 1, "No pack has the id nonexistent");
+    refused_unchanged(&path, &["enable-pack"], 2, "Usage: leko enable-policy-pack --id ID");
+    refused_unchanged(&path, &["disable-pack", "--id", " "], 2, "Usage: leko disable-policy-pack --id ID");
+    refused_unchanged(&path, &["list-packs", "extra"], 2, "Usage: leko list-policy-packs");
     refused_unchanged(&path, &["enable-pack", "--id", "games", "--bogus", "x"], 2, "Unknown flag --bogus.");
 
     set_seal(&path, "pack-social_media", Seal::CountdownSeal { wait_seconds: 3600, unseal_requested_at: None });

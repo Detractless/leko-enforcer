@@ -163,8 +163,9 @@ fn every_option_list_holds_true_siblings_with_ladder_labels() {
         // The terms question lists words Maeve can explain, which include "rule", not rule parts.
         // A node whose only options are filled from the setup (the app picker) has no fixed siblings.
         let from_setup = !node.options.is_empty() && node.options.iter().all(|o| o.source.is_some());
-        // The review, edit, outcome and resume footers hold actions (Save Rule, Undo, Continue), not rule parts.
-        let action_footer = ["review_rule", "edit_card", "outcome_edit", "outcome_delete", "outcome_cancel", "resume_setup", "resume_edit"].contains(&id.as_str());
+        // The review, edit, outcome and resume footers hold actions (Save Rule, Undo, Continue), not rule parts;
+        // the usage card's chips pick a view (Today, 7 Days, Websites, Apps).
+        let action_footer = ["review_rule", "edit_card", "outcome_edit", "outcome_delete", "outcome_cancel", "resume_setup", "resume_edit", "usage_card"].contains(&id.as_str());
         if node.route.is_some() || node.options.is_empty() || id == "ask_term" || from_setup || action_footer {
             continue;
         }

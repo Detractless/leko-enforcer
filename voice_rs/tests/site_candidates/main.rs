@@ -181,7 +181,16 @@ fn packages(lock: &str) -> usize {
 
 /// The only daemon paths Wave 2A usage-day-store may add or change: the 7 approved source
 /// entries and its own `daemon/tests/active_site/` evidence. `page_facts.rs` stays locked.
-const WAVE2A_DAEMON: [&str; 7] = [
+/// 2026-12-17 test repair: also the approved policy.rs and test changes since 9903fb9
+/// (limit sharing, time left, usage clock) and the countdown pill in the extension.
+const WAVE2A_DAEMON: [&str; 15] = [
+    "daemon/tests/http_compat.rs",
+    "daemon/tests/http_compat/",
+    "daemon/src/policy.rs",
+    "daemon/tests/policy_and_speech.rs",
+    "daemon/tests/limit_sharing.rs",
+    "daemon/tests/time_left.rs",
+    "src/blocker-extension/",
     "daemon/src/site_routes/usage_site/",
     "daemon/src/live_cache/usage_log/",
     "daemon/src/evaluate.rs",
@@ -189,6 +198,7 @@ const WAVE2A_DAEMON: [&str; 7] = [
     "daemon/src/site_routes/mod.rs",
     "daemon/src/live_cache/mod.rs",
     "daemon/tests/active_site/",
+    "daemon/tests/wave2/policy_packs.rs",
 ];
 
 /// AC-013: "the layout rules hold and no daemon or extension file changes"

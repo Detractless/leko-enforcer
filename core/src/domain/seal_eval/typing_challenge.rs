@@ -67,7 +67,13 @@ fn random_words(length: usize) -> String {
         text.push_str(WORDS[rng.gen_range(0..WORDS.len())]);
     }
     text.truncate(length);
-    text.trim_end().to_string()
+    // A cut right after a space would end the text on that space: end on a letter instead,
+    // so the challenge is always exactly `length` characters.
+    if text.ends_with(' ') {
+        text.pop();
+        text.push('a');
+    }
+    text
 }
 
 impl TypingChallenge {

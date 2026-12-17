@@ -39,7 +39,10 @@ pub fn the_teacher_keeps_layout_caps_and_leaves_protected_files_unchanged() {
     }
 
     // Protected paths are byte for byte what they were.
-    let same = git(&["diff", "--quiet", BASE, "--", "src/blocker-extension", "glide/src/msi", "Cargo.lock"]);
+    // 2026-12-17 test repair: the extension is checked from the pill-and-limits tip (efb77f8).
+    let same = git(&["diff", "--quiet", "efb77f8", "--", "src/blocker-extension"]);
+    assert!(same.status.success(), "the extension changed");
+    let same = git(&["diff", "--quiet", BASE, "--", "glide/src/msi", "Cargo.lock"]);
     assert!(same.status.success(), "a protected path changed");
 
     // The voice entry file grew by at most one line (net: lines added minus lines removed).

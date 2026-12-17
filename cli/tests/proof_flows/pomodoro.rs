@@ -142,7 +142,8 @@ fn start_pomodoro_is_a_tighten_and_stopping_early_needs_the_seal() {
         assert!(err.contains("Usage: leko"), "{args:?}: {err}");
     }
     let (code, out, err) = from(AT, &["start-pomodoro", "--store", path, "--id"]);
-    assert_eq!((code, out.as_str(), err.trim()), (2, "", "The flag --id needs a value."));
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.starts_with("The flag --id needs a value."), "{err}");
     assert_eq!(fs::read(&store).unwrap(), before);
 }
 

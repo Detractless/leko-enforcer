@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { makeEnv, readExt } from './fake-dom-recorder.mjs';
+import { makeEnv, readExt } from './support/fake-dom-recorder.mjs';
 
 const require = createRequire(import.meta.url);
 const circle = require('../../src/blocker-extension/countdown/countdown-circle.js');

@@ -114,13 +114,13 @@ fn spawn_speech(
     speech_cancel: &mut Arc<AtomicBool>,
     text: String,
 ) {
+    if text.trim().is_empty() {
+        silent_reply(&mut |e| emit_event(sink, &e)); // an in-place card leaves the speech running
+        return;
+    }
     speech_cancel.store(true, Ordering::SeqCst);
     let cancel = Arc::new(AtomicBool::new(false));
     *speech_cancel = Arc::clone(&cancel);
-    if text.trim().is_empty() {
-        silent_reply(&mut |e| emit_event(sink, &e));
-        return;
-    }
     let tts = Arc::clone(tts);
     let sink = Arc::clone(sink);
     thread::spawn(move || {
@@ -255,7 +255,7 @@ fn run_ui_loop() {
                 }
                 line if is_footer_line(line) => {
                     // A click or typed answer in the footer: a plain user turn, like speech.
-                    speech_cancel.store(true, Ordering::SeqCst);
+                    if !footer_turn::quiet_pick(line) { speech_cancel.store(true, Ordering::SeqCst); }
                     let paths = [rules_path.as_path(), pill_config_path.as_path(), decision_log_path.as_path()];
                     turn_tag = footer_turn::start(&mut runner, &mut conv, line, paths, &glide).or(turn_tag);
                     eprintln!("[leko-voice] footer answer handled");

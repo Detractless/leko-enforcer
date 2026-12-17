@@ -128,28 +128,29 @@ mod tests {
             { "id": "rule-002", "name": "Video", "enabled": true, "sealed": false } ] })
     }
 
-    /// A rule toggle: the voice sends "thinking" with no question, the fresh list with `in_place`,
-    /// then idle. The list stays on the open card and nothing is filed away as an earlier turn.
+    /// A rule toggle while the list is being spoken: the voice sends only the fresh list with
+    /// `in_place`. The list stays on the open card, the speech look goes on, nothing is filed away.
     #[test]
     fn a_rule_toggle_keeps_the_rules_list_open_with_the_fresh_rows() {
         let mut c = Controller::new(false);
         c.handle_message(&json!({"type": "state", "state": "thinking", "query": "What rules do I have?"}), 1000.0);
         let list = json!({"type": "reply_card", "text": "Here are the 2 rules you've set up so far.", "rules_table": table(true)});
         c.handle_message(&list, 1100.0);
-        c.handle_message(&json!({"type": "state", "state": "idle"}), 1200.0);
+        c.handle_message(&json!({"type": "state", "state": "speaking"}), 1150.0);
         assert_eq!(c.thread.rules.report()["kind"], "viewer", "the list is showing");
         let (turns, rev) = (c.thread.turns.len(), c.thread.rules.rev);
 
-        c.handle_message(&json!({"type": "state", "state": "thinking", "query": ""}), 2000.0);
-        assert_eq!(c.thread.rules.report()["kind"], "viewer", "no bubble, so the list is not filed away");
         c.handle_message(&json!({"type": "reply_card", "text": "", "rules_table": table(false), "in_place": true}), 2100.0);
-        c.handle_message(&json!({"type": "state", "state": "idle"}), 2200.0);
         c.advance(2300.0);
+        assert_eq!((c.state.as_str(), c.card.speaking), ("speaking", true), "the speech goes on");
+        assert!(c.take_posts().iter().all(|p| p != "stop" && p != "hush"), "nothing stops the speech");
 
+        c.handle_message(&json!({"type": "state", "state": "idle"}), 4000.0);
+        c.advance(4100.0);
         assert!(c.card.active, "the card stays open");
         assert_eq!(c.thread.rules.report()["kind"], "viewer", "the list is still on the card");
         assert!(c.thread.rules.rev > rev, "the fresh rows were swapped in");
         assert_eq!(c.thread.turns.len(), turns, "nothing was filed away as an earlier turn");
-        assert_eq!(c.state, "idle", "the pill rests");
+        assert_eq!(c.state, "idle", "the pill rests when the speech ends");
     }
 }

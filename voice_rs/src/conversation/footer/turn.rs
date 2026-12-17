@@ -33,6 +33,12 @@ pub fn bubble_words(ctx: &TurnContext, line: &FooterLine) -> Option<String> {
     }
 }
 
+/// True for a raw pill line that only changes the open card in place (a toggle, a staged edit, a
+/// usage flip). Such a click leaves the speech running and sends no thinking state.
+pub fn quiet_pick(raw: &str) -> bool {
+    parse(raw).is_some_and(|line| rule_action::answers_in_place(&line))
+}
+
 /// "Use N Apps" or "Use N Websites", only while that picker is the open question.
 fn targets_words(ctx: &TurnContext, node: &str, n: usize) -> Option<String> {
     if ctx.dialog.frame.open.as_deref() != Some(node) {
@@ -96,13 +102,16 @@ pub fn start(
     let stale = stale_pick::is_stale(conv.context(), &line);
     // A late pick still runs: it is replayed or answered with the timed out reply.
     let query = if stale { "…".to_string() } else { bubble_words(conv.context(), &line)? };
-    // A pick that changes the card in place shows no bubble: a new bubble would file the card away.
-    let query = if !stale && rule_action::answers_in_place(&line) { String::new() } else { query };
+    // A pick that changes the card in place sends no thinking: a bubble would file the card away
+    // and the state change would end the speech animation.
+    let quiet = rule_action::answers_in_place(&line);
     let [rules, config, log] = paths.map(PathBuf::from);
     let mut ctx = conv.context().clone();
     let scorer = Arc::clone(glide);
     runner.start_with(glide, move |token, tx: &mpsc::Sender<TurnSignal>, turn_id| {
-        let _ = tx.send(TurnSignal::Thinking { turn_id, query });
+        if !quiet {
+            let _ = tx.send(TurnSignal::Thinking { turn_id, query });
+        }
         if stale {
             return match stale_pick::run(scorer.as_ref(), &SilentTts, &mut ctx, &line, &rules, &config, &log, Some(token)) {
                 Ok(res) => TurnResult::Completed { speech: res.speech, ctx },

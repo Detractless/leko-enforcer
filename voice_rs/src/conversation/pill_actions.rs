@@ -77,8 +77,9 @@ pub fn show_muted_reply(text: &str, emit: &mut dyn FnMut(Value), warmer: &Warmer
     warmer.settle();
 }
 
-/// A turn with nothing to say, then idle. A card that changed in place (a toggle, a staged edit, a
-/// usage flip) goes back first with no text, so the pill swaps its rows and keeps the card open.
+/// A turn with nothing to say. A card that changed in place (a toggle, a staged edit, a usage
+/// flip) goes back with no text and nothing else: its click sent no thinking state, so any speech
+/// still playing keeps going and ends with its own idle. Any other silent turn ends with idle.
 pub fn silent_reply(emit: &mut dyn FnMut(Value)) {
     silent_reply_for(crate::dialog::rule_form::payload::current().as_ref(), emit);
 }
@@ -87,6 +88,7 @@ pub fn silent_reply(emit: &mut dyn FnMut(Value)) {
 pub fn silent_reply_for(held: Option<&Value>, emit: &mut dyn FnMut(Value)) {
     if held.is_some_and(|held| held["in_place"] == true) {
         emit(event_reply_card(""));
+    } else {
+        emit(event_state("idle", None));
     }
-    emit(event_state("idle", None));
 }

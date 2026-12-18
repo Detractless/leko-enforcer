@@ -36,12 +36,18 @@ fn list(items: &[String]) -> String {
     items.join(", ")
 }
 
+/// Saved app ids as the names the app list found for them ("App Store"); an unknown id stays as is.
+fn app_list(ids: &[String]) -> String {
+    let names: Vec<String> = ids.iter().map(|id| crate::app_catalog::app_list::name_of(id).unwrap_or_else(|| id.clone())).collect();
+    list(&names)
+}
+
 /// What the rule acts on, as plain words.
 pub fn target_words(target: &Target) -> String {
     let kind = target.display_name();
     let what = match target {
-        Target::SpecificApps { apps } => list(apps),
-        Target::AllowOnlyApps { allowed_apps } => list(allowed_apps),
+        Target::SpecificApps { apps } => app_list(apps),
+        Target::AllowOnlyApps { allowed_apps } => app_list(allowed_apps),
         Target::SpecificWebsites { sites } => list(sites),
         Target::AllowOnlyWebsites { allowed_sites, .. } => list(allowed_sites),
         Target::TopicDetectedWebsites { topics, policy_packs } => list(&[topics.clone(), policy_packs.clone()].concat()),

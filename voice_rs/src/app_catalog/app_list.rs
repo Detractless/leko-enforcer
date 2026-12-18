@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::RwLock;
 
 use super::InstalledApp;
 
@@ -16,9 +17,27 @@ pub fn finish(found: Vec<InstalledApp>) -> Vec<InstalledApp> {
             None => apps.push(app),
         }
     }
+    remember_names(&apps);
     tell_apart(&mut apps);
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.path.cmp(&b.path)));
     apps
+}
+
+/// The plain name of every app any list has held, by bundle id, so a card can show a saved rule's
+/// app by name. A rule stores only the id; an id no list has seen keeps showing as the id.
+static NAMES: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+fn remember_names(apps: &[InstalledApp]) {
+    if let Ok(mut names) = NAMES.write() {
+        for app in apps.iter().filter(|app| !app.bundle_id.is_empty()) {
+            names.insert(app.bundle_id.clone(), app.name.clone());
+        }
+    }
+}
+
+/// The plain name of the app with `bundle_id`, once any app list has found it.
+pub fn name_of(bundle_id: &str) -> Option<String> {
+    NAMES.read().ok().and_then(|names| names.get(bundle_id).cloned())
 }
 
 /// Gives every app that shares its name with another the folder it lives in.

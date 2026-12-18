@@ -105,6 +105,13 @@ fn a_rule_row_reads_plainly() {
     let over_midnight = span_in("2026-12-15T23:52:30+00:00", "2026-12-16T00:22:30+00:00", &utc);
     assert_eq!(over_midnight.as_deref(), Some("Dec 15, 11:52 PM to Dec 16, 12:22 AM"));
     assert_eq!(span_in("soon", "later", &utc), None, "a bad time falls back to the raw text");
+
+    // A saved app shows by the name the app list found, an unknown id as itself.
+    use leko_voice::app_catalog::{app_list, InstalledApp};
+    let store = InstalledApp { name: "App Store".into(), file_name: "App Store".into(), bundle_id: "com.apple.AppStore".into(), path: "/System/Applications/App Store.app".into(), running: false };
+    app_list::finish(vec![store]);
+    let apps = leko_core::models::Target::SpecificApps { apps: vec!["com.apple.AppStore".into(), "com.example.gone".into()] };
+    assert_eq!(leko_voice::dialog::rule_form::payload::target_words(&apps), "Specific Apps: App Store, com.example.gone");
 }
 
 fn settle_of(t: &Thread) -> (String, String) {

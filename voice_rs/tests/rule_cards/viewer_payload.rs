@@ -88,6 +88,25 @@ fn a_landed_toggle_sends_the_list_back_without_a_bubble() {
     assert_eq!(sent(None), ["state:idle"]);
 }
 
+/// A rule row reads plainly: an unset pass, seal or penalty is "N/A", the penalty shows once, and
+/// a one-time span is a short local date and clock time, not two raw timestamps.
+#[test]
+fn a_rule_row_reads_plainly() {
+    use leko_voice::dialog::rule_form::payload::span_in;
+    let mut t = two_rules();
+    t.say("What rules do I have?");
+    let row = t.payload().expect("a Rules Table")["rules_table"]["rows"][0].clone();
+    assert_eq!((row["pass"].as_str(), row["seal"].as_str()), (Some("N/A"), Some("N/A")), "{row}");
+    assert!(row.get("modifier").is_none(), "the penalty is not sent twice: {row}");
+
+    let utc = chrono::Utc;
+    let same_day = span_in("2026-12-15T18:52:30.282501+00:00", "2026-12-15T19:22:30.282501+00:00", &utc);
+    assert_eq!(same_day.as_deref(), Some("Dec 15, 6:52 PM to 7:22 PM"));
+    let over_midnight = span_in("2026-12-15T23:52:30+00:00", "2026-12-16T00:22:30+00:00", &utc);
+    assert_eq!(over_midnight.as_deref(), Some("Dec 15, 11:52 PM to Dec 16, 12:22 AM"));
+    assert_eq!(span_in("soon", "later", &utc), None, "a bad time falls back to the raw text");
+}
+
 fn settle_of(t: &Thread) -> (String, String) {
     let payload = t.payload().expect("a payload");
     let settle = &payload["settle"];

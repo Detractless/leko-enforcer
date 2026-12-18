@@ -67,7 +67,10 @@ pub fn schedule_words(rule: &Rule) -> String {
     }
     match &rule.schedule.time_based {
         TimeBasedSchedule::AlwaysOnSchedule => "Always On".to_string(),
-        TimeBasedSchedule::OneTimeSchedule { start_at, end_at } => format!("One-Time: {start_at} to {end_at}"),
+        TimeBasedSchedule::OneTimeSchedule { start_at, end_at } => {
+            let span = span_in(start_at, end_at, &chrono::Local).unwrap_or_else(|| format!("{start_at} to {end_at}"));
+            format!("One-Time: {span}")
+        }
         TimeBasedSchedule::RoutineSchedule { days, windows } => {
             let hours: Vec<String> = windows.iter().map(|w| format!("{} to {}", clock(w.start_minute), clock(w.end_minute))).collect();
             let days: Vec<String> = days.iter().map(u32::to_string).collect();
@@ -77,6 +80,29 @@ pub fn schedule_words(rule: &Rule) -> String {
             format!("Pomodoro: {work_minutes} work, {break_minutes} break, {cycles} cycles")
         }
     }
+}
+
+/// A one-time span in `zone` as "Dec 15, 6:52 PM to 7:22 PM"; the end keeps its date only when it
+/// falls on another day. None when either time is not an RFC 3339 time.
+pub fn span_in<Z: chrono::TimeZone>(start: &str, end: &str, zone: &Z) -> Option<String>
+where
+    Z::Offset: std::fmt::Display,
+{
+    let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(zone));
+    let (start, end) = (at(start)?, at(end)?);
+    let end_format = if start.date_naive() == end.date_naive() { "%-I:%M %p" } else { "%b %-d, %-I:%M %p" };
+    Some(format!("{} to {}", start.format("%b %-d, %-I:%M %p"), end.format(end_format)))
+}
+
+/// What a card shows for a field that is not set.
+const UNSET: &str = "N/A";
+
+fn pass_words(rule: &Rule) -> &'static str {
+    if rule.pass == Pass::NoPass { UNSET } else { "Earn Pass" }
+}
+
+fn seal_words(rule: &Rule) -> &'static str {
+    if rule.seal == leko_core::models::Seal::NoSeal { UNSET } else { seal_kind(&rule.seal) }
 }
 
 fn penalty_words(rule: &Rule) -> Option<String> {
@@ -96,7 +122,7 @@ pub fn sharing_words(rule: &Rule) -> Option<&'static str> {
 /// The Rule Form of one rule: one entry per field, each with its words. A Whole Device rule has no
 /// penalty field. `editing` is true while the pill edits an existing rule.
 pub fn rule_form(rule: &Rule, editing: bool) -> Value {
-    let pass = if rule.pass == Pass::NoPass { "No Pass" } else { "Earn Pass" };
+    let pass = pass_words(rule);
     let mut fields = vec![
         json!({ "field": "name", "label": "Rule Name", "value": rule.name }),
         json!({ "field": "target", "label": "Target", "value": target_words(&rule.target) }),
@@ -109,7 +135,7 @@ pub fn rule_form(rule: &Rule, editing: bool) -> Value {
         fields.push(json!({ "field": "penalty", "label": "Penalty", "value": penalty }));
     }
     fields.push(json!({ "field": "pass", "label": "Pass", "value": pass }));
-    fields.push(json!({ "field": "seal", "label": "Seal", "value": seal_kind(&rule.seal) }));
+    fields.push(json!({ "field": "seal", "label": "Seal", "value": seal_words(rule) }));
     let card = json!({ "rule_form": { "rule_id": rule.id, "editing": editing, "enabled": rule.enabled, "fields": fields } });
     let settle = if editing { card_payloads::edit_settle(&rule.name) } else { card_payloads::rule_settle(&rule.name) };
     with_settle_value(card, settle)
@@ -219,10 +245,9 @@ pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
                 "name": rule.name,
                 "target": target_words(&rule.target),
                 "schedule": schedule_words(rule),
-                "modifier": penalty_words(rule).unwrap_or_else(|| "None".to_string()),
-                "penalty": penalty_words(rule).unwrap_or_else(|| "None".to_string()),
-                "seal": seal_kind(&rule.seal),
-                "pass": if rule.pass == Pass::NoPass { "No Pass" } else { "Earn Pass" },
+                "penalty": penalty_words(rule).unwrap_or_else(|| UNSET.to_string()),
+                "seal": seal_words(rule),
+                "pass": pass_words(rule),
                 "enabled": rule.enabled,
                 "sealed": sealed,
                 "actions": actions,

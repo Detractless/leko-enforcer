@@ -2,8 +2,10 @@
 // daily time limit, with curved shoulders that melt it into the edge and a faint light outline so
 // it shows on dark pages. On the left and right edges the same shape turns on its side and the
 // time reads along the edge. It shows m:ss, counts down on its own each second while the tab is
-// visible, takes the daemon's number again every 10 s (asked through the background worker, which
-// alone can reach 127.0.0.1) and, at zero, asks the worker for the block page. Any missing,
+// visible, checks the daemon's number every 10 s (asked through the background worker, which
+// alone can reach 127.0.0.1) and, at zero, asks the worker for the block page. On the same page a
+// check may lower the time but never raise it, so an old saved count cannot make it jump back up;
+// a new page load or in-page move takes the daemon's number as it is. Any missing,
 // negative or non-number answer hides it. The edge, dragging and the saved spot live in
 // pill-drag.js, which sets the host's data-edge. Pure helpers are exported for the headless tests.
 (function (root) {
@@ -65,6 +67,13 @@
     return { left: state.left - 1, limit: state.limit };
   }
 
+  // The state after a daemon reply. A fresh look (page load, in-page move) takes the reply as it is;
+  // a routine check under the same limit keeps the local count when the reply would raise it.
+  function mergeReply(state, reply, fresh) {
+    if (fresh || !state || !reply || reply.limit !== state.limit || reply.left <= state.left) return reply;
+    return state;
+  }
+
   // deps: document, send(message) -> Promise, setTimeout, clearTimeout, hostname(), href(), visible(),
   // and optionally pillDrag (from pill-drag.js) which places the pill and keeps its saved spot.
   function createCountdown(deps) {
@@ -121,17 +130,17 @@
       if (next.left === 0) timeUp();
     }
 
-    function sync() {
+    function sync(fresh) {
       sinceSync = 0;
       const mine = ++seq;
       let asked;
       try { asked = Promise.resolve(deps.send({ type: 'LEKO_TIME_LEFT', domain: deps.hostname() })); } catch (e) { asked = Promise.reject(e); }
-      asked.then((reply) => mine === seq && apply(cleanReply(reply)), () => mine === seq && apply(null));
+      asked.then((reply) => mine === seq && apply(mergeReply(state, cleanReply(reply), fresh === true)), () => mine === seq && apply(null));
     }
 
     function tick() {
       timer = deps.setTimeout(tick, 1000);
-      if (deps.href() !== href) { href = deps.href(); sync(); return; } // in-page move: same host element, new answer
+      if (deps.href() !== href) { href = deps.href(); sync(true); return; } // in-page move: same host element, new answer
       if (!deps.visible()) return;
       sinceSync += 1;
       if (state && state.left > 0) {
@@ -144,14 +153,14 @@
 
     function start() {
       if (timer !== null) deps.clearTimeout(timer);
-      sync();
+      sync(true);
       timer = deps.setTimeout(tick, 1000);
     }
 
     return { start, sync, tick, apply, current: () => state };
   }
 
-  const api = { HOST_ID, formatTime, cleanReply, nextState, createCountdown };
+  const api = { HOST_ID, formatTime, cleanReply, nextState, mergeReply, createCountdown };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!root.document || !root.chrome || !root.chrome.runtime || root.top !== root) return;
   if (root.__lekoCountdown) return;
@@ -173,6 +182,6 @@
     visible: () => root.document.visibilityState === 'visible',
   });
   root.document.addEventListener('visibilitychange', () => { if (root.document.visibilityState === 'visible') countdown.sync(); });
-  root.addEventListener('popstate', () => countdown.sync());
+  root.addEventListener('popstate', () => countdown.sync(true));
   countdown.start();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

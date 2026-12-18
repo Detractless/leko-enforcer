@@ -74,6 +74,8 @@ pub struct UsageClock {
     enforced: HashSet<String>,
     force_state: bool,
     force_day: bool,
+    /// True when the last `update` raised some rule's time used: the state then saves every 5 s.
+    counting: bool,
     cap: u64,
     interval_ms: u64,
 }
@@ -97,6 +99,7 @@ impl UsageClock {
             enforced: HashSet::new(),
             force_state: false,
             force_day: false,
+            counting: false,
             cap: cap_for(interval_ms, false),
             interval_ms,
         }
@@ -173,11 +176,12 @@ impl UsageClock {
     /// Run the rule counters through `step`. A rule whose period changed is a rollover: the state
     /// is then written at once.
     pub fn update(&mut self, step: impl FnOnce(&mut UsageStateFile, u64)) {
-        let before: HashMap<String, String> =
-            self.state.rules.iter().map(|(id, rule)| (id.clone(), rule.period_key.clone())).collect();
+        let before: HashMap<String, (String, u64)> =
+            self.state.rules.iter().map(|(id, rule)| (id.clone(), (rule.period_key.clone(), rule.active_seconds))).collect();
         step(&mut self.state, self.cap);
-        let rolled = self.state.rules.iter().any(|(id, rule)| before.get(id).is_some_and(|key| *key != rule.period_key));
+        let rolled = self.state.rules.iter().any(|(id, rule)| before.get(id).is_some_and(|(key, _)| *key != rule.period_key));
         self.force_state |= rolled;
+        self.counting = self.state.rules.iter().any(|(id, rule)| before.get(id).map_or(rule.active_seconds > 0, |(_, used)| rule.active_seconds > *used));
     }
 
     /// Note whether a usage-limited rule is enforced now. The tick it starts to be enforced is a
@@ -193,7 +197,9 @@ impl UsageClock {
     /// Write what is due at the end of a tick.
     pub fn end_tick(&mut self, moment: &Moment, err: &mut dyn Write) {
         let now = moment.utc.timestamp();
-        if self.gate.state_due(now, self.state_dirty(), self.force_state) && self.write_state(err) {
+        let dirty = self.state_dirty();
+        let due = self.gate.state_due(now, dirty, self.force_state) || (self.counting && self.gate.live_state_due(now, dirty));
+        if due && self.write_state(err) {
             self.gate.state_written(now);
         }
         if self.gate.day_due(now, self.days.is_dirty(), self.force_day) && self.write_day(err) {

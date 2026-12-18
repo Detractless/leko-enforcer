@@ -6,7 +6,7 @@ import { makeEnv, readExt } from './support/fake-dom-recorder.mjs';
 
 const require = createRequire(import.meta.url);
 const circle = require('../../src/blocker-extension/countdown/countdown-circle.js');
-const { HOST_ID, formatTime, cleanReply, nextState, createCountdown } = circle;
+const { HOST_ID, formatTime, cleanReply, nextState, mergeReply, createCountdown } = circle;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const answer = (left, limit = 1800) => ({ domain: 'netflix.com', seconds_left: left, limit_seconds: limit });
 
@@ -103,6 +103,28 @@ test('the circle counts only while the tab is visible and re-syncs with the daem
   assert.deepEqual(t.asks('LEKO_TIME_LEFT')[1], { type: 'LEKO_TIME_LEFT', domain: 'www.netflix.com' });
   await t.run(10000);
   assert.equal(t.asks('LEKO_TIME_LEFT').length, 3, 'and again every 10 s');
+});
+
+test('a check on the same page never makes the time jump back up', async () => {
+  const s = { left: 50, limit: 60 };
+  assert.equal(mergeReply(s, { left: 60, limit: 60 }, false), s, 'an old saved count is ignored');
+  assert.deepEqual(mergeReply(s, { left: 45, limit: 60 }, false), { left: 45, limit: 60 }, 'a lower count is taken');
+  assert.deepEqual(mergeReply(s, { left: 60, limit: 60 }, true), { left: 60, limit: 60 }, 'a fresh look takes it as it is');
+  assert.deepEqual(mergeReply(s, { left: 120, limit: 120 }, false), { left: 120, limit: 120 }, 'a new limit is taken');
+  assert.equal(mergeReply(s, null, false), null);
+
+  const t = rig(answer(60, 60));
+  t.make().start();
+  await flush();
+  assert.equal(t.text(), '1:00');
+  await t.run(10000);
+  assert.equal(t.asks('LEKO_TIME_LEFT').length, 2);
+  assert.equal(t.text(), '0:50', 'the daemon still says 60, the notch keeps 0:50');
+  await t.run(1000);
+  assert.equal(t.text(), '0:49');
+  t.page.href = 'https://www.netflix.com/watch/1';
+  await t.run(1000);
+  assert.equal(t.text(), '1:00', 'an in-page move takes the daemon number as it is');
 });
 
 test('at zero the tab asks for the block page', async () => {

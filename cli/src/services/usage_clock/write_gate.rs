@@ -3,6 +3,9 @@
 //! test with stated moments sees the same gaps as a real run.
 
 pub const STATE_EVERY_SECONDS: i64 = 30;
+/// While a rule's time used is going up: the page's countdown reads the saved state every 10 s,
+/// so a 30 s gap would hand it an old count and make it jump back up.
+pub const LIVE_STATE_EVERY_SECONDS: i64 = 5;
 pub const DAY_EVERY_SECONDS: i64 = 60;
 
 #[derive(Debug, Default)]
@@ -19,6 +22,11 @@ impl WriteGate {
     /// The state file needs a write: it changed, and it is due or the write is forced.
     pub fn state_due(&self, now: i64, dirty: bool, force: bool) -> bool {
         dirty && (force || due(self.state_at, now, STATE_EVERY_SECONDS))
+    }
+
+    /// The state file needs a write while time used is counting up: every 5 s.
+    pub fn live_state_due(&self, now: i64, dirty: bool) -> bool {
+        dirty && due(self.state_at, now, LIVE_STATE_EVERY_SECONDS)
     }
 
     pub fn day_due(&self, now: i64, dirty: bool, force: bool) -> bool {
@@ -51,5 +59,7 @@ mod tests {
         assert!(!gate.day_due(159, true, false));
         assert!(gate.day_due(160, true, false));
         assert!(gate.day_due(50, true, false), "a clock that went back does not stall writes");
+        assert!(!gate.live_state_due(104, true) && gate.live_state_due(105, true), "a live count saves every 5 s");
+        assert!(!gate.live_state_due(105, false), "nothing changed, nothing written");
     }
 }

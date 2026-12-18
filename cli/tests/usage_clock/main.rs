@@ -239,14 +239,15 @@ fn usage_state_writes_only_when_dirty_and_flushes_on_trip_rollover_and_shutdown(
     assert!(writes(&log, false).is_empty() && writes(&log, true).is_empty());
     assert!(!run.days().join("2026-01-01.json").exists(), "an idle minute wrote a day file");
 
-    // 90 s of use: the state at most every 30 s, the day at most every 60 s.
+    // 90 s of use: the state every 5 s while time counts up (the page's countdown reads it every
+    // 10 s), the day at most every 60 s.
     let run = Run::new("throttle", vec![rule(Some(600))]);
     let mut busy = bad_app_running();
     let (hook, log) = watch(&run);
     busy.on_sleep = hook;
     run.go(&mut busy, moments(noon(), &(0..90).collect::<Vec<i64>>()));
     let (state_writes, day_writes) = (writes(&log, false), writes(&log, true));
-    assert!(state_writes.len() >= 3 && gaps_at_least(&state_writes[..state_writes.len() - 1], 30), "state writes at ticks {state_writes:?}");
+    assert!(state_writes.len() >= 15 && gaps_at_least(&state_writes[..state_writes.len() - 1], 5), "state writes at ticks {state_writes:?}");
     assert!(day_writes.len() >= 2 && gaps_at_least(&day_writes[..day_writes.len() - 1], 60), "day writes at ticks {day_writes:?}");
     assert_eq!(run.state_seconds(), 89, "the clean stop wrote the last seconds");
     assert_eq!(run.day("2026-01-01")["apps"][BAD]["seconds"], 89);
@@ -273,12 +274,28 @@ fn usage_state_writes_only_when_dirty_and_flushes_on_trip_rollover_and_shutdown(
     assert_eq!(run.day("2026-01-01")["apps"][BAD]["seconds"], 39);
     assert_eq!(run.day("2026-01-02")["apps"][BAD]["seconds"], 40);
 
-    // A clean stop writes what is waiting: mid-run the file is behind, afterwards it is current.
+    // A clean stop writes what is waiting: mid-run the file is at most 5 s behind, afterwards current.
     let run = Run::new("stop", vec![rule(Some(600))]);
     let mut stopping = bad_app_running();
     let (hook, log) = watch(&run);
     stopping.on_sleep = hook;
     run.go(&mut stopping, moments(noon(), &(0..10).collect::<Vec<i64>>()));
-    assert_eq!(writes(&log, false), vec![1], "only the first tick wrote before the stop");
+    assert_eq!(writes(&log, false), vec![1, 6], "the first tick, then every 5 s of use");
     assert_eq!(run.state_seconds(), 9);
+}
+
+/// The page's countdown asks every 10 s for the time left, which the daemon reads from the saved
+/// state. The saved time used must keep up, or the countdown jumps from 0:50 back to 1:00.
+#[test]
+fn the_saved_time_used_stays_within_five_seconds_while_a_limit_counts() {
+    let run = Run::new("live", vec![rule(Some(1))]);
+    let mut mock = bad_app_running();
+    let (usage, seen) = (run.usage.clone(), Rc::new(RefCell::new(Vec::new())));
+    let sink = seen.clone();
+    let read = move |_| sink.borrow_mut().push(leko_core::services::load_usage_state(&usage).map_or(0, |s| s.rules["r1"].active_seconds));
+    mock.on_sleep = OnSleep(Some(Box::new(read)));
+    run.go(&mut mock, moments(noon(), &(0..25).collect::<Vec<i64>>()));
+    for (tick, &saved) in seen.borrow().iter().enumerate() {
+        assert!(tick as u64 - saved <= 5, "after tick {} the saved time used was {saved}: {:?}", tick + 1, seen.borrow());
+    }
 }

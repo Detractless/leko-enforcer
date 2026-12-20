@@ -86,12 +86,15 @@ fn target_folder(output: &Path) -> PathBuf {
     }
 }
 
-/// Refuses an output inside the live model folder (also when `LEKO_GLIDE_MSI_DIR` names it).
+/// Refuses an output inside the live model folder or any configured `LEKO_GLIDE_MSI_DIR`.
 fn refuse_live_folder(output: &Path) -> Result<(), String> {
     let folder = target_folder(output);
     let mut live: Vec<PathBuf> = live_models_dir().into_iter().collect();
-    let env_dir = std::env::var_os("LEKO_GLIDE_MSI_DIR").map(PathBuf::from).and_then(|p| p.canonicalize().ok());
-    live.extend(env_dir.filter(|d| live.iter().any(|l| d.starts_with(l))));
+    if let Some(raw) = std::env::var_os("LEKO_GLIDE_MSI_DIR").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(raw);
+        let resolved = p.canonicalize().unwrap_or_else(|_| target_folder(&p.join("x")));
+        live.push(resolved);
+    }
     match live.iter().find(|l| folder.starts_with(l)) {
         Some(l) => Err(format!("refusing to write {} into the live Leko model folder {}; pack into another folder", output.display(), l.display())),
         None => Ok(()),

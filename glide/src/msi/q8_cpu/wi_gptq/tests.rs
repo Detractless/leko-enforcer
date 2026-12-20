@@ -101,6 +101,66 @@ fn wi_gptq_packed_colsums_match_codes() {
 }
 
 #[test]
+fn wi_gptq_correlated_nondiagonal_gram_tail_clamping_and_colsums() {
+    // Non-multiple B tail (K=192, B=128) with strongly coupled PD Gram H = A^T A.
+    let (n, k, b) = (16usize, 192usize, 128usize);
+    let mut a = vec![0.0f32; k * k];
+    for r in 0..k {
+        for c in 0..k {
+            let diag = if r == c { 1.5 } else { 0.0 };
+            let coupling = if r.abs_diff(c) <= 8 { 0.65 / (1.0 + r.abs_diff(c) as f32) } else { 0.0 };
+            a[r * k + c] = diag + coupling + ((r * 31 + c * 17) as f32 * 0.013).sin() * 0.1;
+        }
+    }
+    let mut gram = vec![0.0f32; k * k];
+    for i in 0..k {
+        for j in 0..k {
+            let mut s = 0.0f32;
+            for p in 0..k {
+                s += a[p * k + i] * a[p * k + j];
+            }
+            gram[i * k + j] = s;
+        }
+    }
+    let w: Vec<f32> = (0..n * k).map(|i| ((i as f32 * 0.17).sin()) * 0.7).collect();
+    let u = hinv_chol(&gram, k, 0.01).expect("hinv succeeds on correlated PD Gram");
+    let (codes, scales) = quantize_gptq(&w, n, k, &u, b);
+
+    // Compare against plain RTN (no off-diagonal propagation).
+    let nb = k / KBLOCK;
+    let mut rtn_codes = vec![0i8; n * k];
+    for r in 0..n {
+        for grp in 0..nb {
+            let j = grp * KBLOCK;
+            let m = w[r * k + j..r * k + j + KBLOCK].iter().fold(0.0f32, |acc, &v| acc.max(v.abs()));
+            let s = m / 127.0;
+            for c in 0..KBLOCK {
+                rtn_codes[r * k + j + c] = if s == 0.0 { 0 } else { (w[r * k + j + c] / s).round().clamp(-127.0, 127.0) as i8 };
+            }
+        }
+    }
+    assert_ne!(codes, rtn_codes, "correlated Gram GPTQ must differ from plain RTN");
+    assert!(scales.iter().all(|v| v.is_finite() && *v > 0.0));
+
+    // Verify packed colsums match raw summed codes across every panel, block, and row.
+    let sec = q8b_sections(n, k).unwrap();
+    let mut out = vec![0u8; sec.total];
+    pack_quantized(&codes, &scales, n, k, &mut out).unwrap();
+    let col_bytes = &out[sec.colsums.start..sec.colsums.start + n * nb * 4];
+    for p in 0..(n / NR) {
+        for blk in 0..nb {
+            for j in 0..NR {
+                let r = p * NR + j;
+                let expected: i32 = (0..KBLOCK).map(|c| i32::from(codes[r * k + blk * KBLOCK + c])).sum();
+                let off = (p * NR * nb + blk * NR + j) * 4;
+                let got = i32::from_le_bytes(col_bytes[off..off + 4].try_into().unwrap());
+                assert_eq!(got, expected, "colsum mismatch at row={r} block={blk}");
+            }
+        }
+    }
+}
+
+#[test]
 fn rtn_default_path_untouched() {
     // Sanity check that our packer preserves exact block count and header bytes for default RTN.
     use crate::msi::q8_cpu::q8_pack::encode_for_test;

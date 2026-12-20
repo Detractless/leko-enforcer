@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use leko_glide::msi::q8_cpu::q8_pack::patch_wi_gptq_file;
 use leko_glide::msi::q8_cpu::q8_weights::{hex, sha256, Dims};
-use leko_glide::msi::q8_cpu::{calib_observer, pack_q8_file_with, SmoothStats, DEFAULT_ALPHA};
+use leko_glide::msi::q8_cpu::{calib_observer, pack_q8_file_with, wi_gptq, SmoothStats, DEFAULT_ALPHA};
 use leko_glide::msi::packed_weights::PackedWeights;
 use serde::Deserialize;
 
@@ -105,13 +106,86 @@ fn need_fp16(path: &Path) -> Result<(), String> {
     Err(format!("the FP16 file {} is needed for this command and is missing (a v3 q8 file cannot stand in for it)", path.display()))
 }
 
+#[derive(Deserialize)]
+struct CalibLine {
+    #[serde(default)]
+    domain: String,
+    #[serde(default)]
+    rule: String,
+    #[serde(default)]
+    text: String,
+}
+
+fn capture_wi_grams_on_q8(q8_file: &Path, fp16_file: &Path, calib_path: &Path) -> Result<(wi_gptq::WiGrams, usize), String> {
+    let raw_calib = std::fs::read_to_string(calib_path).map_err(|e| format!("could not read {}: {e}", calib_path.display()))?;
+    let mut lines = Vec::new();
+    for l in raw_calib.lines().filter(|s| !s.trim().is_empty()) {
+        let item: CalibLine = serde_json::from_str(l).map_err(|e| format!("invalid calibration JSONL line: {e}"))?;
+        lines.push(item);
+    }
+    if lines.is_empty() {
+        return Err("calibration file produced 0 items".to_string());
+    }
+    let fp16_dir = fp16_file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let assets_dir = if fp16_dir.join("manifest.json").is_file() {
+        fp16_dir.to_path_buf()
+    } else if let Some(live) = live_models_dir() {
+        live.join("glide-0.4b-msi")
+    } else {
+        fp16_dir.to_path_buf()
+    };
+    let tmp_dir = std::env::temp_dir().join(format!("leko-wi-calib-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("create temp calib dir failed: {e}"))?;
+    let cleanup = || { let _ = std::fs::remove_dir_all(&tmp_dir); };
+    for name in ["decision_config.json", "manifest.json", "tokenizer.json"] {
+        let src = assets_dir.join(name);
+        if src.is_file() {
+            let _ = std::os::unix::fs::symlink(&src, tmp_dir.join(name));
+        }
+    }
+    let q8_link = tmp_dir.join("glide-0.4b-fp16.glidem-q8");
+    if let Err(e) = std::os::unix::fs::symlink(q8_file, &q8_link) {
+        cleanup();
+        return Err(format!("symlink staged q8 failed: {e}"));
+    }
+    let engine = match open_cpu_engine(Some(&tmp_dir)) {
+        Ok(e) => e,
+        Err(e) => { cleanup(); return Err(format!("open staged q8 engine failed: {e}")); }
+    };
+    let fp16 = PackedWeights::open(fp16_file).map_err(|e| { cleanup(); e.to_string() })?;
+    let (layers, k) = (fp16.header.num_layers as usize, fp16.header.hidden_size as usize);
+    wi_gptq::start_capture(layers, k);
+    for (idx, item) in lines.iter().enumerate() {
+        let page = Page { domain: item.domain.clone(), rule: item.rule.clone(), expected: String::new(), text: item.text.clone() };
+        if let Err(e) = page_score(&engine, &page) {
+            let _ = wi_gptq::take_capture();
+            cleanup();
+            return Err(format!("calibration forward failed: {e}"));
+        }
+        if idx == 0 && engine.msi_weights_kind() != Some("q8") {
+            let _ = wi_gptq::take_capture();
+            cleanup();
+            return Err(format!("staged engine loaded {:?} instead of q8 weights", engine.msi_weights_kind()));
+        }
+    }
+    drop(engine);
+    cleanup();
+    let grams = wi_gptq::take_capture().map_err(|e| e.to_string())?;
+    Ok((grams, lines.len()))
+}
+
 fn run_pack(args: &[String]) -> Result<serde_json::Value, String> {
     let self_contained = args.iter().any(|a| a == "--self-contained");
+    let use_wi_gptq = args.iter().any(|a| a == "--wi-gptq");
     if args.iter().filter(|a| *a == "--self-contained").count() > 1 {
         return Err("bad arguments: --self-contained given twice".to_string());
     }
-    let rest: Vec<String> = args.iter().filter(|a| *a != "--self-contained").cloned().collect();
-    let a = parse(&rest, &["--input", "--output", "--stats"]).map_err(|m| format!("bad arguments: {m}"))?;
+    if args.iter().filter(|a| *a == "--wi-gptq").count() > 1 {
+        return Err("bad arguments: --wi-gptq given twice".to_string());
+    }
+    let rest: Vec<String> = args.iter().filter(|a| *a != "--self-contained" && *a != "--wi-gptq").cloned().collect();
+    let a = parse(&rest, &["--input", "--output", "--stats", "--calib"]).map_err(|m| format!("bad arguments: {m}"))?;
     let (Some(input), Some(output)) = (a.get("--input"), a.get("--output")) else {
         return Err("bad arguments: pack-q8 needs --input FP16_PATH and --output Q8_PATH".to_string());
     };
@@ -119,11 +193,39 @@ fn run_pack(args: &[String]) -> Result<serde_json::Value, String> {
     need_fp16(Path::new(input))?;
     refuse_live_folder(Path::new(output))?;
     let started = Instant::now();
-    let s = pack_q8_file_with(Path::new(input), Path::new(output), &stats, self_contained).map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({
-        "command": "pack-q8", "path": output, "version": if self_contained { 3 } else { 2 }, "tensors": s.tensors, "quantized": s.quantized, "bytes": s.bytes, "seconds": secs(started),
-        "sha256": s.sha256, "fp16_sha256": s.fp16_sha256, "stats_sha256": s.stats_sha256,
-    }))
+    let out_path = Path::new(output);
+    let mut s = pack_q8_file_with(Path::new(input), out_path, &stats, self_contained).map_err(|e| e.to_string())?;
+    let mut line = serde_json::json!({
+        "command": "pack-q8", "path": output, "version": if self_contained { 3 } else { 2 }, "tensors": s.tensors, "quantized": s.quantized, "bytes": s.bytes,
+        "fp16_sha256": s.fp16_sha256, "stats_sha256": s.stats_sha256, "wi_gptq": use_wi_gptq,
+    });
+    if use_wi_gptq {
+        let Some(calib) = a.get("--calib").map(PathBuf::from) else {
+            let _ = std::fs::remove_file(out_path);
+            return Err("bad arguments: --wi-gptq requires --calib FILE".to_string());
+        };
+        let t_cap = Instant::now();
+        let (grams, calib_items) = match capture_wi_grams_on_q8(out_path, Path::new(input), &calib) {
+            Ok(v) => v,
+            Err(e) => { let _ = std::fs::remove_file(out_path); return Err(e); }
+        };
+        let capture_s = secs(t_cap);
+        let t_solve = Instant::now();
+        let (new_sha, expand_s, solve_s) = match patch_wi_gptq_file(Path::new(input), out_path, &stats, &grams) {
+            Ok(v) => v,
+            Err(e) => { let _ = std::fs::remove_file(out_path); return Err(e.to_string()); }
+        };
+        s.sha256 = new_sha;
+        line["calib_items"] = serde_json::json!(calib_items);
+        line["wi_rows"] = serde_json::json!(grams.rows[0]);
+        line["capture_seconds"] = serde_json::json!(capture_s);
+        line["expand_seconds"] = serde_json::json!((expand_s * 100.0).round() / 100.0);
+        line["solve_seconds"] = serde_json::json!((solve_s * 100.0).round() / 100.0);
+        line["patch_seconds"] = serde_json::json!(secs(t_solve));
+    }
+    line["sha256"] = serde_json::json!(s.sha256);
+    line["seconds"] = serde_json::json!(secs(started));
+    Ok(line)
 }
 
 /// Runs `pack-q8` and returns the process exit code.

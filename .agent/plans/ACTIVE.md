@@ -5271,3 +5271,9 @@ Criterion: page-countdown-pill AC-002
 **Existing code checked:** `rg -n -e domain_usage -e advance_rule_usage core/src` shows counters keyed by rule id only.
 **Failure paths:** A rule that is not a separate website time limit, or a host that matches no site, changes no counter.
 Criterion: site-limit-sharing AC-002
+
+## Contract: wi-gptq-pack (feat/wi-gptq-pack)
+
+- `glide/src/msi/q8_cpu/wi_gptq/mod.rs` — Packed upper-triangle `Wi` Gram capture (`GLIDGR01`), validation, and macOS Accelerate/portable `ssyrk` observer. Criterion: AC-002
+- `glide/src/msi/q8_cpu/wi_gptq/solver.rs` — Deterministic batched `Wi` GPTQ solver (`B=128`, `damp=0.01`) with `i2 = min(i1 + B, K)` tail clamping, rank-deficient damping fallback, and `gemm_q8::layout::pack_panel` packing. Criterion: AC-002
+- `glide/src/msi/q8_cpu/wi_gptq/tests.rs` — Unit tests for tail clamping, zero/rank-deficient Gram fallback, invalid Gram rejection, and `colsums` / RTN default parity. Criterion: AC-006

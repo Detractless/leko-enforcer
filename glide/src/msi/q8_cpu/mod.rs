@@ -178,6 +178,8 @@ impl SmoothStats {
     }
 }
 
+pub mod wi_gptq;
+
 /// Records the per channel maximum of the four GEMM inputs of every layer while `calib-stats`
 /// runs the FP16 forward single threaded. Off, it is one relaxed load per call.
 pub mod calib_observer {
@@ -202,6 +204,9 @@ pub mod calib_observer {
     #[inline]
     pub fn observe(layer: usize, mat: usize, x: &[f32], k: usize) {
         if !ON.load(Relaxed) {
+            if mat == 2 && super::wi_gptq::is_capturing() {
+                super::wi_gptq::observe_wi(layer, x, k);
+            }
             return;
         }
         let mut g = MAXIMA.lock().unwrap_or_else(|e| e.into_inner());

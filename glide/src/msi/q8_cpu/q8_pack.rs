@@ -225,6 +225,64 @@ pub fn pack_q8_file_with(input: &Path, output: &Path, stats_path: &Path, self_co
     result
 }
 
+/// Patches the 28 `Wi` tensors in an existing v2/v3 `.glidem-q8` file in-place using captured
+/// smoothed `Wi` Grams (`B=128, damp=0.01`), returning the new full-file SHA-256 hex digest.
+pub fn patch_wi_gptq_file(
+    fp16_path: &Path,
+    q8_path: &Path,
+    stats_path: &Path,
+    grams: &super::wi_gptq::WiGrams,
+) -> Result<(String, f64, f64), DecisionError> {
+    let fp16 = PackedWeights::open(fp16_path)?;
+    let (raw, hd) = (fp16.raw_bytes(), &fp16.header);
+    let d = Dims { layers: hd.num_layers as usize, hidden: hd.hidden_size as usize, inter: hd.intermediate_size as usize };
+    if grams.layers != d.layers || grams.k != d.hidden {
+        return Err(bad(format!("Wi Gram dimensions mismatch: got {}x{}, expected {}x{}", grams.layers, grams.k, d.layers, d.hidden)));
+    }
+    let stats_bytes = fs::read(stats_path).map_err(|e| DecisionError::Runtime(format!("read stats {} failed: {e}", stats_path.display())))?;
+    let toc = fp16_toc(raw)?;
+    let tensor_sha = fp16_tensor_sha(raw, &toc, |_| true);
+    let stats = SmoothStats::decode(&stats_bytes, &d, &tensor_sha)?;
+    let p = plan(&d)?;
+
+    let file = OpenOptions::new().read(true).write(true).open(q8_path)
+        .map_err(|e| DecisionError::Runtime(format!("open {} failed: {e}", q8_path.display())))?;
+    // SAFETY: exclusive writer in this process.
+    let mut map = unsafe { MmapMut::map_mut(&file) }.map_err(|e| DecisionError::Runtime(format!("mmap {} failed: {e}", q8_path.display())))?;
+    let (mut hinv_s, mut solve_s) = (0.0f64, 0.0f64);
+    for e in &p.toc {
+        if e.spec.kind != TensorKind::Wi {
+            continue;
+        }
+        let l = e.spec.layer as usize;
+        let size = e.bytes().ok_or_else(|| bad("bad Wi tensor shape"))?;
+        let (_meta, data) = fp16.tensor(e.spec.layer, TensorKind::Wi)?;
+        let s_in = stats.s(&d, l, mat_index(TensorKind::Wi));
+        let s_rows = stats.s(&d, l, mat_index(TensorKind::MlpWo));
+        let t0 = std::time::Instant::now();
+        let gram_sq = grams.expand_layer(l)?;
+        hinv_s += t0.elapsed().as_secs_f64();
+        let t1 = std::time::Instant::now();
+        let dst = &mut map[p.payload_off + e.rel..p.payload_off + e.rel + size];
+        dst.fill(0);
+        super::wi_gptq::solve_and_pack_wi(
+            data,
+            e.spec.rows,
+            e.spec.cols,
+            s_in,
+            d.inter,
+            s_rows,
+            &gram_sq,
+            super::wi_gptq::DEFAULT_BLOCK,
+            super::wi_gptq::DEFAULT_DAMP,
+            dst,
+        )?;
+        solve_s += t1.elapsed().as_secs_f64();
+    }
+    map.flush().map_err(|e| DecisionError::Runtime(format!("flush {} failed: {e}", q8_path.display())))?;
+    Ok((hex(&sha256([&map[..]])), hinv_s, solve_s))
+}
+
 /// A whole zeroed v2 file image for tests: header, table and zero payload.
 pub fn encode_for_test(d: &Dims, h: &Header) -> Result<Vec<u8>, DecisionError> {
     let p = plan(d)?;

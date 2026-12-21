@@ -6,8 +6,8 @@
 // storage error, means the default: bottom edge, at the right. Tests: tests/js/countdown-pill.test.mjs.
 (function (root) {
   'use strict';
-  const NOTCH_LONG = 88; // along the edge: the 64 px notch plus a 12 px shoulder on each side
-  const NOTCH_DEEP = 26; // out from the edge
+  const NOTCH_LONG = 88; // along the edge: the 64 px square notch plus a 12 px shoulder on each side
+  const NOTCH_DEEP = 64; // out from the edge: the 64 px square notch
   const MARGIN = 16; // kept clear of the window corners
   const STEP = 10;
   const BIG_STEP = 50;

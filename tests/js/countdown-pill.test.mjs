@@ -45,8 +45,8 @@ async function rig({ left = 900, limit = 1800, saved, host = 'www.netflix.com', 
 
 test('the pill shows minutes and seconds and its bar empties', async () => {
   const t = await rig({ left: 600, limit: 1200 });
-  assert.equal(t.hostEl.style.width, '88px', 'on the bottom edge: 64 px notch plus two 12 px shoulders');
-  assert.equal(t.hostEl.style.height, '26px');
+  assert.equal(t.hostEl.style.width, '88px', 'on the bottom edge: 64 px square notch plus two 12 px shoulders');
+  assert.equal(t.hostEl.style.height, '64px');
   assert.equal(t.hostEl.shadow.querySelector('.time').textContent, '10:00');
   assert.ok(t.hostEl.shadow.children[0].textContent.includes('600 13px'), 'time text is 13 px semibold');
   assert.equal(t.hostEl.shadow.querySelector('.bar'), null, 'no bar');
@@ -58,10 +58,10 @@ test('the pill shows minutes and seconds and its bar empties', async () => {
   const done = await rig({ left: 0, limit: 1200 });
   assert.equal(done.hostEl.shadow.querySelector('.time').textContent, '0:00');
 
-  // On a side edge the same notch turns on its side: as long, just as deep.
+  // On a side edge the same 64 x 64 px square sits flush with the edge and the shoulders stack above and below.
   t.dragBy([900, 690], [995, 350]);
   assert.equal(t.hostEl.getAttribute('data-edge'), 'right');
-  assert.equal(t.hostEl.style.width, '26px');
+  assert.equal(t.hostEl.style.width, '64px');
   assert.equal(t.hostEl.style.height, '88px');
 });
 

@@ -1,7 +1,7 @@
-// Time-left notch: a small notch (64x26 px) that hugs one window edge on a page whose site has a
-// daily time limit, with curved shoulders that melt it into the edge and a faint light outline so
-// it shows on dark pages. On the left and right edges the same shape turns on its side and the
-// time reads along the edge. It shows m:ss, counts down on its own each second while the tab is
+// Time-left notch: a 64x64 px square tab that hugs one window edge on a page whose site has a
+// daily time limit. It stacks the LEKO mark, a hairline and the time upright on every edge, with
+// curved shoulders that melt it into the edge and a faint light outline so it shows on dark pages.
+// It shows m:ss, counts down on its own each second while the tab is
 // visible, checks the daemon's number every 10 s (asked through the background worker, which
 // alone can reach 127.0.0.1) and, at zero, asks the worker for the block page. On the same page a
 // check may lower the time but never raise it, so an old saved count cannot make it jump back up;
@@ -13,19 +13,19 @@
   const HOST_ID = '__leko_countdown_host__';
   const SYNC_SECONDS = 10;
   const IDLE_SYNC_SECONDS = 30;
-  const HOST_CSS = 'all:initial;position:fixed;width:88px;height:26px;z-index:2147483647;pointer-events:none;';
+  const HOST_CSS = 'all:initial;position:fixed;width:88px;height:64px;z-index:2147483647;pointer-events:none;';
   const FALLBACK_SPOT = 'right:16px;bottom:0;'; // used only when no pill-drag controller is given
   const FILL = '#151515';
   const shoulder = (at) => 'background:radial-gradient(circle at ' + at + ',transparent 11.5px,' + FILL + ' 12px)';
-  // Per edge: the notch box, then its two shoulders (12 px curves on either side, flush with the edge).
+  // Per edge: the square notch box, then its two shoulders (12 px curves on either side, flush with the edge).
   const EDGE_CSS = {
-    top: ['left:12px;top:0;width:64px;height:26px;border-radius:0 0 12px 12px',
+    top: ['left:12px;top:0;width:64px;height:64px;border-radius:0 0 12px 12px',
       'left:-12px;top:0;' + shoulder('0 100%'), 'right:-12px;top:0;' + shoulder('100% 100%')],
-    bottom: ['left:12px;bottom:0;width:64px;height:26px;border-radius:12px 12px 0 0',
+    bottom: ['left:12px;bottom:0;width:64px;height:64px;border-radius:12px 12px 0 0',
       'left:-12px;bottom:0;' + shoulder('0 0'), 'right:-12px;bottom:0;' + shoulder('100% 0')],
-    right: ['right:0;top:12px;width:26px;height:64px;border-radius:12px 0 0 12px',
+    right: ['right:0;top:12px;width:64px;height:64px;border-radius:12px 0 0 12px',
       'right:0;top:-12px;' + shoulder('0 0'), 'right:0;bottom:-12px;' + shoulder('0 100%')],
-    left: ['left:0;top:12px;width:26px;height:64px;border-radius:0 12px 12px 0',
+    left: ['left:0;top:12px;width:64px;height:64px;border-radius:0 12px 12px 0',
       'left:0;top:-12px;' + shoulder('100% 0'), 'left:0;bottom:-12px;' + shoulder('100% 100%')],
   };
   const EDGE_RULES = Object.keys(EDGE_CSS).map((edge) => {
@@ -33,16 +33,18 @@
     const [box, before, after] = EDGE_CSS[edge];
     return at + '{' + box + '}' + at + '::before{' + before + '}' + at + '::after{' + after + '}';
   }).join('');
-  const CSS = '.pill{position:absolute;box-sizing:border-box;background:' + FILL + ';display:grid;place-items:center;' +
+  const CSS = '.pill{position:absolute;box-sizing:border-box;background:' + FILL + ';display:flex;flex-direction:column;' +
+    'align-items:center;justify-content:center;gap:4px;' +
     'filter:drop-shadow(0 0 .6px rgba(255,255,255,.75)) drop-shadow(0 2px 6px rgba(0,0,0,.35));' +
     'pointer-events:auto;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}' +
     '.pill:focus-visible{outline:2px solid #98af91;outline-offset:2px}' +
     '.pill:active{cursor:grabbing}' +
     '.pill::before,.pill::after{content:"";position:absolute;width:12px;height:12px}' +
+    '.brand{font:8px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-weight:650;' +
+    'color:rgba(255,255,255,.7);letter-spacing:.15em}' +
+    '.rule{width:26px;height:1px;background:rgba(255,255,255,.32)}' +
     '.time{font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
-    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}' +
-    ':host([data-edge=left]) .time,:host([data-edge=right]) .time{writing-mode:vertical-rl}' +
-    ':host([data-edge=left]) .time{transform:rotate(180deg)}' + EDGE_RULES;
+    'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}' + EDGE_RULES;
 
   // 42 -> "0:42", 725 -> "12:05": seconds always take two digits.
   function formatTime(seconds) {
@@ -104,8 +106,17 @@
       pill.className = 'pill';
       pill.setAttribute('role', 'timer');
       pill.setAttribute('aria-label', 'Time left on this site');
+      const brand = doc.createElement('span');
+      brand.className = 'brand';
+      brand.textContent = 'LEKO';
+      brand.setAttribute('aria-hidden', 'true');
+      const rule = doc.createElement('span');
+      rule.className = 'rule';
+      rule.setAttribute('aria-hidden', 'true');
       const time = doc.createElement('span');
       time.className = 'time';
+      pill.appendChild(brand);
+      pill.appendChild(rule);
       pill.appendChild(time);
       shadow.appendChild(style); shadow.appendChild(pill);
       (doc.body || doc.documentElement).appendChild(host);

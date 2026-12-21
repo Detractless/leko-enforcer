@@ -50,13 +50,19 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(host.getAttribute('data-edge'), 'bottom');
   assert.match(host.style.cssText, /pointer-events:none/);
   assert.match(host.style.cssText, /z-index:2147483647/);
-  assert.match(host.style.cssText, /width:88px;height:26px/, '64 px notch plus a 12 px shoulder each side');
+  assert.match(host.style.cssText, /width:88px;height:64px/, '64 px square notch plus a 12 px shoulder each side');
   const css = host.shadow.children[0].textContent;
   for (const piece of ['#151515', 'drop-shadow(0 0 .6px rgba(255,255,255,.75))', '#98af91', 'tabular-nums', '600 13px', '#fff',
-    ':host([data-edge=bottom]) .pill{left:12px;bottom:0;width:64px;height:26px;border-radius:12px 12px 0 0}',
-    ':host([data-edge=right]) .pill{right:0;top:12px;width:26px;height:64px;border-radius:12px 0 0 12px}',
-    'radial-gradient(circle at 0 0,transparent 11.5px,#151515 12px)', 'writing-mode:vertical-rl', 'rotate(180deg)']) {
+    'gap:4px', '.brand{', 'letter-spacing:.15em', '.rule{width:26px;height:1px',
+    ':host([data-edge=bottom]) .pill{left:12px;bottom:0;width:64px;height:64px;border-radius:12px 12px 0 0}',
+    ':host([data-edge=top]) .pill{left:12px;top:0;width:64px;height:64px;border-radius:0 0 12px 12px}',
+    ':host([data-edge=right]) .pill{right:0;top:12px;width:64px;height:64px;border-radius:12px 0 0 12px}',
+    ':host([data-edge=left]) .pill{left:0;top:12px;width:64px;height:64px;border-radius:0 12px 12px 0}',
+    'radial-gradient(circle at 0 0,transparent 11.5px,#151515 12px)']) {
     assert.ok(css.includes(piece), piece);
+  }
+  for (const turned of ['writing-mode', 'rotate(', '-webkit-writing-mode']) {
+    assert.ok(!css.includes(turned), 'the stack stays upright on every edge: no ' + turned);
   }
   for (const gone of ['.bar', '.track', '#e0827d', '.low']) assert.ok(!css.includes(gone), 'no ' + gone);
   for (const edge of ['top', 'bottom', 'left', 'right']) {
@@ -64,7 +70,12 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
       edge + ' has both shoulders');
   }
   const pill = host.shadow.querySelector('.pill');
-  assert.equal(pill.children.length, 1, 'only the time inside the notch');
+  assert.equal(pill.children.length, 3, 'the brand, the rule and the time sit inside the notch');
+  assert.deepEqual(pill.children.map((c) => c.className), ['brand', 'rule', 'time'], 'in that order');
+  assert.equal(pill.children[0].textContent, 'LEKO', 'the mark is spelled LEKO');
+  assert.equal(pill.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(pill.children[1].getAttribute('aria-hidden'), 'true');
+  assert.equal(pill.children[2].textContent, '0:07');
   assert.equal(pill.className, 'pill', 'no colour change under a minute');
   await t.run(3000);
   assert.equal(t.text(), '0:04');

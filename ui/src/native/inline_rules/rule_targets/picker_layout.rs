@@ -43,14 +43,29 @@ pub fn body(m: Measure, picker: &Picker, query: &str, searching: bool) -> Scene 
     search_box::draw(m, &mut out, (PAD_L, PAD_T, CARD_W - PAD_L - PAD_R), query, &picker.placeholder(), searching);
     let top = PAD_T + SEARCH_H + 10.0;
     let shown = picker.visible(query);
+    let custom = picker.custom_site(query);
     let mut y = top;
+    if let Some(site) = &custom {
+        let r = (PAD_L, y, CARD_W - PAD_L - PAD_R, ROW_H);
+        out.boxed(r, [7.0; 4], Paint::Hover, Paint::Hover, 1.0, "custom-row");
+        let cb = (r.0 + 8.0, r.1 + 7.0, 14.0, 14.0);
+        out.boxed(cb, [4.0; 4], Paint::Clear, Paint::CloseBorder, 1.0, "checkbox");
+        out.icon(IconKind::Plus, (cb.0 + 2.0, cb.1 + 2.0, 10.0, 10.0), Paint::Muted, 1.0);
+        let label = format!("Block {site}");
+        let th = m(&label, BODY_PT, 1.0e4).1;
+        out.text((r.0 + 30.0, r.1 + (ROW_H - th) / 2.0, r.2 - 38.0, th), &label, BODY_PT, Paint::Ink, 1.0, false, false);
+        out.hits.push((r, Hit::Custom));
+        y += ROW_H + 6.0;
+    }
     if shown.is_empty() {
-        let th = m("No matches", BODY_PT, 1.0e4).1;
-        out.text((PAD_L + 8.0, top + 4.0, 300.0, th), "No matches", BODY_PT, Paint::Muted, 1.0, false, false);
-        y += th + 8.0;
+        if custom.is_none() {
+            let th = m("No matches", BODY_PT, 1.0e4).1;
+            out.text((PAD_L + 8.0, top + 4.0, 300.0, th), "No matches", BODY_PT, Paint::Muted, 1.0, false, false);
+            y += th + 8.0;
+        }
     } else {
         let mut spec = list(m, picker, &shown);
-        spec.view.1 = top;
+        spec.view.1 = y;
         y += spec.view.3 + 4.0;
         out.list = Some(spec);
     }
@@ -83,6 +98,21 @@ mod tests {
         assert_eq!(list.pieces.iter().filter(|p| matches!(p, Piece::Box { fill: Paint::UserBubble, stroke: Paint::ListenBorder, .. })).count(), 1);
         let small = body(&fake, &picker(3, &[]), "", false);
         assert_eq!(small.list.as_ref().unwrap().view.3, 56.0, "a short list is as tall as its rows");
+    }
+
+    #[test]
+    fn a_typed_site_row_sits_above_the_filtered_list() {
+        let p = Picker { apps: false, items: vec![Item { id: "open.spotify.com".into(), name: "open.spotify.com".into(), tag: String::new() }], checked: vec![], node: "pick_site".into() };
+        let scene = body(&fake, &p, "spotify.com", true);
+        assert!(scene.hits.iter().any(|(_, h)| *h == Hit::Custom), "the typed-site row is clickable");
+        let words = |s: &Scene| s.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+        assert!(words(&scene).contains(&"Block spotify.com".to_string()));
+        let list = scene.list.as_ref().unwrap();
+        assert_eq!(list.view.1, PAD_T + SEARCH_H + 10.0 + ROW_H + 6.0, "the list starts under the row");
+        assert_eq!(list.hits.len(), 1, "the matching suggestion stays listed");
+        let no_match = body(&fake, &p, "zzz", true);
+        assert!(words(&no_match).contains(&"No matches".to_string()), "text that is not a site shows no row");
+        assert!(no_match.hits.iter().all(|(_, h)| *h != Hit::Custom));
     }
 
     #[test]

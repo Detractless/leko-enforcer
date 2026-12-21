@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
-    Pick(usize), Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
+    Pick(usize), Custom, Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
 }
 
 /// What the app does after a click.
@@ -133,6 +133,7 @@ impl RuleViews {
 
     /// A click on `hit`. Search starts the search, Leave ends it, and the rest follow the card.
     pub fn click(&mut self, hit: Hit) -> Act {
+        if hit == Hit::Custom { return if self.submit_search() { Act::Redraw } else { Act::None }; }
         let act = match &mut self.view {
             View::None => Act::None,
             View::Setup(s) => s.click(hit),
@@ -163,8 +164,9 @@ impl RuleViews {
         if self.query != query { (self.query, self.list_offset, self.rev) = (query.to_string(), 0.0, self.rev + 1); }
     }
 
-    /// Return in the picker's search: the text becomes a checked custom target when nothing in
-    /// the list matches it. True when it was added.
+    /// Return in the picker's search (or a click on the typed-site row): a typed site domain
+    /// becomes a checked target, a typed app name only when nothing matches it. True when the
+    /// query was added.
     pub fn submit_search(&mut self) -> bool {
         let View::Picker(p) = &mut self.view else { return false };
         if !p.add_custom(&self.query) { return false; }
@@ -204,6 +206,16 @@ mod tests {
         assert!(!v.in_place(&json!({ "in_place": true, "text": "hi" })));
         v.from_reply(&json!({ "text": "hi" }));
         assert!(v.is_empty() && v.scene(&card_shell::shell_layout::fake, 14.0).is_none());
+    }
+
+    #[test]
+    fn clicking_the_typed_site_row_checks_it_and_the_bar_sends_it() {
+        let mut v = RuleViews::default();
+        v.from_reply(&json!({ "target_picker": { "kind": "sites", "items": [{ "id": "open.spotify.com", "name": "open.spotify.com" }], "chosen": [] } }));
+        v.set_query("spotify.com");
+        assert_eq!(v.click(Hit::Custom), Act::Redraw);
+        assert!(v.query.is_empty());
+        assert_eq!(v.click(Hit::Bar(0)), Act::Send(r#"{"action":"footer_targets","ids":["spotify.com"],"node":"pick_site"}"#.into()));
     }
 
     #[test]

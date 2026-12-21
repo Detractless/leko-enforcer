@@ -37,8 +37,51 @@ pub fn parse(event: &Value) -> Option<Picker> {
     Some(Picker { apps, items, checked, node: if apps { "pick_app" } else { "pick_site" }.to_string() })
 }
 
+/// True when `host` is a dotted domain with at least two valid labels, the last a TLD of two or
+/// more letters or hyphens.
+fn host_ok(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld_ok = labels.last().is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic() || c == '-'));
+    labels.len() >= 2
+        && tld_ok
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
+
+/// The typed text as a site `host` or `host/path`, lowercased with any scheme, `www.`, trailing
+/// slash, query and fragment removed. None when it is not a site.
+pub fn clean_site(typed: &str) -> Option<String> {
+    let lower = typed.trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
+    if lower.is_empty() || lower.contains(char::is_whitespace) { return None; }
+    let rest = lower.split_once("://").map_or(lower.as_str(), |(_, rest)| rest);
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let rest = rest.strip_prefix("www.").unwrap_or(rest).trim_end_matches('/');
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let path_ok = path.chars().all(|c| c.is_ascii_alphanumeric() || "-_./~%".contains(c)) && !path.contains("//");
+    (host_ok(host) && path_ok).then(|| rest.to_string())
+}
+
+/// True when a listed item id names the same site as the cleaned `site`.
+fn same_site(item_id: &str, site: &str) -> bool {
+    let id = item_id.trim().to_lowercase();
+    id.strip_prefix("www.").unwrap_or(&id) == site
+}
+
 impl Picker {
     pub fn is_checked(&self, id: &str) -> bool { self.checked.iter().any(|c| c == id) }
+
+    /// The cleaned site the query names when no listed id is that exact site; None for the apps
+    /// picker or text that is not a site. The site is offered as its own row beside any
+    /// suggestions the query also matches.
+    pub fn custom_site(&self, query: &str) -> Option<String> {
+        if self.apps { return None; }
+        let site = clean_site(query)?;
+        (!self.items.iter().any(|item| same_site(&item.id, &site))).then_some(site)
+    }
 
     pub fn checked_count(&self) -> usize { self.items.iter().filter(|i| self.is_checked(&i.id)).count() }
 
@@ -62,13 +105,21 @@ impl Picker {
         (!ids.is_empty()).then(|| json!({ "action": "footer_targets", "ids": ids, "node": self.node }).to_string())
     }
 
-    /// Adds `typed` as a checked custom target when nothing in the list matches it. True when
-    /// it was added.
+    /// Adds `typed` as a checked target. A typed site domain is always offered when no listed
+    /// id is that exact site, even beside matching suggestions; a typed app name only when
+    /// nothing in the list matches it. True when it was added.
     pub fn add_custom(&mut self, typed: &str) -> bool {
-        let typed = typed.trim();
-        if typed.is_empty() || !self.visible(typed).is_empty() { return false; }
-        self.items.push(Item { id: typed.to_string(), name: typed.to_string(), tag: String::new() });
-        self.checked.push(typed.to_string());
+        if self.apps {
+            let typed = typed.trim();
+            if typed.is_empty() || !self.visible(typed).is_empty() { return false; }
+            self.items.push(Item { id: typed.to_string(), name: typed.to_string(), tag: String::new() });
+            self.checked.push(typed.to_string());
+            return true;
+        }
+        let Some(site) = self.custom_site(typed) else { return false };
+        let tag = "Added".to_string();
+        self.items.push(Item { id: site.clone(), name: site.clone(), tag });
+        self.checked.push(site);
         true
     }
 
@@ -108,12 +159,32 @@ mod tests {
     }
 
     #[test]
-    fn typed_text_becomes_a_checked_custom_target_only_when_nothing_matches() {
-        let mut p = picker();
-        assert!(!p.add_custom("you"), "a match exists");
-        assert!(p.add_custom("reddit.com"));
-        assert!(p.is_checked("reddit.com") && p.items.len() == 3);
-        assert!(!p.add_custom("  "));
-        assert_eq!(p.chosen_names(), "x.com, reddit.com");
+    fn a_typed_site_is_added_beside_a_matching_suggestion() {
+        let mut p = parse(&json!({ "target_picker": { "kind": "sites", "items": [{ "id": "open.spotify.com", "name": "open.spotify.com" }], "chosen": [] } })).unwrap();
+        assert_eq!(p.custom_site("spotify.com").as_deref(), Some("spotify.com"), "a substring match does not hide the typed site");
+        assert!(p.add_custom("https://www.Spotify.com/"));
+        assert!(p.is_checked("spotify.com") && p.items.len() == 2);
+        assert_eq!(p.items[1].tag, "Added");
+        assert!(!p.add_custom("spotify.com"), "already listed");
+        assert_eq!(p.custom_site("open.spotify.com"), None, "an exact listed id is not custom");
+        assert_eq!(p.click(Hit::Bar(0)), Act::Send(r#"{"action":"footer_targets","ids":["spotify.com"],"node":"pick_site"}"#.into()));
+    }
+
+    #[test]
+    fn text_that_is_not_a_site_is_never_a_custom_target() {
+        let p = parse(&json!({ "target_picker": { "kind": "sites", "items": [], "chosen": [] } })).unwrap();
+        for text in ["", "  ", "zzz", "spotify", "not a site", "http://", "-bad.com", "a..com", "x.c"] {
+            assert!(p.custom_site(text).is_none(), "{text:?}");
+        }
+        assert_eq!(clean_site("www.Reddit.com/r/leko/?x=1"), Some("reddit.com/r/leko".to_string()));
+    }
+
+    #[test]
+    fn typed_text_becomes_a_checked_app_only_when_nothing_matches() {
+        let mut p = parse(&json!({ "target_picker": { "kind": "apps", "items": [{ "id": "app:/Arc", "name": "Arc" }], "chosen": [] } })).unwrap();
+        assert!(!p.add_custom("Arc"));
+        assert!(!p.add_custom("ar"));
+        assert!(p.add_custom("Figma"));
+        assert_eq!(p.custom_site("spotify.com"), None, "the apps picker has no site row");
     }
 }

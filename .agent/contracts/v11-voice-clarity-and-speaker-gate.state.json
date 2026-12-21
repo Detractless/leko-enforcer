@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-12",
+  "opened": "2026-12-12",
+  "authorizedBy": "Approve all 12 decisions (D1–D12), with 3 tiny pre-lock adjustments ... Fold those 3 small tweaks into the draft, create branch feat/v11-voice-clarity-and-speaker-gate from main, run /contract open v11-voice-clarity-and-speaker-gate, and build and verify all 22 criteria in CARGO_TARGET_DIR=target/v11 (leaving main, target/release/, and ~/bin/* untouched until ready to merge)!",
+  "done": "2026-12-12"
+}

@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "queue": "wave1",
+  "state": "ready-to-merge",
+  "created": "2026-12-13",
+  "minFreeMb": 5000,
+  "contracts": [
+    "v1-core-penalty-and-migration",
+    "v1-guided-rule-editing",
+    "rule-form-and-table"
+  ],
+  "position": 2,
+  "approval": {
+    "words": "es — I approve all 9 recommended defaults (keeping strict Pending boxes with no top header bar or #005 tag on the 2-column form). Go ahead and open the wave1 queue on feat/wave1 and build all 3 contracts!",
+    "date": "2026-12-13",
+    "branch": "feat/wave1"
+  },
+  "snapshots": {
+    "v1-core-penalty-and-migration": {
+      "goal": "Lock v1.0 app penalties to `Force Close Penalty` (default) and `Force Minimize Penalty`, with strictness order `Force Close` > `Force Minimize` in `core::allow_edit` and Minimize never killing an app process; automatically migrate an existing `rules.json` to zero-padded sequential ids with a one-time backup and cleaned legacy names; and move the remaining hardcoded Pomodoro and browser-guard sentences out of `core/src/` into `voice_rs/dialogue/maeve.toml`.",
+      "domains": "data",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "The `Penalty` enum has exactly `ForceClosePenalty` (the default) and `ForceMinimize`, with canonical display names `Force Close Penalty` and `Force Minimize Penalty`.",
+        "AC-002": "On an active sealed rule, `core::allow_edit` accepts Minimize -> Close as tightening and blocks Close -> Minimize as weakening, fail-closed.",
+        "AC-003": "With `Force Minimize Penalty`, the enforcer never calls terminate or force-quit; it minimizes or hides every window of the blocked app (`kAXMinimizedAttribute` / `NSRunningApplication.hide()`) and re-hides it whenever it is focused or unminimized, until the pass or schedule ends the block.",
+        "AC-004": "On first startup, an existing `rules.json` is copied to `rules.pre-v1-migration.json` before any rewrite, then stored ids become `rule-001`, `rule-002`, ... with a persisted monotonic `next_rule_number` so a deleted number is never reused.",
+        "AC-005": "Migration strips a leading `\"Block \"` prefix and a `\"the … app\"` wrapper from stored names (`\"Block YouTube\"` -> `\"YouTube\"`, `\"Block the Vivaldi app\"` -> `\"Vivaldi\"`) and disambiguates collisions with a numeric suffix (`\"Anki 2\"`).",
+        "AC-006": "No user-facing English sentence remains hardcoded in `core/src/domain/enforcement_bridge/browser_guard/guard_speech.rs` or `core/src/domain/schedule_eval.rs`; all roughly fourteen Pomodoro and browser-guard strings resolve from `voice_rs/dialogue/maeve.toml`.",
+        "AC-007": "A missing, empty or corrupt `rules.json` is reported plainly and left untouched; migration never overwrites data it could not parse.",
+        "AC-008": "`capability_lock` is green: `docs/spec/teacher_policy.toml` refreshes the penalty, edit_gate and dialogue hashes, and the pre-existing core test pin mismatch (`core/tests/capability_lock.rs` asserted `2026.12.1` while the policy said `2026.12.3`) is aligned to the policy file."
+      },
+      "evidence": {
+        "AC-001": "`core/tests/v1_penalty.rs \"the_penalty_enum_has_close_and_minimize_with_default_close\"`",
+        "AC-002": "`core/tests/v1_penalty.rs \"minimize_upgrades_to_close_but_close_downgrade_is_blocked\"`",
+        "AC-003": "`cli/tests/v1_force_minimize.rs \"force_minimize_never_terminates_and_rehides_windows\"`",
+        "AC-004": "`core/tests/v1_rules_migration.rs \"migration_backs_up_once_and_uses_monotonic_padded_ids\"`",
+        "AC-005": "`core/tests/v1_rules_migration.rs \"legacy_block_and_the_app_wrappers_are_stripped_and_duplicates_numbered\"`",
+        "AC-006": "`voice_rs/tests/v1_dialogue_wording.rs \"no_user_facing_sentence_is_hardcoded_in_core\"`",
+        "AC-007": "`core/tests/v1_rules_migration.rs \"corrupt_or_missing_rules_json_is_reported_and_left_untouched\"`",
+        "AC-008": "`core/tests/capability_lock.rs \"the_core_hashes_match_the_policy_file\"`"
+      },
+      "breakers": {
+        "AC-001": "a third penalty variant or a missing `ForceMinimize` reaches the store and the pill cannot offer Minimize.",
+        "AC-002": "a sealed rule can be weakened by switching `Force Close` to `Force Minimize` without waiting for the seal.",
+        "AC-003": "a background download, a playing track or an unsaved document is killed when the rule should only hide the app.",
+        "AC-004": "the original file is lost before backup, or a later rule reuses the id of a deleted rule and inherits its pass and usage state.",
+        "AC-005": "a migrated rule still reads `\"Block ...\"` in the pill, or two rules end up with the same display name.",
+        "AC-006": "a Pomodoro or browser sentence is edited in the dialogue file but the spoken line stays old because core still holds a literal.",
+        "AC-007": "a corrupt file is silently replaced with an empty store.",
+        "AC-008": "`capability_lock` is already red before Wave 1, so a real hash regression looks like the same old failure."
+      },
+      "checklist": {
+        "DATA-1: the backup and rewrite are atomic, and a crash leaves either the old file or the migrated file readable": "AC-004",
+        "DATA-2: a missing, empty or corrupt rules file is reported and nothing is overwritten": "AC-007",
+        "DATA-3: a rules file written by an earlier version still loads after id and name normalization": "AC-005"
+      },
+      "edges": {
+        "An empty or absent `rules.json` produces an empty store and no backup file": "AC-007",
+        "A second startup on an already migrated file does not create another backup or renumber ids": "AC-004",
+        "Two stored names normalize to the same display name and need distinct suffixes": "AC-005",
+        "A blocked app has no windows yet, or is already minimized, so the hide path is a no-op that keeps the rule active": "AC-003",
+        "A whole-device rule carries no penalty and must not be given one": "out-of-scope: whole-device actions are unchanged by v1.0 penalties"
+      },
+      "outOfScope": [
+        "Guided flow stages, explicit rule naming, universal rule editing and structured IPC (contract `v1-guided-rule-editing`).",
+        "Native pill form and table drawing (contract `rule-form-and-table`).",
+        "Usage tracking and charts, browser extension quick-add popup, reusable `*` Exceptions, App Window Titles, `All Users` scope, and new Seal/Pass unlock UIs."
+      ],
+      "decisions": [
+        "Keep `ForceClosePenalty` as the default | existing rules and callers keep their behavior | REVERSIBLE",
+        "Allow Minimize -> Close on a sealed rule and block Close -> Minimize | the strictness order Close > Minimize is the v1.0 lock | IRREVERSIBLE",
+        "Minimize through AX minimized attribute and `NSRunningApplication.hide()`, never terminate | the point is to keep background work alive | IRREVERSIBLE",
+        "One-time backup named `rules.pre-v1-migration.json` | user-specified, recoverable, cheap | REVERSIBLE",
+        "Align core test pin to the current `2026.12.3` policy version here, refresh the affected hashes without a version bump, and let contract 2 advance `spec_version` once | each contract must close with `capability_lock` green | REVERSIBLE"
+      ]
+    },
+    "v1-guided-rule-editing": {
+      "goal": "Make every real stage and sub-option reachable in the guided rule flow, add an explicit Rule Name step before save, upgrade `applied_edit` from timed site blocks only to universal rule editing and renaming through `core::allow_edit`, and carry structured `rule_form` and `rules_table` payloads between `voice_rs` and `leko-pill` so field jumps and row actions work end to end.",
+      "domains": "data",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "The guided flow reaches every Target and Schedule sub-option: One-Time by duration or clock end time, Always On, Routine with days and start/end hours, Pomodoro with presets and custom work/break/cycles, and Time Limit and Session Limit across Daily, Weekly and Monthly.",
+        "AC-002": "The guided flow offers Penalty (`Force Close` / `Force Minimize`) for App rules, Seal and Pass, and an explicit Rule Name step before final save offering three choices — use the suggested name, use the `Rule NNN` default, or type a name — plus a spoken name; no rule is silently named in guided setup.",
+        "AC-003": "A one-turn spoken shortcut such as \"Block YouTube for 1 hour\" or \"Minimize Discord weekdays 9 to 5, call it Work Focus\" still completes in one turn, shows the populated Rule Form, and lets any field be tweaked or renamed afterwards.",
+        "AC-004": "`applied_edit` edits every rule type — Apps, Websites, Routines, Pomodoros, Usage Limits, Whole Device and Penalties — and renames rules, by direct spoken command or interactive edit mode; the \"I can only change timed site blocks\" line is gone.",
+        "AC-005": "Every edit, including a rename, passes through `core::allow_edit`, and caller counts stay inside the spec lock.",
+        "AC-006": "`reply_card` carries a structured `rule_form` payload during guided create/edit and a `rules_table` payload on \"What rules do I have?\", and pill-side `jump_field` and table row actions (`edit`, `rename`, `toggle`, `delete`) are parsed and applied cleanly.",
+        "AC-007": "\"What rules do I have?\" yields one concise sentence plus the rules table, never a written or spoken list of every rule.",
+        "AC-008": "`docs/spec/teacher_policy.toml` advances `spec_version` once and refreshes dialogue, ladder, edit_gate and penalty hashes so both `capability_lock` tests stay green."
+      },
+      "evidence": {
+        "AC-001": "`voice_rs/tests/v1_guided_flow.rs \"every_target_and_schedule_suboption_is_reachable\"`",
+        "AC-002": "`voice_rs/tests/v1_guided_flow.rs \"penalty_seal_pass_and_explicit_name_are_offered\"`",
+        "AC-003": "`voice_rs/tests/v1_guided_flow.rs \"one_turn_shortcut_shows_the_populated_rule_form\"`",
+        "AC-004": "`voice_rs/tests/v1_universal_edit.rs \"every_rule_type_and_rename_is_editable\"`",
+        "AC-005": "`voice_rs/tests/v1_universal_edit.rs \"every_edit_and_rename_passes_allow_edit\"`",
+        "AC-006": "`voice_rs/tests/v1_rule_payloads.rs \"rule_form_and_rules_table_round_trip_with_field_and_row_actions\"`",
+        "AC-007": "`voice_rs/tests/v1_rule_payloads.rs \"rules_question_gives_one_sentence_and_a_table\"`",
+        "AC-008": "`voice_rs/tests/capability_lock/main.rs \"the_policy_file_hashes_match_the_code_the_terms_the_ladder_and_the_dialogue\"`"
+      },
+      "breakers": {
+        "AC-001": "Weekly or Monthly cannot be chosen from the guided flow even though core supports the period.",
+        "AC-002": "guided setup saves a target-derived name the user never chose, or an App rule cannot pick Minimize.",
+        "AC-003": "the shortcut saves without showing the form, or \"call it Work Focus\" is ignored.",
+        "AC-004": "a Pomodoro or penalty edit still returns the timed-site-only limitation.",
+        "AC-005": "a weakening edit on a sealed rule lands immediately, or a new uncapped `allow_edit` caller appears.",
+        "AC-006": "a field jump or row click from the pill is dropped, or a table action mutates a different rule.",
+        "AC-007": "the answer reads every rule name aloud in addition to the table.",
+        "AC-008": "a guided option or wording change alters a hashed part without a version bump."
+      },
+      "checklist": {
+        "DATA-1: field edits and row actions are applied once and write through the atomic core store": "AC-005",
+        "DATA-2: a missing or malformed `rule_form` / `rules_table` payload is ignored rather than crashing the turn": "AC-006",
+        "DATA-3: a rule saved by an earlier version still opens in edit mode and keeps its untouched fields": "AC-004"
+      },
+      "edges": {
+        "An empty typed name falls back to the suggested or numbered name instead of saving a blank name": "AC-002",
+        "\"call it\" in a one-turn shortcut with no suggested name still produces a Rule NNN default": "AC-003",
+        "A jump_field for a field id that is not in the current form is ignored": "AC-006",
+        "A rename on a sealed rule goes through the seal check rather than landing immediately": "AC-005",
+        "\"What rules do I have?\" with zero rules returns one short sentence and an empty table": "AC-007"
+      },
+      "outOfScope": [
+        "Core `Penalty` variants, `allow_edit` strictness order, `rules.json` migration and core spoken string extraction (contract `v1-core-penalty-and-migration`).",
+        "Native CALayer drawing and hit-testing of the form and table (contract `rule-form-and-table`).",
+        "Usage tracking and charts, browser extension quick-add popup, reusable `*` Exceptions, App Window Titles, `All Users` scope, and new Seal/Pass unlock UIs."
+      ],
+      "decisions": [
+        "Reuse `reply_card` with new structured fields instead of new event types | the pill already parses `text`, `columns`, `rows` and `footer`, so the change is small and reversible | REVERSIBLE",
+        "Route row actions through `footer_pick` with a `node` and `id` | reuses the existing composer chip protocol and its once-only guard | REVERSIBLE",
+        "Require an explicit name choice before save | the user asked for no silent naming in guided setup | IRREVERSIBLE",
+        "Keep one-turn shortcuts fast and show the form afterwards | speed and editability are both v1.0 requirements | REVERSIBLE",
+        "Advance `spec_version` to `2026.12.4` once in this contract | contract 1 only aligns the pin and refreshes its own hashes | REVERSIBLE"
+      ]
+    },
+    "rule-form-and-table": {
+      "goal": "Draw two inline monochrome views inside the expanded native Pill thread — a live-updating two-column Rule Form and an Inline Rules Table — that match the exact geometry, palette, typography and CALayer hit-test architecture of `ui/src/native/**`, driven by the structured `rule_form` and `rules_table` payloads from contract `v1-guided-rule-editing`.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "A `rule_form` reply renders a 540 px wide view directly below the reply bubble with a 10 px top margin, 12 px 14 px padding, 12 px corner radius, `p.bot_bubble` fill, 1 px `p.bot_border` stroke, and no \"New Rule\" / \"Edit Rule\" header and no `#005` tag at the top.",
+        "AC-002": "The form is a 2-column × 3-row grid with 14 px column gap and 10 px row gap, in order Row 1 `Rule Name | Target`, Row 2 `Schedule | Penalty`, Row 3 `Seal | Pass`.",
+        "AC-003": "Each field shows an 11 pt label (`p.ink` on the active step, `p.muted` otherwise) above a 30 px tall, 8 px radius recessed read-only box (`#151515` dark / `#FAFAFA` light) with 12 pt text; every unchosen field shows `Pending` in muted ink at 0.62 opacity, and the active step or hover draws `p.listen_border`.",
+        "AC-004": "Hovering any field box shows the existing native `NSPanel` tooltip from `term_hints/tooltip.rs` with expanded detail, and clicking a box emits a field-jump action that updates that field in place in the composer without scrolling back up.",
+        "AC-005": "`rules_table` renders a 540 px wide table with 10.5 pt weight 0.4 uppercase headers, 11.5 pt cells, a right-aligned 11.5 pt monospaced `STATE` column and 1 px `p.border` row dividers; columns are `RULE` (`#001 YouTube`), `TARGET`, `SCHEDULE`, `MODIFIER`, `STATE` (`On` / `Off` / `Sealed`).",
+        "AC-006": "Hovering a row shows full rule detail in the same native tooltip; clicking a row highlights it and loads the four live composer chips Edit, Rename…, Turn On/Off and Delete, gated by `core::allow_edit`.",
+        "AC-007": "All drawing uses Core Animation layers and pure rect hit tests on the existing click-through `NSPanel`, with zero window shadows, R=G=B Gray palette in dark and light themes, the live 130 px composer footer, and zero new lines in `ui/src/native/card_flow.rs`, `voice_rs/src/main.rs` and `voice_rs/src/replies.rs`.",
+        "AC-008": "Every new drawing file lives in `ui/src/native/inline_rules/`, a new feature subfolder that shares a word with this contract slug, with at most 8 code files per folder and at most 350 lines per file."
+      },
+      "evidence": {
+        "AC-001": "`tests/ui/native/rule-form.test.mjs \"the_form_has_no_header_and_starts_at_the_grid\"`",
+        "AC-002": "`tests/ui/native/rule-form.test.mjs \"the_grid_has_two_columns_and_three_rows_in_order\"`",
+        "AC-003": "`tests/ui/native/rule-form.test.mjs \"unchosen_fields_show_pending_and_active_field_uses_listen_border\"`",
+        "AC-004": "`tests/ui/native/rule-form.test.mjs \"field_hover_shows_tooltip_and_click_jumps_field\"`",
+        "AC-005": "`tests/ui/native/rules-table.test.mjs \"the_table_matches_native_typography_and_columns\"`",
+        "AC-006": "`tests/ui/native/rules-table.test.mjs \"row_click_highlights_and_loads_gated_chips\"`",
+        "AC-007": "`tests/ui/native/rules-layout.test.mjs \"monochrome_layers_and_near_cap_files_untouched\"`",
+        "AC-008": "`tests/ui/native/rules-layout.test.mjs \"inline_rules_folder_stays_within_file_and_folder_caps\"`"
+      },
+      "breakers": {
+        "AC-001": "a header bar or tag shifts the grid down and breaks the locked padding.",
+        "AC-002": "a field moves out of its locked cell or the gaps differ.",
+        "AC-003": "a suggested default appears in an unchosen box, or the active step has no visual highlight.",
+        "AC-004": "a second tooltip panel is created, or a click does not reach the composer.",
+        "AC-005": "`STATE` is proportional instead of monospaced, or separators are missing.",
+        "AC-006": "a denied action is offered as an enabled chip, or hover opens a second window.",
+        "AC-007": "a window shadow appears, a near-cap file grows, or a colored pixel is drawn.",
+        "AC-008": "a new file is added directly to `native/`, `footer/` or `robot_art/`, all already at 8 of 8."
+      },
+      "checklist": {
+        "UI-1: unchosen fields and an empty rules table have a visible empty state, payload arrival is the loading state, and a malformed payload clears the view": "AC-003",
+        "UI-2: field and row actions are reachable by clicking the boxes and the composer chips without a mouse-only control": "AC-004",
+        "UI-3: text is truncated with an ellipsis and nothing is cut off at the 600 px card width": "AC-005"
+      },
+      "edges": {
+        "A `rule_form` payload with no fields clears the inline view instead of drawing an empty box": "AC-003",
+        "A `rules_table` with more rows than fit scrolls with the existing glide scroll and keeps the STATE column aligned": "AC-005",
+        "A malformed payload is ignored and the previous reply text still renders": "out-of-scope: payload schema validation is owned by contract `v1-guided-rule-editing`",
+        "Dark and light palettes both keep `Pending` in muted ink and the active field in `listen_border`": "AC-003",
+        "A row action whose `allow_edit` check fails loads no chip": "AC-006"
+      },
+      "outOfScope": [
+        "Building the `rule_form` and `rules_table` payloads and handling the returned actions in `voice_rs` (contract `v1-guided-rule-editing`).",
+        "Core penalty enum, migration and spoken strings (contract `v1-core-penalty-and-migration`).",
+        "Usage tracking and charts, browser extension quick-add popup, reusable `*` Exceptions, App Window Titles, `All Users` scope, and new Seal/Pass unlock UIs."
+      ],
+      "decisions": [
+        "Put all new drawing in `ui/src/native/inline_rules/` | `native/`, `footer/` and `robot_art/` are at 8 of 8 files and the folder name shares `rule` with this slug | IRREVERSIBLE",
+        "Reuse `term_hints/tooltip.rs` for field and row detail | the pill already owns one lazily created native tooltip and no other panel is needed | IRREVERSIBLE",
+        "Keep each new file under 300 lines across six files | verified against the real folder-check and linecap rule code before drafting | REVERSIBLE",
+        "No header bar and no `#005` tag | locked by the user so the grid padding stays clean and tight | IRREVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "v1-core-penalty-and-migration": {
+      "command": "cargo test --release --offline --locked -p leko-core --test v1_penalty --test v1_rules_migration --test capability_lock -p leko-cli --test v1_force_minimize --test v1_rule_ids -p leko-voice --test v1_dialogue_wording -- --nocapture",
+      "time": "2026-12-13T19:58:47.454Z",
+      "criteria": 8
+    },
+    "v1-guided-rule-editing": {
+      "command": "CARGO_BUILD_JOBS=2 cargo test --release --offline --locked -p leko-voice --test v1_guided_editing --test capability_lock -p leko-core --test capability_lock -- --nocapture",
+      "time": "2026-12-13T20:50:25.220Z",
+      "criteria": 8
+    },
+    "rule-form-and-table": {
+      "command": "node --test tests/ui/native/rule-form.test.mjs tests/ui/native/rules-table.test.mjs tests/ui/native/rules-layout.test.mjs",
+      "time": "2026-12-13T21:04:42.645Z",
+      "criteria": 8
+    }
+  },
+  "checkpoints": {
+    "v1-core-penalty-and-migration": "361923120d993a2c71f9f6018bae5eb217a4dcac",
+    "v1-guided-rule-editing": "c34c0c109bc0f06fb04473063ff2a5252972a91a",
+    "rule-form-and-table": "5f5963ee9851cd29bd22fc83ed9e5fb521edc5cc"
+  },
+  "amendments": {
+    "v1-guided-rule-editing": [
+      "AC-001: evidence is now `voice_rs/tests/v1_guided_editing/guided_flow.rs \"every_target_and_schedule_suboption_is_reachable\"`",
+      "AC-002: evidence is now `voice_rs/tests/v1_guided_editing/guided_flow.rs \"penalty_seal_pass_and_explicit_name_are_offered\"`",
+      "AC-003: evidence is now `voice_rs/tests/v1_guided_editing/guided_flow.rs \"one_turn_shortcut_shows_the_populated_rule_form\"`",
+      "AC-004: evidence is now `voice_rs/tests/v1_guided_editing/universal_edit.rs \"every_rule_type_and_rename_is_editable\"`",
+      "AC-005: evidence is now `voice_rs/tests/v1_guided_editing/universal_edit.rs \"every_edit_and_rename_passes_allow_edit\"`",
+      "AC-006: evidence is now `voice_rs/tests/v1_guided_editing/rule_payloads.rs \"rule_form_and_rules_table_round_trip_with_field_and_row_actions\"`",
+      "AC-007: evidence is now `voice_rs/tests/v1_guided_editing/rule_payloads.rs \"rules_question_gives_one_sentence_and_a_table\"`"
+    ]
+  },
+  "pause": null,
+  "drop": null
+}

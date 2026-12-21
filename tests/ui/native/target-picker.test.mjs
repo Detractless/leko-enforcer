@@ -49,3 +49,25 @@ test('a_typed_name_with_no_match_becomes_a_checked_custom_target', { timeout: 12
     console.log('a_typed_name_with_no_match_becomes_a_checked_custom_target');
   });
 });
+
+test('a_typed_site_domain_is_offered_beside_a_matching_suggestion', { timeout: 120_000 }, async () => {
+  const sites = [{ id: 'open.spotify.com', name: 'open.spotify.com', tag: '' }];
+  const siteFooter = { node: 'pick_site', options: sites.map((it) => ({ id: it.id, label: it.name, mode: 'select' })) };
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    let r = await showCard(pill, 'Which websites should I use?', { target_picker: { kind: 'sites', items: sites, chosen: [] }, footer: siteFooter });
+    r = await press(pill, r, 'Search');
+    await debug(pill, { debug: 'footer_text', text: 'spotify.com' });
+    r = await report(pill);
+    assert.ok(texts(r).includes('Block spotify.com'), `typed row: ${texts(r)}`);
+    assert.ok([...r.hits, ...(r.list?.rows || [])].some((h) => h.hit === 'Pick(0)'), 'the matching suggestion stays listed');
+    r = await press(pill, r, 'Custom');
+    assert.ok(texts(r).includes('Use 1 Websites'), `bar: ${texts(r)}`);
+    r = await press(pill, r, 'Bar(0)');
+    const lines = wire(pill, 'footer_targets');
+    assert.equal(lines.length, 1, 'one line');
+    assert.deepEqual(lines[0].ids, ['spotify.com']);
+    assert.equal(lines[0].node, 'pick_site');
+    console.log('a_typed_site_domain_is_offered_beside_a_matching_suggestion');
+  });
+});

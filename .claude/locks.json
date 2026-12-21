@@ -897,6 +897,962 @@
           "sha256": "4e511bd4289912b210d0163e8cbcf7db1d21cf1d1b58fdf921e7ea28933e9a5f"
         }
       ]
+    },
+    {
+      "path": ".agent/contracts/glide-metal-gemm.md",
+      "sha256": "87df0972a2450e065a7e3ed15d6cc64cf4038b9e1555cdf7fe2557441d6d2be5",
+      "state": "locked",
+      "reason": "contract \"glide-metal-gemm\" opened by the user: approve and lock the plan\n\nAll 5 contract decisions look solid. Go ahead and open the contract, `optctl lock` `.agent/opt/leko-enforcer/glide-pass2/OPT_PLAN.md`, and execute all 5 steps autonomously on branch `opt/glide-pass2` (one commit per step, strictly `--release` builds, backing up `target/release/prod-glide-eval-cli-b785809` and restoring it after every build/test/probe so `~/bin/glide-eval-cli` and LaunchAgents stay untouched).",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-06T21:43:55.274Z",
+      "history": [
+        {
+          "at": "2026-12-06T21:43:55.274Z",
+          "event": "lock",
+          "sha256": "87df0972a2450e065a7e3ed15d6cc64cf4038b9e1555cdf7fe2557441d6d2be5"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/speaker-isolation-worker.md",
+      "sha256": "f0191c69da14ff45173fe0179d724f3bca9d1f3dee8209114be0d5b098db2f03",
+      "state": "locked",
+      "reason": "contract \"speaker-isolation-worker\" opened by the user: this 100% native Rust plan (`0` third-party crates, `4.3 MB` models under `Application Support/Leko/models/alkove-0.5.0/`, zero runtime dependency on `talk-venv`) is exactly what I wanted. Go ahead and `optctl lock` `.agent/opt/leko-enforcer/voice_isolation/OPT_PLAN.md`",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-07T04:06:52.072Z",
+      "history": [
+        {
+          "at": "2026-12-07T04:06:52.072Z",
+          "event": "lock",
+          "sha256": "f0191c69da14ff45173fe0179d724f3bca9d1f3dee8209114be0d5b098db2f03"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/facts-blob-glide-verdict.md",
+      "sha256": "855868872bbc4c499cb4ec22f0d078940dda6291b2f9182614ecd0ac0f157e4e",
+      "state": "locked",
+      "reason": "AC-005 limits set to 520 / 900 / 300 ms on the user's authorization of 2026-12-07",
+      "evidence": "speed test passed 3 of 3 runs at the new limits (website median 343, 345, 351 ms; rule median 171, 168, 181 ms)",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-07T18:20:01.770Z",
+      "history": [
+        {
+          "at": "2026-12-07T12:49:58.077Z",
+          "event": "lock",
+          "sha256": "f88637dc07c27da0eb761a29a9ee5e6d47d2483209fc9f59acc06324f7321ac2"
+        },
+        {
+          "at": "2026-12-07T18:18:19.003Z",
+          "event": "unlock",
+          "authorizedBy": "I authorize adjusting the AC-005 test-alarm thresholds (the pass/fail guardrails, not app code) to match the longer 950-char 12-page regression set on a busy Mac: Website check median test limit: 400 ms -> 520 ms; Website check p95 test limit: keep 900 ms; One custom rule median test limit: 250 ms -> 300 ms. Apply my authorized AC-005 test-limit update (520 / 900 / 300 ms) in facts-blob-glide-verdict.md",
+          "purpose": "change only the AC-005 speed limits and the matching Decisions line to 520 / 900 / 300 ms, then relock",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-12-07T18:20:01.770Z",
+          "event": "relock",
+          "sha256": "855868872bbc4c499cb4ec22f0d078940dda6291b2f9182614ecd0ac0f157e4e",
+          "command": "node /Users/calibro/.claude/hooks/contractctl.mjs verify facts-blob-glide-verdict --root /Users/calibro/Projects/leko-enforcer"
+        }
+      ],
+      "purpose": "change only the AC-005 speed limits and the matching Decisions line to 520 / 900 / 300 ms, then relock",
+      "unlockedAt": "2026-12-07T18:18:19.003Z",
+      "unlockedFromSha256": "f88637dc07c27da0eb761a29a9ee5e6d47d2483209fc9f59acc06324f7321ac2",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-12-07T18:20:01.770Z",
+        "command": "node /Users/calibro/.claude/hooks/contractctl.mjs verify facts-blob-glide-verdict --root /Users/calibro/Projects/leko-enforcer",
+        "exitCode": 0,
+        "output": "7 of 7 criteria have evidence (files only; pass --run \"<test command>\" to also run the tests)\n  ok      AC-001\n  ok      AC-002\n  ok      AC-003\n  ok      AC-004\n  ok      AC-005\n  ok      AC-006\n  ok      AC-007"
+      }
+    },
+    {
+      "path": ".agent/contracts/x86-parity-bench-baseline.md",
+      "sha256": "503d78f6d9502fff424bec784c137126b13445e737cf0e8801effefb84737023",
+      "state": "locked",
+      "reason": "contract \"x86-parity-bench-baseline\" opened by the user: Approved — I accept all 6 recommended choices (Rust glide-cpu-bench manifest, 0.02 parity limit, measure-only speed, keep Windows GELU stand-in for now, report Linux idle RSS honestly if > 20 MB, and run the GitHub workflow right after closing and pushing).",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-08T00:36:23.064Z",
+      "history": [
+        {
+          "at": "2026-12-08T00:36:23.064Z",
+          "event": "lock",
+          "sha256": "503d78f6d9502fff424bec784c137126b13445e737cf0e8801effefb84737023"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/glide-x86-avx2-gemm.md",
+      "sha256": "0eef4f33ddf78343798970af49d3aa58acf1cc7a774e4da573958417928d8b1d",
+      "state": "locked",
+      "reason": "contract \"glide-x86-avx2-gemm\" opened by the user: Awesome cleanup freeing 8.1 GB (12 GB free now) and super clean contract. I accept all 6 recommended choices, including: the wall-time + 8x GEMM-stage speed gate (< 1,000 ms Linux / < 1,500 ms Windows at 4 vCPUs, 2-core reported), one-time rustup target add x86_64-apple-darwin (~30 MB) for local compile checks, LEKO_GLIDE_GEMM=scalar switch, pushing the feature branch feat/glide-x86-avx2-gemm (never main) and running up to 3 workflow runs on that branch so AC-008 is proven on real Intel Linux and AMD Windows runners before closing. Proceed autonomously on branch feat/glide-x86-avx2-gemm: build, run local Mac tests + x86_64-apple-darwin compile check (keeping live ~/bin binaries backed up and restored after builds), push the feature branch, run the GitHub workflow on it, save the green report (AC-008), verify all 8 criteria, and STOP before merging into main so I can review the numbers and approve /contract done + merge.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-08T04:01:17.793Z",
+      "history": [
+        {
+          "at": "2026-12-08T04:01:17.793Z",
+          "event": "lock",
+          "sha256": "0eef4f33ddf78343798970af49d3aa58acf1cc7a774e4da573958417928d8b1d"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/glide-speed-wave1a.md",
+      "sha256": "267230c789258731057b00f5444424d4c78ff95973a94027a6a8e74523e87efb",
+      "state": "locked",
+      "reason": "contract \"glide-speed-wave1a\" opened by the user: /contract open glide-speed-wave1a. I accept all 7 recommended decisions in glide-speed-wave1a.md. Please execute glide-speed-wave1a end-to-end on branch feat/glide-speed-wave1a and STOP before merging into main.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-08T17:37:39.709Z",
+      "history": [
+        {
+          "at": "2026-12-08T17:37:39.709Z",
+          "event": "lock",
+          "sha256": "267230c789258731057b00f5444424d4c78ff95973a94027a6a8e74523e87efb"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/live-app-rules-zeronode-wave2.md",
+      "sha256": "5ee2810ce28b8b9e837a65f823592801b2d56929906a418f6b472d3b6a0d03fa",
+      "state": "locked",
+      "reason": "contract \"live-app-rules-zeronode-wave2\" opened by the user: I accept all 5 recommended answers in `live-app-rules-zeronode-wave2.md`: 1. Byte-exact match to node's JSON stdout line (strict Rule 4 compliance). 2. New `CustomWebsiteRule` target variant in `rules.json` (with optional `yes_description` and `no_description`). 3. Leave `src/blocker-extension` untouched and run `< 2 ms` pure-Rust extraction inside `leko-daemon`. 4. Allow near-match Jaccard cache (`title >= 0.75` and `body >= 0.78`, bypassed by `force_evaluate`). 5. Replace the 1-hour domain-only cache with the `512 x 8` content-aware cache. Please execute `live-app-rules-zeronode-wave2` end-to-end on branch `feat/live-app-rules-zeronode-wave2` and STOP before merging into `main`.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-08T21:59:35.242Z",
+      "history": [
+        {
+          "at": "2026-12-08T21:59:35.242Z",
+          "event": "lock",
+          "sha256": "5ee2810ce28b8b9e837a65f823592801b2d56929906a418f6b472d3b6a0d03fa"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/custom-rules-and-mono-pill.md",
+      "sha256": "515f9e3138ac52b79d12c862696d1f86f6a160338a34695beb3644cf3a44a038",
+      "state": "locked",
+      "reason": "contract \"custom-rules-and-mono-pill\" opened by the user: I accept all 5 recommended decisions in `custom-rules-and-mono-pill.md`. Please execute `custom-rules-and-mono-pill` end-to-end on branch `feat/custom-rules-and-mono-pill` and **STOP before merging into `main`**",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-08T23:47:50.981Z",
+      "history": [
+        {
+          "at": "2026-12-08T23:47:50.981Z",
+          "event": "lock",
+          "sha256": "515f9e3138ac52b79d12c862696d1f86f6a160338a34695beb3644cf3a44a038"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/seal-gaps-and-ui-tests.md",
+      "sha256": "5d5808f850ae7ab7bdef49a766ee91fe604ad0589201435501da5a1903324cc7",
+      "state": "locked",
+      "reason": "contract \"seal-gaps-and-ui-tests\" opened by the user: open seal-gaps-and-ui-tests. I accept all 6 recommended decisions in `seal-gaps-and-ui-tests.md`. Please execute `seal-gaps-and-ui-tests` end-to-end on branch `feat/seal-gaps-and-ui-tests` and **STOP before merging into `main`**",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T00:50:39.360Z",
+      "history": [
+        {
+          "at": "2026-12-09T00:50:39.360Z",
+          "event": "lock",
+          "sha256": "5d5808f850ae7ab7bdef49a766ee91fe604ad0589201435501da5a1903324cc7"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/glide-speed-wave3a-q8.md",
+      "sha256": "553db016d14f7263b38feaab2c5461e130d19bb67fa73d147cf7600d521e38b8",
+      "state": "locked",
+      "reason": "contract \"glide-speed-wave3a-q8\" opened by the user: Go ahead and execute `glide-speed-wave3a-q8` end-to-end on branch `feat/glide-speed-wave3a-q8` and **STOP before merging into `main`**",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T01:43:56.168Z",
+      "history": [
+        {
+          "at": "2026-12-09T01:43:56.168Z",
+          "event": "lock",
+          "sha256": "553db016d14f7263b38feaab2c5461e130d19bb67fa73d147cf7600d521e38b8"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/policy-packs-and-voice-custom-rules.md",
+      "sha256": "6eeaca911c416abc71c5ae45dd05e9267eacea14ca235090c7b3a913730012cc",
+      "state": "locked",
+      "reason": "contract \"policy-packs-and-voice-custom-rules\" opened by the user: Yes to all 9 recommended decisions in `policy-packs-and-voice-custom-rules-decisions.md` (leave `kroko-background-dictation` untouched for now). Please execute `policy-packs-and-voice-custom-rules` end-to-end on branch `feat/policy-packs-and-voice-custom-rules` and **STOP before merging into `main`**",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T04:02:19.784Z",
+      "history": [
+        {
+          "at": "2026-12-09T04:02:19.784Z",
+          "event": "lock",
+          "sha256": "6eeaca911c416abc71c5ae45dd05e9267eacea14ca235090c7b3a913730012cc"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/unprotected-browser-guard.md",
+      "sha256": "d9b2ba271f23dec1c64b479135584f767ce000321e761ae0c7e66beab4a95e29",
+      "state": "locked",
+      "reason": "contract \"unprotected-browser-guard\" opened by the user: Yes — I approve all 8 recommended decisions in unprotected-browser-guard-decisions.md (including the explicit protected-path digest/guardrail update limited strictly to src/blocker-extension/background.js and src/blocker-extension/manifest.json). Please execute unprotected-browser-guard end-to-end on branch feat/unprotected-browser-guard and STOP before merging into main",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T06:10:04.611Z",
+      "history": [
+        {
+          "at": "2026-12-09T06:10:04.611Z",
+          "event": "lock",
+          "sha256": "d9b2ba271f23dec1c64b479135584f767ce000321e761ae0c7e66beab4a95e29"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/universal-browsers-zero-rules-snail.md",
+      "sha256": "8d6a9a3fe6ab96b2040fc63ffb67078ff1a90cfda94bf970fdd0102da1fcb11c",
+      "state": "locked",
+      "reason": "contract \"universal-browsers-zero-rules-snail\" opened by the user: Yes — I approve all 11 recommended answers in `universal-browsers-zero-rules-snail-decisions.md`. Please execute `universal-browsers-zero-rules-snail` end-to-end on branch `feat/universal-browsers-zero-rules-snail` and **STOP before merging into `main`**",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T07:27:34.681Z",
+      "history": [
+        {
+          "at": "2026-12-09T07:27:34.681Z",
+          "event": "lock",
+          "sha256": "8d6a9a3fe6ab96b2040fc63ffb67078ff1a90cfda94bf970fdd0102da1fcb11c"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/real-seal-proofs-and-passes.md",
+      "sha256": "8201cc847bd793d4bdf123149ad9ea7a2d0ec8eb27523b7fbd1784be7344381f",
+      "state": "locked",
+      "reason": "contract \"real-seal-proofs-and-passes\" opened by the user: approve all. I approve all 12 recommended decisions in real-seal-proofs-and-passes-decisions.md. Please execute real-seal-proofs-and-passes end-to-end on branch feat/real-seal-proofs-and-passes and STOP before merging into main",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T08:55:15.865Z",
+      "history": [
+        {
+          "at": "2026-12-09T08:55:15.865Z",
+          "event": "lock",
+          "sha256": "8201cc847bd793d4bdf123149ad9ea7a2d0ec8eb27523b7fbd1784be7344381f"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/pomodoro-restart-seal-and-adapters.md",
+      "sha256": "d9a9400fc0a2cfa89a2bea7dcd6d0b4e6d0c2b061ac8e80df4c6c2aa1e7e2c4a",
+      "state": "locked",
+      "reason": "contract \"pomodoro-restart-seal-and-adapters\" opened by the user: approve all — I approve all 11 recommended decisions in `pomodoro-restart-seal-and-adapters-decisions.md`. Please execute `pomodoro-restart-seal-and-adapters` end-to-end on branch `feat/pomodoro-restart-seal-and-adapters` and STOP before merging into `main`",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T11:54:25.918Z",
+      "history": [
+        {
+          "at": "2026-12-09T11:54:25.918Z",
+          "event": "lock",
+          "sha256": "d9a9400fc0a2cfa89a2bea7dcd6d0b4e6d0c2b061ac8e80df4c6c2aa1e7e2c4a"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/native-pill-and-daily-polish.md",
+      "sha256": "ac25a0372a0832fddab46a3dee137e45756506220be4d8fd35139b92b76bc1e9",
+      "state": "locked",
+      "reason": "contract \"native-pill-and-daily-polish\" opened by the user: approve all — I approve all 9 recommended decisions in native-pill-and-daily-polish-decisions.md (including splitting F6b gardener-blocked-scene into its own small contract afterward). Please execute native-pill-and-daily-polish (F6a) end-to-end on branch feat/native-pill-and-daily-polish and STOP before merging into main",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-09T22:07:35.049Z",
+      "history": [
+        {
+          "at": "2026-12-09T22:07:35.049Z",
+          "event": "lock",
+          "sha256": "ac25a0372a0832fddab46a3dee137e45756506220be4d8fd35139b92b76bc1e9"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/bluetooth-reply-audio.md",
+      "sha256": "f1708c2141cd0086a6dc4b27f220255ddafe67045917a2c264791222166e9954",
+      "state": "locked",
+      "reason": "contract \"bluetooth-reply-audio\" opened by the user: Yes — I approve Decision 8 (the 30 s safety cap, with stop releasing within 5 s) and Decision 9 (building on branch fix/bluetooth-reply-audio and stopping before merging or touching live leko-voice). All 13 criteria (AC-001–AC-013) look great. Please execute bluetooth-reply-audio end-to-end on branch fix/bluetooth-reply-audio and STOP before merging into main or changing live binaries",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T03:28:52.400Z",
+      "history": [
+        {
+          "at": "2026-12-10T03:28:52.400Z",
+          "event": "lock",
+          "sha256": "f1708c2141cd0086a6dc4b27f220255ddafe67045917a2c264791222166e9954"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/pill-thread-and-corner-menu.md",
+      "sha256": "b34d2f77af4493d200a78512a0aba24d9cf6d178722c683a41f6383464e64d17",
+      "state": "locked",
+      "reason": "contract \"pill-thread-and-corner-menu\" opened by the user: Yes to both: 1. I approve all 12 recommended decisions in pill-thread-and-corner-menu-decisions.md. 2. Yes, go ahead and delete the old duplicate build-script directories in target/release/build (~690 MB) to get free SSD back above 6.5 GB (leaving the 6 live target/release/leko* binaries intact and untouched). Please execute pill-thread-and-corner-menu end-to-end on branch feat/pill-thread-and-corner-menu and STOP before merging into main",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T06:55:14.434Z",
+      "history": [
+        {
+          "at": "2026-12-10T06:55:14.434Z",
+          "event": "lock",
+          "sha256": "b34d2f77af4493d200a78512a0aba24d9cf6d178722c683a41f6383464e64d17"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/harvest-glide-q8.md",
+      "sha256": "65eb88cb9301287aacf79076c1dbc878c1c816527837ab0a38b8c299e52d54fe",
+      "state": "locked",
+      "reason": "contract \"harvest-glide-q8\" opened by the user: I reviewed all 3 contract drafts (harvest-glide-q8.md, harvest-kroko-and-alkove.md, multi-turn-voice-router.md, 35 criteria total) and approve all 20 recommended answers on gen1-consolidation-decisions.md (Q1-Q4, 1a-1f, 2a-2h, 3a-3f). With those 3 pre-lock draft updates applied, go ahead and run: /contract queue open gen1-consolidation. Run all 3 contracts (harvest-glide-q8 -> harvest-kroko-and-alkove -> multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 skill stop rules, and otherwise STOP cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria before touching main, live binaries, or deleting the old FP16 .glidem file.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T19:11:26.074Z",
+      "history": [
+        {
+          "at": "2026-12-10T19:11:26.074Z",
+          "event": "lock",
+          "sha256": "65eb88cb9301287aacf79076c1dbc878c1c816527837ab0a38b8c299e52d54fe"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/harvest-kroko-and-alkove.md",
+      "sha256": "7371871886caec4deb13d987b942f748e164431166772f963adc0243f4e8b361",
+      "state": "locked",
+      "reason": "contract \"harvest-kroko-and-alkove\" opened by the user: No Mac restart, let's just free the space right here and resume immediately. Once free SSD is comfortably >= 5,200 MB, immediately resume gen1-consolidation using my authorization line above: export CARGO_BUILD_JOBS=2, finish testing and closing Contract 1 (harvest-glide-q8), checkpoint, and run Contracts 2 (harvest-kroko-and-alkove) and 3 (multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 stop rules and otherwise stopping cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T20:11:09.077Z",
+      "history": [
+        {
+          "at": "2026-12-10T20:11:09.077Z",
+          "event": "lock",
+          "sha256": "7371871886caec4deb13d987b942f748e164431166772f963adc0243f4e8b361"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/multi-turn-voice-router.md",
+      "sha256": "fc4a6b1bf72f78543aa95a7f729ad0d4ae0d561a236d6bcc946ba435c478a682",
+      "state": "locked",
+      "reason": "contract \"multi-turn-voice-router\" opened by the user: No Mac restart, let's just free the space right here and resume immediately. Once free SSD is comfortably >= 5,200 MB, immediately resume gen1-consolidation using my authorization line above: export CARGO_BUILD_JOBS=2, finish testing and closing Contract 1 (harvest-glide-q8), checkpoint, and run Contracts 2 (harvest-kroko-and-alkove) and 3 (multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 stop rules and otherwise stopping cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T20:43:39.599Z",
+      "history": [
+        {
+          "at": "2026-12-10T20:43:39.599Z",
+          "event": "lock",
+          "sha256": "fc4a6b1bf72f78543aa95a7f729ad0d4ae0d561a236d6bcc946ba435c478a682"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/glide-v3-standalone-asset.md",
+      "sha256": "517e1c20d29b1818248091dfa10e5a845d9a7c238b23064c561c2794a2fa8063",
+      "state": "locked",
+      "reason": "contract \"glide-v3-standalone-asset\" opened by the user: I approve all recommended choices on fluent-maeve-decisions.md (Q1-Q8, 1a-1g, 2a-2i, 3a-3i, 4a-4i), with 3 small pre-open refinements ... Now Execute the Full fluent-maeve Queue End-to-End ... STOP at [queue ready-to-merge] with the full 67-criteria report",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T22:04:47.724Z",
+      "history": [
+        {
+          "at": "2026-12-10T22:04:47.724Z",
+          "event": "lock",
+          "sha256": "517e1c20d29b1818248091dfa10e5a845d9a7c238b23064c561c2794a2fa8063"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/glide-layer-bench-and-routing.md",
+      "sha256": "88d1588500a7563f4c7a7373c39ad4de3ce4e915d55021c5de23f65394d970cc",
+      "state": "locked",
+      "reason": "contract \"glide-layer-bench-and-routing\" opened by the user: I approve all recommended choices on fluent-maeve-decisions.md (Q1-Q8, 1a-1g, 2a-2i, 3a-3i, 4a-4i), with 3 small pre-open refinements ... Now Execute the Full fluent-maeve Queue End-to-End ... STOP at [queue ready-to-merge] with the full 67-criteria report",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T22:41:49.960Z",
+      "history": [
+        {
+          "at": "2026-12-10T22:41:49.960Z",
+          "event": "lock",
+          "sha256": "88d1588500a7563f4c7a7373c39ad4de3ce4e915d55021c5de23f65394d970cc"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/setup-aware-dialogue-and-actions.md",
+      "sha256": "9cf06cfeeb0c3f38784321bceb2f4c2c5dcf0ac4ed7cf60835e5afd0640064b7",
+      "state": "locked",
+      "reason": "contract \"setup-aware-dialogue-and-actions\" opened by the user: I approve all recommended choices on fluent-maeve-decisions.md (Q1-Q8, 1a-1g, 2a-2i, 3a-3i, 4a-4i), with 3 small pre-open refinements ... Now Execute the Full fluent-maeve Queue End-to-End ... STOP at [queue ready-to-merge] with the full 67-criteria report",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-10T23:29:24.380Z",
+      "history": [
+        {
+          "at": "2026-12-10T23:29:24.380Z",
+          "event": "lock",
+          "sha256": "9cf06cfeeb0c3f38784321bceb2f4c2c5dcf0ac4ed7cf60835e5afd0640064b7"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/term-help-and-pill-tooltips.md",
+      "sha256": "09064d481b2bf2d02496867dd696f0443bf2b7fb60eaace7834258cfc81951a1",
+      "state": "locked",
+      "reason": "contract \"term-help-and-pill-tooltips\" opened by the user: I approve all recommended choices on fluent-maeve-decisions.md (Q1-Q8, 1a-1g, 2a-2i, 3a-3i, 4a-4i), with 3 small pre-open refinements ... Now Execute the Full fluent-maeve Queue End-to-End ... STOP at [queue ready-to-merge] with the full 67-criteria report",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T00:40:54.860Z",
+      "history": [
+        {
+          "at": "2026-12-11T00:40:54.860Z",
+          "event": "lock",
+          "sha256": "09064d481b2bf2d02496867dd696f0443bf2b7fb60eaace7834258cfc81951a1"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/editable-maeve-dialogue-spec.md",
+      "sha256": "8f58c896a792d18b4f7f7fe20d8619e83e196b64ce0eeae74a32ae831848cc1d",
+      "state": "locked",
+      "reason": "contract \"editable-maeve-dialogue-spec\" opened by the user: queue open dialogue-and-flush-footer. approve all — the full TOML preview of Maeve's words and all 51 criteria (19 + 13 + 19) look great! Go ahead and create branch feat/dialogue-and-flush-footer from main (leaving all pre-existing .agent/* and .claude/locks.json files untouched and unstaged), run Contracts 1 -> 2 -> 3 using our upgraded subagent-per-contract workflow, announce right before Contract 3's single closing on-screen pill run so I can keep hands off the mouse/keyboard, and STOP at [queue ready-to-merge] without touching main or live ~/bin/* binaries.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T05:00:09.959Z",
+      "history": [
+        {
+          "at": "2026-12-11T05:00:09.959Z",
+          "event": "lock",
+          "sha256": "8f58c896a792d18b4f7f7fe20d8619e83e196b64ce0eeae74a32ae831848cc1d"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/tab-candidates-and-site-list-import.md",
+      "sha256": "325e661fcde2815df984d350039ee765ebd62dbe0dd6ef33d844dfacbea82a94",
+      "state": "locked",
+      "reason": "contract \"tab-candidates-and-site-list-import\" opened by the user: queue open dialogue-and-flush-footer. approve all — the full TOML preview of Maeve's words and all 51 criteria (19 + 13 + 19) look great! Go ahead and create branch feat/dialogue-and-flush-footer from main (leaving all pre-existing .agent/* and .claude/locks.json files untouched and unstaged), run Contracts 1 -> 2 -> 3 using our upgraded subagent-per-contract workflow, announce right before Contract 3's single closing on-screen pill run so I can keep hands off the mouse/keyboard, and STOP at [queue ready-to-merge] without touching main or live ~/bin/* binaries.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T05:41:47.498Z",
+      "history": [
+        {
+          "at": "2026-12-11T05:41:47.498Z",
+          "event": "lock",
+          "sha256": "325e661fcde2815df984d350039ee765ebd62dbe0dd6ef33d844dfacbea82a94"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/native-pill-flush-footer.md",
+      "sha256": "d2152b35b88c30c0e24dd20311558aeacb42bf1dcdce84fa1a830240d5acfc13",
+      "state": "locked",
+      "reason": "contract \"native-pill-flush-footer\" opened by the user: queue open dialogue-and-flush-footer. approve all — the full TOML preview of Maeve's words and all 51 criteria (19 + 13 + 19) look great! Go ahead and create branch feat/dialogue-and-flush-footer from main (leaving all pre-existing .agent/* and .claude/locks.json files untouched and unstaged), run Contracts 1 -> 2 -> 3 using our upgraded subagent-per-contract workflow, announce right before Contract 3's single closing on-screen pill run so I can keep hands off the mouse/keyboard, and STOP at [queue ready-to-merge] without touching main or live ~/bin/* binaries.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T05:53:47.063Z",
+      "history": [
+        {
+          "at": "2026-12-11T05:53:47.063Z",
+          "event": "lock",
+          "sha256": "d2152b35b88c30c0e24dd20311558aeacb42bf1dcdce84fa1a830240d5acfc13"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/true-ladder-pill-and-voice.md",
+      "sha256": "6370ed740e999d3ef3de7f989d93c710e5b3012a9821a6e8a53568349613de79",
+      "state": "locked",
+      "reason": "contract \"true-ladder-pill-and-voice\" opened by the user: I approve all recommended choices (Q1–Q7, C1-1..C1-14, C2-1..C2-10) on true-vocabulary-ladder-decisions.md. Tighten that 1-line detail in AC-015 if needed, then immediately create feat/true-vocabulary-ladder and run: /contract queue open true-vocabulary-ladder. Run both contracts via subagents to [queue ready-to-merge] (warn me right before Contract 1's single hands-off on-screen pill run), leaving main, ~/bin/*, .agent/*, and .claude/locks.json untouched!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T10:52:15.969Z",
+      "history": [
+        {
+          "at": "2026-12-11T10:52:15.969Z",
+          "event": "lock",
+          "sha256": "6370ed740e999d3ef3de7f989d93c710e5b3012a9821a6e8a53568349613de79"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/codebase-vocabulary-alignment.md",
+      "sha256": "787c6b6589c7ada5d3c2daececd46368016215e6daca08c261a70a924699f462",
+      "state": "locked",
+      "reason": "contract \"codebase-vocabulary-alignment\" opened by the user: The contract shouldn't be stopped until it's fucking finished. Who told you to stop because you encountered an error?",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-11T22:18:40.943Z",
+      "history": [
+        {
+          "at": "2026-12-11T22:18:40.943Z",
+          "event": "lock",
+          "sha256": "787c6b6589c7ada5d3c2daececd46368016215e6daca08c261a70a924699f462"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/v11-voice-clarity-and-speaker-gate.md",
+      "sha256": "b6fde56e7590904ecb73f299ebaeae8d8987f41eb4b65a8625fa22bfd4f4bbe7",
+      "state": "locked",
+      "reason": "contract \"v11-voice-clarity-and-speaker-gate\" opened by the user: Approve all 12 decisions (D1–D12), with 3 tiny pre-lock adjustments ... Fold those 3 small tweaks into the draft, create branch feat/v11-voice-clarity-and-speaker-gate from main, run /contract open v11-voice-clarity-and-speaker-gate, and build and verify all 22 criteria in CARGO_TARGET_DIR=target/v11 (leaving main, target/release/, and ~/bin/* untouched until ready to merge)!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-12T00:35:30.890Z",
+      "history": [
+        {
+          "at": "2026-12-12T00:35:30.890Z",
+          "event": "lock",
+          "sha256": "b6fde56e7590904ecb73f299ebaeae8d8987f41eb4b65a8625fa22bfd4f4bbe7"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/robot-vector-mascot.md",
+      "sha256": "ca55857105bd24e863bd1e1efa1bf4890d3d090624fd10b3ff2d99807b600457",
+      "state": "locked",
+      "reason": "contract \"robot-vector-mascot\" opened by the user: /contract open robot-vector-mascot",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-12T04:27:50.579Z",
+      "history": [
+        {
+          "at": "2026-12-12T04:27:50.579Z",
+          "event": "lock",
+          "sha256": "ca55857105bd24e863bd1e1efa1bf4890d3d090624fd10b3ff2d99807b600457"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/reply-thumbs.md",
+      "sha256": "40b5d774000b9d45071370d488ca4340a5cf050bb699774bfaf28db8e2f395fe",
+      "state": "locked",
+      "reason": "contract \"reply-thumbs\" opened by the user: Update those paths in reply-thumbs.md if needed, then go ahead and open /contract open reply-thumbs, build and pass all checks",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-12T06:59:52.862Z",
+      "history": [
+        {
+          "at": "2026-12-12T06:59:52.862Z",
+          "event": "lock",
+          "sha256": "40b5d774000b9d45071370d488ca4340a5cf050bb699774bfaf28db8e2f395fe"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/reply-feedback.md",
+      "sha256": "56e97ef9cb1a9da9d321a047a9c84b00abdbec7a79ed02c5f37fe294d869e76e",
+      "state": "locked",
+      "reason": "contract \"reply-feedback\" opened by the user: /contract open reply-feedback",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-12T08:22:47.099Z",
+      "history": [
+        {
+          "at": "2026-12-12T08:22:47.099Z",
+          "event": "lock",
+          "sha256": "56e97ef9cb1a9da9d321a047a9c84b00abdbec7a79ed02c5f37fe294d869e76e"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/full-app-discovery.md",
+      "sha256": "0d715066983478e98aa6c269432181a0b5e329b2de27e01268c868efd70c082c",
+      "state": "locked",
+      "reason": "contract full-app-discovery relocked after the user-approved evidence path change for AC-014 and AC-015",
+      "evidence": "only the two evidence paths changed, long_list/mod.rs to app_discovery/mod.rs",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T01:56:51.809Z",
+      "history": [
+        {
+          "at": "2026-12-13T00:21:20.447Z",
+          "event": "lock",
+          "sha256": "ca4d0d10aa485786c2a897bb6cc5a7d2902c9d5967d7f4677db824d1c8ecee6a"
+        },
+        {
+          "at": "2026-12-13T01:56:43.751Z",
+          "event": "unlock",
+          "authorizedBy": "Yes — please unlock full-app-discovery.md, update the evidence: paths on AC-014 and AC-015 from ui/src/native/footer/long_list/mod.rs to ui/src/native/footer/app_discovery/mod.rs, and relock it.",
+          "purpose": "Change the evidence paths of AC-014 and AC-015 to ui/src/native/footer/app_discovery/mod.rs; no other text changes.",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-12-13T01:56:51.809Z",
+          "event": "relock",
+          "sha256": "0d715066983478e98aa6c269432181a0b5e329b2de27e01268c868efd70c082c",
+          "command": "node --input-type=module -e 'import fs from \"node:fs\"; import { validateContract } from \"/Users/calibro/.claude/hooks/contract/contract-gate.mjs\"; const p = validateContract(fs.readFileSync(\".agent/contracts/full-app-discovery.md\",\"utf8\")); if (p.length) { console.log(p); process.exit(1); } console.log(\"contract valid\");'"
+        }
+      ],
+      "purpose": "Change the evidence paths of AC-014 and AC-015 to ui/src/native/footer/app_discovery/mod.rs; no other text changes.",
+      "unlockedAt": "2026-12-13T01:56:43.751Z",
+      "unlockedFromSha256": "ca4d0d10aa485786c2a897bb6cc5a7d2902c9d5967d7f4677db824d1c8ecee6a",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-12-13T01:56:51.809Z",
+        "command": "node --input-type=module -e 'import fs from \"node:fs\"; import { validateContract } from \"/Users/calibro/.claude/hooks/contract/contract-gate.mjs\"; const p = validateContract(fs.readFileSync(\".agent/contracts/full-app-discovery.md\",\"utf8\")); if (p.length) { console.log(p); process.exit(1); } console.log(\"contract valid\");'",
+        "exitCode": 0,
+        "output": "contract valid"
+      }
+    },
+    {
+      "path": ".agent/contracts/teacher-spec-lock-and-playbook.md",
+      "sha256": "b22f660ebfc13b9fa6ee1b9f096185857eafe87132ad94d191a97411703b5e0b",
+      "state": "locked",
+      "reason": "contract \"teacher-spec-lock-and-playbook\" opened by the user: Once both are wired into the real pill footer and all 18/18 criteria pass, resume and complete the teacher-flywheel queue!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T02:00:17.475Z",
+      "history": [
+        {
+          "at": "2026-12-13T02:00:17.475Z",
+          "event": "lock",
+          "sha256": "b22f660ebfc13b9fa6ee1b9f096185857eafe87132ad94d191a97411703b5e0b"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/live-teacher-and-flywheel.md",
+      "sha256": "91408ff0c924022117e1558c5ca7682188ae6af7f94bbb57c036e87ddb3bec01",
+      "state": "locked",
+      "reason": "contract \"live-teacher-and-flywheel\" opened by the user: /contract queue resume teacher-flywheel",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T04:05:17.252Z",
+      "history": [
+        {
+          "at": "2026-12-13T04:05:17.252Z",
+          "event": "lock",
+          "sha256": "91408ff0c924022117e1558c5ca7682188ae6af7f94bbb57c036e87ddb3bec01"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/live-footer-and-questions.md",
+      "sha256": "7d963b4a4fefcf8f7ba28e5732f7c6c994218531ec3ef2e19e27cf82a5dc8a65",
+      "state": "locked",
+      "reason": "contract \"live-footer-and-questions\" opened by the user: /contract queue open live-stabilization",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T07:19:46.445Z",
+      "history": [
+        {
+          "at": "2026-12-13T07:19:46.445Z",
+          "event": "lock",
+          "sha256": "7d963b4a4fefcf8f7ba28e5732f7c6c994218531ec3ef2e19e27cf82a5dc8a65"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/footer-questions-and-app-discovery.md",
+      "sha256": "fbdb4e87f3cf4dad8ae1adae5c0e1f84c69e05a199427e9c01a64a5c0c5a3f99",
+      "state": "locked",
+      "reason": "contract \"footer-questions-and-app-discovery\" opened by the user: /contract queue open live-stabilization-gated",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T08:26:43.664Z",
+      "history": [
+        {
+          "at": "2026-12-13T08:26:43.664Z",
+          "event": "lock",
+          "sha256": "fbdb4e87f3cf4dad8ae1adae5c0e1f84c69e05a199427e9c01a64a5c0c5a3f99"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/flywheel-catalog-and-wording.md",
+      "sha256": "0b77d4d03c5c4d5432520819eb5aa7dc3a0164a86bd6ae4cfc5e25b2c1d1f008",
+      "state": "locked",
+      "reason": "contract \"flywheel-catalog-and-wording\" opened by the user: /contract queue open live-stabilization-gated",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T08:31:37.371Z",
+      "history": [
+        {
+          "at": "2026-12-13T08:31:37.371Z",
+          "event": "lock",
+          "sha256": "0b77d4d03c5c4d5432520819eb5aa7dc3a0164a86bd6ae4cfc5e25b2c1d1f008"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/v1-core-penalty-and-migration.md",
+      "sha256": "5222e1df8efc31e3cc9756b8cae49c3b0e87b5475ab3456f4a8d4a28ea3def8e",
+      "state": "locked",
+      "reason": "contract \"v1-core-penalty-and-migration\" opened by the user: es — I approve all 9 recommended defaults (keeping strict Pending boxes with no top header bar or #005 tag on the 2-column form). Go ahead and open the wave1 queue on feat/wave1 and build all 3 contracts!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T10:46:02.234Z",
+      "history": [
+        {
+          "at": "2026-12-13T10:46:02.234Z",
+          "event": "lock",
+          "sha256": "5222e1df8efc31e3cc9756b8cae49c3b0e87b5475ab3456f4a8d4a28ea3def8e"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/v1-guided-rule-editing.md",
+      "sha256": "338b694a022eaf72e4e454a4edff25a377e38ab15181659a87042e55dec89a17",
+      "state": "locked",
+      "reason": "contract \"v1-guided-rule-editing\" opened by the user: es — I approve all 9 recommended defaults (keeping strict Pending boxes with no top header bar or #005 tag on the 2-column form). Go ahead and open the wave1 queue on feat/wave1 and build all 3 contracts!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T19:59:24.350Z",
+      "history": [
+        {
+          "at": "2026-12-13T19:59:24.350Z",
+          "event": "lock",
+          "sha256": "338b694a022eaf72e4e454a4edff25a377e38ab15181659a87042e55dec89a17"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/rule-form-and-table.md",
+      "sha256": "a508fe796fbae02ae5aabfd4f7ad50bd54b34d4de84dada1c914854f642ac44c",
+      "state": "locked",
+      "reason": "contract \"rule-form-and-table\" opened by the user: es — I approve all 9 recommended defaults (keeping strict Pending boxes with no top header bar or #005 tag on the 2-column form). Go ahead and open the wave1 queue on feat/wave1 and build all 3 contracts!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-13T20:50:39.184Z",
+      "history": [
+        {
+          "at": "2026-12-13T20:50:39.184Z",
+          "event": "lock",
+          "sha256": "a508fe796fbae02ae5aabfd4f7ad50bd54b34d4de84dada1c914854f642ac44c"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/rule-cards-voice-intake.md",
+      "sha256": "4cf4ce17b3b34da9c18c9c714e09e8cabfb822ddfd04eec9ce0f9d0a3098243f",
+      "state": "locked",
+      "reason": "contract \"rule-cards-voice-intake\" opened by the user: I approve all 13 decisions (D1-D13) in .agent/contracts/wave1-5-ui-decisions.md, including hover tint + hand cursor without ?, colons instead of dashes in outcome strings, and Active tab + recent/common/typed sites in the website picker. Go ahead and run /contract queue open wave15-rule-cards and build all 3 contracts autonomously on the separate work branch (CARGO_BUILD_JOBS=2, isolated CARGO_TARGET_DIR, free SSD >= 5,000 MB, live app untouched until merge), then report back when the full queue is green and ready to merge!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-14T07:48:56.677Z",
+      "history": [
+        {
+          "at": "2026-12-14T07:48:56.677Z",
+          "event": "lock",
+          "sha256": "4cf4ce17b3b34da9c18c9c714e09e8cabfb822ddfd04eec9ce0f9d0a3098243f"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/rule-cards-native-drawing.md",
+      "sha256": "3b42fb0f4b3f39974896b5b98fcdf6460bbbc0c3f28c1d6b11a1cbc67e2a12d5",
+      "state": "locked",
+      "reason": "contract \"rule-cards-native-drawing\" opened by the user: I approve all 13 decisions (D1-D13) in .agent/contracts/wave1-5-ui-decisions.md, including hover tint + hand cursor without ?, colons instead of dashes in outcome strings, and Active tab + recent/common/typed sites in the website picker. Go ahead and run /contract queue open wave15-rule-cards and build all 3 contracts autonomously on the separate work branch (CARGO_BUILD_JOBS=2, isolated CARGO_TARGET_DIR, free SSD >= 5,000 MB, live app untouched until merge), then report back when the full queue is green and ready to merge!",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-14T08:28:21.463Z",
+      "history": [
+        {
+          "at": "2026-12-14T08:28:21.463Z",
+          "event": "lock",
+          "sha256": "3b42fb0f4b3f39974896b5b98fcdf6460bbbc0c3f28c1d6b11a1cbc67e2a12d5"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/term-clicks-thread-settle.md",
+      "sha256": "b1bb23350eba2259d7a67dff4d6751c119e3816fa3d26250c8ce1eb78c84179f",
+      "state": "locked",
+      "reason": "AC-007 caps amended by the owner to 16 MB idle / 18 MB after thirty hovers with a 1.5 MB hover-delta check",
+      "evidence": "hover-only delta measured -0.08 MB; idle 15.58 MB, after 30 replies 17.22 MB",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-14T10:09:03.086Z",
+      "history": [
+        {
+          "at": "2026-12-14T08:53:05.813Z",
+          "event": "lock",
+          "sha256": "d70366be458e762ea7c8f93eebd59445bdee7ec17edcf33751432e549c44274c"
+        },
+        {
+          "at": "2026-12-14T10:08:56.448Z",
+          "event": "unlock",
+          "authorizedBy": "You have my explicit owner approval to amend/re-lock AC-007 in .agent/contracts/term-clicks-thread-settle.md (and tests/ui/native/cards/pill-native-term-hints.test.mjs) from 12 MB / 14 MB to <= 16 MB idle and <= 18 MB after thirty term hovers (keeping the 0-resting-timer check, and optionally asserting after_30_hovers - before_hovers <= 1.5 MB so true hover leaks are still caught).",
+          "purpose": "Amend AC-007 memory caps to 16 MB idle / 18 MB after thirty term hovers plus a 1.5 MB hover-delta check, then re-lock",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-12-14T10:09:03.086Z",
+          "event": "relock",
+          "sha256": "b1bb23350eba2259d7a67dff4d6751c119e3816fa3d26250c8ce1eb78c84179f",
+          "command": "grep -q 'memory stays at or under 16 MB idle and 18 MB after thirty term hovers' .agent/contracts/term-clicks-thread-settle.md tests/ui/native/cards/pill-native-term-hints.test.mjs"
+        }
+      ],
+      "purpose": "Amend AC-007 memory caps to 16 MB idle / 18 MB after thirty term hovers plus a 1.5 MB hover-delta check, then re-lock",
+      "unlockedAt": "2026-12-14T10:08:56.448Z",
+      "unlockedFromSha256": "d70366be458e762ea7c8f93eebd59445bdee7ec17edcf33751432e549c44274c",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-12-14T10:09:03.086Z",
+        "command": "grep -q 'memory stays at or under 16 MB idle and 18 MB after thirty term hovers' .agent/contracts/term-clicks-thread-settle.md tests/ui/native/cards/pill-native-term-hints.test.mjs",
+        "exitCode": 0,
+        "output": ""
+      }
+    },
+    {
+      "path": ".agent/contracts/usage-day-store.md",
+      "sha256": "ce11f0bc8b70ad84fee46ac6df20eebd353511a1c0aa929d3cdb0733b72acccf",
+      "state": "locked",
+      "reason": "contract \"usage-day-store\" opened by the user: All 32 criteria across usage-day-store, usage-qa-and-card, and quick-add-this-tab (N1-N10) are approved. Build all 3 hands-off on feat/wave2a (fresh helper per contract, isolated CARGO_TARGET_DIR deleted at end, CARGO_BUILD_JOBS=2, --offline --locked, LEKO_GLIDE_MSI_DIR and LEKO_KROKO_MODEL_DIR exported, refresh teacher_policy.toml once maeve.toml updates) and keep live LaunchAgents and target/release untouched until all 3 pass.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-14T22:07:14.982Z",
+      "history": [
+        {
+          "at": "2026-12-14T22:07:14.982Z",
+          "event": "lock",
+          "sha256": "ce11f0bc8b70ad84fee46ac6df20eebd353511a1c0aa929d3cdb0733b72acccf"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/usage-qa-and-card.md",
+      "sha256": "593581ef7b91153026afe48127be3c9b98368d5494f5d846c7f5b261ed33c626",
+      "state": "locked",
+      "reason": "contract \"usage-qa-and-card\" opened by the user: Yes — update the guard in site_candidates/main.rs:207 to allowlist ONLY those exact 7 approved Wave 2A daemon files (site_routes/usage_site/, live_cache/usage_log/, evaluate.rs, server.rs, and the two mod.rs). Keep daemon/src/page_facts.rs, src/blocker-extension/**, page regions, and enforcers strictly locked. Hard rules for the rest of the queue: 1. Never create a second git worktree or second CARGO_TARGET_DIR (no base-target or baseline clean rebuilds). Build ONLY inside target/wave2a with CARGO_BUILD_JOBS=2 and --offline --locked. 2. Do not detour to fix pre-existing edd55e0 failures or daemon wave2. 3. Close usage-day-store and finish usage-qa-and-card and quick-add-this-tab hands-off, delete target/wave2a when done, and leave live LaunchAgents and target/release untouched until all 3 contracts pass.",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-14T23:32:02.806Z",
+      "history": [
+        {
+          "at": "2026-12-14T23:32:02.806Z",
+          "event": "lock",
+          "sha256": "593581ef7b91153026afe48127be3c9b98368d5494f5d846c7f5b261ed33c626"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/quick-add-this-tab.md",
+      "sha256": "e7bfc38ff39bae7bdd932f339740865863e3c285bfa4fc612af67cfca58fc5f1",
+      "state": "locked",
+      "reason": "AC-008 evidence repointed as the user approved; criterion and breaker unchanged",
+      "evidence": "voice_rs/tests/quick_add_tab/main.rs the_extension_and_protected_digest_stay_unchanged passes 8/8",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-15T12:38:21.849Z",
+      "history": [
+        {
+          "at": "2026-12-14T23:54:27.544Z",
+          "event": "lock",
+          "sha256": "81665ee2eb8b6c5c1fd93a834d1b5c1761fe10c3f2b40eaa38284107d48e332c"
+        },
+        {
+          "at": "2026-12-15T12:38:15.819Z",
+          "event": "unlock",
+          "authorizedBy": "Yes, I approve unlocking quick-add-this-tab.md solely to repoint AC-008's evidence line to voice_rs/tests/quick_add_tab/main.rs \"the_extension_and_protected_digest_stay_unchanged\", keeping the criterion and breaker text intact, and re-locking it immediately.",
+          "purpose": "repoint AC-008 evidence line only",
+          "staleAtUnlock": false
+        },
+        {
+          "at": "2026-12-15T12:38:21.849Z",
+          "event": "relock",
+          "sha256": "e7bfc38ff39bae7bdd932f339740865863e3c285bfa4fc612af67cfca58fc5f1",
+          "command": "grep -c the_extension_and_protected_digest_stay_unchanged voice_rs/tests/quick_add_tab/main.rs"
+        }
+      ],
+      "purpose": "repoint AC-008 evidence line only",
+      "unlockedAt": "2026-12-15T12:38:15.819Z",
+      "unlockedFromSha256": "81665ee2eb8b6c5c1fd93a834d1b5c1761fe10c3f2b40eaa38284107d48e332c",
+      "staleAtUnlock": false,
+      "verified": {
+        "at": "2026-12-15T12:38:21.849Z",
+        "command": "grep -c the_extension_and_protected_digest_stay_unchanged voice_rs/tests/quick_add_tab/main.rs",
+        "exitCode": 0,
+        "output": "1"
+      }
+    },
+    {
+      "path": ".agent/contracts/page-countdown-circle.md",
+      "sha256": "c053cc6c8295afc5353f1f43505ca69383d56488b55f697b8501029a566d97e6",
+      "state": "locked",
+      "reason": "contract \"page-countdown-circle\" opened by the user: /contract open page-countdown-circle",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-16T21:23:08.197Z",
+      "history": [
+        {
+          "at": "2026-12-16T21:23:08.197Z",
+          "event": "lock",
+          "sha256": "c053cc6c8295afc5353f1f43505ca69383d56488b55f697b8501029a566d97e6"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/setup-step-labels.md",
+      "sha256": "2137b1922d7141b36cdaee5a58259dbb27ec0890b1b54d49651424378b004c77",
+      "state": "locked",
+      "reason": "contract \"setup-step-labels\" opened by the user: queue open pill-and-limits",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-16T22:21:37.337Z",
+      "history": [
+        {
+          "at": "2026-12-16T22:21:37.337Z",
+          "event": "lock",
+          "sha256": "2137b1922d7141b36cdaee5a58259dbb27ec0890b1b54d49651424378b004c77"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/page-countdown-pill.md",
+      "sha256": "a33bfa8ba0fa87dc5acc4060fa2523f66a3f3f3596c09b622047a20a16796fe9",
+      "state": "locked",
+      "reason": "contract \"page-countdown-pill\" opened by the user: queue open pill-and-limits",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-16T22:25:45.115Z",
+      "history": [
+        {
+          "at": "2026-12-16T22:25:45.115Z",
+          "event": "lock",
+          "sha256": "a33bfa8ba0fa87dc5acc4060fa2523f66a3f3f3596c09b622047a20a16796fe9"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/site-limit-sharing.md",
+      "sha256": "b64ea117d3f3f5259797f0c86f03ad9300b4e78bf1673161923d0b40e923f6eb",
+      "state": "locked",
+      "reason": "contract \"site-limit-sharing\" opened by the user: queue open pill-and-limits",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-16T22:28:19.967Z",
+      "history": [
+        {
+          "at": "2026-12-16T22:28:19.967Z",
+          "event": "lock",
+          "sha256": "b64ea117d3f3f5259797f0c86f03ad9300b4e78bf1673161923d0b40e923f6eb"
+        }
+      ]
+    },
+    {
+      "path": ".agent/contracts/wi-gptq-pack.md",
+      "sha256": "451c6099442312a25af190236b4cf5ed8cfad49bac3429e873baaaf6358d4886",
+      "state": "locked",
+      "reason": "contract \"wi-gptq-pack\" opened by the user: open wi-gptq-pack and execute autonomously without micro-stepping",
+      "evidence": "validated: goal, criteria with evidence and breaker, checklist coverage, edge cases",
+      "authorizedBy": null,
+      "updatedAt": "2026-12-20T00:37:12.205Z",
+      "history": [
+        {
+          "at": "2026-12-20T00:37:12.205Z",
+          "event": "lock",
+          "sha256": "451c6099442312a25af190236b4cf5ed8cfad49bac3429e873baaaf6358d4886"
+        }
+      ]
     }
   ]
 }

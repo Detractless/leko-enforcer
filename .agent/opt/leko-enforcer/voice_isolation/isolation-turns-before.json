@@ -1,0 +1,77 @@
+{
+  "label": "before",
+  "path": "isolate_and_verify_speaker after normalize_quiet_speech (talk-venv Python spawn)",
+  "commit": "607a854",
+  "warmup": 1,
+  "runs": 5,
+  "clips": [
+    {
+      "name": "3s",
+      "samples": 48000,
+      "seconds": 3.0,
+      "gain": 1.594732642173767,
+      "verdict": "MATCH",
+      "cold_ms": 271.2,
+      "runs_ms": [
+        479.3,
+        344.2,
+        266.8,
+        259.4,
+        284.3
+      ],
+      "median_ms": 284.3,
+      "p95_ms": 452.3
+    },
+    {
+      "name": "01-short",
+      "samples": 174160,
+      "seconds": 10.9,
+      "gain": 1.0,
+      "verdict": "MATCH",
+      "cold_ms": 687.9,
+      "runs_ms": [
+        740.8,
+        720.2,
+        705.3,
+        676.2,
+        674.0
+      ],
+      "median_ms": 705.3,
+      "p95_ms": 736.6
+    },
+    {
+      "name": "02-medium",
+      "samples": 624720,
+      "seconds": 39.0,
+      "gain": 1.3798375129699707,
+      "verdict": "MATCH",
+      "cold_ms": 2247.0,
+      "runs_ms": [
+        2231.8,
+        2194.2,
+        2198.4,
+        2190.0,
+        2221.0
+      ],
+      "median_ms": 2198.4,
+      "p95_ms": 2229.6
+    },
+    {
+      "name": "03-long",
+      "samples": 1011760,
+      "seconds": 63.2,
+      "gain": 1.0,
+      "verdict": "REJECT",
+      "cold_ms": 3494.3,
+      "runs_ms": [
+        3537.3,
+        3676.0,
+        3567.9,
+        3868.4,
+        3549.5
+      ],
+      "median_ms": 3567.9,
+      "p95_ms": 3829.9
+    }
+  ]
+}

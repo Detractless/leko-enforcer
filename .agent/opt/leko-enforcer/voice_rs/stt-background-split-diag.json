@@ -1,0 +1,86 @@
+[
+  {
+    "clip": "02-medium",
+    "splits": [
+      0,
+      176000,
+      356000,
+      543000,
+      624720
+    ],
+    "part_rms": [
+      0.06701824814081192,
+      0.05451134964823723,
+      0.05540408194065094,
+      0.04969213157892227
+    ],
+    "whole": "Because you were sleeping instead of conquering, the lovely rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good,\" answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.\"I have remained a prisoner only because I wished to be one.\" And with this, he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door.",
+    "per_part_gain": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good, answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest. I have remained a prisoner only because I wished to be one. And with this he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door.",
+    "per_part_texts": [
+      "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "He has gone and gone for good, answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.",
+      "I have remained a prisoner only because I wished to be one. And with this he stepped forward and burst the stout chains as easily as if they had been threads.",
+      "The little girl had been asleep, but she heard the raps and opened the door."
+    ],
+    "global_gain_parts": [
+      "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "He has gone and gone for good, answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.",
+      "I have remained a prisoner only because I wished to be one. And with this he stepped forward and burst the stout chains as easily as if they had been threads.",
+      "The little girl had been asleep, but she heard the raps and opened the door."
+    ],
+    "raw_parts": [
+      "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "He has gone and gone for good, answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.",
+      "I have remained a prisoner only because I wished to be one. And with this he stepped forward and burst the stout chains as easily as if they had been threads.",
+      "The little girl had been asleep, but she heard the raps and opened the door."
+    ],
+    "reference": "because you were sleeping instead of conquering the lovely rose princess has become a fiddle without a bow while poor shaggy sits there a cooing dove he has gone and gone for good answered polychrome who had managed to squeeze into the room beside the dragon and had witnessed the occurrences with much interest i have remained a prisoner only because i wished to be one and with this he stepped forward and burst the stout chains as easily as if they had been threads the little girl had been asleep but she heard the raps and opened the door"
+  },
+  {
+    "clip": "03-long",
+    "splits": [
+      0,
+      148000,
+      340000,
+      500000,
+      681000,
+      826000,
+      1011760
+    ],
+    "part_rms": [
+      0.08147811144590378,
+      0.08403213322162628,
+      0.08632776141166687,
+      0.06696314364671707,
+      0.08540723472833633,
+      0.07620326429605484
+    ],
+    "whole": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room, she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrust forward like a catapult in leash.",
+    "per_part_gain": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrushed forward like a catapult in leash.",
+    "per_part_texts": [
+      "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon,",
+      "Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs.",
+      "The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside.",
+      "She called his name on the threshold, but in her swift flight across the room she felt a change in him, and caught herself up so deftly that he could not tell just when she did it.",
+      "She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley.",
+      "When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrushed forward like a catapult in leash."
+    ],
+    "global_gain_parts": [
+      "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon,",
+      "Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs.",
+      "The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside.",
+      "She called his name on the threshold, but in her swift flight across the room she felt a change in him, and caught herself up so deftly that he could not tell just when she did it.",
+      "She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley.",
+      "When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrushed forward like a catapult in leash."
+    ],
+    "raw_parts": [
+      "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon,",
+      "Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs.",
+      "The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside.",
+      "She called his name on the threshold, but in her swift flight across the room she felt a change in him, and caught herself up so deftly that he could not tell just when she did it.",
+      "She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley.",
+      "When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrushed forward like a catapult in leash."
+    ],
+    "reference": "the last two days of the voyage bartley found almost intolerable emerging at euston at half past three o'clock in the afternoon alexander had his luggage sent to the savoy and drove at once to bedford square she blushed and smiled and fumbled his card in her confusion before she ran upstairs the room was empty when he entered a coal fire was crackling in the grate and the lamps were lit for it was already beginning to grow dark outside she called his name on the threshold but in her swift flight across the room she felt a change in him and caught herself up so deftly that he could not tell just when she did it she merely brushed his cheek with her lips and put a hand lightly and joyously on either shoulder i never dreamed it would be you bartley when did you come bartley and how did it happen you haven't spoken a word she looked at his heavy shoulders and big determined head thrust forward like a catapult in leash"
+  }
+]

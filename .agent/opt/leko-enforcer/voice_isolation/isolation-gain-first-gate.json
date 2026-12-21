@@ -1,0 +1,127 @@
+{
+  "commit": "0772b1b",
+  "passed": true,
+  "failures": [],
+  "rows": [
+    {
+      "clip": "3s",
+      "scale": 1.0,
+      "gain": 1.595,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    },
+    {
+      "clip": "3s",
+      "scale": 0.5,
+      "gain": 3.189,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    },
+    {
+      "clip": "3s",
+      "scale": 0.25,
+      "gain": 6.379,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    },
+    {
+      "clip": "01-short",
+      "scale": 1.0,
+      "gain": 1.0,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0385,
+      "wer_gain_first": 0.0385
+    },
+    {
+      "clip": "01-short",
+      "scale": 0.5,
+      "gain": 2.375,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0385,
+      "wer_gain_first": 0.0385
+    },
+    {
+      "clip": "01-short",
+      "scale": 0.25,
+      "gain": 4.75,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0385,
+      "wer_gain_first": 0.0385
+    },
+    {
+      "clip": "02-medium",
+      "scale": 1.0,
+      "gain": 1.38,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0,
+      "wer_gain_first": 0.0
+    },
+    {
+      "clip": "02-medium",
+      "scale": 0.5,
+      "gain": 2.76,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0,
+      "wer_gain_first": 0.0
+    },
+    {
+      "clip": "02-medium",
+      "scale": 0.25,
+      "gain": 5.519,
+      "verdict_today": "MATCH",
+      "verdict_gain_first": "MATCH",
+      "transcripts_identical": true,
+      "wer_today": 0.0,
+      "wer_gain_first": 0.0
+    },
+    {
+      "clip": "03-long",
+      "scale": 1.0,
+      "gain": 1.0,
+      "verdict_today": "REJECT",
+      "verdict_gain_first": "REJECT",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    },
+    {
+      "clip": "03-long",
+      "scale": 0.5,
+      "gain": 2.0,
+      "verdict_today": "REJECT",
+      "verdict_gain_first": "REJECT",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    },
+    {
+      "clip": "03-long",
+      "scale": 0.25,
+      "gain": 4.0,
+      "verdict_today": "REJECT",
+      "verdict_gain_first": "REJECT",
+      "transcripts_identical": true,
+      "wer_today": null,
+      "wer_gain_first": null
+    }
+  ]
+}

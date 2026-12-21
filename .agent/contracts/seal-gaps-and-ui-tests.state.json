@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-09",
+  "opened": "2026-12-09",
+  "authorizedBy": "open seal-gaps-and-ui-tests. I accept all 6 recommended decisions in `seal-gaps-and-ui-tests.md`. Please execute `seal-gaps-and-ui-tests` end-to-end on branch `feat/seal-gaps-and-ui-tests` and **STOP before merging into `main`**",
+  "done": "2026-12-09"
+}

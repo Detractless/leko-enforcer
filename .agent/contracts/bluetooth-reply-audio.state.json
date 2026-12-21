@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-10",
+  "opened": "2026-12-10",
+  "authorizedBy": "Yes — I approve Decision 8 (the 30 s safety cap, with stop releasing within 5 s) and Decision 9 (building on branch fix/bluetooth-reply-audio and stopping before merging or touching live leko-voice). All 13 criteria (AC-001–AC-013) look great. Please execute bluetooth-reply-audio end-to-end on branch fix/bluetooth-reply-audio and STOP before merging into main or changing live binaries",
+  "done": "2026-12-10"
+}

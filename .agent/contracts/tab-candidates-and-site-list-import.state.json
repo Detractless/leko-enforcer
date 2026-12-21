@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-11",
+  "opened": "2026-12-11",
+  "authorizedBy": "queue open dialogue-and-flush-footer. approve all — the full TOML preview of Maeve's words and all 51 criteria (19 + 13 + 19) look great! Go ahead and create branch feat/dialogue-and-flush-footer from main (leaving all pre-existing .agent/* and .claude/locks.json files untouched and unstaged), run Contracts 1 -> 2 -> 3 using our upgraded subagent-per-contract workflow, announce right before Contract 3's single closing on-screen pill run so I can keep hands off the mouse/keyboard, and STOP at [queue ready-to-merge] without touching main or live ~/bin/* binaries.",
+  "done": "2026-12-11"
+}

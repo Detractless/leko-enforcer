@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-11",
+  "opened": "2026-12-11",
+  "authorizedBy": "I approve all recommended choices (Q1–Q7, C1-1..C1-14, C2-1..C2-10) on true-vocabulary-ladder-decisions.md. Tighten that 1-line detail in AC-015 if needed, then immediately create feat/true-vocabulary-ladder and run: /contract queue open true-vocabulary-ladder. Run both contracts via subagents to [queue ready-to-merge] (warn me right before Contract 1's single hands-off on-screen pill run), leaving main, ~/bin/*, .agent/*, and .claude/locks.json untouched!",
+  "done": "2026-12-11"
+}

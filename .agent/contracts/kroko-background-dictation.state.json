@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "dropped",
   "created": "2026-11-28",
   "opened": "2026-11-28",
-  "authorizedBy": "/contract open kroko-background-dictation"
+  "authorizedBy": "/contract open kroko-background-dictation",
+  "dropped": "2026-12-13",
+  "reason": "User parked this plan to stay focused on the v1.0 product blueprint; 0 of 12 criteria done, not started."
 }

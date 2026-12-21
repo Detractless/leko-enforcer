@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-14",
+  "opened": "2026-12-14",
+  "authorizedBy": "All 32 criteria across usage-day-store, usage-qa-and-card, and quick-add-this-tab (N1-N10) are approved. Build all 3 hands-off on feat/wave2a (fresh helper per contract, isolated CARGO_TARGET_DIR deleted at end, CARGO_BUILD_JOBS=2, --offline --locked, LEKO_GLIDE_MSI_DIR and LEKO_KROKO_MODEL_DIR exported, refresh teacher_policy.toml once maeve.toml updates) and keep live LaunchAgents and target/release untouched until all 3 pass.",
+  "done": "2026-12-14"
+}

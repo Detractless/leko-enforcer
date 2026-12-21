@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-08",
+  "opened": "2026-12-08",
+  "authorizedBy": "Awesome cleanup freeing 8.1 GB (12 GB free now) and super clean contract. I accept all 6 recommended choices, including: the wall-time + 8x GEMM-stage speed gate (< 1,000 ms Linux / < 1,500 ms Windows at 4 vCPUs, 2-core reported), one-time rustup target add x86_64-apple-darwin (~30 MB) for local compile checks, LEKO_GLIDE_GEMM=scalar switch, pushing the feature branch feat/glide-x86-avx2-gemm (never main) and running up to 3 workflow runs on that branch so AC-008 is proven on real Intel Linux and AMD Windows runners before closing. Proceed autonomously on branch feat/glide-x86-avx2-gemm: build, run local Mac tests + x86_64-apple-darwin compile check (keeping live ~/bin binaries backed up and restored after builds), push the feature branch, run the GitHub workflow on it, save the green report (AC-008), verify all 8 criteria, and STOP before merging into main so I can review the numbers and approve /contract done + merge.",
+  "done": "2026-12-08"
+}

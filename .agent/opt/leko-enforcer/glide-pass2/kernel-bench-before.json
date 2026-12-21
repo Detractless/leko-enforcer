@@ -1,0 +1,144 @@
+{
+  "measured": "2026-12-06",
+  "commit": "b785809 kernel (opt/glide-pass2 step 1 harness)",
+  "kernel": "gemm_nt_f32_f16",
+  "timing": "GPU time per command buffer, median of 20 after 3 warm-ups",
+  "command": "LEKO_GLIDE_GEMM_BENCH=1 cargo test --release -p leko-glide --lib gemm -- --nocapture --test-threads=1",
+  "shapes": [
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 113,
+      "n": 3072,
+      "k": 1024,
+      "gpu_ms_median": 1.0130833252333105,
+      "reps": 20,
+      "tflops": 0.7017532618417874
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 264,
+      "n": 3072,
+      "k": 1024,
+      "gpu_ms_median": 2.154499990865588,
+      "reps": 20,
+      "tflops": 0.7709187240853512
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 2112,
+      "n": 3072,
+      "k": 1024,
+      "gpu_ms_median": 12.49375002225861,
+      "reps": 20,
+      "tflops": 1.0635361719521492
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 113,
+      "n": 1024,
+      "k": 1024,
+      "gpu_ms_median": 0.2681249752640724,
+      "reps": 20,
+      "tflops": 0.8838347705826494
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 264,
+      "n": 1024,
+      "k": 1024,
+      "gpu_ms_median": 0.4711250076070428,
+      "reps": 20,
+      "tflops": 1.175161834036601
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 2112,
+      "n": 1024,
+      "k": 1024,
+      "gpu_ms_median": 4.179375013336539,
+      "reps": 20,
+      "tflops": 1.0597720974706284
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 113,
+      "n": 5248,
+      "k": 1024,
+      "gpu_ms_median": 1.1798749910667539,
+      "reps": 20,
+      "tflops": 1.0293574837974393
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 264,
+      "n": 5248,
+      "k": 1024,
+      "gpu_ms_median": 2.411291643511504,
+      "reps": 20,
+      "tflops": 1.1767330856204092
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 2112,
+      "n": 5248,
+      "k": 1024,
+      "gpu_ms_median": 20.96620830707252,
+      "reps": 20,
+      "tflops": 1.082674221086641
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 113,
+      "n": 1024,
+      "k": 2624,
+      "gpu_ms_median": 0.7662499556317925,
+      "reps": 20,
+      "tflops": 0.792504549640465
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 264,
+      "n": 1024,
+      "k": 2624,
+      "gpu_ms_median": 1.2952916440553963,
+      "reps": 20,
+      "tflops": 1.095292581026891
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 2112,
+      "n": 1024,
+      "k": 2624,
+      "gpu_ms_median": 13.456624990794808,
+      "reps": 20,
+      "tflops": 0.8434348606551776
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 113,
+      "n": 255,
+      "k": 1024,
+      "gpu_ms_median": 0.09437499102205038,
+      "reps": 20,
+      "tflops": 0.6253046422670577
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 264,
+      "n": 255,
+      "k": 1024,
+      "gpu_ms_median": 0.1728750066831708,
+      "reps": 20,
+      "tflops": 0.7975204897760484
+    },
+    {
+      "kernel": "gemm_nt_f32_f16",
+      "m": 2112,
+      "n": 255,
+      "k": 1024,
+      "gpu_ms_median": 1.1229999945499003,
+      "reps": 20,
+      "tflops": 0.9821646352207438
+    }
+  ]
+}

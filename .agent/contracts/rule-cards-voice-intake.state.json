@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-14",
+  "opened": "2026-12-14",
+  "authorizedBy": "I approve all 13 decisions (D1-D13) in .agent/contracts/wave1-5-ui-decisions.md, including hover tint + hand cursor without ?, colons instead of dashes in outcome strings, and Active tab + recent/common/typed sites in the website picker. Go ahead and run /contract queue open wave15-rule-cards and build all 3 contracts autonomously on the separate work branch (CARGO_BUILD_JOBS=2, isolated CARGO_TARGET_DIR, free SSD >= 5,000 MB, live app untouched until merge), then report back when the full queue is green and ready to merge!",
+  "done": "2026-12-14"
+}

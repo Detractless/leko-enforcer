@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-08",
+  "opened": "2026-12-08",
+  "authorizedBy": "I accept all 5 recommended answers in `live-app-rules-zeronode-wave2.md`: 1. Byte-exact match to node's JSON stdout line (strict Rule 4 compliance). 2. New `CustomWebsiteRule` target variant in `rules.json` (with optional `yes_description` and `no_description`). 3. Leave `src/blocker-extension` untouched and run `< 2 ms` pure-Rust extraction inside `leko-daemon`. 4. Allow near-match Jaccard cache (`title >= 0.75` and `body >= 0.78`, bypassed by `force_evaluate`). 5. Replace the 1-hour domain-only cache with the `512 x 8` content-aware cache. Please execute `live-app-rules-zeronode-wave2` end-to-end on branch `feat/live-app-rules-zeronode-wave2` and STOP before merging into `main`.",
+  "done": "2026-12-08"
+}

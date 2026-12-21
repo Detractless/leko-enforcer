@@ -1,0 +1,99 @@
+{
+  "harness": "SttBackend::transcribe_primary, 11 runs, run 1 apart, median and p95 of runs 2 to 11",
+  "persistent": true,
+  "loaded_after": true,
+  "clips": [
+    {
+      "clip": "clip-03s.wav",
+      "runs": 11,
+      "first_ms": 2505.102042,
+      "warm_median_ms": 77.488125,
+      "warm_p95_ms": 135.90237499999998,
+      "wall_ms": [
+        2505.102042,
+        69.73174999999999,
+        67.8265,
+        81.540333,
+        68.6815,
+        80.84375,
+        72.31325,
+        135.90237499999998,
+        103.487167,
+        88.8515,
+        74.13250000000001
+      ],
+      "text": "Because you were sleeping instead of conquering,",
+      "identical_to_baseline": true,
+      "wer": null
+    },
+    {
+      "clip": "01-short.wav",
+      "runs": 11,
+      "first_ms": 191.349458,
+      "warm_median_ms": 161.895646,
+      "warm_p95_ms": 197.54316699999998,
+      "wall_ms": [
+        191.349458,
+        183.555625,
+        197.54316699999998,
+        156.17849999999999,
+        190.686666,
+        167.612792,
+        179.102834,
+        155.95641700000002,
+        102.334625,
+        103.08695800000001,
+        102.469416
+      ],
+      "text": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "identical_to_baseline": true,
+      "wer": 0.038461538461538464
+    },
+    {
+      "clip": "02-medium.wav",
+      "runs": 11,
+      "first_ms": 705.320375,
+      "warm_median_ms": 468.8522915,
+      "warm_p95_ms": 751.496125,
+      "wall_ms": [
+        705.320375,
+        751.496125,
+        635.4480420000001,
+        495.195292,
+        514.263291,
+        452.68016700000004,
+        478.354625,
+        416.096,
+        459.349958,
+        405.77487499999995,
+        405.80287500000003
+      ],
+      "text": "Because you were sleeping instead of conquering, the lovely rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good,\" answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.\"I have remained a prisoner only because I wished to be one.\" And with this, he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door.",
+      "identical_to_baseline": true,
+      "wer": 0.0
+    },
+    {
+      "clip": "03-long.wav",
+      "runs": 11,
+      "first_ms": 810.989292,
+      "warm_median_ms": 821.356229,
+      "warm_p95_ms": 1329.5353750000002,
+      "wall_ms": [
+        810.989292,
+        933.156375,
+        825.1687909999999,
+        777.07875,
+        1329.5353750000002,
+        1193.38475,
+        1012.8394999999999,
+        782.660542,
+        817.543667,
+        817.160167,
+        778.904333
+      ],
+      "text": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room, she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrust forward like a catapult in leash.",
+      "identical_to_baseline": true,
+      "wer": 0.0
+    }
+  ]
+}

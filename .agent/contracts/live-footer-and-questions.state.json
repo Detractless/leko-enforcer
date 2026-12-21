@@ -1,0 +1,8 @@
+{
+  "status": "dropped",
+  "created": "2026-12-13",
+  "opened": "2026-12-13",
+  "authorizedBy": "/contract queue open live-stabilization",
+  "dropped": "2026-12-13",
+  "reason": "drop and redraft live-stabilization with gate-legal file paths"
+}

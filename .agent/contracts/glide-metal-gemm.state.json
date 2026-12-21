@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-06",
+  "opened": "2026-12-06",
+  "authorizedBy": "approve and lock the plan\n\nAll 5 contract decisions look solid. Go ahead and open the contract, `optctl lock` `.agent/opt/leko-enforcer/glide-pass2/OPT_PLAN.md`, and execute all 5 steps autonomously on branch `opt/glide-pass2` (one commit per step, strictly `--release` builds, backing up `target/release/prod-glide-eval-cli-b785809` and restoring it after every build/test/probe so `~/bin/glide-eval-cli` and LaunchAgents stay untouched).",
+  "done": "2026-12-06"
+}

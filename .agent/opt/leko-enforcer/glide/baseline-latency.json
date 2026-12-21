@@ -1,0 +1,222 @@
+{
+  "cli": "/Users/calibro/Projects/leko-enforcer/target/release/glide-eval-cli",
+  "when": "2026-12-06T19:21:32.806Z",
+  "eps": {
+    "cpu": {
+      "cold": {
+        "first_request_after_idle_ms": {
+          "n": 5,
+          "median": 461.45,
+          "p95": 749.62,
+          "min": 365.49
+        },
+        "first_request_forward_ms": {
+          "n": 5,
+          "median": 349.27,
+          "p95": 499.05,
+          "min": 296.26
+        },
+        "process_start_to_first_answer_ms": {
+          "sha": {
+            "n": 5,
+            "median": 1777.78,
+            "p95": 1831.68,
+            "min": 1753.17
+          },
+          "no_sha": {
+            "n": 5,
+            "median": 360.31,
+            "p95": 398.06,
+            "min": 333.55
+          }
+        },
+        "idle_mem": {
+          "rss_mb": {
+            "n": 5,
+            "median": 4.3,
+            "p95": 5.4,
+            "min": 4.2
+          },
+          "footprint_mb": {
+            "n": 5,
+            "median": 3.9,
+            "p95": 20,
+            "min": 2.8
+          }
+        },
+        "active_mem": {
+          "rss_mb": {
+            "n": 5,
+            "median": 732,
+            "p95": 748.3,
+            "min": 723.5
+          },
+          "footprint_mb": {
+            "n": 5,
+            "median": 20,
+            "p95": 31,
+            "min": 14
+          }
+        }
+      },
+      "warm": {
+        "short": {
+          "wall_ms": {
+            "n": 50,
+            "median": 304.33,
+            "p95": 424.6,
+            "min": 272.68
+          },
+          "forward_ms": {
+            "n": 50,
+            "median": 304.07,
+            "p95": 424.18,
+            "min": 272.41
+          }
+        },
+        "long": {
+          "wall_ms": {
+            "n": 30,
+            "median": 906.46,
+            "p95": 1141.82,
+            "min": 737.84
+          },
+          "forward_ms": {
+            "n": 30,
+            "median": 905.97,
+            "p95": 1141.38,
+            "min": 737.39
+          }
+        },
+        "batch8_ms": {
+          "n": 5,
+          "median": 2294.28,
+          "p95": 2475.1,
+          "min": 2043.55
+        },
+        "sequential8_ms": {
+          "n": 5,
+          "median": 4446.58,
+          "p95": 4683.07,
+          "min": 4047.4
+        },
+        "warm_mem": {
+          "rss_mb": 867.5,
+          "footprint_mb": 37
+        },
+        "sample_file": {
+          "file": "./sample-cpu.txt",
+          "requests_during_sample": 14
+        }
+      }
+    },
+    "coreml": {
+      "cold": {
+        "first_request_after_idle_ms": {
+          "n": 5,
+          "median": 251.47,
+          "p95": 604.82,
+          "min": 202.55
+        },
+        "first_request_forward_ms": {
+          "n": 5,
+          "median": 140.13,
+          "p95": 193.05,
+          "min": 116.29
+        },
+        "process_start_to_first_answer_ms": {
+          "sha": {
+            "n": 5,
+            "median": 1614.84,
+            "p95": 1633.6,
+            "min": 1600.1
+          },
+          "no_sha": {
+            "n": 5,
+            "median": 175.22,
+            "p95": 181.29,
+            "min": 173.52
+          }
+        },
+        "idle_mem": {
+          "rss_mb": {
+            "n": 5,
+            "median": 4.3,
+            "p95": 5.4,
+            "min": 4.2
+          },
+          "footprint_mb": {
+            "n": 5,
+            "median": 4,
+            "p95": 11,
+            "min": 2.8
+          }
+        },
+        "active_mem": {
+          "rss_mb": {
+            "n": 5,
+            "median": 45.9,
+            "p95": 51.1,
+            "min": 41.7
+          },
+          "footprint_mb": {
+            "n": 5,
+            "median": 59,
+            "p95": 60,
+            "min": 55
+          }
+        }
+      },
+      "warm": {
+        "short": {
+          "wall_ms": {
+            "n": 50,
+            "median": 90.41,
+            "p95": 92.16,
+            "min": 89.66
+          },
+          "forward_ms": {
+            "n": 50,
+            "median": 90.15,
+            "p95": 91.79,
+            "min": 89.4
+          }
+        },
+        "long": {
+          "wall_ms": {
+            "n": 30,
+            "median": 183.4,
+            "p95": 202.8,
+            "min": 180.37
+          },
+          "forward_ms": {
+            "n": 30,
+            "median": 182.77,
+            "p95": 202.38,
+            "min": 179.95
+          }
+        },
+        "batch8_ms": {
+          "n": 5,
+          "median": 1601.3,
+          "p95": 1610.55,
+          "min": 1588.13
+        },
+        "sequential8_ms": {
+          "n": 5,
+          "median": 1100.72,
+          "p95": 1108.2,
+          "min": 1093.96
+        },
+        "warm_mem": {
+          "rss_mb": 19.1,
+          "footprint_mb": 63
+        },
+        "sample_file": {
+          "file": "./sample-coreml.txt",
+          "requests_during_sample": 46
+        }
+      }
+    }
+  }
+}

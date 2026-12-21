@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "queue": "wave15-rule-cards",
+  "state": "ready-to-merge",
+  "created": "2026-12-14",
+  "minFreeMb": 5000,
+  "contracts": [
+    "rule-cards-voice-intake",
+    "rule-cards-native-drawing",
+    "term-clicks-thread-settle"
+  ],
+  "position": 2,
+  "approval": {
+    "words": "I approve all 13 decisions (D1-D13) in .agent/contracts/wave1-5-ui-decisions.md, including hover tint + hand cursor without ?, colons instead of dashes in outcome strings, and Active tab + recent/common/typed sites in the website picker. Go ahead and run /contract queue open wave15-rule-cards and build all 3 contracts autonomously on the separate work branch (CARGO_BUILD_JOBS=2, isolated CARGO_TARGET_DIR, free SSD >= 5,000 MB, live app untouched until merge), then report back when the full queue is green and ready to merge!",
+    "date": "2026-12-14",
+    "branch": "feat/wave15-rule-cards",
+    "resumeWords": "Instead, finish Contract 3 and take Wave 1.5 live in these 4 clean steps ... Re-run Contract 3 verification (8/8), commit the Contract 3 checkpoint, and close out queue wave15-rule-cards (30/30 criteria green!).",
+    "resumed": "2026-12-14"
+  },
+  "snapshots": {
+    "rule-cards-voice-intake": {
+      "goal": "Maeve (voice_rs) sends the structured card payloads and accepts the new pill actions that the Wave 1.5 cards need: a guided setup that stops at a review step, a rules viewer with live on/off toggles, staged edit and delete cards, a 1 to N app or website pick in one turn, outcome replies with one-step Undo chips, a Continue chip after a vocabulary question, and a short settle summary for every card.",
+      "domains": "data",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "Guided setup asks Target, Schedule, Penalty, then Name, and then stops at a review stage instead of saving: the `rule_form` payload carries `stage` (`step` or `review`), the finished steps in the order they were asked and the active step, and the review footer offers the chips Save Rule, Add Seal, Add Pass and Cancel. Save Rule saves once, Cancel saves nothing, and Add Seal or Add Pass saves the rule first and then runs today's seal or pass steps.",
+        "AC-002": "A `footer_pick` with node `rule_form` and id `jump:FIELD` during an unsaved setup asks only that step again, keeps every other answer, and returns to the review stage once every step is done.",
+        "AC-003": "A new pill line `{\"action\":\"footer_targets\",\"node\":\"pick_app\",\"ids\":[...]}` (or node `pick_site`) with 1 to 50 string ids fills every named app or website into the draft in one turn, an id that matches no catalog app is read as a typed name, and the user bubble reads \"Use N Apps\" or \"Use N Websites\". An empty list, more than 50 ids, a non-string id, or a node that is not the open one changes nothing.",
+        "AC-004": "The `target_picker` payload lists every catalog app with running apps first (tag `Running`), and for websites the active tab of a frontmost browser (tag `Active tab`), then recent sites from the page log and the common sites, each with an id that stays the same between payloads, plus the ids already chosen.",
+        "AC-005": "Every `rules_table` row carries the name, target, schedule, penalty, seal and pass words, `enabled`, `sealed` and only the actions `allow_edit` allows, plus top-level `on` and `off` counts; a rules.json written by Wave 1 lists unchanged; a toggle reply is marked `in_place: true`, is not spoken, and its rebuilt rows stay gated, while a toggle the seal refuses is a spoken new turn that explains the seal lock.",
+        "AC-006": "Edit opens an edit `rule_form` with a `locked` flag on every field the seal blocks from loosening and the choices for each editable field; a pick with id `set:FIELD:CHOICE` stages the change and replies `in_place` with the `staged` count; Save Changes checks `allow_edit` again and writes every staged change in one save with one undo step; Cancel writes nothing.",
+        "AC-007": "Delete sends a `delete_confirm` payload with the rule name, target and schedule and keeps the existing `confirm_delete` yes and no options; outcome replies carry an `icon` (`check`, `trash`, `plus` or `x`) and the text \"Updated NAME: ...\", \"Removed NAME.\", \"Created NAME: ...\" or \"Cancelled ...\", with the footer chips Undo Edit, Undo Delete or Undo, and Show Rules; one Undo restores the rule exactly, and a deleted rule comes back with its old id at its old place in the list.",
+        "AC-008": "A \"What is TERM?\" turn while a setup draft or an edit is open answers with the definition and offers a primary chip \"Continue editing NAME\" or \"Continue rule setup\" that reopens the same step or the same edit card with its staged changes; with nothing open, no chip is added.",
+        "AC-009": "Every card payload carries `settle` with an `icon` and a `text` (\"Showed N rules.\", \"Showed N apps.\", \"Showed N websites.\", \"Opened NAME for editing.\", \"Asked to confirm deleting NAME.\"), footer options may carry `primary: true` (Save Rule, Save Changes, Delete NAME, Use N, Continue), and no new voice text holds an em or en dash.",
+        "AC-010": "`spec_version` moves from 2026.12.5 to 2026.12.6 once, in `docs/spec/teacher_policy.toml` and its three test pins, together with the new `dialogue` hash for the changed maeve.toml.",
+        "AC-011": "`voice_rs/src/main.rs` stays exactly 348 lines, `replies.rs` stays under 350, `voice_rs/tests/dialogue_spec/word_checks.rs` is not edited, Cargo.lock and the protected paths are unchanged, and every new file has at most 349 lines in a folder of at most 8 files."
+      },
+      "evidence": {
+        "AC-001": "`voice_rs/tests/rule_cards/setup_review.rs \"setup_stops_at_review_and_saves_only_on_save_rule\"`",
+        "AC-002": "`voice_rs/tests/rule_cards/setup_review.rs \"jump_back_reasks_one_step_and_keeps_the_rest\"`",
+        "AC-003": "`voice_rs/tests/rule_cards/target_intake.rs \"footer_targets_fills_one_to_fifty_targets_in_one_turn\"`",
+        "AC-004": "`voice_rs/tests/rule_cards/target_intake.rs \"target_picker_lists_running_apps_first_and_tags_the_active_tab\"`",
+        "AC-005": "`voice_rs/tests/rule_cards/viewer_payload.rs \"toggle_reply_is_in_place_silent_and_stays_gated\"`",
+        "AC-006": "`voice_rs/tests/rule_cards/staged_edits.rs \"staged_changes_save_once_with_one_undo_step\"`",
+        "AC-007": "`voice_rs/tests/rule_cards/staged_edits.rs \"undo_chips_restore_the_last_edit_or_delete_exactly\"`",
+        "AC-008": "`voice_rs/tests/rule_cards/resume_chip.rs \"term_answer_offers_continue_and_reopens_the_same_card\"`",
+        "AC-009": "`voice_rs/tests/rule_cards/viewer_payload.rs \"every_card_payload_has_a_settle_summary_and_no_dash\"`",
+        "AC-010": "`voice_rs/tests/capability_lock/main.rs \"the_policy_file_hashes_match_the_code_the_terms_the_ladder_and_the_dialogue\"`",
+        "AC-011": "`voice_rs/tests/capability_lock/main.rs \"the_spec_lock_keeps_layout_caps_the_lock_file_and_protected_files_unchanged\"`"
+      },
+      "breakers": {
+        "AC-001": "the rule still saves right after the name answer, or Cancel leaves a saved rule behind.",
+        "AC-002": "jumping back wipes the draft, or a jump on a draft fails because the draft has no rule id yet.",
+        "AC-003": "only the first id is kept, or a malformed array is half applied.",
+        "AC-004": "running apps are not listed first, or an id changes between two payloads so a check mark is lost.",
+        "AC-005": "a sealed row gets its Delete action back after a toggle, or a toggle starts a new spoken turn.",
+        "AC-006": "each pick saves on its own, or a locked field accepts a loosening change.",
+        "AC-007": "Undo Delete adds the rule back at the end of the list or with a new id.",
+        "AC-008": "the side question wipes the open step, so Continue reopens nothing.",
+        "AC-009": "a card arrives without a summary, so the archived turn has nothing to collapse into.",
+        "AC-010": "maeve.toml gains chips or keys while the stored `dialogue` hash still holds the old value.",
+        "AC-011": "a new file lands in a folder already at 8 files, or `main.rs` gains a line."
+      },
+      "checklist": {
+        "DATA-1": "AC-006",
+        "DATA-2": "out-of-scope: a missing or corrupt rules.json is reported by the existing core store from Wave 1, and this contract adds no new data file",
+        "DATA-3": "AC-005"
+      },
+      "edges": {
+        "`footer_targets` with an empty list, 51 ids or a number inside the array changes nothing and keeps the question open": "AC-003",
+        "Two catalog apps with the same display name in different folders keep two different ids, so both can be checked": "AC-004",
+        "A seal starts between staging and Save Changes: the save refuses, names the blocked field and writes nothing": "AC-006",
+        "The 50 second question expiry drops the draft before Continue is picked: Continue says the setup timed out and opens nothing": "AC-008",
+        "Undo after a newer change replaced the one undo slot undoes only that newest change": "AC-007",
+        "A list of every open browser tab": "out-of-scope: no tab source exists and the browser extension is a protected path"
+      },
+      "outOfScope": [
+        "Drawing any card in the pill (contract `rule-cards-native-drawing`) and term clicks or turn settling in the pill (contract `term-clicks-thread-settle`).",
+        "A list of every open browser tab and the `Open tab` tag.",
+        "An undo history longer than one step.",
+        "Rewording any key listed in `voice_rs/tests/dialogue_spec/fixtures/old_sentences.tsv`."
+      ],
+      "decisions": [
+        "Add a `footer_targets` line with an `ids` array, parsed in `conversation/footer/line.rs` | ids are exact while comma-joined text can split app names, and `is_footer_line` already matches it so `main.rs` stays at 348 lines | REVERSIBLE",
+        "Keep the voice ask order Target, Schedule, Penalty, Name, then add a Review stage | the guided flow stays data-driven in maeve.toml and the rail shows steps in the order they were asked | REVERSIBLE",
+        "Add Seal and Add Pass at review save the rule first, then run today's seal and pass steps | seal and pass need a saved rule id today | REVERSIBLE",
+        "Keep the one-slot undo with no undo token | composer chips only live in the newest footer, so a chip cannot outlive the change it undoes | REVERSIBLE",
+        "Toggles and staged edits reply `in_place` and silent | the viewer and edit card stay open without a new turn or speech | REVERSIBLE",
+        "Put new code only in `voice_rs/src/dialog/rule_form/` (review_step, draft_jump, target_ids, card_payloads) and `voice_rs/src/dialog/rule_edit/` (staged_edits, undo_chips, resume_chip) | both folders are on the word_checks allow-list, end at 7 and 6 files, and share the word rule with this slug | REVERSIBLE",
+        "New wording goes in new maeve.toml keys only, with a colon instead of a dash | rewording an old_sentences key needs an APPROVED entry in `word_checks.rs`, which is at its 349-line cap, and dashes are banned | REVERSIBLE"
+      ]
+    },
+    "rule-cards-native-drawing": {
+      "goal": "The native pill draws the Wave 1.5 unified cards on the live turn, replacing the Wave 1 two-column form and five-column table: Rule Setup Option E (progressive rail), Rules Viewer Option E2 (search, list with live toggles, inspector), the Edit Rule and Delete Confirmation cards, and the multi-app and multi-website Picker Option A2, all as Core Animation layers driven by the payloads from contract `rule-cards-voice-intake`.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "Every live card is one container 540 px wide at x=20 with radii 10.5/10.5/10.5/2.5, `p.bot_bubble` fill and a 1 px `p.bot_border` stroke, holding Maeve's 12 pt prompt in a top section padded 11 px 14 px, a 1 px hairline (white 0.08 dark, black 0.08 light), and a bottom section padded 11 px 14 px 12 px 14 px; the live turn draws no separate reply bubble above the card, and a payload it cannot read draws no card and leaves a normal reply bubble.",
+        "AC-002": "Rule Setup E draws a connected vertical rail (1 px `p.close_border` line, 12x12 nodes: done is filled `p.ink` with a check, active is hollow with a `p.ink` border) showing only the finished steps and the active step in the order asked; clicking a finished step sends `jump:FIELD`; at the review stage a bottom bar shows Cancel and a primary Save Rule pill.",
+        "AC-003": "Rules Viewer E2 draws the summary prompt, a full-width 30 px search (r=8, #151515 dark or #FAFAFA light fill, `p.border` stroke, placeholder \"Search N rules...\", an x clear button when not empty), a hairline, then a 212 px list, a 1 px vertical hairline and a 327 px inspector with a minimum height of 192 px; list rows are 32 px with r=7, the selected row is filled `p.user_bubble` with a `p.listen_border` stroke, names end in an ellipsis, sealed rows show an 11 px lock, and a search with no match shows \"No rules match\".",
+        "AC-004": "Each list row has a 30x17 toggle (on: `p.ink` track with a `p.fill` knob on the right; off: surface track with a `p.muted` knob on the left; sealed rows at 0.6 opacity) that sends `toggle:rule-NNN`, and the live viewer updates in place on an `in_place` reply with no new turn; the inspector header reads \"NAME · On\", \"Off\" or \"Sealed\" with 26x26 r=7 Pencil and Trash buttons (Trash at 0.45 opacity when sealed) that send `edit:rule-NNN` and `delete:rule-NNN`, above Label and Value rows for Target, Schedule, Penalty, Seal and Pass that wrap and never truncate.",
+        "AC-005": "Clicking an inline search box (viewer or picker) puts the one composer text field into search mode: the typed text shows only in the inline box with a drawn caret and filters the list on every key; Return sends no turn (in the picker it adds the typed text as a checked custom target when nothing matches); Escape first clears the text and then leaves search mode; letter jumps and dictation fill are off in search mode; no second NSTextField or NSTextView is made.",
+        "AC-006": "A wheel over the viewer list (up to about 176 px tall) or the picker checklist (at most 164 px tall) scrolls only that list inside a clipped layer, the thread does not move, row hit tests follow the list offset, and a wheel anywhere else scrolls the thread as before.",
+        "AC-007": "The Edit Rule card draws a rail over Name, Target, Schedule, Penalty, Seal and Pass; locked fields show an 11 px lock at 0.52 opacity and do not expand; clicking an editable row expands its inline choice pills from the payload, picking one sends `set:FIELD:CHOICE`, and the bottom bar shows \"N changes ready\", Cancel and a primary Save Changes. The Delete Confirmation card asks \"Are you sure you want to delete NAME?\", shows a Target and Schedule box, and its Cancel and primary \"Delete NAME\" buttons send the `confirm_delete` no and yes picks.",
+        "AC-008": "Picker A2 draws the prompt, a hairline, a 30 px search (\"Search N apps...\" or \"Search open tabs or filter sites...\"), and a 2-column checklist of 28 px rows with 14x14 r=4 checkboxes, a faint `Running` or `Active tab` tag, and checked rows filled `p.user_bubble` with a `p.listen_border` stroke; the bottom bar shows the chosen names joined by commas and a primary \"Use N Apps\" or \"Use N Websites\" pill that sends one `footer_targets` line with every chosen id, is dimmed and sends nothing at 0, and the ‹ n/N › chevron row is hidden while the picker is live.",
+        "AC-009": "A footer option with `primary: true` draws as a filled `p.ink` chip with `p.fill` text, and every card action (Save Rule, Save Changes, Delete NAME, Use N, toggle, Edit, Delete, Cancel) also has a composer chip or a typed or spoken command, so no action needs the mouse.",
+        "AC-010": "All card drawing is Core Animation layers with no shadow and only the grey palette, and `ui/src/native/card_flow.rs`, `voice_rs/src/main.rs` and `voice_rs/src/replies.rs` gain no lines against the queue base 39d79f3.",
+        "AC-011": "`ui/src/native/inline_rules/` keeps at most 8 files and holds only the feature subfolders card_shell, rule_setup, rules_viewer, edit_cards and rule_targets, each with at most 8 files of at most 349 lines; the Wave 1 files form_layers.rs, form_layout.rs, table_layers.rs and table_layout.rs and the tests rule-form.test.mjs and rules-table.test.mjs are gone."
+      },
+      "evidence": {
+        "AC-001": "`ui/src/native/inline_rules/card_shell/shell_layout.rs \"card_is_540_wide_with_prompt_hairline_and_body\"`",
+        "AC-002": "`ui/src/native/inline_rules/rule_setup/setup_layout.rs \"rail_shows_done_and_active_steps_only_and_review_bar\"`",
+        "AC-003": "`ui/src/native/inline_rules/rules_viewer/viewer_layout.rs \"panes_are_212_and_327_with_32px_rows_and_empty_state\"`",
+        "AC-004": "`tests/ui/native/rule-cards.test.mjs \"viewer_toggle_updates_in_place_and_buttons_send_actions\"`",
+        "AC-005": "`tests/ui/native/rule-cards.test.mjs \"inline_search_filters_without_sending_a_turn\"`",
+        "AC-006": "`ui/src/native/inline_rules/card_shell/inner_scroll.rs \"wheel_over_a_list_moves_only_the_list_and_hits_follow\"`",
+        "AC-007": "`ui/src/native/inline_rules/edit_cards/edit_layout.rs \"locked_rows_do_not_expand_and_bottom_bar_counts_changes\"`",
+        "AC-008": "`tests/ui/native/target-picker.test.mjs \"use_n_apps_sends_every_checked_id_in_one_line\"`",
+        "AC-009": "`tests/ui/native/rule-cards.test.mjs \"every_card_action_has_a_chip_and_primary_chips_are_filled\"`",
+        "AC-010": "`tests/ui/native/rules-layout.test.mjs \"monochrome_layers_and_near_cap_files_untouched\"`",
+        "AC-011": "`tests/ui/native/rules-layout.test.mjs \"inline_rules_folder_stays_within_file_and_folder_caps\"`"
+      },
+      "breakers": {
+        "AC-001": "the prompt is drawn as its own bubble above the card, or the hairline is opaque.",
+        "AC-002": "a step not yet asked shows on the rail, or a click on a done node sends nothing.",
+        "AC-003": "the panes overlap at 540 px, or an empty search leaves a blank list with no message.",
+        "AC-004": "a toggle click creates a new turn, or a long schedule value is cut off in the inspector.",
+        "AC-005": "Return in the search box sends the filter text to Maeve as a user turn.",
+        "AC-006": "the thread scrolls under the pointer while it is over the list, or a click lands on the wrong row after the list scrolled.",
+        "AC-007": "a locked field expands and offers a loosening choice.",
+        "AC-008": "the pill sends one line per app, or the chevron row still pages apps one by one under the picker.",
+        "AC-009": "Save Rule exists only as a card button with no chip.",
+        "AC-010": "a shadow or colored pixel is drawn, or a near-cap file grows.",
+        "AC-011": "a new file lands directly in `native/` or `footer/`, both already at 8 of 8."
+      },
+      "checklist": {
+        "UI-1: no rules, no search match and an unreadable payload each have a visible state, and the payload arriving is the loading state": "AC-003",
+        "UI-2: every card action has a composer chip or a typed or spoken command": "AC-009",
+        "UI-3: inspector values wrap, list and checklist names end in an ellipsis, and every card fits the fixed 600x560 card": "AC-004"
+      },
+      "edges": {
+        "A viewer with more rules than fit scrolls inside the list and keeps the selected row in view": "AC-006",
+        "A search with no match shows \"No rules match\" and the inspector keeps the selected rule": "AC-003",
+        "An unknown or malformed payload draws no card and the reply shows as a normal bubble": "AC-001",
+        "Long app names in the 2-column checklist end in an ellipsis and never overlap the tag": "AC-008",
+        "Escape in search mode clears the text first and leaves search mode second, so one key press never closes the card with text in the box": "AC-005",
+        "Typing with an input method or selecting text in the inline search box": "out-of-scope: the shared field keeps the full text but the inline box mirrors plain text and a caret only"
+      },
+      "outOfScope": [
+        "Building the card payloads and handling the picks in voice_rs (contract `rule-cards-voice-intake`).",
+        "Clickable vocabulary terms, removing the hover tooltip, and collapsing archived cards into summary bubbles (contract `term-clicks-thread-settle`).",
+        "The legacy non-native rule parsing in `ui/src/card.rs`."
+      ],
+      "decisions": [
+        "Reuse the one composer text field in a search mode and mirror its text into the inline box | one focus owner, no AppKit view that must follow the scroll and the fade mask, and the layout guard bans AppKit views in inline_rules | REVERSIBLE",
+        "A wheel over an inner list never passes on to the thread | scrolling stays predictable, like the composer field today | REVERSIBLE",
+        "New code goes in the feature subfolders card_shell, rule_setup, rules_viewer, edit_cards and rule_targets under `ui/src/native/inline_rules/` | `native/` and `footer/` are at 8 of 8 and every folder name shares card or rule with this slug | REVERSIBLE",
+        "Retire the Wave 1 form and table files and their two tests | the views they draw are replaced, and git keeps the old files | REVERSIBLE",
+        "Move the rules-layout baseline from c34c0c1 to 39d79f3 and allow feature subfolders | the bugfix pass already changed main.rs and replies.rs after c34c0c1, so the old guard is red on main | REVERSIBLE",
+        "One icon file with point tables in a 24-unit box (check, trash, plus, x, list, apps, pencil, lock, toggle, checkbox) | it copies the thumb_row and corner_capsule stroke pattern and tests headless | REVERSIBLE"
+      ]
+    },
+    "term-clicks-thread-settle": {
+      "goal": "Vocabulary terms in the pill become plain clickable words with no hover popup: a click asks Maeve \"What is TERM?\" as a normal turn, and every live card from Wave 1.5 settles into one short agent bubble with an icon (for example \"Showed 5 rules.\") when its turn is archived, so the thread reads as a clean chat.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "A term at rest has a 1 px dotted underline; while the pointer is over it the word gets a tint (white 0.10 dark, black 0.08 light, r=4), a brighter underline and the pointing-hand cursor, and the arrow cursor comes back when the pointer leaves; no popup panel opens, and the bubble size does not change.",
+        "AC-002": "A single click on a term in a reply bubble sends one `footer_text` line on node `_composer` with the text \"What is TERM?\", shows it as a user bubble and gets Maeve's answer as a new turn, exactly like typing \"What is TERM?\" in the composer; the click no longer closes or opens the corner menu.",
+        "AC-003": "Terms inside a live card's prompt and inspector values are underlined and clickable the same way; a click while a setup or edit card is live settles that card, and the answer's primary \"Continue rule setup\" or \"Continue editing NAME\" chip brings back a live card at the same step with the same staged changes.",
+        "AC-004": "While a live widget (`rules_e2`, `edit_card`, `delete_confirm`, `setup_e` or `picker_a2`) is open, its turn draws only the card: no settle summary such as \"Showed 5 rules.\" and no reply bubble next to it.",
+        "AC-005": "When `Thread::archive` takes a turn whose card payload has a `settle` field, that turn draws one agent bubble (radii 10.5/10.5/10.5/2.5, padding 7 px by 11 px, 12 pt text, `p.bot_bubble` fill, `p.bot_border` stroke) that starts with a 12.5 px icon (list, apps, edit or trash) followed by the settle text, which wraps like any reply; the card's layers and inner lists are freed; a turn with no `settle` archives exactly as today.",
+        "AC-006": "An outcome reply that carries an `icon` (check, trash, plus or x) draws that 12.5 px icon at the start of its agent bubble, both while live and after it is archived, and a reply with no icon draws as today.",
+        "AC-007": "The pill stays at or under 12 MB idle and 14 MB after thirty term hovers, and the resting pill adds no timer while terms are on screen.",
+        "AC-008": "`ui/src/native/term_hints/tooltip.rs` is deleted and no code under `ui/src/native` makes a panel for terms, `term_hints/` and `thread/` each hold at most 8 files of at most 349 lines, and `ui/src/native/card_flow.rs` gains no lines."
+      },
+      "evidence": {
+        "AC-001": "`tests/ui/native/term-clicks.test.mjs \"hovering_a_term_tints_it_and_opens_no_popup\"`",
+        "AC-002": "`tests/ui/native/term-clicks.test.mjs \"clicking_a_term_sends_one_what_is_term_turn\"`",
+        "AC-003": "`tests/ui/native/term-clicks.test.mjs \"continue_chip_after_a_card_term_click_reopens_the_same_card\"`",
+        "AC-004": "`tests/ui/native/thread-settle.test.mjs \"a_live_card_turn_draws_only_its_card\"`",
+        "AC-005": "`ui/src/native/thread/settle_bubble.rs \"archived_card_turn_collapses_to_icon_and_summary_bubble\"`",
+        "AC-006": "`tests/ui/native/thread-settle.test.mjs \"outcome_replies_start_with_their_icon\"`",
+        "AC-007": "`tests/ui/native/cards/pill-native-term-hints.test.mjs \"memory stays at or under 12 MB idle and 14 MB after thirty term hovers\"`",
+        "AC-008": "`tests/ui/native/thread-settle.test.mjs \"tooltip_code_is_gone_and_thread_folders_stay_in_caps\"`"
+      },
+      "breakers": {
+        "AC-001": "the old tooltip panel still opens on hover, or the tint stays after the pointer leaves.",
+        "AC-002": "a click on a term is swallowed by the corner menu, or a double click sends two questions.",
+        "AC-003": "Continue opens an empty setup, or a term inside the inspector cannot be clicked.",
+        "AC-004": "\"Showed 5 rules.\" shows above or below a viewer that is still open.",
+        "AC-005": "the archived turn keeps the full card, or a long rule name in the summary is cut off.",
+        "AC-006": "the icon shows while live but drops after the turn is archived.",
+        "AC-007": "each hover leaks a layer, so memory climbs past 14 MB.",
+        "AC-008": "the tooltip file stays behind unused, or settle code lands in a folder already at 8 files."
+      },
+      "checklist": {
+        "UI-1: a reply with no terms adds nothing, and a card payload with no `settle` archives as a normal reply bubble": "AC-005",
+        "UI-2: typing or saying \"What is TERM?\" gives the same turn as clicking the term": "AC-002",
+        "UI-3: settle text and long rule names wrap inside the bubble at the smallest and largest card size": "AC-005"
+      },
+      "edges": {
+        "A term that wraps across two lines tints both pieces, and a click on either piece sends one question": "AC-002",
+        "A double click on a term sends one question, not two": "AC-002",
+        "A term click while a delete confirmation is live settles it as \"Asked to confirm deleting NAME.\" and deletes nothing": "AC-003",
+        "An archived card turn scrolled back into view stays a settle bubble and never becomes a live card again": "AC-005",
+        "A card payload with a broken or missing `settle` archives as a normal reply bubble with no icon": "AC-005",
+        "Clicking a settle bubble to reopen its card": "out-of-scope: an archived turn is history, and Show Rules or Continue opens a fresh card"
+      },
+      "outOfScope": [
+        "The definition text, the Continue chip and the `settle` wording in voice_rs (contract `rule-cards-voice-intake`).",
+        "Drawing the live cards and the filled primary chip style (contract `rule-cards-native-drawing`).",
+        "A trailing \"?\" glyph after a hovered term."
+      ],
+      "decisions": [
+        "Show the pointing-hand cursor and the tint on hover, with no trailing \"?\" | a glyph would push words or overlap the next word, and the bubble size must not change | REVERSIBLE",
+        "Delete `term_hints/tooltip.rs` and its panel | Wave 1.5 has no hover popups, and it frees a file slot and memory | REVERSIBLE",
+        "A term click sends the same `footer_text` composer line a typed question sends | voice already answers \"what is X\" through explain.rs, so no new voice action is needed | REVERSIBLE",
+        "Keep the payload's `settle` on the Turn when `Thread::archive` runs | voice owns the wording and counts, and `card_flow.rs` needs no change because `take_turn` fills new Turn fields with defaults | REVERSIBLE",
+        "Draw the summary bubble in the new `thread/settle_bubble.rs` | `bubble_layers.rs` is at 272 lines and `thread/` has room for exactly one more file | REVERSIBLE",
+        "Move the hover and click tests into the new `term-clicks.test.mjs` | `pill-native-term-hints.test.mjs` is at its 349-line cap | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "rule-cards-voice-intake": {
+      "command": "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15/glide-lab; cargo test --offline --locked -p leko-voice --test rule_cards --test capability_lock --test dialogue_spec --test v1_guided_editing --test playbook --test pill_footer_bridge --test term_help --test ladder_guard -- --nocapture && cargo test --offline --locked -p leko-core --test capability_lock -- --nocapture",
+      "time": "2026-12-14T08:28:02.619Z",
+      "criteria": 11
+    },
+    "rule-cards-native-drawing": {
+      "command": "cd /Users/calibro/Projects/leko-enforcer && export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15/glide-lab && cargo test --offline --locked -p leko-pill -- --nocapture && cargo test --offline --locked -p leko-voice --test rule_cards && cargo build --release --offline --locked -p leko-pill && LEKO_PILL_BIN=/Users/calibro/Projects/leko-enforcer/target/wave15/release/leko-pill node --test tests/ui/native/rule-cards.test.mjs tests/ui/native/target-picker.test.mjs tests/ui/native/rules-layout.test.mjs",
+      "time": "2026-12-14T08:53:01.760Z",
+      "criteria": 11
+    },
+    "term-clicks-thread-settle": {
+      "command": "cd /Users/calibro/Projects/leko-enforcer && export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave15/glide-lab && cargo test --offline --locked -p leko-pill -- --nocapture && cargo build --release --offline --locked -p leko-pill && LEKO_PILL_BIN=/Users/calibro/Projects/leko-enforcer/target/wave15/release/leko-pill node --test tests/ui/native/term-clicks.test.mjs tests/ui/native/thread-settle.test.mjs tests/ui/native/cards/pill-native-term-hints.test.mjs tests/ui/native/rule-cards.test.mjs tests/ui/native/target-picker.test.mjs tests/ui/native/rules-layout.test.mjs",
+      "time": "2026-12-14T10:14:16.518Z",
+      "criteria": 8
+    }
+  },
+  "checkpoints": {
+    "rule-cards-voice-intake": "743de5af54975be201fb6c43f1def785c337b39c",
+    "rule-cards-native-drawing": "ce6c913f16f23536897920a293f20c0c84e68c28",
+    "term-clicks-thread-settle": "3f07b960759ad3a68c861fd8e8eff5b48bdaac64"
+  },
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

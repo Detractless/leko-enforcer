@@ -1,0 +1,278 @@
+{
+  "version": 1,
+  "queue": "gen1-consolidation",
+  "state": "ready-to-merge",
+  "created": "2026-12-10",
+  "minFreeMb": 5000,
+  "contracts": [
+    "harvest-glide-q8",
+    "harvest-kroko-and-alkove",
+    "multi-turn-voice-router"
+  ],
+  "position": 2,
+  "approval": {
+    "words": "I reviewed all 3 contract drafts (harvest-glide-q8.md, harvest-kroko-and-alkove.md, multi-turn-voice-router.md, 35 criteria total) and approve all 20 recommended answers on gen1-consolidation-decisions.md (Q1-Q4, 1a-1f, 2a-2h, 3a-3f). With those 3 pre-lock draft updates applied, go ahead and run: /contract queue open gen1-consolidation. Run all 3 contracts (harvest-glide-q8 -> harvest-kroko-and-alkove -> multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 skill stop rules, and otherwise STOP cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria before touching main, live binaries, or deleting the old FP16 .glidem file.",
+    "date": "2026-12-10",
+    "branch": "feat/gen1-consolidation",
+    "resumeWords": "No Mac restart, let's just free the space right here and resume immediately. Once free SSD is comfortably >= 5,200 MB, immediately resume gen1-consolidation using my authorization line above: export CARGO_BUILD_JOBS=2, finish testing and closing Contract 1 (harvest-glide-q8), checkpoint, and run Contracts 2 (harvest-kroko-and-alkove) and 3 (multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 stop rules and otherwise stopping cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria.",
+    "resumed": "2026-12-10"
+  },
+  "snapshots": {
+    "harvest-glide-q8": {
+      "goal": "The Speed Lab's q8 GLiDE work (`origin/lab/glide-supersonic` at `21f2ff3`) becomes part of Leko, and `pack-q8` can write one self-contained `.glidem-q8` file that also holds the leftover FP16 tensors, so the q8 path no longer needs the 790 MB FP16 `.glidem` next to it. Verdicts stay 12 of 12 with a max probability difference of 0.015 or less, the Facts Blob is never trimmed, and no model file enters git.",
+      "domains": "data, cli",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "The queue branch holds commit `21f2ff3469d6cd78a03a40cafe55be3a37caa437` as an ancestor, merged without conflicts, and every existing `leko-glide` test still passes after the merge.",
+        "AC-002": "With a two-file q8 setup (v2 `.glidem-q8` next to the FP16 `.glidem`), all 12 recorded verdict cases give the same verdict as the FP16 path and every class probability differs by 0.015 or less.",
+        "AC-003": "`pack-q8 --self-contained` writes a version 3 `.glidem-q8` that also stores the FP16 token embeddings, embedding norm, final norm, readout and every norm the q8 path reads, and both a Mac Metal session and a CPU session open and answer from that one file when no FP16 `.glidem` exists in the folder.",
+        "AC-004": "For all 12 verdict cases the self-contained file gives verdicts and probabilities bit for bit equal to the two-file q8 setup, on Mac Metal and on CPU, each compared with the two-file setup on the same backend.",
+        "AC-005": "`pack-q8` with a missing or wrong argument prints its usage line to stderr and exits 2; a good run prints the output path, size and SHA-256 to stdout and exits 0; packing the same input twice gives byte-identical files.",
+        "AC-006": "The loader picks a self-contained v3 file first, then a v2 file with its FP16 file, then FP16 alone; a truncated, corrupt or unknown-version q8 file is named in a plain log line, never overwritten, and Leko falls back to the FP16 path when it exists or returns a plain error when nothing usable is left.",
+        "AC-007": "`pack-q8` writes through a temporary file in the same folder and renames it at the end; when writing fails halfway (disk full or killed) no file with the final name exists and no temporary file is left.",
+        "AC-008": "On the q8 path (two-file and self-contained) the website verdict prompt carries the whole Facts Blob line: for every `facts_blob_*` fixture the prompt text and token count equal the FP16 path, with 0 characters trimmed.",
+        "AC-009": "No model file is tracked: `.gitignore` covers `*.glidem`, `*.glidem-q8`, `*.krokom`, `*.onnx` and `*.alk`, and no tracked file has one of those endings or is larger than 2 MiB (2,097,152 bytes; the largest tracked file today, `tests/fixtures/dictation-corpus/03-long.wav`, is 2,023,564 bytes).",
+        "AC-010": "`pack-q8` refuses to write into the live Leko model folder (`~/Library/Application Support/Leko/models/`, or the folder `LEKO_GLIDE_MSI_DIR` points at when it is that folder) and says so; the live FP16 `.glidem` keeps its SHA-256 through the whole contract.",
+        "AC-011": "The FP16 path is unchanged by this contract: `glide-cpu-bench parity --threads 4 --limit 0.001` passes on the FP16 file.",
+        "AC-012": "Every code file this contract adds or changes has at most 350 lines, a lowercase snake_case name for new Rust files, at most 8 code files in its folder, and no em or en dash."
+      },
+      "evidence": {
+        "AC-001": "glide/tests/harvest_q8.rs \"the lab q8 commit is part of this build\"",
+        "AC-002": "glide/src/msi/tests/q8_gates/self_contained.rs \"two file q8 matches fp16 on all twelve verdicts\"",
+        "AC-003": "glide/src/msi/tests/q8_gates/self_contained.rs \"a self contained q8 file answers on metal and cpu with no fp16 file in the folder\"",
+        "AC-004": "glide/src/msi/tests/q8_gates/self_contained.rs \"self contained and two file q8 give the same bits on metal and cpu\"",
+        "AC-005": "glide/tests/harvest_q8.rs \"pack q8 checks its arguments and packs the same bytes twice\"",
+        "AC-006": "glide/src/msi/tests/q8_gates/self_contained.rs \"a bad q8 file is reported and the loader falls back safely\"",
+        "AC-007": "glide/tests/harvest_q8.rs \"a failed pack leaves no partial q8 file\"",
+        "AC-008": "glide/src/msi/tests/q8_gates/self_contained.rs \"the facts blob reaches the q8 model whole\"",
+        "AC-009": "glide/tests/harvest_q8.rs \"no model file is tracked in git\"",
+        "AC-010": "glide/tests/harvest_q8.rs \"pack q8 refuses the live model folder\"",
+        "AC-011": "glide/tests/harvest_q8.rs \"the fp16 path keeps its parity\"",
+        "AC-012": "glide/tests/harvest_q8.rs \"changed glide files keep the layout rules\""
+      },
+      "breakers": {
+        "AC-001": "The lab branch is copied by hand or partly merged, so lab fixes are missing or a file is half from each side.",
+        "AC-002": "A q8 kernel or scale bug flips a verdict or moves a probability by more than 0.015.",
+        "AC-003": "The CPU or the Metal loader still reaches for the FP16 file (missing tensor, header check, path or GPU buffer), so it fails or silently loads FP16, and deleting the FP16 file later breaks Metal.",
+        "AC-004": "A tensor is packed in the wrong order, rounded, or converted, or the Metal path reads a different buffer, so results drift from the two-file path on one backend.",
+        "AC-005": "Bad arguments panic or exit 0, errors go to stdout, or packing is not deterministic.",
+        "AC-006": "A corrupt file crashes the worker, loads garbage, or a v2 file stops loading after the change.",
+        "AC-007": "A half-written `.glidem-q8` is left under its real name and is loaded next time.",
+        "AC-008": "The q8 path uses a shorter context and cuts the Facts Blob, so verdicts lose page facts.",
+        "AC-009": "A packed model or a large weight dump is committed by accident.",
+        "AC-010": "A test or a packer run replaces or deletes the live FP16 file that Leko runs on today.",
+        "AC-011": "Shared loader or kernel changes move FP16 results.",
+        "AC-012": "The container code is piled into `q8_weights.rs` (347 lines today) or a folder grows past 8 files."
+      },
+      "checklist": {
+        "CLI-1": "AC-005",
+        "CLI-2": "AC-005",
+        "CLI-3": "AC-005",
+        "DATA-1": "AC-007",
+        "DATA-2": "AC-006",
+        "DATA-3": "AC-006"
+      },
+      "edges": {
+        "Only a v2 `.glidem-q8` exists and the FP16 file is gone": "AC-006",
+        "A self-contained file is cut short by a full disk": "AC-007",
+        "A v3 file from a newer packer with an unknown version number": "AC-006",
+        "Packing into the live model folder by mistake": "AC-010",
+        "Int8 token embeddings (51.4 MB smaller, max diff 0.0092)": "out-of-scope: not approved, keeps FP16 embeddings",
+        "The Windows `leko-cli` compile error in the x86 workflow": "out-of-scope: outside GLiDE and older than this work"
+      },
+      "outOfScope": [
+        "Deleting or replacing the live FP16 `.glidem` or putting a q8 file in the live model folder; that is a separate step the user approves after the queue.",
+        "Int8 token embeddings.",
+        "Any speed target; the Speed Lab owns model speed and no criterion here gates on time.",
+        "The Windows `leko-cli` compile error."
+      ],
+      "decisions": [
+        "Merge the lab branch as is, including its 36 files under `glide/src/msi/` | the q8 work lives there; this contract lifts the \"do not touch glide/src/msi/\" rule for this merge and the container code only | REVERSIBLE",
+        "Lab model folder `target/glide-lab-model/` with the live FP16 file linked in read only (no copy) | saves 790 MB of disk and keeps the live folder untouched | REVERSIBLE",
+        "The self-contained file is a new version 3 of the existing `GLIDEQ82` layout, written only with `--self-contained` | v2 files keep working and the default output does not change | REVERSIBLE",
+        "Keep FP16 token embeddings in the container | same bits as today; int8 needs its own approval | REVERSIBLE"
+      ]
+    },
+    "harvest-kroko-and-alkove": {
+      "goal": "Dictation in `voice_rs` runs on the pure Rust `msi-kroko-stt` crate (rev `218e57a`) instead of the `sherpa-onnx` library loaded at run time, the speech model unloads after 15 idle seconds instead of 300, and `alkove` comes from the Speed Lab fork (`Detractless/alkove` at `9eeb44b`, `fma` on). Transcripts stay byte for byte the same, the quiet-turn gate stays 12 of 12, and Bluetooth audio and the turn watchdog behave as today.",
+      "domains": "none",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "`voice_rs/Cargo.toml` depends on `msi-kroko-stt` from `https://github.com/Detractless/msi-kroko-stt` at rev `218e57a48661bc826d8b972b6a22ad61b6024da5`, and no sherpa code is left: `sherpa_ffi.rs` and `oneshot.rs` are gone, no file under `voice_rs/src/` names `sherpa`, `LEKO_SHERPA_C_API` or `sherpa-onnx-offline`, and `.github/workflows/dictation-benchmark.yml` no longer installs sherpa-onnx.",
+        "AC-002": "For the 3 corpus clips in `tests/fixtures/dictation-corpus/` (short, medium, long) the Kroko transcript text is byte-identical to the sherpa transcripts recorded in `.agent/opt/leko-enforcer/voice_rs/baseline-transcripts.json`, copied into a tracked fixture before the swap.",
+        "AC-003": "The persistent worker still serves turn after turn without reloading, a cancel or kill stops the decode, and no child process is left behind.",
+        "AC-004": "A decode still gives up after 15 seconds and returns a plain timeout error; a cancel during decode returns control within 1 second.",
+        "AC-005": "A missing, cut short or corrupt `.krokom` file gives one plain error naming the file and the setting `LEKO_KROKO_MODEL_DIR`; dictation reports the failure, the daemon keeps running, and the model file is never written.",
+        "AC-006": "The speech model unloads after 15 idle seconds by default; `LEKO_STT_IDLE_UNLOAD_SECONDS` still overrides it; the isolation worker keeps its 300 second default under its own setting `LEKO_ISOLATION_IDLE_UNLOAD_SECONDS`.",
+        "AC-007": "An unload never cuts off a decode that is running.",
+        "AC-008": "`alkove-core`, `alkove-engine` (with `features = [\"fma\"]`) and `alkove-native` come from `https://github.com/Detractless/alkove` at rev `9eeb44b19178733df361af5f0e3f9e052dcc8137`, and the pin test checks that rev and feature tree.",
+        "AC-009": "The quiet-turn gate passes 12 of 12 (4 clips at 3 scales, word error no worse than today) when run with `--ignored`.",
+        "AC-010": "With the fork, native isolation gives the same MATCH or NO MATCH verdict as `python_reference.json` for every clip and voiceprint, including after a voiceprint reload, and every sample of the isolated f32 output differs from the old-rev output by at most 6e-5 (the owner-approved `fma` drift is 2.1e-5 short, 5.34e-5 long state). The old-rev output is recorded before the swap; the exact SHA-256 checks in `parity.rs` become this verdict plus tolerance check.",
+        "AC-011": "A panicking or silent turn still returns the pill to idle.",
+        "AC-012": "Every Bluetooth output test still passes and the protected paths and layout rules hold.",
+        "AC-013": "Every code file this contract adds or changes has at most 350 lines, snake_case names for new Rust files, at most 8 code files per folder (new files go under `voice_rs/src/dictation/`, never loose in `voice_rs/src/`), and no em or en dash; no `.krokom`, `.onnx` or `.wav` model file is tracked."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/kroko_harvest/main.rs \"sherpa is gone and kroko is pinned\"",
+        "AC-002": "voice_rs/tests/kroko_harvest/parity.rs \"kroko matches the recorded sherpa transcripts byte for byte\"",
+        "AC-003": "voice_rs/tests/stt_persistent_worker.rs \"worker_children_are_reaped_after_cancel_and_kill\"",
+        "AC-004": "voice_rs/tests/kroko_harvest/main.rs \"a stuck decode times out and a cancel returns quickly\"",
+        "AC-005": "voice_rs/tests/kroko_harvest/main.rs \"a missing or broken krokom file gives a plain error and writes nothing\"",
+        "AC-006": "voice_rs/tests/kroko_harvest/idle.rs \"speech unloads after fifteen idle seconds and isolation keeps three hundred\"",
+        "AC-007": "voice_rs/tests/kroko_harvest/idle.rs \"an idle unload never stops a running decode\"",
+        "AC-008": "voice_rs/tests/isolation_worker/main.rs \"alkove_dependency_is_pinned_and_minimal\"",
+        "AC-009": "voice_rs/tests/isolation_worker/streaming.rs \"gain_first_gate\"",
+        "AC-010": "voice_rs/tests/isolation_worker/parity.rs \"native_isolation_stays_within_the_approved_fma_tolerance\"",
+        "AC-011": "voice_rs/tests/turn_watchdog/main.rs \"a_panicking_or_silent_turn_returns_the_pill_to_idle\"",
+        "AC-012": "voice_rs/tests/guardrails.rs \"bluetooth_output_keeps_protected_paths_and_layout_rules\"",
+        "AC-013": "voice_rs/tests/kroko_harvest/main.rs \"kroko files keep the layout rules and no model is tracked\""
+      },
+      "breakers": {
+        "AC-001": "A sherpa fallback or a dead `dlopen` path is left behind, or the crate floats on a branch instead of the pinned rev.",
+        "AC-002": "Text drifts (a word, a capital, a space, punctuation) after the swap, so dictation output changes.",
+        "AC-003": "The new in-process decoder ignores cancel or the worker leaks children after a stop.",
+        "AC-004": "The old 15 second guard is lost with `oneshot.rs`, so a stuck decode hangs the turn.",
+        "AC-005": "A bad model file panics the worker or is overwritten by a half load.",
+        "AC-006": "The shared timeout is cut to 15 for both, so the isolation worker reloads on every turn.",
+        "AC-007": "The 15 second timer fires during a long clip and drops the transcript.",
+        "AC-008": "The old `alkove-ai` rev stays in `Cargo.lock`, or `fma` is missing, or the pin test still names the old rev.",
+        "AC-009": "The fork's `fma` math moves isolation enough to let a quiet voice through or drop the user's words.",
+        "AC-010": "The fork flips a verdict or moves isolated audio by more than 6e-5, or the old exact SHA check fails on the approved drift and is deleted instead of replaced.",
+        "AC-011": "The new decoder blocks the turn thread so the watchdog never fires.",
+        "AC-012": "The swap changes audio routing or touches protected files.",
+        "AC-013": "A ninth file lands in `voice_rs/src/`, `persistent.rs` (338 lines) grows past 350, or a model file is committed."
+      },
+      "checklist": {
+        "D-1: the pinned crate and the removed sherpa code": "AC-001",
+        "D-2: transcripts byte for byte": "AC-002",
+        "D-3: cancel, kill and child cleanup": "AC-003",
+        "D-4: the 15 second decode timeout": "AC-004",
+        "D-5: a bad model file is reported and never written": "AC-005",
+        "D-6: the split idle timeouts": "AC-006",
+        "D-7: the alkove fork pin": "AC-008",
+        "D-8: the 12 of 12 quiet-turn gate": "AC-009",
+        "D-9: watchdog and Bluetooth unchanged": "AC-011"
+      },
+      "edges": {
+        "An empty or all-silent clip gives an empty transcript, not an error": "AC-002",
+        "The `.krokom` file is missing on first run": "AC-005",
+        "The idle timer fires during a long decode": "AC-007",
+        "`LEKO_STT_IDLE_UNLOAD_SECONDS` set to 0 or text": "AC-006",
+        "Streaming, voice activity detection or hotwords": "out-of-scope: today's dictation is batch only"
+      },
+      "outOfScope": [
+        "Any speed or memory target; the Speed Lab owns model speed and memory, so no criterion gates on time or RAM.",
+        "The open `kroko-background-dictation` contract and its Python-era criteria; it stays as it is.",
+        "Removing the old ONNX model folder `kroko-asr-xl-en-offline/` from disk; a later step the user approves.",
+        "Changes inside `~/Projects/msi-kroko-stt` or `~/Projects/alkove-speed-lab`."
+      ],
+      "decisions": [
+        "Pin the alkove fork URL `https://github.com/Detractless/alkove` at `9eeb44b` | the fork is saved online and the handoff names it | REVERSIBLE",
+        "Split the idle timeout: speech 15 s, isolation keeps 300 s under its own setting | isolation reload is not 2.6 ms, so cutting it would slow every turn | REVERSIBLE",
+        "Remove sherpa fully, with no fallback | it is broken on Unix and two engines double the test work | REVERSIBLE",
+        "Pack `kroko-asr-xl-en.krokom` once with the packer in `~/Projects/msi-kroko-stt` (read only use), writing into the Leko model folder | the repo is not edited and the user approves the one run | REVERSIBLE",
+        "New code goes under `voice_rs/src/dictation/` | `voice_rs/src/` already has 8 code files | REVERSIBLE"
+      ]
+    },
+    "multi-turn-voice-router": {
+      "goal": "Maeve understands follow-up turns inside the open pill thread: earlier turns of the thread reach the `voice_rs` router and slot filler, so \"I want to block something\", then \"YouTube Shorts for two hours\", then \"Actually, make it three hours\", then \"Add Reddit too\" build and edit one block. History is cleared on `thread_end`, `stop` and `ptt_cancel`, seals stay fail-closed through `core::allow_edit`, and the Facts Blob and `src/blocker-extension/` are not touched.",
+      "domains": "none",
+      "verifyTimeout": "1200",
+      "criteria": {
+        "AC-001": "After \"I want to block something\", the turn \"YouTube Shorts for two hours\" fills the pending block draft with the site YouTube Shorts and a length of 2 hours, and Maeve asks to confirm it.",
+        "AC-002": "\"Actually, make it three hours\" changes the pending draft's length to 3 hours and keeps the site.",
+        "AC-003": "\"Add Reddit too\" adds Reddit to the same draft, keeping YouTube Shorts and 3 hours.",
+        "AC-004": "The length parser reads \"two hours\", \"3 hours\", \"90 minutes\", \"an hour and a half\" and \"half an hour\"; anything it cannot read makes Maeve ask again and never guesses a length.",
+        "AC-005": "History and the pending draft are empty after `thread_end`, `stop` and `ptt_cancel`; a `hush` keeps them; the next turn after a clear routes exactly like a first turn.",
+        "AC-006": "History holds at most the last 12 turns, matching the pill's thread; the oldest turn is dropped first.",
+        "AC-007": "The existing context rules still hold.",
+        "AC-008": "Once a block is applied, a follow-up that loosens it (shorter, fewer sites, turn off) goes through `core::allow_edit` and is refused while sealed; a follow-up that tightens it (longer, more sites) is allowed.",
+        "AC-009": "With empty history the router prompt is byte-identical to today, so every recorded verdict and routing result stays the same.",
+        "AC-010": "`daemon/src/page_facts.rs` and every file under `src/blocker-extension/` are unchanged, Maeve's replies hold no em or en dash, and every code file this contract adds or changes has at most 350 lines, snake_case names for new Rust files and at most 8 code files per folder."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/multi_turn/main.rs \"a follow up fills the site and length of the pending block\"",
+        "AC-002": "voice_rs/tests/multi_turn/main.rs \"a correction changes the length and keeps the site\"",
+        "AC-003": "voice_rs/tests/multi_turn/main.rs \"add too puts a second site on the same draft\"",
+        "AC-004": "voice_rs/tests/multi_turn/duration.rs \"spoken lengths are read and unknown lengths are asked again\"",
+        "AC-005": "voice_rs/tests/multi_turn/main.rs \"history clears on thread end stop and cancel and survives a hush\"",
+        "AC-006": "voice_rs/tests/multi_turn/main.rs \"history keeps only the last twelve turns\"",
+        "AC-007": "voice_rs/tests/conversation/main.rs \"context_is_kept_after_a_hush_and_empty_after_a_stop_a_tap_or_a_closed_thread\"",
+        "AC-008": "voice_rs/tests/multi_turn/seals.rs \"follow ups that loosen a sealed block are refused and tightening is allowed\"",
+        "AC-009": "voice_rs/tests/multi_turn/main.rs \"an empty history routes exactly like today\"",
+        "AC-010": "voice_rs/tests/multi_turn/main.rs \"facts blob and blocker extension are untouched and layout rules hold\""
+      },
+      "breakers": {
+        "AC-001": "The second turn is routed on its own words only and is read as a question or a new unrelated request.",
+        "AC-002": "The correction starts a new draft or adds 3 hours on top of 2.",
+        "AC-003": "Reddit replaces YouTube Shorts or creates a second block.",
+        "AC-004": "\"for two hours\" parses as 2 minutes, or an unclear length becomes a default block.",
+        "AC-005": "Words from a closed thread leak into the next one, or a cancel leaves a half-built block.",
+        "AC-006": "History grows without end and the prompt passes the GLiDE 12 second worker limit.",
+        "AC-007": "The new history store breaks the old hush and stop behavior.",
+        "AC-008": "\"Actually make it one hour\" quietly shortens a sealed block.",
+        "AC-009": "The history code changes the first-turn prompt and moves verdicts.",
+        "AC-010": "The work edits the Facts Blob or the extension, grows `replies.rs` (336 lines) past 350, or adds a dash to a reply."
+      },
+      "checklist": {
+        "D-1: follow-up fills the pending draft": "AC-001",
+        "D-2: corrections replace, not add": "AC-002",
+        "D-3: adding a site keeps the draft": "AC-003",
+        "D-4: unknown lengths are asked, never guessed": "AC-004",
+        "D-5: history clears on thread end, stop and cancel": "AC-005",
+        "D-6: history size is capped": "AC-006",
+        "D-7: seals stay fail-closed": "AC-008",
+        "D-8: first-turn routing is unchanged": "AC-009",
+        "D-9: protected paths and dash rule": "AC-010"
+      },
+      "edges": {
+        "A follow-up with no pending draft (\"make it three hours\" as the first turn)": "AC-004",
+        "`ptt_cancel` in the middle of building a draft": "AC-005",
+        "A 13th turn in one thread": "AC-006",
+        "\"Actually make it one hour\" on a sealed block": "AC-008",
+        "Follow-ups for custom rules or schedules": "out-of-scope: this contract covers block site and length only"
+      },
+      "outOfScope": [
+        "Follow-ups for anything other than a block's sites and length.",
+        "Changes to the Facts Blob, `src/blocker-extension/`, or the parked `gardener-blocked-scene` work.",
+        "Any speed target for the router; the Speed Lab owns model speed.",
+        "Keeping history after the thread closes."
+      ],
+      "decisions": [
+        "Feed earlier turns to GLiDE as state through `route_turn_with_state` | it already exists and uses the `Context:` block of the prompt | REVERSIBLE",
+        "Cap history at 12 turns | matches the pill's `MAX_TURNS` | REVERSIBLE",
+        "No time expiry for history; only thread end, stop and cancel clear it | the thread is the conversation | REVERSIBLE",
+        "New code in a new `voice_rs/src/dialog/` folder | `voice_rs/src/` is full and `replies.rs` and `main.rs` are near 350 lines | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "harvest-glide-q8": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2; LEKO_GLIDE_Q8_GATES_DIR=\"$PWD/target/glide-lab-model\" cargo test --release --locked --jobs 2 -p leko-glide -- --nocapture --test-threads=1",
+      "time": "2026-12-10T20:10:39.879Z",
+      "criteria": 12
+    },
+    "harvest-kroko-and-alkove": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2; cd ~/Projects/leko-enforcer && LEKO_KROKO_MODEL_DIR=\"$HOME/Projects/msi-kroko-stt/models\" cargo test --release --locked --jobs 2 -p leko-voice -- --nocapture --test-threads=1 && LEKO_KROKO_MODEL_DIR=\"$HOME/Projects/msi-kroko-stt/models\" cargo test --release --locked --jobs 2 -p leko-voice --test isolation_worker -- --ignored --nocapture --test-threads=1 gain_first_gate",
+      "time": "2026-12-10T20:43:28.012Z",
+      "criteria": 13
+    },
+    "multi-turn-voice-router": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2; cd ~/Projects/leko-enforcer && LEKO_KROKO_MODEL_DIR=\"$HOME/Projects/msi-kroko-stt/models\" cargo test --release --locked --jobs 2 -p leko-voice -- --nocapture --test-threads=1",
+      "time": "2026-12-10T20:58:40.482Z",
+      "criteria": 10
+    }
+  },
+  "checkpoints": {
+    "harvest-glide-q8": "0772b1b099d7c1ba6ab28cb407681371eb04457f",
+    "harvest-kroko-and-alkove": "140953e7d1a7d044d7e9facf9cf1be5d3c8f2ab7",
+    "multi-turn-voice-router": "30292d71046c43eb68819a5e275a7257e69f1800"
+  },
+  "amendments": {
+    "multi-turn-voice-router": [
+      "AC-010: breaker is now \"The work edits the Facts Blob or the extension, grows `replies.rs` ...\""
+    ]
+  },
+  "pause": null,
+  "drop": null
+}

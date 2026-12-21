@@ -1,0 +1,133 @@
+{
+  "harness": "decode_turn after a real-time hold in both modes (background feeds 10 ms frames); 5 interleaved runs per mode; quiet-speech gain on",
+  "clips": [
+    {
+      "clip": "clip-03s.wav",
+      "whole_release_ms": [
+        57.170041999999995,
+        60.329,
+        62.441042,
+        57.050083,
+        47.014583
+      ],
+      "background_release_ms": [
+        61.617292,
+        58.606834,
+        63.52437499999999,
+        57.060375,
+        44.529084
+      ],
+      "whole_median_p95_ms": [
+        57.170041999999995,
+        62.441042
+      ],
+      "background_median_p95_ms": [
+        58.606834,
+        63.52437499999999
+      ],
+      "parts": 0,
+      "identical": true,
+      "wer_whole": null,
+      "wer_background": null,
+      "text_whole": "Because you were sleeping instead of conquering,",
+      "text_background": "Because you were sleeping instead of conquering,"
+    },
+    {
+      "clip": "01-short.wav",
+      "whole_release_ms": [
+        126.004334,
+        143.019833,
+        117.8305,
+        111.894166,
+        132.463084
+      ],
+      "background_release_ms": [
+        117.747,
+        115.461625,
+        115.122333,
+        105.259709,
+        113.50883300000001
+      ],
+      "whole_median_p95_ms": [
+        126.004334,
+        143.019833
+      ],
+      "background_median_p95_ms": [
+        115.122333,
+        117.747
+      ],
+      "parts": 0,
+      "identical": true,
+      "wer_whole": 0.038461538461538464,
+      "wer_background": 0.038461538461538464,
+      "text_whole": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "text_background": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove."
+    },
+    {
+      "clip": "02-medium.wav",
+      "whole_release_ms": [
+        425.57025,
+        565.6568749999999,
+        510.432916,
+        501.335541,
+        470.937375
+      ],
+      "background_release_ms": [
+        92.24795800000001,
+        77.067708,
+        80.397417,
+        77.194958,
+        70.434333
+      ],
+      "whole_median_p95_ms": [
+        501.335541,
+        565.6568749999999
+      ],
+      "background_median_p95_ms": [
+        77.194958,
+        92.24795800000001
+      ],
+      "parts": 4,
+      "identical": false,
+      "wer_whole": 0.0,
+      "wer_background": 0.01,
+      "text_whole": "Because you were sleeping instead of conquering, the lovely rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good,\" answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.\"I have remained a prisoner only because I wished to be one.\" And with this, he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door.",
+      "text_background": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good, answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest. I have remained a prisoner only because I wished to be one. And with this he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door."
+    },
+    {
+      "clip": "03-long.wav",
+      "whole_release_ms": [
+        889.821209,
+        831.4907499999999,
+        766.6409170000001,
+        803.2757499999999,
+        1006.822333
+      ],
+      "background_release_ms": [
+        123.525792,
+        127.693333,
+        120.218,
+        130.52349999999998,
+        124.61291700000001
+      ],
+      "whole_median_p95_ms": [
+        831.4907499999999,
+        1006.822333
+      ],
+      "background_median_p95_ms": [
+        124.61291700000001,
+        130.52349999999998
+      ],
+      "parts": 6,
+      "identical": false,
+      "wer_whole": 0.0,
+      "wer_background": 0.005681818181818182,
+      "text_whole": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room, she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrust forward like a catapult in leash.",
+      "text_background": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrushed forward like a catapult in leash."
+    }
+  ],
+  "failures": [
+    "02-medium.wav: background WER 0.0100 is above whole-clip 0.0000",
+    "03-long.wav: background WER 0.0057 is above whole-clip 0.0000"
+  ]
+}

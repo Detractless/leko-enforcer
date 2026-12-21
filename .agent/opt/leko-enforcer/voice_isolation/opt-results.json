@@ -1,0 +1,165 @@
+{
+  "metric": "speaker-isolation wall time per push-to-talk turn on 01-short.wav, release to isolated audio, warm median",
+  "unit": "ms",
+  "direction": "lower",
+  "baseline": 665.7,
+  "after": 46.1,
+  "after_p95": 48,
+  "source": "isolation-turns-after.json (isolation_turn_speed_probe run by optctl verify on opt/voice-isolation at 6b56841); after = native worker, streamed during the hold, gain-first on",
+  "clips": [
+    {
+      "clip": "3s",
+      "verdict": "MATCH",
+      "gain": 1.595,
+      "python_before": {
+        "median_ms": 284.3,
+        "p95_ms": 452.3
+      },
+      "native_batch_warm": {
+        "median_ms": 163,
+        "p95_ms": 163.3
+      },
+      "stream_used": true,
+      "stream_warm": {
+        "median_ms": 44.5,
+        "p95_ms": 46.1
+      },
+      "stream_cold_press_ms": 33.3,
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 291,
+          "p95_ms": 347.3
+        },
+        "stream_then_stt": {
+          "median_ms": 78.9,
+          "p95_ms": 80
+        },
+        "stream_cold_press_ms": 73.4,
+        "same_text": true
+      }
+    },
+    {
+      "clip": "01-short",
+      "verdict": "MATCH",
+      "gain": 1,
+      "python_before": {
+        "median_ms": 705.3,
+        "p95_ms": 736.6
+      },
+      "native_batch_warm": {
+        "median_ms": 596.2,
+        "p95_ms": 605.8
+      },
+      "stream_used": true,
+      "stream_warm": {
+        "median_ms": 46.1,
+        "p95_ms": 48
+      },
+      "stream_cold_press_ms": 46.3,
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 848.7,
+          "p95_ms": 899.1
+        },
+        "stream_then_stt": {
+          "median_ms": 139.4,
+          "p95_ms": 140.8
+        },
+        "stream_cold_press_ms": 146,
+        "same_text": true
+      }
+    },
+    {
+      "clip": "02-medium",
+      "verdict": "MATCH",
+      "gain": 1.38,
+      "python_before": {
+        "median_ms": 2198.4,
+        "p95_ms": 2229.6
+      },
+      "native_batch_warm": {
+        "median_ms": 2320.5,
+        "p95_ms": 2417.5
+      },
+      "stream_used": true,
+      "stream_warm": {
+        "median_ms": 46.2,
+        "p95_ms": 46.6
+      },
+      "stream_cold_press_ms": 44.1,
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 2796.6,
+          "p95_ms": 3149.3
+        },
+        "stream_then_stt": {
+          "median_ms": 428.9,
+          "p95_ms": 430.9
+        },
+        "stream_cold_press_ms": 443.2,
+        "same_text": true
+      }
+    },
+    {
+      "clip": "03-long",
+      "verdict": "REJECT",
+      "gain": 1,
+      "python_before": {
+        "median_ms": 3567.9,
+        "p95_ms": 3829.9
+      },
+      "native_batch_warm": {
+        "median_ms": 3537.1,
+        "p95_ms": 3631.6
+      },
+      "stream_used": true,
+      "stream_warm": {
+        "median_ms": 37,
+        "p95_ms": 38.1
+      },
+      "stream_cold_press_ms": 36.6,
+      "release_to_text": {
+        "python_then_stt": null,
+        "stream_then_stt": null,
+        "stream_cold_press_ms": null,
+        "same_text": true
+      }
+    }
+  ],
+  "parity": {
+    "native_isolation_matches_python_reference": "pass: same verdicts on 5 cases, same f32 engine SHA-256 and RMS bits as python_reference.json",
+    "native_voiceprint_reload_matches_reference": "pass",
+    "streamed_isolation_matches_batch": "pass"
+  },
+  "gain_first_gate": {
+    "passed": true,
+    "commit": "6b56841",
+    "cases": 12,
+    "verdicts_same": 12,
+    "wer_not_worse": true,
+    "text_differences": [
+      "01-short x0.5",
+      "01-short x0.25"
+    ]
+  },
+  "footprint": {
+    "commit": "6b56841",
+    "worker_loaded_mib": 23.5,
+    "worker_after_idle_kill_mib": 0,
+    "ui_idle_mib": 3.9,
+    "idle_timeout_s": 1
+  },
+  "cargo_tree": "cargo tree -p leko-voice -e normal -i alkove-engine: alkove-engine v0.5.0 (rev 75ea3e1f) -> alkove-core, alkove-native -> leko-voice; no third-party crates",
+  "commits": {
+    "step1": "091410b",
+    "step2": "d5a4467",
+    "step3": "8eecdbe",
+    "step4": "eb360b2",
+    "step5": "6b56841"
+  },
+  "rollback_env": [
+    "LEKO_ISOLATION_NATIVE=0",
+    "LEKO_ISOLATION_STREAM=0",
+    "LEKO_ISOLATION_GAIN_FIRST=0"
+  ]
+}

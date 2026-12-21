@@ -1,0 +1,446 @@
+{
+  "version": 1,
+  "queue": "fluent-maeve",
+  "state": "ready-to-merge",
+  "created": "2026-12-10",
+  "minFreeMb": 5000,
+  "contracts": [
+    "glide-v3-standalone-asset",
+    "glide-layer-bench-and-routing",
+    "setup-aware-dialogue-and-actions",
+    "term-help-and-pill-tooltips"
+  ],
+  "position": 3,
+  "approval": {
+    "words": "I approve all recommended choices on fluent-maeve-decisions.md (Q1-Q8, 1a-1g, 2a-2i, 3a-3i, 4a-4i), with 3 small pre-open refinements ... Now Execute the Full fluent-maeve Queue End-to-End ... STOP at [queue ready-to-merge] with the full 67-criteria report",
+    "date": "2026-12-10",
+    "branch": "feat/fluent-maeve"
+  },
+  "snapshots": {
+    "glide-v3-standalone-asset": {
+      "goal": "Leko, the daemon, the voice worker and every GLiDE command start and answer when the model folder holds only the self-contained version 3 `glide-0.4b-fp16.glidem-q8` file plus `tokenizer.json`, `decision_config.json` and `manifest.json`, so the 790 MB FP16 `glide-0.4b-fp16.glidem` file can be deleted after the queue merges. A version 2 q8 file still needs the FP16 file and says so, and no test opens or changes the live model folder.",
+      "domains": "data, cli",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "`GlideEngine::open` on a folder that holds only the v3 q8 file, `tokenizer.json`, `decision_config.json` and `manifest.json` (no FP16 file) opens on both the Metal and the CPU execution provider, and on each provider all 12 recorded verdict cases give verdicts and probabilities bit for bit equal to the same q8 file opened on that provider in a folder that also holds the FP16 file.",
+        "AC-002": "A folder that holds a version 2 q8 file and no FP16 file is refused with one plain error that names `glide-0.4b-fp16.glidem` and says the q8 file is version 2 and needs it; the same error is given when a setting forces the FP16 path while only the v3 file exists.",
+        "AC-003": "A folder with neither model file gives one plain error naming both accepted files; a v3 q8 file that is empty, cut short, has a wrong magic, an unknown version or a stored length that differs from the file size is refused with an error that names the q8 file and the reason. In every case the folder's file list and every file's bytes are the same after the call as before.",
+        "AC-004": "A `manifest.json` written before this contract (no entry for the q8 file, an FP16 entry whose file is absent) still loads when a v3 q8 file is present, and `tokenizer.json` and `decision_config.json` are still checked against it. When the manifest does list the q8 file, its size is always checked and its SHA-256 is checked when checking is on, and a mismatch is an error that names the file. A folder with no `manifest.json` is still refused and the error names `manifest.json`.",
+        "AC-005": "`glide-eval-cli --model-dir FOLDER --ep metal` and `glide-eval-cli --model-dir FOLDER --ep cpu` on a v3-only folder each start, answer one `choice` request with one JSON line on stdout and exits 0 when stdin closes. On a folder it cannot open it prints one `error:` line to stderr, prints nothing to stdout and exits 1. An unknown argument or a missing value prints the usage line to stderr and exits with a non-zero code.",
+        "AC-006": "`glide-cpu-bench manifest` on a v3-only folder writes a `manifest.json` that lists `tokenizer.json`, `decision_config.json` and the q8 file, through a temporary file in the same folder that is renamed at the end, and a second run writes the same bytes. `glide-cpu-bench bench` and `glide-cpu-bench parity` run to the end on that folder.",
+        "AC-007": "`glide-cpu-bench pack-q8` and `glide-cpu-bench calib-stats` run without the FP16 file print one line to stderr that says the FP16 file is needed for this command, write nothing and exit with a non-zero code.",
+        "AC-008": "One function in `leko-glide` returns the model file the loader will open for a folder (the v3 q8 file when it is usable, otherwise the FP16 file), and the daemon worker and the voice worker both use it for their warm-up read, so neither skips warm-up nor reads a file that is not there.",
+        "AC-009": "With `LEKO_GLIDE_MSI_DIR` set to a v3-only folder, the daemon's GLiDE worker starts and answers one evaluation. When the worker cannot open its model, the worker's `error:` line appears in the daemon's error output with the folder path, instead of being dropped.",
+        "AC-010": "With `LEKO_GLIDE_MSI_DIR` set to a v3-only folder, the voice GLiDE worker starts inside its 12 second start limit and answers one `choice` request. When it cannot open its model, the worker's `error:` line is written to the voice log.",
+        "AC-011": "The LaunchAgent that `leko agent install` writes for the pill sets `LEKO_KROKO_MODEL_DIR` to the folder that holds `kroko-asr-xl-en.krokom` (the `models` folder inside the pill config folder), not to the removed `kroko-asr-xl-en-offline` folder.",
+        "AC-012": "An FP16-only folder still opens through the FP16 path, and a v2 q8 file next to its FP16 file still opens through the q8 path, with all existing `q8_gates` tests passing unchanged.",
+        "AC-013": "Every real-model test this contract adds takes its model files from the folder named by `LEKO_GLIDE_Q8_GATES_DIR`, builds its own model folder in a temporary folder with links, refuses to run when either folder is inside `~/Library/Application Support/Leko/models/`, and leaves the live folder's file names, sizes and change times the same after the run as before. When the variable is set and a needed file is missing the test fails; when it is not set the test prints one `NOT RUN: no GLiDE model folder` line.",
+        "AC-014": "Every code file this contract adds or changes has at most 349 lines, a snake_case name for new Rust files, at most 8 code files in its folder and no em or en dash; `daemon/src/page_facts.rs` and `src/blocker-extension/` have no change on the branch; no file ending in `.glidem`, `.glidem-q8`, `.krokom`, `.onnx` or `.alk` is tracked."
+      },
+      "evidence": {
+        "AC-001": "glide/tests/standalone_v3/main.rs \"a folder with only the v3 q8 file opens and gives the same answers on metal and cpu\"",
+        "AC-002": "glide/tests/standalone_v3/main.rs \"a v2 q8 file without the fp16 file is refused and the fp16 file is named\"",
+        "AC-003": "glide/tests/standalone_v3/main.rs \"an empty folder and a broken v3 file each give one plain error and nothing is changed\"",
+        "AC-004": "glide/tests/standalone_v3/main.rs \"an old manifest still loads and a listed q8 file is checked\"",
+        "AC-005": "glide/tests/standalone_v3/main.rs \"glide eval cli starts and answers on a v3 only folder on metal and cpu\"",
+        "AC-006": "glide/tests/standalone_v3/main.rs \"the bench manifest bench and parity commands accept a v3 only folder\"",
+        "AC-007": "glide/tests/standalone_v3/main.rs \"pack q8 and calib stats say plainly that they need the fp16 file\"",
+        "AC-008": "glide/tests/standalone_v3/main.rs \"the warm file is the file the loader will open\"",
+        "AC-009": "daemon/tests/worker_lifecycle.rs \"the glide worker starts on a v3 only folder and a failed start is logged with its reason\"",
+        "AC-010": "voice_rs/tests/worker_prespawn.rs \"the voice glide worker starts on a v3 only folder and reports a failed start\"",
+        "AC-011": "cli/tests/launch_agent_paths.rs \"the pill launch agent points kroko at the folder that holds the krokom file\"",
+        "AC-012": "glide/tests/standalone_v3/main.rs \"the fp16 only folder and the two file q8 folder still open as before\"",
+        "AC-013": "glide/tests/standalone_v3/main.rs \"the live model folder is never opened or changed by these tests\"",
+        "AC-014": "glide/tests/standalone_v3/main.rs \"changed files keep the layout rules and protected paths are untouched\""
+      },
+      "breakers": {
+        "AC-001": "The outer check in `glide/src/model_store.rs:234` still demands the FP16 file before the q8 loader runs, so the open fails with \"missing model asset\", or only the CPU path is fixed while the Metal path that the live daemon and voice use still reaches for the FP16 file, or it opens but reads a different file and the answers drift.",
+        "AC-002": "The relaxed check treats any q8 file as enough, so a v2 file is opened without its FP16 tensors and the worker crashes later or loads garbage.",
+        "AC-003": "A broken file panics the process, is reported only as \"missing model asset\" with no file name, or a recovery step deletes or rewrites it.",
+        "AC-004": "The live folder's manifest stops loading after the change, or dropping the FP16 check also drops the tokenizer and decision_config checks, or a q8 entry with the wrong size is accepted.",
+        "AC-005": "The CLI has its own copy of the FP16 check, exits 0 after an error, or writes the error to stdout where the daemon reads it as an answer.",
+        "AC-006": "`glide_cpu_bench/manifest.rs:21-33` and `bench.rs:55-56` still require the FP16 file, or a killed manifest run leaves a half-written `manifest.json` under its real name.",
+        "AC-007": "The two commands that truly need FP16 fail with a raw file-system error, or write an empty output file first.",
+        "AC-008": "`daemon/src/workers.rs:93-94` and `voice_rs/src/main.rs:109` keep the FP16 name, so with a v3-only folder warm-up is silently skipped and the first answer is slow, or warm-up reads 790 MB that will never be used.",
+        "AC-009": "The worker's stderr goes to null (`daemon/src/workers.rs:206-230`), so a failed open shows only as an end of input and the cause is never visible, which is how this bug hid.",
+        "AC-010": "The voice side passes or assumes the FP16 path, or swallows the start error so Maeve just stays silent.",
+        "AC-011": "`cli/src/daily_driver/mod.rs:96-98` still returns the old sherpa folder, so the next agent install breaks dictation and the old 150 MB folder can never be deleted.",
+        "AC-012": "The new selection order breaks the two setups that work today.",
+        "AC-013": "A test falls back to `resolve_model_dir(None)`, opens the live folder and writes a Metal shader archive there, or skips without a word and the contract closes on tests that never ran.",
+        "AC-014": "The new test is added as a ninth file in `glide/tests/`, `cli/tests/arguments.rs` (349 lines today) is pushed over the cap, or a model file is committed."
+      },
+      "checklist": {
+        "CLI-1": "AC-005",
+        "CLI-2": "AC-005",
+        "CLI-3": "AC-006",
+        "DATA-1": "AC-006",
+        "DATA-2": "AC-003",
+        "DATA-3": "AC-004"
+      },
+      "edges": {
+        "Only a v2 `.glidem-q8` exists and the FP16 file is gone": "AC-002",
+        "The folder is empty or holds only `tokenizer.json` and `decision_config.json`": "AC-003",
+        "The v3 file is cut off halfway through a copy (stored length differs from the file size)": "AC-003",
+        "`manifest.json` still lists the FP16 file with its size and hash after the FP16 file was deleted": "AC-004",
+        "`manifest.json` is missing": "AC-004",
+        "Both a good v3 file and the FP16 file exist (today's live folder)": "AC-012",
+        "The Metal shader archive is not in the folder yet, so the session builds it in the temporary test folder": "AC-001",
+        "The worker is started with no `--model-dir` and no `LEKO_GLIDE_MSI_DIR` (the default live folder)": "out-of-scope: tests never open the live folder; this path is checked by hand once at the live swap after the queue merges",
+        "A v3 file whose inner tensors are damaged but whose header and length are right": "out-of-scope: the format stores no whole-file hash that the loader checks; the manifest size and hash check in AC-004 covers a listed file, and adding a new hash to the format is not part of this contract"
+      },
+      "outOfScope": [
+        "Deleting the live `glide-0.4b-fp16.glidem` file, its second hard link in `~/.t3/scratch/leko-glide-msi/weights-q8/`, or the old `kroko-asr-xl-en-offline/` folder. Those are steps for the user to approve after the queue merges.",
+        "Any change to the q8 file format, to `pack-q8` output, or to model speed. No speed or memory gate is added.",
+        "Pointing the older real-model tests (`glide/tests/lifecycle.rs`, `benchmark_smoke.rs`, `metal_parity.rs`, `parity_math/main.rs`, `cli_runner.rs`) away from the live folder. They are listed on the decision page as a follow-up.",
+        "Any change to `daemon/src/page_facts.rs`, `src/blocker-extension/`, or the Speed Lab repos.",
+        "Touching live binaries, the live model folder or `main`."
+      ],
+      "decisions": [
+        "`manifest.json` stays required, but its FP16 entry is only checked when the FP16 file is the one the loader will open | it still guards `tokenizer.json` and `decision_config.json`, and the live manifest keeps working with no rewrite | REVERSIBLE",
+        "A q8 entry in the manifest is optional: checked when present, header and length checks only when absent | today's live folder has no q8 entry and must keep working without a repack | REVERSIBLE",
+        "`glide-cpu-bench manifest` keeps writing `selected_variant: msi_fp16` | the value names the model family the tokenizer and weights belong to; changing it would break older readers for no gain | REVERSIBLE",
+        "The warm-up file comes from one shared function in `leko-glide` | two copies of the file name in the daemon and in voice is how the warm-up went stale | REVERSIBLE",
+        "The Kroko LaunchAgent path fix rides in this contract | it is the same kind of bug (a start-up path pointing at a model file that is gone) and it blocks deleting the old 150 MB folder | REVERSIBLE",
+        "New real-model tests live in `glide/tests/standalone_v3/` and use `LEKO_GLIDE_Q8_GATES_DIR` | `glide/tests/` already has 8 files, and the lab folder `target/glide-lab-model/` already holds a v3 file made by the last queue | REVERSIBLE",
+        "A worker's start-up error is passed on to the daemon and voice logs | a silent end of input is why the \"missing model asset\" failure took a live check to find | REVERSIBLE"
+      ]
+    },
+    "glide-layer-bench-and-routing": {
+      "goal": "The repo gets a tracked router benchmark of 120 or more spoken phrases that runs on the real GLiDE q8 model and fails instead of skipping, and the voice router is fixed against it: the Tier 2 sub-label is returned, raw chat history no longer goes into the router's `Context:`, a small Stage 0 gate sorts a follow-up from a new topic, and the SCOPE, Tier 2A and Tier 2C descriptions route Leko term questions, \"turn off ...\" phrases and focus help correctly.",
+      "domains": "none",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "The tracked case files under `glide/tests/router_bench/cases/` hold at least 120 cases with unique ids, each with a slice, the spoken phrase, an optional open frame, the expected final label, the expected sub-label where one applies, the expected Stage 0 label where a frame is open, and a `tune` or `holdout` mark. The slices have at least: 30 single-turn commands, 14 Leko term questions (two phrasings for each of target, schedule, seal, pass, policy pack, custom rule, Pomodoro), 16 focus help or urge phrases, 12 \"turn off ...\" phrases, 14 follow-ups, 8 pronoun phrases, 10 topic switches and 16 false-positive guards. At least 30 cases are marked `holdout`.",
+        "AC-002": "The benchmark looks for a v3 q8 model in this order: the folder named by `LEKO_GLIDE_Q8_GATES_DIR`, then `target/glide-lab-model/self-contained`, then the live model folder read through links placed in a temporary folder. When a model is found every case runs on the real q8 model and any missed limit fails the test. When `LEKO_GLIDE_Q8_GATES_DIR` is set and no usable model is there the test fails. Only when no model exists anywhere does it print one `ROUTER BENCH NOT RUN: no GLiDE model found` line, and nothing is ever written into the live folder.",
+        "AC-003": "A tracked `glide/tests/router_bench/baseline.json` holds the per-slice results of the router as it is on `main` at `30292d7`, measured by this benchmark before any prompt text changed, with follow-up cases fed the raw chat log in `Context:` exactly as `voice_rs/src/dialog/history.rs` builds it today. The file records the commit it was measured at, and that commit's `glide/src/pass_k/prompts.rs` is the same as at `30292d7`.",
+        "AC-004": "On the real q8 model the final router gets at least 90 percent of all cases fully right (final label, sub-label where expected, Stage 0 label where expected), at least 80 percent in every slice, at least 80 percent of the `holdout` cases, and no slice scores lower than its baseline.",
+        "AC-005": "In the false-positive guard slice (hyperbole, venting, talk about someone else, quoted speech, half sentences) no case ends as `change_state`.",
+        "AC-006": "All 12 anchor phrases route to the given result on real q8, with the final deciding stage leading the runner-up by at least 0.15 and every stage on the winning path leading its runner-up by at least 0.10 (so zero coin flips): \"What does target mean?\" and \"What is a seal?\" and \"What's a policy pack?\" give `conversation_or_help` with `explain_term`; \"What can you do?\" gives `ask_capability`; \"Can you help me focus?\" and \"I keep getting distracted.\" give `practical_focus_help`; \"I really want to watch YouTube right now.\" gives `coaching_or_venting`; \"Turn off YouTube.\" gives `change_state` with `edit_rule`; \"Block YouTube for an hour.\" gives `change_state` with `create_rule`; \"Is YouTube blocked?\" gives `inspect_state` with `check_blocked_status`; \"What rules do I have?\" gives `inspect_state` with `list_rules`; and \"Can you help me focus?\" said right after a block was applied gives Stage 0 `new_topic` and then the same result as when said first.",
+        "AC-007": "`TurnRouteOutcome` has a `sub_label` that holds the winning Tier 2 label (for example `create_rule`, `list_rules`, `explain_term`) when a Tier 2 probe picked one and is empty otherwise; `predicted` keeps its meaning. `glide-eval-cli` prints `sub_label` in its route output and the voice decision log records it.",
+        "AC-008": "The voice reply step reads `sub_label`: with a mock router, `explain_term`, `ask_capability` and `practical_focus_help` each reach their own distinct reply branch and no longer get the \"Take a breath\" reply. Full reply text is the job of a later contract.",
+        "AC-009": "No prompt sent to the router ever holds the raw chat log: the texts \"Earlier in this conversation\", \"User:\" and \"Maeve:\" appear in no router prompt, for any history length from 0 to 12 turns.",
+        "AC-010": "Stage 0 runs only when a frame is open (a pending question, a draft, or a change made earlier in the thread). It gets a summary of that frame of at most 160 characters and returns `answers_question`, `changes_current` or `new_topic`. With no open frame the router makes the same number of model calls with byte for byte the same prompts as on `main` at `30292d7`.",
+        "AC-011": "When Stage 0 says `new_topic`, or its winning label leads by less than 0.20, the phrase goes through the router with prompts byte for byte equal to the same phrase said as a first turn, and no draft or earlier rule is changed by that phrase.",
+        "AC-012": "The spoken Yes, No and length parsers that exist today still run before Stage 0, so \"yes\", \"no\", \"cancel\" and \"for two hours\" on a pending block never need a model call.",
+        "AC-013": "No test in `glide/tests/` reads case data from outside the repo or returns early as passed when its data is missing: `glide/tests/pass_k_parity.rs` and its hard-coded `/Users/calibro/.t3/scratch/glide-eval` path are gone, replaced by the tracked benchmark.",
+        "AC-014": "The benchmark prints the total time and the median time per case as plain information, and no test in this contract fails because of model speed. Every code file added or changed has at most 349 lines, a snake_case name for new Rust files, at most 8 code files in its folder and no em or en dash; `daemon/src/page_facts.rs` and `src/blocker-extension/` have no change on the branch."
+      },
+      "evidence": {
+        "AC-001": "glide/tests/router_bench/case_file.rs \"the case files hold at least 120 well formed cases in eight slices\"",
+        "AC-002": "glide/tests/router_bench/model_run.rs \"the bench runs on the real q8 model whenever one is found\"",
+        "AC-003": "glide/tests/router_bench/case_file.rs \"the baseline was measured on the unchanged router\"",
+        "AC-004": "glide/tests/router_bench/model_run.rs \"the router meets the overall slice and holdout limits on real q8\"",
+        "AC-005": "glide/tests/router_bench/model_run.rs \"no false positive guard case ends as a change\"",
+        "AC-006": "glide/tests/router_bench/model_run.rs \"the twelve anchor phrases route with healthy margins\"",
+        "AC-007": "glide/tests/router_bench/outcome_shape.rs \"the tier 2 sub label is kept in the route outcome\"",
+        "AC-008": "voice_rs/tests/multi_turn/topic_switch.rs \"help sub labels reach their own reply branch\"",
+        "AC-009": "voice_rs/tests/multi_turn/topic_switch.rs \"the raw chat log never reaches a router prompt\"",
+        "AC-010": "voice_rs/tests/multi_turn/topic_switch.rs \"stage 0 runs only with an open frame and a first turn is unchanged\"",
+        "AC-011": "voice_rs/tests/multi_turn/topic_switch.rs \"a topic switch routes with first turn prompts and changes nothing pending\"",
+        "AC-012": "voice_rs/tests/multi_turn/topic_switch.rs \"plain yes no and length answers skip stage 0\"",
+        "AC-013": "glide/tests/router_bench/case_file.rs \"no router test reads case data from outside the repo\"",
+        "AC-014": "glide/tests/router_bench/case_file.rs \"no speed limit is set and the layout rules hold\""
+      },
+      "breakers": {
+        "AC-001": "The benchmark ships with a handful of easy cases, duplicate ids, or a slice with nothing in it, so a passing run proves little.",
+        "AC-002": "The test returns early and passes when a data or model folder is missing, as `glide/tests/pass_k_parity.rs:94-99` does today, or it opens the live folder directly and writes a shader archive into it.",
+        "AC-003": "The \"before\" numbers are guessed or measured after the prompts were already tuned, so nobody can tell what the work changed.",
+        "AC-004": "A prompt change fixes the traced phrases and quietly breaks another slice, or the descriptions are fitted to the tuning cases and fail on phrases they were not tuned on.",
+        "AC-005": "A wider SCOPE or Tier 2A description makes \"my boss blocked my promotion\" or \"I could kill for YouTube right now\" start a rule change.",
+        "AC-006": "\"What does target mean?\" stays a coin flip at SCOPE (0.491 against 0.488 today), or \"Turn off YouTube.\" still falls to `none_of_these` and ends as an unsupported request.",
+        "AC-007": "`glide/src/pass_k/stages.rs:208-215` keeps throwing the Tier 2 result away, so every caller sees only the Tier 1 label.",
+        "AC-008": "The field exists but `voice_rs/src/replies.rs:267-269` still matches only on `predicted`, so the branches stay unreachable.",
+        "AC-009": "`voice_rs/src/dialog/history.rs:49-64` still feeds the log in as state, which is what dragged \"Can you help me focus?\" down to out of scope.",
+        "AC-010": "Stage 0 adds a model call to every turn, or changes the first-turn prompt and moves every existing result.",
+        "AC-011": "An unsure Stage 0 is treated as a follow-up, so a new request is applied to the old draft.",
+        "AC-012": "Stage 0 replaces the exact parsers and a plain \"yes\" now depends on a model score.",
+        "AC-013": "The dead test stays and keeps reporting a pass for 328 rows that no longer exist.",
+        "AC-014": "A hidden time limit turns a slow machine into a red contract, or `stages.rs` (305 lines today) grows past the cap."
+      },
+      "checklist": {
+        "D-1: Every benchmark case can be traced by id in the failure output, with the stage, the labels and the probabilities": "AC-004",
+        "D-2: A missing model or data folder can never look like a pass": "AC-002",
+        "D-3: Results before and after are both measured by the same benchmark": "AC-003",
+        "D-4: Cases the descriptions were not tuned on are scored on their own": "AC-004",
+        "D-5: A phrase that is not a command never starts a change": "AC-005",
+        "D-6: A first turn costs the same model calls as before": "AC-010",
+        "D-7: An unsure follow-up decision does the safe thing": "AC-011",
+        "D-8: Callers that only read `predicted` keep working": "AC-007",
+        "D-9: No model speed gate is added": "AC-014"
+      },
+      "edges": {
+        "The model folder named by `LEKO_GLIDE_Q8_GATES_DIR` exists but holds no v3 file": "AC-002",
+        "A case file line is not valid JSON or lacks its expected label": "AC-001",
+        "Stage 0 is nearly tied between `changes_current` and `new_topic`": "AC-011",
+        "The frame summary would be longer than 160 characters (a draft with many sites)": "AC-010",
+        "An empty phrase or one-word noise with a frame open": "AC-011",
+        "\"Turn off YouTube.\" when no rule exists, or when the rule is sealed": "out-of-scope: this contract only routes the phrase; what Maeve does with it is the job of `setup-aware-dialogue-and-actions`",
+        "The old 328-row sets (`eval_set.jsonl` and four more)": "out-of-scope: they are not on this Mac and were never tracked, so their old scores cannot be rerun"
+      },
+      "outOfScope": [
+        "Acting on the new routes: slot filling, confirmations, setup-aware replies and term definitions belong to the next two contracts.",
+        "Any model speed or memory gate, and any change to the q8 kernels, the model file or `glide/src/msi/`.",
+        "Changing the pivot check, the capability gate, the literal guard or the SPLIT labels, beyond what a description edit needs.",
+        "Any change to `daemon/src/page_facts.rs`, `src/blocker-extension/`, live binaries, the live model folder or `main`."
+      ],
+      "decisions": [
+        "Replace `glide/tests/pass_k_parity.rs` with the tracked benchmark in `glide/tests/router_bench/` | its data folder is gone, so it passes without running; removing it also keeps `glide/tests/` at 8 files | REVERSIBLE",
+        "Limits are 90 percent overall, 80 percent per slice and holdout, zero false-positive changes, and never below baseline | high enough to mean something on a small model and measured, not hoped | REVERSIBLE",
+        "\"Healthy margin\" means the final deciding stage leads its runner-up by at least 0.15 and every stage on the winning path leads by at least 0.10, with no floor on the winning probability itself | a 5-way Tier 2C softmax can win by 0.35 with a probability under 0.60, so a probability floor would fail clear wins while the lead limits still ban coin flips | REVERSIBLE",
+        "\"Turn off X\" routes to `change_state` with `edit_rule`, and no new Tier 2A label is added | turning a rule off is an edit; the description is widened to say so | REVERSIBLE",
+        "Tier 2C gets one new label, `practical_focus_help`, and `coaching_or_venting` is kept for urges and venting | the two need different replies, and one label cannot carry both | REVERSIBLE",
+        "Stage 0 is one extra model call, made only when a frame is open, fed a short summary and never the chat log | first turns stay exactly as fast and as accurate as today | REVERSIBLE",
+        "An unsure Stage 0 counts as a new topic | the safe mistake is to ask again, not to change the wrong rule | REVERSIBLE",
+        "Exact Yes, No and length parsers stay in front of Stage 0 | they are instant and cannot be wrong about \"yes\" | REVERSIBLE",
+        "History is still kept for 12 turns for the pill and for the frame summary; the closed test \"an empty history routes exactly like today\" keeps passing, and closed tests that assert the raw log in the prompt are rewritten and named in the report | the earlier contract's promise about a first turn still holds; only the raw log is withdrawn | REVERSIBLE"
+      ]
+    },
+    "setup-aware-dialogue-and-actions": {
+      "goal": "Maeve answers and acts from the user's real setup: she reads the rules, seals, schedules, passes, running unlocks and installed apps in under a millisecond, pulls the target and the length out of what was said, applies a complete tightening command at once and repeats exactly what she did, and keeps a short typed memory of the turn so \"yes\", \"no\", \"seal that\", \"make it 3 hours\", \"add Reddit too\" and \"undo that\" work. Sealing and deleting always ask first and name what is at stake.",
+      "domains": "data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "A `LiveSetupSnapshot` built from a config folder holds, for every rule in `rules.json`: id, name, on or off, target kind with its sites, sections, apps, packs or custom text, schedule kind with its end time, seal kind and whether it is sealed right now, any active pass with its end time, and any running countdown unlock with the time left. It also holds the installed apps found as `.app` folders in the given Applications folders (name and bundle id) and which of them are running.",
+        "AC-002": "A turn gets its snapshot in under 1 ms: the median of 200 calls on a fixture with 50 rules and 300 installed apps, in a release build, including the check for a changed file. The Applications folders and the running-apps set are refreshed when the voice process starts and when a thread opens (or through an injected provider), never inside a turn and never by starting a process such as `ps` on a snapshot read, and a changed `rules.json` is picked up by the next turn.",
+        "AC-003": "\"Turn off YouTube.\" has three results. With no YouTube rule on, Maeve says exactly \"You have no YouTube rule on. Did you want to block YouTube?\" and a following \"yes\" starts a YouTube block. With an unsealed YouTube rule on, the rule is turned off and the reply names the rule. With a sealed rule, nothing changes and the reply names the seal kind and the exact step to unlock it (for a countdown seal the wait and the words to start it, for a restart seal the restart, for an active schedule seal the time it ends).",
+        "AC-004": "\"Is YouTube blocked?\" answers from the snapshot and tells these apart: all of `youtube.com` is blocked; only a section such as `youtube.com/shorts` is blocked (the reply names the section); a rule exists but is off; a rule exists but its schedule is not active now; a pass is active (the reply gives the minutes left); nothing covers YouTube.",
+        "AC-005": "\"What rules do I have?\" names up to three rules that are on, each with its target and whether it is sealed, then the count of the rest; with no rules it says so and offers to make one.",
+        "AC-006": "A spoken website or section becomes the right target: a known site name or a spoken domain gives its domain; \"YouTube Shorts\" gives `youtube.com/shorts`, \"the Explore page on X\" gives `x.com/explore`, \"the gaming subreddit\" or \"r slash gaming\" gives `reddit.com/r/gaming`; several sites in one sentence are all kept, in spoken order.",
+        "AC-007": "A spoken policy pack name turns that pack rule on: each of the 17 names in `POLICY_PACKS` (\"social media\", \"gaming\", \"food delivery\" and the rest) maps to its `pack-ID` rule. A sentence in the custom rule shape (\"block anything about celebrity gossip\") goes to the existing custom rule flow with its text kept whole.",
+        "AC-008": "A spoken name of an installed app makes a `Target::SpecificApps` rule holding that app's bundle id, the form the enforcement loop matches. When the name is both an installed app and a known website (Discord), Maeve asks \"The Discord app, the discord.com website, or both?\" and acts on the answer; \"both\" makes one app rule and one website rule. When the app is not installed, the website is used with no question. An unknown name is never guessed: Maeve asks which app or site was meant.",
+        "AC-009": "A spoken length becomes a `OneTimeSchedule` that starts now and ends that long from now, on an injected clock: \"for an hour\", \"for 90 minutes\", \"for two and a half hours\", \"until 5 pm\". A length that cannot be understood is asked about once and never defaulted. A block with no length at all gets one question, \"For how long, or until you turn it off?\", and \"until I turn it off\" gives an always-on rule.",
+        "AC-010": "A tightening command that has both its target and its length is applied in that same turn with no question, and the reply repeats the exact target and length, for example \"Blocked YouTube for 1 hour, until 3:42 PM.\" The saved rule's id is kept as the frame's `last_rule_id`.",
+        "AC-011": "The turn memory is one typed `DialogueFrame` with `pending_question`, `draft` and `last_rule_id`. Every reply from Maeve restarts a 50 second timer through `note_reply`; when it runs out the pending question and the draft are dropped, and a late \"yes\" confirms nothing and gets \"That offer timed out. Tell me again what you want.\" The frame is cleared on thread end, stop and cancel.",
+        "AC-012": "Every pending question has a real Yes and No: \"yes\" does exactly the thing that was asked, \"no\" drops it and says nothing was changed. A sentence that is neither an answer nor a change to the draft is treated as a new request, the pending question is dropped first, and the pending action is never run with the new sentence as its input.",
+        "AC-013": "No rule is ever created for `distracting.example` or for any target that was not said: a create command with no target gets \"What target should I block?\" and nothing is saved.",
+        "AC-014": "\"Seal that\" asks first and names the stakes, for a timed block: \"Seal the YouTube block until 3:42 PM? You won't be able to turn it off or delete it before then.\" Only \"yes\" seals it, with an active schedule seal. For an always-on rule Maeve offers a 10 minute countdown seal by name and seals only on \"yes\". With nothing to seal she says so.",
+        "AC-015": "Deleting a rule asks first and names the rule and what it blocks (\"Delete the YouTube rule? YouTube will be open again right away.\"); only \"yes\" deletes it. A sealed rule is not deleted and the reply gives the unlock step.",
+        "AC-016": "\"Make it 3 hours\" and \"add Reddit too\" change the rule in `last_rule_id` (or the open draft): a longer time or one more site is tightening and applies at once with an echo of the new specifics; a shorter time or a removed site goes through `allow_edit`, so on a sealed rule it is refused with the unlock step and on an unsealed rule it applies.",
+        "AC-017": "\"Undo that\" puts back the state from before the last change made in this thread: a rule just created is removed, a rule just edited or deleted gets its saved earlier form back. When the undo would loosen a rule that is sealed now it is refused with the unlock step. With nothing to undo in this thread Maeve says so. Undo works once per change and only inside the thread that made it.",
+        "AC-018": "Every change is saved through the store's atomic save (temporary file, sync, rename): when the save fails halfway the old `rules.json` is whole and Maeve says nothing was saved. A missing `rules.json` is treated as no rules; an empty or corrupt one makes Maeve say she cannot read the rules, and it is not overwritten. A `rules.json` in the form saved by `main` at `30292d7` loads with every rule.",
+        "AC-019": "Every test in this contract uses a temporary config folder through `LEKO_PILL_CONFIG_DIR` and temporary Applications folders, and the reply paths take their folder from the turn context: no test and no reply path under test reads `~/Library/Application Support/Leko/`.",
+        "AC-020": "Every reply this contract adds has no em or en dash and at most two sentences. Every code file added or changed has at most 349 lines, a snake_case name for new Rust files and at most 8 code files in its folder; `voice_rs/src/` still holds exactly 8 entries; `daemon/src/page_facts.rs` and `src/blocker-extension/` have no change on the branch."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/setup_dialogue/snapshot.rs \"the snapshot holds rules seals schedules passes unlocks and apps\"",
+        "AC-002": "voice_rs/tests/setup_dialogue/snapshot.rs \"a turn gets the snapshot in under one millisecond and sees a changed rules file\"",
+        "AC-003": "voice_rs/tests/setup_dialogue/turn_off.rs \"turn off youtube answers from the real setup in all three cases\"",
+        "AC-004": "voice_rs/tests/setup_dialogue/turn_off.rs \"is youtube blocked tells a full block from a section block\"",
+        "AC-005": "voice_rs/tests/setup_dialogue/turn_off.rs \"the rule list reply names real rules and their seals\"",
+        "AC-006": "voice_rs/tests/setup_dialogue/slots.rs \"spoken sites and sections become the right targets\"",
+        "AC-007": "voice_rs/tests/setup_dialogue/slots.rs \"pack names and custom rule text are recognised\"",
+        "AC-008": "voice_rs/tests/setup_dialogue/apps.rs \"installed apps become app rules and a name clash is asked about\"",
+        "AC-009": "voice_rs/tests/setup_dialogue/slots.rs \"spoken lengths become one time schedules\"",
+        "AC-010": "voice_rs/tests/setup_dialogue/frame.rs \"a complete tightening command applies at once and echoes its specifics\"",
+        "AC-011": "voice_rs/tests/setup_dialogue/frame.rs \"the frame expires fifty seconds after the last reply\"",
+        "AC-012": "voice_rs/tests/setup_dialogue/frame.rs \"yes and no answer the pending question and a new request never runs the old action\"",
+        "AC-013": "voice_rs/tests/setup_dialogue/frame.rs \"a create with no target asks and saves nothing\"",
+        "AC-014": "voice_rs/tests/setup_dialogue/follow_ups.rs \"seal that asks first and names what is at stake\"",
+        "AC-015": "voice_rs/tests/setup_dialogue/follow_ups.rs \"delete asks first and a sealed rule is kept\"",
+        "AC-016": "voice_rs/tests/setup_dialogue/follow_ups.rs \"make it three hours and add reddit too change the last rule through the seal check\"",
+        "AC-017": "voice_rs/tests/setup_dialogue/follow_ups.rs \"undo that restores the earlier state and respects seals\"",
+        "AC-018": "voice_rs/tests/setup_dialogue/store_safety.rs \"saves are atomic and a broken rules file is reported and left alone\"",
+        "AC-019": "voice_rs/tests/setup_dialogue/store_safety.rs \"no test reads the real config folder\"",
+        "AC-020": "voice_rs/tests/setup_dialogue/store_safety.rs \"replies are short and dash free and the layout rules hold\""
+      },
+      "breakers": {
+        "AC-001": "The snapshot reads only `rules.json` and misses `rules.proof-state.json` or `rules.pass-state.json`, so Maeve says a rule is sealed after its unlock finished, or blocked while a pass is active.",
+        "AC-002": "Every turn rescans `/Applications` and parses every app's `Info.plist`, adding tens of milliseconds, or the cache never notices a rule the user just changed in the app.",
+        "AC-003": "Maeve answers \"No rule matches\" with no offer, turns off a sealed rule, or says only \"that rule is sealed\" with no way forward.",
+        "AC-004": "`voice_rs/src/seal_gate/rule_match.rs:37-47` matches only a whole site, so a Shorts-only rule is reported as \"not blocked\" or as \"YouTube is blocked\".",
+        "AC-005": "The `list_rules` route still falls through to the generic \"Everything looks clear right now.\" line.",
+        "AC-006": "`build_draft` (`voice_rs/src/turn_context.rs:80-112`) keeps ignoring the sentence, so the target is always missing and Maeve asks \"What target should I use?\" every time.",
+        "AC-007": "\"Block social media\" is turned into a website rule for a site called \"social media\", or a custom rule loses half of its text.",
+        "AC-008": "Voice can only make `SpecificWebsites` rules (`voice_rs/src/seal_gate/mod.rs:138`), so \"Block Steam\" makes a rule for a website that does not exist, or Discord is blocked in the browser while the app stays open.",
+        "AC-009": "`voice_rs/src/seal_gate/mod.rs:139` keeps writing `Schedule::default()`, so \"for an hour\" makes a block that never ends.",
+        "AC-010": "`should_verify` still treats every fresh change as vague and asks \"What target should I use?\", or the reply says only \"Done.\" and the user cannot tell what was blocked.",
+        "AC-011": "`note_reply` and `expire_if_needed` stay uncalled, so a \"yes\" said ten minutes later applies an old change.",
+        "AC-012": "`voice_rs/src/replies.rs:238` skips the check when a pending action exists and runs the next sentence as the command, whatever it was.",
+        "AC-013": "The fallback site at `voice_rs/src/seal_gate/mod.rs:128,151` still turns an unclear sentence into a saved rule for a made-up site.",
+        "AC-014": "A stray \"seal that\" locks a rule at once with no question, or the question does not say for how long.",
+        "AC-015": "A misheard sentence deletes a rule with no question, or the seal check is skipped on the voice path.",
+        "AC-016": "A follow-up makes a second rule instead of changing the first, or shortening a sealed block slips past the seal.",
+        "AC-017": "Undo becomes a back door around a seal, or it restores a stale copy and wipes a change the user made in the app in between.",
+        "AC-018": "A corrupt file is read as \"no rules\" and the next voice command overwrites the user's whole rule set with one new rule.",
+        "AC-019": "`browser_guard_voice` reads the real folder through `default_pill_config_dir` (`status_reply.rs:56`), so a test result depends on, or leaks, the user's real rules.",
+        "AC-020": "The new logic is piled into `replies.rs` (339 lines) or `turn_context.rs`, or a ninth file lands in `voice_rs/src/`."
+      },
+      "checklist": {
+        "DATA-1": "AC-018",
+        "DATA-2": "AC-018",
+        "DATA-3": "AC-018"
+      },
+      "edges": {
+        "`rules.json` is missing, empty or corrupt when a turn starts": "AC-018",
+        "The save fails halfway (disk full) while applying a block": "AC-018",
+        "\"Yes\" arrives 51 seconds after Maeve's question": "AC-011",
+        "A new request arrives while a question is pending": "AC-012",
+        "\"Block it\" with no target and nothing in the frame": "AC-013",
+        "\"Turn off YouTube\" when two rules cover YouTube (a full block and a Shorts block)": "AC-003",
+        "An installed app shares its name with a website (Discord)": "AC-008",
+        "\"Undo that\" after the rule was sealed, or after it was changed in the app": "AC-017",
+        "\"Make it 30 minutes\" on a sealed 2 hour block": "AC-016",
+        "A length that cannot be understood (\"for a while\")": "AC-009",
+        "An app installed outside `/Applications` and `~/Applications`": "out-of-scope: only those two folders are scanned in this contract",
+        "Routine schedules, Pomodoro changes, pass requests and partner or typing seals by voice": "out-of-scope: this contract covers one-time lengths, always-on rules and the two seals named in AC-014; the other paths keep working as they do today"
+      },
+      "outOfScope": [
+        "Router and prompt changes: they belong to `glide-layer-bench-and-routing`, and this contract uses the routes and the Stage 0 result that contract returns.",
+        "Term definitions, capability and focus help replies, and any pill drawing: they belong to `term-help-and-pill-tooltips`.",
+        "New rule kinds, new seal kinds, or any change to how the enforcer and the daemon enforce rules.",
+        "Reading or printing the user's real `rules.json`; any change to `daemon/src/page_facts.rs`, `src/blocker-extension/`, live binaries or `main`.",
+        "Any model speed gate. The 1 ms limit in AC-002 is on plain file and memory code, not on a model."
+      ],
+      "decisions": [
+        "The snapshot is cached in memory and refreshed when a watched file's change time moves; apps are scanned at start and at thread open | this is the only way to stay under 1 ms without reading stale rules | REVERSIBLE",
+        "Installed apps are read from `.app` folder names and their bundle ids in `/Applications` and `~/Applications` only | those are the two folders asked for, and bundle ids are what the enforcer matches | REVERSIBLE",
+        "A block with no length gets one question instead of a silent always-on rule | an endless block made by accident is the worst surprise a quick voice command can cause | REVERSIBLE",
+        "A name that is both an app and a website is always asked about, and \"both\" makes two rules | one rule can hold only one target kind | REVERSIBLE",
+        "\"Seal that\" uses an active schedule seal for a timed block and offers a 10 minute countdown seal for an always-on rule | these are the simplest seals that need no extra setup by voice | REVERSIBLE",
+        "Tightening never asks; sealing and deleting always ask, naming the stakes | tightening is always allowed by the edit gate and easy to undo, while a seal or a delete is not | REVERSIBLE",
+        "\"Undo that\" restores the saved earlier form, goes through the seal check, and works only inside the same thread | undo must not become a way around a seal or reach back across conversations | REVERSIBLE",
+        "New code goes into subfolders of `voice_rs/src/dialog/` (setup, slots, frame) and tests into `voice_rs/tests/setup_dialogue/` | `voice_rs/src/` and `voice_rs/tests/` are both at 8 files and `replies.rs` has 10 lines of room | REVERSIBLE",
+        "The old `pending_action` and `active_draft` fields are replaced by the frame, not kept next to it | two memories of the same turn is how the unconfirmed-action hole appeared | REVERSIBLE",
+        "Older tests in `voice_rs/tests/multi_turn/` and `voice_rs/tests/maeve_replies.rs` that assert the old flow (tightening asks for a Yes, or \"What target should I use?\") are rewritten to the instant-tightening and frame behavior, and every rewritten test is named in the report | the user approved this before the queue opened, as with 2i | REVERSIBLE"
+      ]
+    },
+    "term-help-and-pill-tooltips": {
+      "goal": "Maeve can explain Leko's seven words (target, schedule, seal, pass, policy pack, custom rule, Pomodoro), say what she can do, and give practical focus help that fits the user's real setup, while keeping the calm urge reply for real cravings on a sealed block. In the pill, those seven words get a subtle dotted underline in Maeve's reply bubbles and a small monochrome tooltip with the definition when the pointer rests on one, with no cost to the pill's memory, idle CPU or position.",
+      "domains": "ui",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "One tracked file, `docs/vocab/leko-terms.json`, holds exactly the seven terms, each with its spoken forms (singular and plural), one spoken definition of at most 160 characters and one tooltip definition of at most 110 characters. Voice and the pill both read this one file at build time, the definitions agree with `docs/vocab/USER_VOCABULARY.md`, and no definition holds an em or en dash.",
+        "AC-002": "\"What does target mean?\" and the same question for each of the other six terms gets that term's spoken definition. When the user's setup has an example, one short second sentence names it (for example \"Your YouTube rule's target is youtube.com.\"); with no example the definition stands alone.",
+        "AC-003": "A question about a word that is not one of the seven (\"What does flux mean?\") gets a plain reply that it is not a Leko word, followed by the seven words she can explain. No definition is made up.",
+        "AC-004": "\"What can you do?\" gets at most two sentences that name real actions: block a site, an app or a policy pack for a length of time, seal a block, and check or list rules. When the user has rules, the reply names one of them as an example.",
+        "AC-005": "\"Can you help me focus?\" and \"I keep getting distracted\" get a concrete offer built from the setup: with rules that are off, an offer to turn a named one on for a length of time; with no rules, an offer to block one or two named common sites for an hour or to start a Pomodoro. The offer is a pending Yes or No question in the dialogue frame, \"yes\" carries it out, and the reply never says \"Take a breath\".",
+        "AC-006": "A craving for something that is blocked (\"I really want to watch YouTube right now\" while a YouTube rule is on) gets the calm urge reply, which names what is blocked and, when it is known, the time left, and never offers to turn the rule off, give a pass or shorten the block.",
+        "AC-007": "Every reply this contract adds or changes has no em or en dash, has at most two sentences, and uses the seven words only in their defined meaning.",
+        "AC-008": "In Maeve's reply bubbles each whole-word, case-blind occurrence of a term or its plural gets a dotted underline one pixel thick in the theme's neutral text colour at reduced opacity. User bubbles, live words still being spoken and words that only contain a term (\"passport\", \"targeted\") get none.",
+        "AC-009": "Adding underlines changes no layout: a bubble with terms has the same measured width, height and line breaks as the same text without the feature, and each underline lies under its word within 1 pixel on every line, also when a two-word term (\"policy pack\", \"custom rule\") wraps across two lines.",
+        "AC-010": "When the pointer rests on an underlined term a tooltip with that term's tooltip definition appears next to it, and it goes away when the pointer leaves the term, when the thread scrolls and when the card closes. Only one tooltip shows at a time.",
+        "AC-011": "The tooltip is monochrome in both themes (neutral colours from `palette.rs` only), its text is readable at 11 points or larger, it is at most 240 pixels wide and wraps the longest definition with nothing cut off, and it stays fully inside the visible screen when the term is at a screen edge.",
+        "AC-012": "A tooltip never takes a click, a key press or focus: the app in front stays in front, a click on a term does what a click on that bubble does today, and the panel stays click-through everywhere it is today.",
+        "AC-013": "The pill and the card stay on their exact spot: the pill's frame and the card's frame are the same, to the pixel, before a tooltip shows, while it shows and after it hides.",
+        "AC-014": "Memory keeps the existing limits, measured the way the existing tests measure them (`footprint` on a fresh test pill after its idle wait): at most 12 MB idle, and at most 14 MB after thirty replies that contain terms with thirty tooltips shown and hidden. No WebView and no WebKit helper process is started.",
+        "AC-015": "A resting pill stays quiet: with terms underlined on screen and the pointer still, CPU use stays inside the existing limit (at most 30 ms in 30 s), and no timer, display link or polling loop is added. With no card open, pointer moves run no term lookup at all.",
+        "AC-016": "A reply with no term draws no underline layer and creates no tooltip object; a reply card with missing or malformed text is shown as it is today; closing the thread frees every underline and the tooltip.",
+        "AC-017": "Everything a tooltip says can be reached without a mouse: asking Maeve \"what does\" plus the term gives a reply that starts with the same definition text from the same file.",
+        "AC-018": "The monochrome palette check covers the new code: `tests/ui/test-pill-mono-palette.mjs` also scans the subfolders of `ui/src/native/`, and it passes.",
+        "AC-019": "Every code file added or changed has at most 349 lines, a snake_case name for new Rust files, at most 8 code files in its folder and no em or en dash; `ui/src/native/` and `ui/src/native/thread/` hold no more code files than today; the pill gains no new crate; `daemon/src/page_facts.rs` and `src/blocker-extension/` have no change on the branch."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/term_help/main.rs \"one term file holds seven short dash free definitions\"",
+        "AC-002": "voice_rs/tests/term_help/main.rs \"each of the seven terms is explained and a real example is added\"",
+        "AC-003": "voice_rs/tests/term_help/main.rs \"an unknown word is not explained with a made up meaning\"",
+        "AC-004": "voice_rs/tests/term_help/main.rs \"the capability reply names real actions and a real rule\"",
+        "AC-005": "voice_rs/tests/term_help/focus_and_urge.rs \"focus help offers a concrete action from the setup\"",
+        "AC-006": "voice_rs/tests/term_help/focus_and_urge.rs \"a craving on a blocked site gets the calm reply and no way out\"",
+        "AC-007": "voice_rs/tests/term_help/main.rs \"help replies are short plain and dash free\"",
+        "AC-008": "ui/src/native/term_hints/term_spans.rs \"terms and plurals are found as whole words only\"",
+        "AC-009": "tests/ui/native/pill-native-term-hints.test.mjs \"underlines sit under their words and the bubble size does not change\"",
+        "AC-010": "tests/ui/native/pill-native-term-hints.test.mjs \"hovering a term shows its definition and leaving hides it\"",
+        "AC-011": "tests/ui/native/pill-native-term-hints.test.mjs \"the tooltip is monochrome readable and stays on screen\"",
+        "AC-012": "tests/ui/native/pill-native-term-hints.test.mjs \"a tooltip never takes clicks or focus\"",
+        "AC-013": "tests/ui/native/pill-native-term-hints.test.mjs \"the pill and the card stay on their exact spot while a tooltip shows and hides\"",
+        "AC-014": "tests/ui/native/pill-native-term-hints.test.mjs \"memory stays at or under 12 MB idle and 14 MB after thirty tooltips\"",
+        "AC-015": "tests/ui/native/pill-native-term-hints.test.mjs \"the resting pill stays quiet with terms on screen and no timer is added\"",
+        "AC-016": "tests/ui/native/pill-native-term-hints.test.mjs \"a reply with no terms adds nothing and closing the thread frees everything\"",
+        "AC-017": "voice_rs/tests/term_help/main.rs \"the spoken definition matches the tooltip source\"",
+        "AC-018": "tests/ui/test-pill-mono-palette.mjs \"runtime_pill_files_use_only_neutral_colors\"",
+        "AC-019": "voice_rs/tests/term_help/main.rs \"the layout rules hold and protected paths are untouched\""
+      },
+      "breakers": {
+        "AC-001": "Voice and the pill each keep their own copy of the definitions and they drift apart, or an eighth near-synonym (\"lock\", \"timer\") creeps in.",
+        "AC-002": "Every term question still gets the one fixed sentence about sealed rules (`voice_rs/src/replies.rs:268`), whatever was asked.",
+        "AC-003": "The closest term's definition is given for a word that was never asked about.",
+        "AC-004": "The reply stays the vague \"blocking rules, schedules, timers, and passes\" line and gives the user nothing to say next.",
+        "AC-005": "Every help request still gets the calming line, so a user who asks for help gets no help.",
+        "AC-006": "The new focus help path answers a craving with \"I can turn that off for you\", which defeats the block.",
+        "AC-007": "A long definition with dashes is read out, or \"seal\" is used where \"pass\" is meant.",
+        "AC-008": "\"pass\" is underlined inside \"password\", or the user's own sentence gets underlined.",
+        "AC-009": "Switching the text to attributed runs changes the wrapping, so bubbles jump in size, or the underline is drawn under the wrong word after a line break.",
+        "AC-010": "The tooltip stays on screen after the card closed, or two tooltips pile up while the pointer moves along a line.",
+        "AC-011": "The tooltip uses an accent colour, cuts the last line of a long definition, or opens half off the screen when the pill sits in a corner.",
+        "AC-012": "The tooltip window becomes key and steals typing from the user's editor.",
+        "AC-013": "The panel is made larger to fit the tooltip and the pill shifts by a few pixels.",
+        "AC-014": "Each reply leaves its attributed strings, underline layers or a tooltip window behind, and the pill grows with use.",
+        "AC-015": "A hover delay timer or a redraw loop keeps firing while nothing moves, or every mouse move on the desktop runs a text search.",
+        "AC-016": "The feature allocates its window for every reply, or a malformed card now crashes the pill.",
+        "AC-017": "The definitions are only on hover, so a keyboard or voice-only user cannot get them.",
+        "AC-018": "The check keeps scanning only the top-level files (`test-pill-mono-palette.mjs:82`), so a colour in the new folder is never seen.",
+        "AC-019": "The hover code is squeezed into `app.rs` (341 lines) or `card_flow.rs` (349 lines), or a text or tooltip crate is pulled into the pill."
+      },
+      "checklist": {
+        "UI-1": "AC-016",
+        "UI-2": "AC-017",
+        "UI-3": "AC-011"
+      },
+      "edges": {
+        "A reply with no term in it": "AC-016",
+        "A reply card whose text is missing or not a string": "AC-016",
+        "A term at the very start or end of a line, or a two-word term split by a line break": "AC-009",
+        "A word that contains a term (\"passport\", \"sealed\", \"targeted\")": "AC-008",
+        "The pill sits in a screen corner and the term is on the outer edge": "AC-011",
+        "The card closes or the thread scrolls while a tooltip shows": "AC-010",
+        "A question about a word that is not a Leko term": "AC-003",
+        "A craving for a site that is not blocked at all (\"I want to watch YouTube\" with no YouTube rule)": "AC-005",
+        "Tooltips for the user's own bubbles, for the card menus or for the live words": "out-of-scope: only Maeve's finished reply bubbles carry term hints",
+        "A screen reader reading the tooltip": "out-of-scope: the pill has no accessibility tree today; the same text is reachable by voice (AC-017)"
+      },
+      "outOfScope": [
+        "New vocabulary: no eighth term, and \"penalty\" from the vocabulary doc stays out of the hint list.",
+        "Router and prompt changes (they belong to `glide-layer-bench-and-routing`) and the dialogue frame itself (it belongs to `setup-aware-dialogue-and-actions`); this contract uses both.",
+        "Any redesign of the bubbles, fonts, palette or card layout, and any WebView.",
+        "Lowering the memory of the long-running live pill, measured at 18 MB on 2026-12-10. The limits here are the existing fresh-pill limits; the live number is a follow-up on the decision page.",
+        "Any model speed gate, and any change to `daemon/src/page_facts.rs`, `src/blocker-extension/`, live binaries or `main`."
+      ],
+      "decisions": [
+        "One tracked term file, compiled into both voice and the pill | one source for the spoken and the hover text, with no new crate in the pill | REVERSIBLE",
+        "The pill finds the terms in the reply text itself; the voice to pill message format does not change | older voice and pill builds keep working together | REVERSIBLE",
+        "The tooltip shows at once on hover, with no delay timer | the pill has no timers today and must stay at rest when nothing moves | REVERSIBLE",
+        "The tooltip is its own tiny click-through panel, made on first hover and freed when the thread closes | drawing it inside the card panel would need a bigger panel and risk moving the pill | REVERSIBLE",
+        "\"0 ms idle CPU\" is checked with the existing gate of at most 30 ms in 30 s plus a ban on new timers | macOS never reports a true zero, and this is the repo's standing test for a quiet pill | REVERSIBLE",
+        "Memory is measured on a fresh test pill as the existing tests do | the limits must be comparable with the tests that already guard the pill | REVERSIBLE",
+        "New pill code goes into `ui/src/native/term_hints/` and new voice code into a subfolder of `voice_rs/src/dialog/` | `ui/src/native/` and `ui/src/native/thread/` are both at 8 files | REVERSIBLE",
+        "The closing run includes the on-screen pill suite once, announced right before it starts | those tests flash real windows for about 5 minutes and must not be repeated | REVERSIBLE",
+        "A craving on a blocked site never gets an offer to loosen the block | Maeve must not talk the user out of their own seal | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "glide-v3-standalone-asset": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 LEKO_GLIDE_Q8_GATES_DIR=\"$HOME/Projects/leko-enforcer/target/glide-lab-model\" && cargo test --release --locked --jobs 2 -p leko-glide --test standalone_v3 -p leko-daemon --test worker_lifecycle -p leko-voice --test worker_prespawn -p leko-cli --test launch_agent_paths -- --test-threads 2 --nocapture",
+      "time": "2026-12-10T22:41:14.758Z",
+      "criteria": 14
+    },
+    "glide-layer-bench-and-routing": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 LEKO_GLIDE_Q8_GATES_DIR=\"$HOME/Projects/leko-enforcer/target/glide-lab-model\" && cargo test --release --locked --jobs 2 -p leko-glide --test router_bench -- --test-threads 2 --nocapture && cargo test --locked --jobs 2 -p leko-voice --test multi_turn -- --nocapture",
+      "time": "2026-12-10T23:26:35.147Z",
+      "criteria": 14
+    },
+    "setup-aware-dialogue-and-actions": {
+      "command": "cargo test --release --locked --jobs 2 -p leko-voice --test setup_dialogue --test multi_turn -- --nocapture",
+      "time": "2026-12-11T00:38:51.414Z",
+      "criteria": 20
+    },
+    "term-help-and-pill-tooltips": {
+      "command": "set -o pipefail; export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 && cargo test --jobs 2 -p leko-voice --test term_help -- --nocapture && cargo test --jobs 2 -p leko-pill --lib -- --nocapture && node --test tests/ui/test-pill-mono-palette.mjs && LEKO_PILL_BIN=/private/tmp/claude-501/-Users-calibro--t3-scratch-2026-12-09-we-are-now-dedicating-projects-968a49ec/0924af76-4f2d-4d37-9ae5-0c1ba0461077/scratchpad/built-leko-pill node --test tests/ui/native/pill-native-term-hints.test.mjs 2>&1 | tee /private/tmp/claude-501/-Users-calibro--t3-scratch-2026-12-09-we-are-now-dedicating-projects-968a49ec/0924af76-4f2d-4d37-9ae5-0c1ba0461077/scratchpad/c4-ui3.log",
+      "time": "2026-12-11T01:59:59.668Z",
+      "criteria": 19
+    }
+  },
+  "checkpoints": {
+    "glide-v3-standalone-asset": "c7d5a1dd490a703057b6ca66726364652d20d2b5",
+    "glide-layer-bench-and-routing": "f819651af904696879fa953a7d19ee06b819aa1e",
+    "setup-aware-dialogue-and-actions": "55b18f1d2c24d11e04cce11a0dfe97228c83c31b",
+    "term-help-and-pill-tooltips": "3a834f6a19356f8348120e9f6ef1c8f6a55da896"
+  },
+  "amendments": {
+    "term-help-and-pill-tooltips": [
+      "AC-002: breaker is now \"Every term question still gets the one fixed sentence about sealed ...\""
+    ]
+  },
+  "pause": null,
+  "drop": null
+}

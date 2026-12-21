@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-10",
+  "opened": "2026-12-10",
+  "authorizedBy": "No Mac restart, let's just free the space right here and resume immediately. Once free SSD is comfortably >= 5,200 MB, immediately resume gen1-consolidation using my authorization line above: export CARGO_BUILD_JOBS=2, finish testing and closing Contract 1 (harvest-glide-q8), checkpoint, and run Contracts 2 (harvest-kroko-and-alkove) and 3 (multi-turn-voice-router) end-to-end, stopping early ONLY on one of the 4 stop rules and otherwise stopping cleanly at [queue ready-to-merge] with one consolidated report covering all 35 criteria.",
+  "done": "2026-12-10"
+}

@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-07",
+  "opened": "2026-12-08",
+  "authorizedBy": "Approved — I accept all 6 recommended choices (Rust glide-cpu-bench manifest, 0.02 parity limit, measure-only speed, keep Windows GELU stand-in for now, report Linux idle RSS honestly if > 20 MB, and run the GitHub workflow right after closing and pushing).",
+  "done": "2026-12-08"
+}

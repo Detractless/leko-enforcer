@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-10",
+  "opened": "2026-12-10",
+  "authorizedBy": "Yes to both: 1. I approve all 12 recommended decisions in pill-thread-and-corner-menu-decisions.md. 2. Yes, go ahead and delete the old duplicate build-script directories in target/release/build (~690 MB) to get free SSD back above 6.5 GB (leaving the 6 live target/release/leko* binaries intact and untouched). Please execute pill-thread-and-corner-menu end-to-end on branch feat/pill-thread-and-corner-menu and STOP before merging into main",
+  "done": "2026-12-10"
+}

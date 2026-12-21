@@ -1,0 +1,41 @@
+{
+  "harness": "persistent worker round trip, rounds 2-4-4-2-2-4-4-2, 5 timed runs per clip per round after 1 warm pass",
+  "rows": [
+    {
+      "clip": "clip-03s",
+      "t2_median": 43.497729,
+      "t2_p95": 53.560791,
+      "t4_median": 43.152,
+      "t4_p95": 65.874666,
+      "same_text": true,
+      "runs_each": 20
+    },
+    {
+      "clip": "01-short",
+      "t2_median": 136.918937,
+      "t2_p95": 176.639417,
+      "t4_median": 110.9159375,
+      "t4_p95": 199.2565,
+      "same_text": true,
+      "runs_each": 20
+    },
+    {
+      "clip": "02-medium",
+      "t2_median": 591.0011875,
+      "t2_p95": 881.775416,
+      "t4_median": 443.946438,
+      "t4_p95": 677.783458,
+      "same_text": true,
+      "runs_each": 20
+    },
+    {
+      "clip": "03-long",
+      "t2_median": 1085.1103125,
+      "t2_p95": 1358.034542,
+      "t4_median": 870.879396,
+      "t4_p95": 1417.091292,
+      "same_text": true,
+      "runs_each": 20
+    }
+  ]
+}

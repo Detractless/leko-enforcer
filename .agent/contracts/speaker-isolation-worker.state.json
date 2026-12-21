@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-07",
+  "opened": "2026-12-07",
+  "authorizedBy": "this 100% native Rust plan (`0` third-party crates, `4.3 MB` models under `Application Support/Leko/models/alkove-0.5.0/`, zero runtime dependency on `talk-venv`) is exactly what I wanted. Go ahead and `optctl lock` `.agent/opt/leko-enforcer/voice_isolation/OPT_PLAN.md`",
+  "done": "2026-12-07"
+}

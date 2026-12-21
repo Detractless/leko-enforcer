@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-12",
+  "opened": "2026-12-13",
+  "authorizedBy": "All 16 recommended choices (`N1–N16`) and the full wording preview look great as written. Two quick runtime notes as you run the 3-contract queue unattended to `[queue ready-to-merge]`:\n1. For `N16` disk headroom (`target/ladder`), run test builds with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (and `CARGO_BUILD_JOBS=2`) so debug symbols don't bloat `target/ladder` near the 5,000 MB floor across the 3 contracts.\n2. In Contract 3 (`cloud_call.rs`), when verifying Anthropic's request body for `claude-sonnet-5-5`, ensure extended/adaptive thinking is off or lowest effort so live JSON calls finish comfortably inside the 2.5 s budget.",
+  "done": "2026-12-13"
+}

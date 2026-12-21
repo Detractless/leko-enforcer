@@ -1,0 +1,7 @@
+{
+  "commit": "6b56841",
+  "worker_loaded_mib": 23.5,
+  "worker_after_idle_kill_mib": 0.0,
+  "ui_idle_mib": 3.9,
+  "idle_timeout_s": 1
+}

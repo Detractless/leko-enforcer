@@ -1,0 +1,276 @@
+{
+ "measured": "2026-12-06",
+ "machine": "Apple M4, 16 GB, macOS 15.6.1",
+ "main_commit": "dc63376",
+ "binary": "~/bin/sherpa-onnx-offline (num_threads 2, greedy_search defaults)",
+ "model": "kroko-asr-xl-en-offline",
+ "clip_03s": "first 48000 samples of tests/fixtures/dictation-corpus/01-short.wav",
+ "speed_probe_cold_warm_11": [
+  {
+   "clip": "clip-03s.wav",
+   "runs": 11,
+   "first_secs": 1.4999150829999999,
+   "warm_median_secs": 1.3888846665,
+   "warm_p95_secs": 1.6708150000000002,
+   "wall_secs": [
+    1.4999150829999999,
+    1.432991334,
+    1.6708150000000002,
+    1.348345291,
+    1.420095166,
+    1.307198833,
+    1.247237041,
+    1.4483237500000001,
+    1.262076959,
+    1.446231,
+    1.3576741669999999
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "child_peak_rss_bytes": 792395776
+  },
+  {
+   "clip": "01-short.wav",
+   "runs": 11,
+   "first_secs": 1.4669735,
+   "warm_median_secs": 1.441360563,
+   "warm_p95_secs": 1.8403900420000001,
+   "wall_secs": [
+    1.4669735,
+    1.8403900420000001,
+    1.468332708,
+    1.428467417,
+    1.454253709,
+    1.517985125,
+    1.411818167,
+    1.496534542,
+    1.3552308339999999,
+    1.369115125,
+    1.35126225
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "child_peak_rss_bytes": 818626560
+  },
+  {
+   "clip": "02-medium.wav",
+   "runs": 11,
+   "first_secs": 1.9558166670000001,
+   "warm_median_secs": 1.935304521,
+   "warm_p95_secs": 2.141629792,
+   "wall_secs": [
+    1.9558166670000001,
+    1.848545084,
+    1.927244542,
+    1.8019422920000001,
+    2.141629792,
+    1.804708666,
+    1.946281125,
+    1.9433645,
+    2.025028666,
+    1.947972208,
+    1.8697805
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "child_peak_rss_bytes": 1047674880
+  },
+  {
+   "clip": "03-long.wav",
+   "runs": 11,
+   "first_secs": 3.157275041,
+   "warm_median_secs": 2.7398124580000003,
+   "warm_p95_secs": 3.162891792,
+   "wall_secs": [
+    3.157275041,
+    2.999171625,
+    2.588573292,
+    2.496414083,
+    2.743796416,
+    2.605594041,
+    2.78760325,
+    2.7358285,
+    2.889900375,
+    3.162891792,
+    2.451678583
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "child_peak_rss_bytes": 1981972480
+  }
+ ],
+ "load_vs_decode_6_runs": [
+  {
+   "clip": "clip-03s.wav",
+   "first": {
+    "wall": 1.503629292,
+    "load": 1.394,
+    "dec": 0.05
+   },
+   "warm_median": {
+    "wall": 1.32587175,
+    "load": 1.239,
+    "decode": 0.044
+   },
+   "warm_p95_wall": 1.690471167,
+   "load_share": 0.9344795226235119,
+   "decode_share": 0.03318571347492697,
+   "wer": null
+  },
+  {
+   "clip": "01-short.wav",
+   "first": {
+    "wall": 1.41733275,
+    "load": 1.219,
+    "dec": 0.144
+   },
+   "warm_median": {
+    "wall": 1.458661667,
+    "load": 1.266,
+    "decode": 0.139
+   },
+   "warm_p95_wall": 1.572498875,
+   "load_share": 0.8679188797795424,
+   "decode_share": 0.09529283119222465,
+   "wer": 0.0385
+  },
+  {
+   "clip": "02-medium.wav",
+   "first": {
+    "wall": 1.915894666,
+    "load": 1.251,
+    "dec": 0.605
+   },
+   "warm_median": {
+    "wall": 1.798884416,
+    "load": 1.2,
+    "decode": 0.557
+   },
+   "warm_p95_wall": 1.830623917,
+   "load_share": 0.6670801021603825,
+   "decode_share": 0.30963634741944424,
+   "wer": 0
+  },
+  {
+   "clip": "03-long.wav",
+   "first": {
+    "wall": 2.68851275,
+    "load": 1.241,
+    "dec": 1.38
+   },
+   "warm_median": {
+    "wall": 2.822173209,
+    "load": 1.319,
+    "decode": 1.407
+   },
+   "warm_p95_wall": 3.7043325,
+   "load_share": 0.4673703214932617,
+   "decode_share": 0.49855196538363855,
+   "wer": 0
+  }
+ ],
+ "card6_options": {
+  "--num-threads=4": [
+   {
+    "clip": "01-short.wav",
+    "warm_median": {
+     "wall": 1.585324709,
+     "load": 1.429,
+     "decode": 0.101
+    },
+    "wer": 0.0385
+   },
+   {
+    "clip": "02-medium.wav",
+    "warm_median": {
+     "wall": 2.150259333,
+     "load": 1.477,
+     "decode": 0.466
+    },
+    "wer": 0
+   },
+   {
+    "clip": "03-long.wav",
+    "warm_median": {
+     "wall": 2.7501015,
+     "load": 1.368,
+     "decode": 1.271
+    },
+    "wer": 0
+   }
+  ],
+  "--num-threads=4 --decoding-method=modified_beam_search --max-active-paths=2": [
+   {
+    "clip": "01-short.wav",
+    "warm_median": {
+     "wall": 1.6614515,
+     "load": 1.453,
+     "decode": 0.159
+    },
+    "wer": 0.0385
+   },
+   {
+    "clip": "02-medium.wav",
+    "warm_median": {
+     "wall": 1.901949333,
+     "load": 1.369,
+     "decode": 0.473
+    },
+    "wer": 0
+   },
+   {
+    "clip": "03-long.wav",
+    "warm_median": {
+     "wall": 2.37295925,
+     "load": 1.295,
+     "decode": 1.011
+    },
+    "wer": 0
+   }
+  ]
+ }
+}

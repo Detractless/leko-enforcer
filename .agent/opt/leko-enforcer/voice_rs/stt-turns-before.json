@@ -1,0 +1,99 @@
+{
+  "harness": "SttBackend::transcribe_primary, 11 runs, run 1 apart, median and p95 of runs 2 to 11",
+  "persistent": true,
+  "loaded_after": false,
+  "clips": [
+    {
+      "clip": "clip-03s.wav",
+      "runs": 11,
+      "first_ms": 1600.825042,
+      "warm_median_ms": 1296.0264164999999,
+      "warm_p95_ms": 1374.5110419999999,
+      "wall_ms": [
+        1600.825042,
+        1374.5110419999999,
+        1287.577084,
+        1273.217291,
+        1283.6011250000001,
+        1299.8645410000001,
+        1299.101208,
+        1290.168083,
+        1319.347625,
+        1292.951625,
+        1351.082625
+      ],
+      "text": "Because you were sleeping instead of conquering,",
+      "identical_to_baseline": true,
+      "wer": null
+    },
+    {
+      "clip": "01-short.wav",
+      "runs": 11,
+      "first_ms": 1532.292875,
+      "warm_median_ms": 1463.1346245,
+      "warm_p95_ms": 1594.05725,
+      "wall_ms": [
+        1532.292875,
+        1575.534708,
+        1336.54775,
+        1446.395833,
+        1374.888583,
+        1501.390833,
+        1594.05725,
+        1417.991416,
+        1348.713125,
+        1479.873416,
+        1512.7317090000001
+      ],
+      "text": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+      "identical_to_baseline": true,
+      "wer": 0.038461538461538464
+    },
+    {
+      "clip": "02-medium.wav",
+      "runs": 11,
+      "first_ms": 1844.9912909999998,
+      "warm_median_ms": 1790.815208,
+      "warm_p95_ms": 1937.156416,
+      "wall_ms": [
+        1844.9912909999998,
+        1908.7877500000002,
+        1814.0812079999998,
+        1781.378875,
+        1773.293875,
+        1788.335208,
+        1800.3207080000002,
+        1791.117416,
+        1790.513,
+        1937.156416,
+        1773.879875
+      ],
+      "text": "Because you were sleeping instead of conquering, the lovely rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove. He has gone and gone for good,\" answered Polychrome, who had managed to squeeze into the room beside the dragon, and had witnessed the occurrences with much interest.\"I have remained a prisoner only because I wished to be one.\" And with this, he stepped forward and burst the stout chains as easily as if they had been threads. The little girl had been asleep, but she heard the raps and opened the door.",
+      "identical_to_baseline": true,
+      "wer": 0.0
+    },
+    {
+      "clip": "03-long.wav",
+      "runs": 11,
+      "first_ms": 2758.9502079999997,
+      "warm_median_ms": 2374.5188124999995,
+      "warm_p95_ms": 2589.467417,
+      "wall_ms": [
+        2758.9502079999997,
+        2316.1549579999996,
+        2310.8889160000003,
+        2349.0567499999997,
+        2325.873167,
+        2438.5491660000002,
+        2542.294667,
+        2399.9808749999997,
+        2334.616,
+        2495.4726250000003,
+        2589.467417
+      ],
+      "text": "The last two days of the voyage, Bartley found, almost intolerable. Emerging at Euston, at half past three o'clock in the afternoon, Alexander had his luggage sent to the Savoy, and drove at once to Bedford Square. She blushed and smiled, and fumbled his card in her confusion, before she ran upstairs. The room was empty when he entered. A coal fire was crackling in the grate, and the lamps were lit, for it was already beginning to grow dark outside. She called his name on the threshold, but in her swift flight across the room, she felt a change in him, and caught herself up so deftly that he could not tell just when she did it. She merely brushed his cheek with her lips, and put a hand lightly and joyously on either shoulder. I never dreamed it would be you, Bartley. When did you come, Bartley, and how did it happen? You haven't spoken a word. She looked at his heavy shoulders, and, big, determined head, thrust forward like a catapult in leash.",
+      "identical_to_baseline": true,
+      "wer": 0.0
+    }
+  ]
+}

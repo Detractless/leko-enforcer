@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "queue": "wave2a",
+  "state": "ready-to-merge",
+  "created": "2026-12-14",
+  "minFreeMb": 5000,
+  "contracts": [
+    "usage-day-store",
+    "usage-qa-and-card",
+    "quick-add-this-tab"
+  ],
+  "position": 2,
+  "approval": {
+    "words": "All 32 criteria across usage-day-store, usage-qa-and-card, and quick-add-this-tab (N1-N10) are approved. Build all 3 hands-off on feat/wave2a (fresh helper per contract, isolated CARGO_TARGET_DIR deleted at end, CARGO_BUILD_JOBS=2, --offline --locked, LEKO_GLIDE_MSI_DIR and LEKO_KROKO_MODEL_DIR exported, refresh teacher_policy.toml once maeve.toml updates) and keep live LaunchAgents and target/release untouched until all 3 pass.",
+    "date": "2026-12-14",
+    "branch": "feat/wave2a",
+    "resumeWords": "/contract queue resume wave2a",
+    "resumed": "2026-12-15"
+  },
+  "snapshots": {
+    "usage-day-store": {
+      "goal": "Leko keeps an accurate, fully local record of how long each Mac app and each website was used every day for the last 35 days. Sleep and a locked screen never inflate it, browser time is never counted twice, the daemon tells the rest of Leko which site is open, and the enforce loop stops rewriting files every second.",
+      "domains": "data, web",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "`voice_rs/tests/dialogue_spec/word_checks.rs` is replaced by `word_checks/approved_sentences.rs`, `word_checks/reply_text.rs` and `word_checks/layout_rules.rs` (plus `mod.rs`). Every check that ran before still runs and passes. Each part is at most 349 lines. The fixed `voice_rs/src/main.rs` = 348 and `voice_rs/src` = 8 files counts are kept.",
+        "AC-002": "Each local day has `usage-days/YYYY-MM-DD.json` in the Leko support folder, with two separate maps:",
+        "AC-003": "Each enforce tick adds at most 2 s, to both the day file and the rule counters. Nothing is added while the screen is locked or the Mac is asleep. A 10-minute gap between ticks adds at most 2 s.",
+        "AC-004": "At local midnight a new day file starts. Seconds from a session that crosses midnight are split by the date of each tick. At rollover, day files older than 35 days are deleted.",
+        "AC-005": "A day file that is missing, empty or not valid JSON is renamed with a `.corrupt-` suffix plus the unix time (for example `2026-12-15.json.corrupt-1765800000`), logged once, and replaced by a fresh file. Other days are untouched.",
+        "AC-006": "Day files and `usage-state.json` are written to a temp file, synced and renamed. A write cut off halfway leaves the last good file readable.",
+        "AC-007": "`GET /api/active-site` on `leko-daemon` returns `{\"domain\": \"youtube.com\", \"seen_at\": 1765800000000}` (unix ms) from memory:",
+        "AC-008": "While a known browser is the front app, each tick's seconds go to that browser in `apps` and to the `/api/active-site` domain in `sites`. With no domain, or the daemon unreachable within 300 ms, only `apps` grows. The enforce loop no longer reads `evaluations.jsonl` on each tick.",
+        "AC-009": "The daemon moves `evaluations.jsonl` to `evaluations.1.jsonl` once it passes 5 MB, replacing any older copy, and starts a new file.",
+        "AC-010": "Writes happen only when needed:",
+        "AC-011": "A `usage-state.json` written by `edd55e0` loads unchanged, and every rule counter keeps its period key, seconds and sessions after the upgrade.",
+        "AC-012": "New code goes into subfolders where the folder is already at 8 files (`core/src/services/usage_days/`, plus new files under `daemon/src/site_routes/` and `daemon/src/live_cache/`). `cli/src/services/enforcement_loop.rs` and `usage_tracker.rs` stay at or under 349 lines. `daemon/src/page_facts.rs` and `src/blocker-extension/**` are not touched."
+      },
+      "evidence": {
+        "AC-001": "`voice_rs/tests/dialogue_spec/word_checks/layout_rules.rs \"word_checks_split_keeps_every_check_and_stays_in_caps\"`",
+        "AC-002": "`core/tests/usage_days/main.rs \"apps_and_sites_are_kept_apart_and_never_added_twice\"`",
+        "AC-003": "`cli/tests/usage_clock/main.rs \"a_sleep_gap_or_locked_screen_adds_at_most_two_seconds\"`",
+        "AC-004": "`core/tests/usage_days/main.rs \"rollover_starts_a_new_day_and_keeps_35_days\"`",
+        "AC-005": "`core/tests/usage_days/main.rs \"a_corrupt_day_file_is_set_aside_and_reported\"`",
+        "AC-006": "`core/tests/usage_days/main.rs \"a_write_cut_off_halfway_leaves_the_last_good_day_readable\"`",
+        "AC-007": "`daemon/tests/active_site/main.rs \"active_site_reports_the_last_evaluated_domain_without_expiring\"`",
+        "AC-008": "`cli/tests/usage_clock/main.rs \"browser_time_goes_to_the_active_site_and_the_page_log_is_not_read\"`",
+        "AC-009": "`daemon/tests/active_site/main.rs \"the_page_log_rotates_at_five_mb_and_keeps_one_old_copy\"`",
+        "AC-010": "`cli/tests/usage_clock/main.rs \"usage_state_writes_only_when_dirty_and_flushes_on_trip_rollover_and_shutdown\"`",
+        "AC-011": "`core/tests/usage_days/main.rs \"an_old_usage_state_file_loads_and_keeps_its_counters\"`",
+        "AC-012": "`voice_rs/tests/dialogue_spec/word_checks/layout_rules.rs \"usage_day_store_files_stay_in_caps_and_off_protected_paths\"`"
+      },
+      "breakers": {
+        "AC-001": "a check is lost in the move, so a banned sentence or an over-cap file passes without notice.",
+        "AC-002": "site seconds are added into the Mac total, so an hour on YouTube counts as two.",
+        "AC-003": "after waking from an hour of sleep, the totals and the rule counters jump by an hour.",
+        "AC-004": "the 36th day stays forever, or the minutes before midnight land in the new day.",
+        "AC-005": "a corrupt file is overwritten in place and the day is lost without a trace.",
+        "AC-006": "a crash during a write leaves a half-written day file.",
+        "AC-007": "the domain expires after a few seconds, so a long video on one tab stops counting.",
+        "AC-008": "each tick still scans the whole page log, or a slow daemon stalls the tick.",
+        "AC-009": "the page log grows without limit.",
+        "AC-010": "a limit trips but the saved counter is 29 s old, so a restart gives that time back.",
+        "AC-011": "a renamed field resets every counter to zero on the first run after the update.",
+        "AC-012": "the clock code is added to `usage_tracker.rs` and pushes it past 349 lines."
+      },
+      "checklist": {
+        "DATA-1": "AC-006",
+        "DATA-2": "AC-005",
+        "DATA-3": "AC-011",
+        "WEB-1": "AC-008",
+        "WEB-2": "AC-007",
+        "WEB-3": "AC-007"
+      },
+      "edges": {
+        "The daemon is stopped or slow: the tick waits at most 300 ms, and only app time is added": "AC-008",
+        "A video plays on a locked screen: no seconds are added to the app or the site": "AC-003",
+        "A daylight-saving change or a manual clock change: each tick still adds at most 2 s, filed under the local date of that tick": "AC-003",
+        "A session that crosses midnight is split between the two day files": "AC-004",
+        "The disk is full during a write: the old file stays readable and the error is logged": "AC-006",
+        "The user switches from Chrome to Safari without loading a page: the site stays Chrome's last page until Safari loads one": "out-of-scope: telling tabs apart per browser needs the extension, and that's Wave 3"
+      },
+      "outOfScope": [
+        "Per-site or per-app limits. Limits still count per rule, as today.",
+        "Any change to `src/blocker-extension/**` or `daemon/src/page_facts.rs`.",
+        "Answering questions about usage or drawing the Usage Card (contract `usage-qa-and-card`).",
+        "Keeping history longer than 35 days, and syncing or exporting usage."
+      ],
+      "decisions": [
+        "One JSON file per local day under `usage-days/`, kept 35 days, with separate `apps` and `sites` maps (approved D1) | a small file per day is cheap to rotate and easy to read, and needs no SQLite | REVERSIBLE",
+        "Keep the per-rule counters for enforcement; the day files feed only Q&A and the card (approved D2) | limits already work per rule, and changing them would risk enforcement | REVERSIBLE",
+        "The 2 s cap and the lock/sleep skip also apply to the rule counters | then \"time left\" and the card always agree | REVERSIBLE",
+        "Detect a locked screen with `CGSessionCopyCurrentDictionary` (`CGSSessionScreenIsLocked`), and sleep by the 2 s cap | no extra process and no polling beyond the existing tick | REVERSIBLE",
+        "`/api/active-site` lives in daemon memory, never expires with age, and `evaluations.jsonl` rotates at 5 MB (approved D3) | a site counts as long as its tab stays open, and the log can't grow without limit | REVERSIBLE",
+        "`cli` and `voice_rs` read `/api/active-site` with a plain `std::net::TcpStream` GET (300 ms timeout; address from `LEKO_DAEMON_ADDR`, default `127.0.0.1:8765`) | builds run `--offline --locked`, so no new HTTP crate can be added, and tests can point it at a fake daemon | REVERSIBLE",
+        "A site counts a new open when its domain changes or the browser returns to the front after more than 5 s away | this matches the 5 s away rule sessions already use | REVERSIBLE",
+        "Write `usage-state.json` when it changed, at most every 30 s, and at once on a trip, at rollover and on SIGTERM (approved D4) | no counted time is lost, and the about 86k fsyncs a day stop | REVERSIBLE",
+        "Split `word_checks.rs` first, as tests only | it is at the 349 cap and its checks are needed for every new `maeve.toml` line | REVERSIBLE"
+      ]
+    },
+    "usage-qa-and-card": {
+      "goal": "The user can ask Maeve about their usage (\"How much time did I spend on YouTube today?\", \"What did I use most this week?\", \"How much time is left on my limits?\") and get exact answers from the local day files, with no Teacher call. \"Show my usage\" draws an inline monochrome Usage Card in the Wave 1.5 card shell, and the card settles to \"Showed today's usage.\" when archived.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "`spent(target, period)` answers questions like \"How much time did I spend on YouTube today?\" from the `usage-days/` files, for example \"You spent 1 hour 12 minutes on youtube.com today.\"",
+        "AC-002": "`top(period)` answers \"What did I use most this week?\" with the top 3 apps and the top site, plus their times, for example \"Most this week: Vivaldi 6h 10m, Xcode 4h 2m, Slack 1h 30m. Top site: youtube.com 3h 5m.\"",
+        "AC-003": "`left(rule)` answers \"How much time is left on my limits?\" with one line per Time Limit or Session Limit rule, read from its rule counter (for example \"Social has 12 minutes left today. Games has 2 of 5 opens left this week.\").",
+        "AC-004": "\"Show my usage\", \"How is my usage today?\" and \"How is my usage this week?\" send one `usage_card` payload. Today is preselected, or 7 Days for \"this week\". Maeve's 12 pt takeaway line (\"You've used your Mac for 3h 40m today.\") sits above the 1 px hairline. The same words typed or picked as a chip give the same payload.",
+        "AC-005": "The live usage turn draws only the card, through `card_shell::compose()`:",
+        "AC-006": "The card has two silent toggle pills, `[ Today | 7 Days ]` on the left and `[ Websites | Apps ]` on the right.",
+        "AC-007": "The Today view shows up to 5 targets for the chosen scope. Each row has a horizontal bar (track `#151515` dark / `#FAFAFA` light, `p.ink` fill, the longest row filling the bar) and a monospaced right column such as `1h 12m · 6 opens`. Names too long for the row end in an ellipsis at both the smallest and the largest pill size.",
+        "AC-008": "The 7 Days view draws a strip of 7 vertical bars for the last 7 local days, each with a day label and its total. Today is in `p.ink` and the other days in grey. A day with 0 s draws a 1 px baseline. The top 5 targets for those 7 days are listed below the strip.",
+        "AC-009": "When any Time Limit or Session Limit rule exists, an Active Limits section sits below a 1 px hairline, with one progress bar per rule labelled `18/30m` or `3/5 opens`. With no limits the section is not drawn.",
+        "AC-010": "With no usage yet, the card shows the row \"No usage yet today.\" with no bars. When the day files can't be read, the takeaway is \"I couldn't read your usage.\" and no bars or rows are drawn.",
+        "AC-011": "When the usage turn is archived, it settles to one agent bubble that starts with a new 12.5 px `chart` stroke icon (`IconKind::Chart` in `card_icons.rs`). The text is \"Showed today's usage.\" or \"Showed 7-day usage.\", matching the view on screen at archive time.",
+        "AC-012": "The card code lives in the new `ui/src/native/inline_rules/usage_card/`, and the answer code in a new `voice_rs/src/dialog/usage_answers/`. `ui/src/native/card_flow.rs` gains 0 lines, every file stays at or under 349 lines, and the new wording lives in a `[usage]` section of `maeve.toml` that passes `banned_words`."
+      },
+      "evidence": {
+        "AC-001": "`voice_rs/tests/usage_answers/main.rs \"spent_answers_come_from_the_day_files_with_no_teacher_call\"`",
+        "AC-002": "`voice_rs/tests/usage_answers/main.rs \"top_names_the_most_used_apps_and_the_top_site\"`",
+        "AC-003": "`voice_rs/tests/usage_answers/main.rs \"left_reads_each_limit_from_its_rule_counter\"`",
+        "AC-004": "`voice_rs/tests/usage_answers/main.rs \"show_my_usage_sends_one_usage_card_payload\"`",
+        "AC-005": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"usage_card_uses_the_unified_shell_and_grey_only\"`",
+        "AC-006": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"toggles_switch_in_place_without_a_new_turn\"`",
+        "AC-007": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"today_view_draws_top_five_rows_with_monospaced_times\"`",
+        "AC-008": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"seven_day_view_draws_seven_bars_with_today_in_ink\"`",
+        "AC-009": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"limits_section_shows_one_bar_per_limit_rule\"`",
+        "AC-010": "`voice_rs/tests/usage_answers/main.rs \"empty_and_unreadable_usage_give_plain_states\"`",
+        "AC-011": "`ui/src/native/inline_rules/usage_card/usage_layout.rs \"archived_usage_turn_settles_to_chart_icon_and_period_text\"`",
+        "AC-012": "`voice_rs/tests/dialogue_spec/word_checks/layout_rules.rs \"usage_card_files_stay_in_caps_and_card_flow_does_not_grow\"`"
+      },
+      "breakers": {
+        "AC-001": "the question falls through to the Teacher, or an app's time is answered from the site map.",
+        "AC-002": "browser time and site time are added together, so the browser outranks itself twice.",
+        "AC-003": "time left is worked out from the day files and disagrees with what enforcement will do.",
+        "AC-004": "the visual question gets only a spoken answer, or two payloads for one turn.",
+        "AC-005": "the card draws its own frame with a different radius, or a coloured fill.",
+        "AC-006": "a toggle click sends a new turn or speaks, or a chip and a click show different views.",
+        "AC-007": "a long domain overlaps the time column, or more than 5 rows are drawn.",
+        "AC-008": "the strip draws only the days that have data, so the labels shift.",
+        "AC-009": "the section draws an empty header when there are no limits.",
+        "AC-010": "an unreadable day file draws a card full of zero bars as if nothing was used.",
+        "AC-011": "the archived turn keeps the whole card, or always says today after the user switched to 7 Days.",
+        "AC-012": "the card arms are added to `card_flow.rs` (349 lines) and push it over the cap."
+      },
+      "checklist": {
+        "UI-1": "AC-010",
+        "UI-2": "AC-006",
+        "UI-3": "AC-007"
+      },
+      "edges": {
+        "A target with no usage in the period: \"I don't have any usage for Steam today.\"": "AC-001",
+        "Fewer than 5 targets in a scope: only those rows are drawn, with no empty rows": "AC-007",
+        "A Session Limit with no opens yet shows `0/5 opens`": "AC-009",
+        "Times of 24 hours or more show as `26h 5m`, never as days": "AC-007",
+        "Midnight passes while a card is open: the card keeps the numbers it was drawn with until the user asks again": "out-of-scope: the card is a snapshot, not a live view"
+      },
+      "outOfScope": [
+        "A live-updating card, hour-by-hour charts and a month view on the card (month is Q&A only).",
+        "Changing how limits are counted or enforced.",
+        "Exporting or sharing usage."
+      ],
+      "decisions": [
+        "Three fixed answer types, `spent`, `top` and `left`, with 0 Teacher calls (approved D5) | the answers come from exact local numbers, so no model is needed | REVERSIBLE",
+        "A `usage_card` payload modelled on `rules_table`, drawn by `card_shell::compose()` (approved D6) | it reuses the Wave 1.5 shell and payload path with no new frame code | REVERSIBLE",
+        "`left` reads the rule counters, and `spent` and `top` read the day files | time left must match what enforcement will do | REVERSIBLE",
+        "`top` names the 3 top apps and the top site | it keeps the reply to one breath and never counts browser time twice | REVERSIBLE",
+        "The settle text follows the view on screen when the turn is archived | the summary should say what the user last saw | REVERSIBLE",
+        "The toggles redraw in the pill with no voice round trip | silent, instant switching with no new turn | REVERSIBLE"
+      ]
+    },
+    "quick-add-this-tab": {
+      "goal": "From the pill, by voice or typing, the user can block the site in the front browser tab in one turn (\"Block this tab for an hour\") or add it to an existing rule (\"Add this site to Social\"). The domain comes from the daemon's `/api/active-site`, and if there's no domain Leko falls back to the normal site question. The browser extension is not changed.",
+      "domains": "web",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "With a browser in front and youtube.com as the active site, \"Block this tab for an hour\" saves one website rule for youtube.com in one turn. The same works with \"Block this site for 2 hours\", \"block this tab for 90 minutes\" and the same words typed.",
+        "AC-002": "\"Block this tab\" or \"Block this site\" with no length starts a website rule draft with the active domain already filled in and opens `ask_schedule` (\"What schedule should I use for youtube.com?\").",
+        "AC-003": "\"Add this site to Social\" or \"Add this tab to Social\" adds the active domain to the existing website rule Social through `Edit::Sites`, only when `core::allow_edit` allows it. The reply confirms, with the chips `Undo` and `Show Rules`. When `allow_edit` refuses, the seal reply is given and the rule is unchanged.",
+        "AC-004": "The add command handles three special cases:",
+        "AC-005": "In these cases every quick-add phrase falls back to the normal site question (`pick_site` with the `picker_a2` card), with no error and nothing saved:",
+        "AC-006": "`Undo` after a quick-add removes exactly what it added (the new rule, or the one added site) and nothing else.",
+        "AC-007": "Saying \"Block this tab for an hour\" again while a quick rule for the same domain is still active replies \"youtube.com is already blocked until 3:40 PM.\" and saves no second rule.",
+        "AC-008": "`src/blocker-extension/**` stays byte-for-byte the same, so `PROTECTED_DIGEST` in `cli/tests/guardrails.rs` is unchanged and its guard test still passes."
+      },
+      "evidence": {
+        "AC-001": "`voice_rs/tests/quick_add_tab/main.rs \"block_this_tab_for_an_hour_saves_one_rule_in_one_turn\"`",
+        "AC-002": "`voice_rs/tests/quick_add_tab/main.rs \"block_this_tab_without_a_length_asks_for_the_schedule\"`",
+        "AC-003": "`voice_rs/tests/quick_add_tab/main.rs \"add_this_site_to_a_rule_goes_through_allow_edit\"`",
+        "AC-004": "`voice_rs/tests/quick_add_tab/main.rs \"add_this_site_handles_duplicates_unknown_rules_and_app_rules\"`",
+        "AC-005": "`voice_rs/tests/quick_add_tab/main.rs \"no_active_domain_falls_back_to_the_site_question\"`",
+        "AC-006": "`voice_rs/tests/quick_add_tab/main.rs \"undo_removes_exactly_what_quick_add_added\"`",
+        "AC-007": "`voice_rs/tests/quick_add_tab/main.rs \"saying_it_twice_saves_one_rule\"`",
+        "AC-008": "`cli/tests/guardrails.rs \"shape_limits_protected_paths_and_fixed_flags_hold\"`"
+      },
+      "breakers": {
+        "AC-001": "the one-shot phrase starts the full setup flow, or saves the rule for the browser app instead of the site.",
+        "AC-002": "the draft opens at `pick_site` even though the domain is known.",
+        "AC-003": "the site is written into a sealed rule without asking `allow_edit`.",
+        "AC-004": "a site is added twice, or added into an app rule.",
+        "AC-005": "a stopped daemon turns \"Block this tab\" into an error reply.",
+        "AC-006": "Undo after \"Add this site to Social\" deletes the whole rule.",
+        "AC-007": "each repeat saves another rule for the same site.",
+        "AC-008": "a popup or a new message is added to the extension in this wave."
+      },
+      "checklist": {
+        "WEB-1": "AC-005",
+        "WEB-2": "AC-005",
+        "WEB-3": "AC-007"
+      },
+      "edges": {
+        "The active site is `www.YouTube.com/watch?v=1`: it is saved as `youtube.com`": "AC-001",
+        "\"Block this tab for until 25:99\": the existing \"I couldn't read that length\" reply, and nothing is saved": "AC-001",
+        "The pill is the front app right after the browser: the browser counts as in front because it was the last front app before the pill": "AC-005",
+        "\"Add this site to Social\" while Social has a seal on and adding is allowed: the site is added (adding a site is tightening)": "AC-003",
+        "\"Remove this site from Social\"": "out-of-scope: removing loosens a rule and belongs to the Wave 2B seal work"
+      },
+      "outOfScope": [
+        "A toolbar popup or any change in `src/blocker-extension/**` (Wave 3).",
+        "Picking a site from a tab that isn't the front one.",
+        "Removing sites by voice."
+      ],
+      "decisions": [
+        "Add one-shot voice/pill start phrases for blocking or adding the active tab, and leave the extension popup for Wave 3 (approved D11) | it closes the gap today without touching the protected digest | REVERSIBLE",
+        "Read the domain from `/api/active-site` through the shared `TcpStream` client with a 300 ms timeout | one source of truth with the usage store, and no new crate | REVERSIBLE",
+        "Count the browser as in front when it is the front app, or was the last front app before the pill | speaking to the pill can bring the pill forward | REVERSIBLE",
+        "Use exactly the schedule `ask_schedule` builds for the spoken length | \"for an hour\" then means the same everywhere | REVERSIBLE",
+        "A repeat while the quick rule is still active saves nothing and says when it ends | a second tap or a repeated phrase can't make a duplicate | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "usage-day-store": {
+      "command": "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a CARGO_BUILD_JOBS=2 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/glide-lab LEKO_KROKO_MODEL_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/kroko-lab && cargo test --offline --locked -p leko-core --test usage_days --test capability_lock && cargo test --offline --locked -p leko-cli --test usage_clock && cargo test --offline --locked -p leko-daemon --test active_site --test guardrails && cargo test --offline --locked -p leko-voice --test dialogue_spec --test site_candidates --test capability_lock --test guardrails",
+      "time": "2026-12-14T23:31:50.278Z",
+      "criteria": 12
+    },
+    "usage-qa-and-card": {
+      "command": "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a CARGO_BUILD_JOBS=2 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/glide-lab LEKO_KROKO_MODEL_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/kroko-lab && cargo test --offline --locked -p leko-voice --test usage_answers --test dialogue_spec --test capability_lock --test site_candidates --test guardrails && cargo test --offline --locked -p leko-core --test capability_lock --test banned_words && cargo test --offline --locked -p leko-pill --lib usage_card",
+      "time": "2026-12-14T23:54:15.082Z",
+      "criteria": 12
+    },
+    "quick-add-this-tab": {
+      "command": "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a CARGO_BUILD_JOBS=2 LEKO_GLIDE_MSI_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/glide-lab LEKO_KROKO_MODEL_DIR=/Users/calibro/Projects/leko-enforcer/target/wave2a/kroko-lab && cargo test --offline --locked --no-fail-fast -p leko-voice --test quick_add_tab --test usage_answers --test dialogue_spec --test capability_lock --test site_candidates --test guardrails -p leko-core --test capability_lock --test banned_words",
+      "time": "2026-12-15T12:38:32.646Z",
+      "criteria": 8
+    }
+  },
+  "checkpoints": {
+    "usage-day-store": "0155c14515364ad3e76dc650d78004790e0e4df7",
+    "usage-qa-and-card": "3474cf11796cfa6dfdcd0e0aa9638be59db6cef5",
+    "quick-add-this-tab": "3b6aa2d3d323d5dd73114e64d28de69572163c5d"
+  },
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

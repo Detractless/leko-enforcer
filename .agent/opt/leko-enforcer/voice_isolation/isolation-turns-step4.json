@@ -1,0 +1,247 @@
+{
+  "label": "after",
+  "path": "native worker: batch request, and the stream during the hold (tail and end() after release)",
+  "commit": "8eecdbe",
+  "warmup": 1,
+  "runs": 5,
+  "before_median_ms": {
+    "3s": 284.3,
+    "01-short": 705.3,
+    "02-medium": 2198.4,
+    "03-long": 3567.9
+  },
+  "clips": [
+    {
+      "name": "3s",
+      "seconds": 3.0,
+      "gain": 1.594732642173767,
+      "verdict": "MATCH",
+      "batch": {
+        "cold_ms": 189.7,
+        "warm": {
+          "median_ms": 173.4,
+          "p95_ms": 183.9,
+          "runs_ms": [
+            173.4,
+            185.4,
+            170.6,
+            169.4,
+            178.1
+          ]
+        }
+      },
+      "stream": {
+        "used": false,
+        "cold_press_ms": 178.4,
+        "cold_press_streamed": false,
+        "warm": {
+          "median_ms": 194.5,
+          "p95_ms": 200.3,
+          "runs_ms": [
+            194.8,
+            194.5,
+            181.2,
+            201.7,
+            193.3
+          ]
+        }
+      },
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 270.0,
+          "p95_ms": 285.3,
+          "runs_ms": [
+            288.4,
+            272.9,
+            269.6,
+            270.0,
+            269.5
+          ]
+        },
+        "stream_then_stt": {
+          "median_ms": 228.8,
+          "p95_ms": 230.8,
+          "runs_ms": [
+            224.6,
+            230.4,
+            228.8,
+            230.9,
+            223.0
+          ]
+        },
+        "stream_cold_press_ms": 240.3,
+        "same_text": true,
+        "text_words": 7
+      }
+    },
+    {
+      "name": "01-short",
+      "seconds": 10.9,
+      "gain": 1.0,
+      "verdict": "MATCH",
+      "batch": {
+        "cold_ms": 620.8,
+        "warm": {
+          "median_ms": 593.0,
+          "p95_ms": 601.7,
+          "runs_ms": [
+            587.1,
+            603.3,
+            593.0,
+            592.4,
+            595.2
+          ]
+        }
+      },
+      "stream": {
+        "used": true,
+        "cold_press_ms": 32.6,
+        "cold_press_streamed": true,
+        "warm": {
+          "median_ms": 46.1,
+          "p95_ms": 47.7,
+          "runs_ms": [
+            46.4,
+            44.0,
+            48.1,
+            46.1,
+            45.4
+          ]
+        }
+      },
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 889.1,
+          "p95_ms": 937.1,
+          "runs_ms": [
+            939.9,
+            801.3,
+            925.9,
+            889.1,
+            814.8
+          ]
+        },
+        "stream_then_stt": {
+          "median_ms": 144.6,
+          "p95_ms": 152.8,
+          "runs_ms": [
+            138.9,
+            154.6,
+            144.6,
+            146.0,
+            139.3
+          ]
+        },
+        "stream_cold_press_ms": 137.3,
+        "same_text": true,
+        "text_words": 26
+      }
+    },
+    {
+      "name": "02-medium",
+      "seconds": 39.0,
+      "gain": 1.3798375129699707,
+      "verdict": "MATCH",
+      "batch": {
+        "cold_ms": 2222.9,
+        "warm": {
+          "median_ms": 2143.0,
+          "p95_ms": 2230.2,
+          "runs_ms": [
+            2248.3,
+            2157.7,
+            2139.5,
+            2129.0,
+            2143.0
+          ]
+        }
+      },
+      "stream": {
+        "used": false,
+        "cold_press_ms": 2139.6,
+        "cold_press_streamed": false,
+        "warm": {
+          "median_ms": 2178.2,
+          "p95_ms": 2266.9,
+          "runs_ms": [
+            2178.2,
+            2284.3,
+            2197.3,
+            2177.8,
+            2177.7
+          ]
+        }
+      },
+      "release_to_text": {
+        "python_then_stt": {
+          "median_ms": 2572.7,
+          "p95_ms": 2642.1,
+          "runs_ms": [
+            2576.9,
+            2658.4,
+            2544.4,
+            2563.6,
+            2572.7
+          ]
+        },
+        "stream_then_stt": {
+          "median_ms": 2563.9,
+          "p95_ms": 2644.5,
+          "runs_ms": [
+            2548.0,
+            2656.3,
+            2597.2,
+            2547.2,
+            2563.9
+          ]
+        },
+        "stream_cold_press_ms": 2573.6,
+        "same_text": true,
+        "text_words": 99
+      }
+    },
+    {
+      "name": "03-long",
+      "seconds": 63.2,
+      "gain": 1.0,
+      "verdict": "REJECT",
+      "batch": {
+        "cold_ms": 3428.0,
+        "warm": {
+          "median_ms": 3445.5,
+          "p95_ms": 3461.2,
+          "runs_ms": [
+            3427.2,
+            3449.4,
+            3464.2,
+            3445.5,
+            3440.1
+          ]
+        }
+      },
+      "stream": {
+        "used": true,
+        "cold_press_ms": 34.8,
+        "cold_press_streamed": true,
+        "warm": {
+          "median_ms": 33.9,
+          "p95_ms": 37.0,
+          "runs_ms": [
+            33.9,
+            34.4,
+            30.1,
+            37.6,
+            33.2
+          ]
+        }
+      },
+      "release_to_text": {
+        "python_then_stt": null,
+        "stream_then_stt": null,
+        "stream_cold_press_ms": null,
+        "same_text": true,
+        "text_words": 0
+      }
+    }
+  ]
+}

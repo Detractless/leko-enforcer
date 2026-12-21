@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-08",
+  "opened": "2026-12-08",
+  "authorizedBy": "I accept all 5 recommended decisions in `custom-rules-and-mono-pill.md`. Please execute `custom-rules-and-mono-pill` end-to-end on branch `feat/custom-rules-and-mono-pill` and **STOP before merging into `main`**",
+  "done": "2026-12-09"
+}

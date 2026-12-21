@@ -1,0 +1,11 @@
+{
+  "metric": "STT wall time per push-to-talk turn on 01-short.wav, warm median",
+  "unit": "ms",
+  "direction": "lower",
+  "baseline": 1441,
+  "after": 94,
+  "after_p95": 96.5,
+  "source": "stt-turns-after.json (stt_turn_speed_probe run by optctl verify on opt/voice-stt at 6286fc1, runs 2 to 11; the run just before gave 94.4/135.5 ms)",
+  "transcripts_identical_to_baseline": true,
+  "step5_background": "stt-background-step5.json: release delay median 02-medium 501.3 to 77.2 ms, 03-long 831.5 to 124.6 ms; FAILS the step 5 WER bar (02-medium 0 to 0.01, 03-long 0 to 0.0057); off by default"
+}

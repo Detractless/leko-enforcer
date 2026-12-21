@@ -1,0 +1,129 @@
+{
+ "harness": "gain-check (alkove batch == stream, measured) + live leko-voice --stt-worker; scales simulate quieter mics",
+ "rows": [
+  {
+   "clip": "clip-03s",
+   "scale": 1,
+   "gain": 1.595,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": null,
+   "wer_isolate_then_gain": null
+  },
+  {
+   "clip": "clip-03s",
+   "scale": 0.5,
+   "gain": 3.191,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": null,
+   "wer_isolate_then_gain": null
+  },
+  {
+   "clip": "clip-03s",
+   "scale": 0.25,
+   "gain": 6.385,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": null,
+   "wer_isolate_then_gain": null
+  },
+  {
+   "clip": "01-short",
+   "scale": 1,
+   "gain": 1,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": 0.0385,
+   "wer_isolate_then_gain": 0.0385
+  },
+  {
+   "clip": "01-short",
+   "scale": 0.5,
+   "gain": 2.376,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": false,
+   "wer_today": 0.0385,
+   "wer_isolate_then_gain": 0.0385,
+   "today": "Because you are sleeping instead of conquering, the lovely Rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+   "isolate_then_gain": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove."
+  },
+  {
+   "clip": "01-short",
+   "scale": 0.25,
+   "gain": 4.753,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": false,
+   "wer_today": 0.0385,
+   "wer_isolate_then_gain": 0.0385,
+   "today": "Because you are sleeping instead of conquering, the lovely Rose princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove.",
+   "isolate_then_gain": "Because you are sleeping instead of conquering, the lovely Rose Princess has become a fiddle without a bow, while poor Shaggy sits there, a cooing dove."
+  },
+  {
+   "clip": "02-medium",
+   "scale": 1,
+   "gain": 1.38,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  },
+  {
+   "clip": "02-medium",
+   "scale": 0.5,
+   "gain": 2.76,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  },
+  {
+   "clip": "02-medium",
+   "scale": 0.25,
+   "gain": 5.522,
+   "verdict_today": "MATCH",
+   "verdict_isolate_then_gain": "MATCH",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  },
+  {
+   "clip": "03-long",
+   "scale": 1,
+   "gain": 1,
+   "verdict_today": "REJECT",
+   "verdict_isolate_then_gain": "REJECT",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  },
+  {
+   "clip": "03-long",
+   "scale": 0.5,
+   "gain": 2,
+   "verdict_today": "REJECT",
+   "verdict_isolate_then_gain": "REJECT",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  },
+  {
+   "clip": "03-long",
+   "scale": 0.25,
+   "gain": 4.001,
+   "verdict_today": "REJECT",
+   "verdict_isolate_then_gain": "REJECT",
+   "transcripts_identical": true,
+   "wer_today": 0,
+   "wer_isolate_then_gain": 0
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+{
+  "status": "dropped",
+  "created": "2026-12-13",
+  "dropped": "2026-12-13",
+  "reason": "queue \"live-stabilization\" dropped: drop and redraft live-stabilization with gate-legal file paths"
+}

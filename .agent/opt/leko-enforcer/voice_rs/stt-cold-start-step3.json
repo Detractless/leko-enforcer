@@ -1,0 +1,69 @@
+{
+  "harness": "fresh client per run; prespawn at press, sleep the hold, release, transcribe the first hold seconds of 01-short",
+  "cold_start": [
+    {
+      "hold_s": 0.5,
+      "prespawn": false,
+      "release_to_text_ms": [
+        1942.221625,
+        1623.5311669999999,
+        1463.2134999999998
+      ],
+      "median_ms": 1623.5311669999999
+    },
+    {
+      "hold_s": 0.5,
+      "prespawn": true,
+      "release_to_text_ms": [
+        843.288458,
+        944.455708,
+        879.1743749999999
+      ],
+      "median_ms": 879.1743749999999
+    },
+    {
+      "hold_s": 1.0,
+      "prespawn": false,
+      "release_to_text_ms": [
+        1363.125208,
+        1388.719292,
+        1538.252875
+      ],
+      "median_ms": 1388.719292
+    },
+    {
+      "hold_s": 1.0,
+      "prespawn": true,
+      "release_to_text_ms": [
+        708.489417,
+        388.611625,
+        651.149333
+      ],
+      "median_ms": 651.149333
+    },
+    {
+      "hold_s": 2.0,
+      "prespawn": false,
+      "release_to_text_ms": [
+        1425.6469169999998,
+        1394.992125,
+        1534.2196669999998
+      ],
+      "median_ms": 1425.6469169999998
+    },
+    {
+      "hold_s": 2.0,
+      "prespawn": true,
+      "release_to_text_ms": [
+        62.853458,
+        61.711834,
+        63.888374999999996
+      ],
+      "median_ms": 62.853458
+    }
+  ],
+  "worker_footprint_loaded_mib": 1498.7517166137695,
+  "worker_footprint_after_idle_kill_mib": 0.0,
+  "idle_timeout_ms": 500,
+  "idle_unloads": 1
+}

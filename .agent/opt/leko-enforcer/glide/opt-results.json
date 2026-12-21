@@ -1,0 +1,215 @@
+{
+  "unit": "ms",
+  "direction": "lower",
+  "baseline": 90.41,
+  "after": 93.32,
+  "metric": "warm request latency on the Metal path, short prompt, wall clock per request, ms (median)",
+  "measured": "2026-12-06, same saved latency-probe.mjs, rebuilt target/release/glide-eval-cli at opt/glide-align b785809",
+  "note": "Pass 1 targeted the CPU path (ranks 2 to 4) and made Rank 1 (Metal GPU compute) measurable; it did not change Metal kernels, so the headline Metal metric is expected flat.",
+  "rows": [
+    {
+      "path": "Metal",
+      "measure": "warm, short prompt",
+      "unit": "ms",
+      "before_median": 90.41,
+      "before_p95": 92.16,
+      "after_median": 93.32,
+      "after_p95": 98.01,
+      "speedup": 0.97
+    },
+    {
+      "path": "Metal",
+      "measure": "warm, long prompt",
+      "unit": "ms",
+      "before_median": 183.4,
+      "before_p95": 202.8,
+      "after_median": 191.89,
+      "after_p95": 262.09,
+      "speedup": 0.96
+    },
+    {
+      "path": "Metal",
+      "measure": "cold start to first answer, --no-sha",
+      "unit": "ms",
+      "before_median": 175.22,
+      "before_p95": 181.29,
+      "after_median": 181.96,
+      "after_p95": 197.71,
+      "speedup": 0.96
+    },
+    {
+      "path": "Metal",
+      "measure": "cold start to first answer, SHA-256 on",
+      "unit": "ms",
+      "before_median": 1614.84,
+      "before_p95": 1633.6,
+      "after_median": 1639.27,
+      "after_p95": 1943.09,
+      "speedup": 0.99
+    },
+    {
+      "path": "Metal",
+      "measure": "first request after 2 s idle",
+      "unit": "ms",
+      "before_median": 251.47,
+      "before_p95": 604.82,
+      "after_median": 167.78,
+      "after_p95": 213.72,
+      "speedup": 1.5
+    },
+    {
+      "path": "Metal",
+      "measure": "batch of 8 mixed prompts",
+      "unit": "ms",
+      "before_median": 1601.3,
+      "before_p95": 1610.55,
+      "after_median": 1716.48,
+      "after_p95": 1811.31,
+      "speedup": 0.93
+    },
+    {
+      "path": "Metal",
+      "measure": "same 8 one by one",
+      "unit": "ms",
+      "before_median": 1100.72,
+      "before_p95": 1108.2,
+      "after_median": 1179.16,
+      "after_p95": 1218.61,
+      "speedup": 0.93
+    },
+    {
+      "path": "CPU",
+      "measure": "warm, short prompt",
+      "unit": "ms",
+      "before_median": 304.33,
+      "before_p95": 424.6,
+      "after_median": 146.49,
+      "after_p95": 174.9,
+      "speedup": 2.08
+    },
+    {
+      "path": "CPU",
+      "measure": "warm, long prompt",
+      "unit": "ms",
+      "before_median": 906.46,
+      "before_p95": 1141.82,
+      "after_median": 377.41,
+      "after_p95": 433.76,
+      "speedup": 2.4
+    },
+    {
+      "path": "CPU",
+      "measure": "cold start to first answer, --no-sha",
+      "unit": "ms",
+      "before_median": 360.31,
+      "before_p95": 398.06,
+      "after_median": 212.51,
+      "after_p95": 230.13,
+      "speedup": 1.7
+    },
+    {
+      "path": "CPU",
+      "measure": "cold start to first answer, SHA-256 on",
+      "unit": "ms",
+      "before_median": 1777.78,
+      "before_p95": 1831.68,
+      "after_median": 1657.46,
+      "after_p95": 1853.33,
+      "speedup": 1.07
+    },
+    {
+      "path": "CPU",
+      "measure": "first request after 2 s idle",
+      "unit": "ms",
+      "before_median": 461.45,
+      "before_p95": 749.62,
+      "after_median": 184.58,
+      "after_p95": 319.5,
+      "speedup": 2.5
+    },
+    {
+      "path": "CPU",
+      "measure": "batch of 8 mixed prompts",
+      "unit": "ms",
+      "before_median": 2294.28,
+      "before_p95": 2475.1,
+      "after_median": 2019.54,
+      "after_p95": 2052.95,
+      "speedup": 1.14
+    },
+    {
+      "path": "CPU",
+      "measure": "same 8 one by one",
+      "unit": "ms",
+      "before_median": 4446.58,
+      "before_p95": 4683.07,
+      "after_median": 2163.51,
+      "after_p95": 2426.04,
+      "speedup": 2.06
+    }
+  ],
+  "memory": [
+    {
+      "path": "Metal",
+      "when": "idle (before load)",
+      "before_rss_mb": 4.3,
+      "after_rss_mb": 4.2,
+      "before_footprint_mb": 4,
+      "after_footprint_mb": 7.8
+    },
+    {
+      "path": "Metal",
+      "when": "active",
+      "before_rss_mb": 45.9,
+      "after_rss_mb": 42.7,
+      "before_footprint_mb": 59,
+      "after_footprint_mb": 61
+    },
+    {
+      "path": "Metal",
+      "when": "after warm runs",
+      "before_rss_mb": 19.1,
+      "after_rss_mb": 15,
+      "before_footprint_mb": 63,
+      "after_footprint_mb": 76
+    },
+    {
+      "path": "CPU",
+      "when": "idle (before load)",
+      "before_rss_mb": 4.3,
+      "after_rss_mb": 4.2,
+      "before_footprint_mb": 3.9,
+      "after_footprint_mb": 3.9
+    },
+    {
+      "path": "CPU",
+      "when": "active",
+      "before_rss_mb": 732,
+      "after_rss_mb": 727.5,
+      "before_footprint_mb": 20,
+      "after_footprint_mb": 10
+    },
+    {
+      "path": "CPU",
+      "when": "after warm runs",
+      "before_rss_mb": 867.5,
+      "after_rss_mb": 929.3,
+      "before_footprint_mb": 37,
+      "after_footprint_mb": 23
+    }
+  ],
+  "interleaved_ab_metal": {
+    "what": "production c85f10d vs opt/glide-align b785809, both processes up, requests alternated, 8 rounds (80 short, 40 long, 8 batch-8 each), --ep metal --no-sha",
+    "old": {
+      "short_ms": 91.22,
+      "long_ms": 182.69,
+      "batch8_ms": 1600.56
+    },
+    "new": {
+      "short_ms": 90.74,
+      "long_ms": 182.45,
+      "batch8_ms": 1588.86
+    },
+    "reading": "Metal is unchanged within noise; the probe run after the changes (93.31 ms) ran on a warmer machine. after keeps the exact probe number."
+  }
+}

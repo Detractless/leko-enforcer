@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "queue": "dialogue-and-flush-footer",
+  "state": "ready-to-merge",
+  "created": "2026-12-11",
+  "minFreeMb": 5000,
+  "contracts": [
+    "editable-maeve-dialogue-spec",
+    "tab-candidates-and-site-list-import",
+    "native-pill-flush-footer"
+  ],
+  "position": 2,
+  "approval": {
+    "words": "queue open dialogue-and-flush-footer. approve all — the full TOML preview of Maeve's words and all 51 criteria (19 + 13 + 19) look great! Go ahead and create branch feat/dialogue-and-flush-footer from main (leaving all pre-existing .agent/* and .claude/locks.json files untouched and unstaged), run Contracts 1 -> 2 -> 3 using our upgraded subagent-per-contract workflow, announce right before Contract 3's single closing on-screen pill run so I can keep hands off the mouse/keyboard, and STOP at [queue ready-to-merge] without touching main or live ~/bin/* binaries.",
+    "date": "2026-12-11",
+    "branch": "feat/dialogue-and-flush-footer",
+    "resumeWords": "Please run queue next without re-running the on-screen pill suite (since Contract 3 is already verified and saved at ce474c5), stop cleanly at [queue ready-to-merge] leaving main and ~/bin/* untouched, and print the final 51-criteria report",
+    "resumed": "2026-12-11"
+  },
+  "snapshots": {
+    "editable-maeve-dialogue-spec": {
+      "goal": "Everything Maeve says, and every open question with its clickable options, lives in one human-editable TOML file that the user can change and save while Leko runs. The new words are used on her next turn, and a compiled-in default covers any missing or broken part. The first flow built on it fixes the live bug: \"Do I have any rules?\" then \"Yes\" now asks \"What target should I use?\" (Website, App, Policy pack, Custom rule) instead of jumping to a website question.",
+      "domains": "data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "One tracked file, `voice_rs/dialogue/maeve.toml`, holds every sentence `leko-voice` speaks and every open question node with its options (`id`, `label`, `mode`, `hears`, `next` or `action`). It is compiled into `leko-voice` with `include_str!`, and its words match the preview on `dialogue-and-flush-footer-decisions.md` as approved.",
+        "AC-002": "A guardrail test scans every `.rs` file under `voice_rs/src/` and fails on any string literal that reads as a spoken sentence: it starts with a capital letter, holds a space, and ends in `.`, `?` or `!`, or it is a `format!` template of that shape. Lines inside `#[cfg(test)]`, log and panic macros are skipped. Router summaries and stored rule names are the only allowed exceptions, each listed in the test with its reason. After this contract the scan finds zero spoken sentences.",
+        "AC-003": "No behavior depends on reply wording. The `starts_with(\"The seal blocks\")` check (`voice_rs/src/dialog/actions/turn_steps.rs:169`) and any other branch on reply text become typed result codes, so rewording any sentence in the file changes what Maeve says and nothing she does.",
+        "AC-004": "On start, when `~/Library/Application Support/Leko/maeve-dialogue.toml` is missing, `leko-voice` writes a copy of the default there. It writes a temp file and renames it, so a crash never leaves half a file. An existing file is never overwritten, even when it differs from the default. `LEKO_DIALOGUE_FILE` points tests at a scratch path.",
+        "AC-005": "The user saves an edit to the live file, and the next turn uses the new words with no restart. The per-turn check for a changed file is a single file-time read. On an unchanged file it takes 1 ms or less (median of 1,000 checks). A changed file is parsed again within 10 ms. Both numbers are printed.",
+        "AC-006": "A broken live file never breaks Maeve. A syntax error, a half-saved file, an unknown key, an unknown `{placeholder}`, a missing `{placeholder}` or a `next`/`action` naming something that does not exist each keep the last good words for that part (or the default when there were none). One log line names the file, the line and the problem. No raw `{placeholder}` is ever spoken.",
+        "AC-007": "A live file written by an older build, without keys added later, still loads. Each missing key or node uses the compiled default, and the user's edited keys stay as they are.",
+        "AC-008": "With no rules, \"Do I have any rules?\" gets \"You have no rules yet. Want me to make one?\" with the options Yes and No. \"Yes\" gets \"What target should I use?\" with the options Website, App, Policy pack and Custom rule. No reply asks for a site before the target kind is known. The same applies with rules that are all off, and to a bare \"block something\" with no target named.",
+        "AC-009": "At \"What target should I use?\", saying \"a website\", \"an app\", \"a policy pack\" or \"a custom rule\" (or any word in that option's `hears` list) picks that option. Anything else re-asks once with the same options. \"No\" or \"never mind\" cancels with \"Got it. No changes made.\"",
+        "AC-010": "Each target kind gets its own question and options from the file. `pick_site` asks \"Which website should I block?\" with Type websites… and Upload site list… (Contract 2 adds the tab options in front). `pick_app` asks \"Which app should I block?\" with up to five apps (running first, then installed) and Type app name…. `pick_pack` asks \"Which policy pack should I use?\" with the known packs and Type pack name…. `speak_custom` asks \"What topic should the custom rule block?\" with Type custom rule… and Upload topic list…. Saying a name answers the question just as a click would.",
+        "AC-011": "After a target is known, `ask_schedule` asks \"What schedule should I use for {target}?\" with 1 hour, 2 hours, 30 minutes, Pomodoro, Until turned off and Type duration…. A spoken length (\"90 minutes\", \"until 5 PM\", \"until I turn it off\") still works. The choice is applied for all four target kinds and gives the `rule_applied` reply.",
+        "AC-012": "The `rule_applied` reply (\"Blocked {targets} {span}.\") carries one option, Add seal, which leads to today's seal question. While it shows, \"Make it 3 hours\", \"Add Reddit too\" and \"Undo that\" still work by voice exactly as today.",
+        "AC-013": "A picked option or typed text enters through one text-turn function that shares every step of a spoken turn after speech-to-text. It goes into history as a plain user turn whose text is the option's label or the typed text, with no \"said\" or \"clicked\" word. It gives the same reply as saying that label.",
+        "AC-014": "A pick or typed text sent for a node that is no longer the open question is ignored: no reply, no history entry, no change. This covers the user speaking first, the 50 second timeout, and a closed thread.",
+        "AC-015": "Every `reply_card` event from `leko-voice` carries `footer: {node, options: [{id, label, mode}]}` for the open question. Muted replies carry it too. A reply with no open question carries an empty list, and older pill builds that ignore the field still work.",
+        "AC-016": "Behavior is unchanged except for the new flow. Every leko-voice test target in the verify command passes against the default file. A table in the test maps each sentence spoken before this contract to its new key. The only wording differences are the ones approved on the decision page.",
+        "AC-017": "Every reply in the tracked default has at most two sentences and no em or en dash. Every `{placeholder}` it uses is one the code fills for that key. The seven Leko words are used only in their defined meaning.",
+        "AC-018": "Every code file added or changed has at most 349 lines and a snake_case name, no folder holds more than 8 code files, `voice_rs/src/` still holds exactly 8, new code lives in `voice_rs/src/dialog/spec/`, `voice_rs/src/main.rs` does not grow, `Cargo.lock` gains no package (`toml` 0.8.2 is already locked through `leko-core`), and `src/blocker-extension/`, `enforcers/` and `daemon/src/page_facts.rs` have no change on the branch.",
+        "AC-019": "Every countdown seal added by voice waits 600 seconds (10 minutes): `gated_change.rs` uses the same 600 s as `confirm_steps.rs`, both paths say the one key `seal.sealed_countdown` (\"Sealed {name} with a 10 minute countdown seal.\"), and no 5 minute seal sentence or 300 s voice seal remains."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/dialogue_spec/main.rs \"the default file holds every reply and every open question\"",
+        "AC-002": "voice_rs/tests/dialogue_spec/guardrail.rs \"no spoken reply is hardcoded in voice_rs src\"",
+        "AC-003": "voice_rs/tests/dialogue_spec/main.rs \"editing a reply sentence never changes what Maeve does\"",
+        "AC-004": "voice_rs/tests/dialogue_spec/live_file.rs \"a missing live file is created once and an existing one is never overwritten\"",
+        "AC-005": "voice_rs/tests/dialogue_spec/live_file.rs \"an edit is used on the next turn and the unchanged check stays under 1 ms\"",
+        "AC-006": "voice_rs/tests/dialogue_spec/live_file.rs \"a broken or half saved file keeps the last good words\"",
+        "AC-007": "voice_rs/tests/dialogue_spec/live_file.rs \"a live file from an older build still loads and gains new keys from the default\"",
+        "AC-008": "voice_rs/tests/dialogue_spec/flows.rs \"yes to a first rule asks for the target kind not a site\"",
+        "AC-009": "voice_rs/tests/dialogue_spec/flows.rs \"spoken target kinds pick the right next question\"",
+        "AC-010": "voice_rs/tests/dialogue_spec/flows.rs \"each target kind asks its own question with its own options\"",
+        "AC-011": "voice_rs/tests/dialogue_spec/flows.rs \"the schedule question applies the rule for every target kind\"",
+        "AC-012": "voice_rs/tests/dialogue_spec/flows.rs \"after a rule is made add seal is offered and voice follow ups still work\"",
+        "AC-013": "voice_rs/tests/dialogue_spec/text_turns.rs \"a picked option gives the same reply as saying it\"",
+        "AC-014": "voice_rs/tests/dialogue_spec/text_turns.rs \"a pick for a question that is no longer open changes nothing\"",
+        "AC-015": "voice_rs/tests/dialogue_spec/text_turns.rs \"every reply card carries the open question's options\"",
+        "AC-016": "voice_rs/tests/dialogue_spec/main.rs \"the default words match today's replies except the approved edits\"",
+        "AC-017": "voice_rs/tests/dialogue_spec/main.rs \"default replies are short dash free and every slot is known\"",
+        "AC-018": "voice_rs/tests/dialogue_spec/main.rs \"the layout rules hold and protected paths are untouched\"",
+        "AC-019": "voice_rs/tests/dialogue_spec/flows.rs \"both voice seal paths use one ten minute countdown\""
+      },
+      "breakers": {
+        "AC-001": "Questions move to the file, but confirmations, seal lines and error lines stay as `const` strings in the action modules, so editing the file changes only half of what Maeve says.",
+        "AC-002": "A later change adds `format!(\"Blocked {} for now.\", x)` in an action module, and no test notices.",
+        "AC-003": "The user rewords \"The seal blocks ...\" in the file, and the sealed change is no longer treated as blocked, so a follow-up runs as if the change went through.",
+        "AC-004": "Every start rewrites the live file from the default, so the user's edits vanish after a restart.",
+        "AC-005": "The file is parsed again on every turn, or only read at start, so an edit needs a restart.",
+        "AC-006": "One typo in the file makes every reply fall back to \"I didn't quite catch that\", or Maeve reads \"{site}\" aloud.",
+        "AC-007": "A new node such as `ask_schedule` is missing from the user's old file, so that question is skipped or empty.",
+        "AC-008": "`OfferStart` still answers \"Yes\" with \"Sure. Which site should I block, and for how long?\" (`turn_steps.rs:70-73`, `block_draft.rs:12`).",
+        "AC-009": "\"An app\" is read as a site name, and Maeve tries to block a website called \"app\".",
+        "AC-010": "Every kind gets the website question, or the app list is empty because the catalog is not read.",
+        "AC-011": "Only website drafts reach `apply_block`, so picking a schedule for an app, a pack or a custom rule saves nothing.",
+        "AC-012": "The open Add seal option swallows the next sentence, so \"Make it 3 hours\" is read as a no to the seal.",
+        "AC-013": "Clicks go down a separate shortcut that skips the dialogue frame, so a click and the same spoken word end in different states.",
+        "AC-014": "A late click on \"1 hour\" applies a schedule to a draft the user already cancelled by voice.",
+        "AC-015": "Options are sent only with the speaking event, so a muted reply shows no footer, or a terminal reply keeps the last question's buttons.",
+        "AC-016": "Moving the strings quietly changes a sentence that other tests or the user rely on, such as the urge reply now offering to turn the rule off.",
+        "AC-017": "The default file ships a three-sentence reply, or a key uses `{minutes}` where the code only fills `{span}`, so a placeholder is read out.",
+        "AC-018": "The loader is squeezed into `replies.rs` or `main.rs`, or a YAML crate is pulled in.",
+        "AC-019": "\"Seal YouTube\" through the fallback path still saves a 300 s seal and says \"5-minute countdown\", while the asked path saves 600 s."
+      },
+      "checklist": {
+        "DATA-1": "AC-004",
+        "DATA-2": "AC-006",
+        "DATA-3": "AC-007"
+      },
+      "edges": {
+        "The live file is deleted while Leko runs (keep the last good words; it is written again on the next start, AC-004)": "AC-006",
+        "The user's editor saves in two steps (empty file, then full file)": "AC-006",
+        "The user's file uses an em dash or a three-sentence reply (loaded as written; only the tracked default is checked by AC-017)": "AC-006",
+        "A node's `next` points at itself, which would loop": "AC-006",
+        "\"Yes\" arrives after the 50 second timeout": "AC-014",
+        "The user says \"both\" at the app or website clash question": "AC-016",
+        "A rule already holds a 300 s voice seal saved before this change (left as it is; voice never replaces an existing seal)": "AC-019",
+        "Two leko-voice processes read the same live file": "out-of-scope: only one leko-voice runs per user, and reads never write",
+        "Words built in `leko-core` (browser guard status line, Pomodoro phase text)": "out-of-scope: they are not in `voice_rs/src`; a follow-up can move them"
+      },
+      "outOfScope": [
+        "The pill footer itself, the reverse pill-to-voice channel and the animation fix (Contract 3, `native-pill-flush-footer`).",
+        "Active and most-used tab options, site list and topic list parsing, typed-text parsing (Contract 2, `tab-candidates-and-site-list-import`).",
+        "Router keyword lists (yes and no words, `DELEGATE`, `OFF`, `RULE_WORDS`, known site table) stay in Rust; only each option's `hears` aliases move to the file.",
+        "Router summaries sent to the model (`PendingQuestion::summary`, `dialog/mod.rs:63-77`) and stored rule names (\"Block {sites}\") stay in Rust: they are not spoken.",
+        "Any GLiDE router or prompt change, any model speed gate, live binaries, and `main`."
+      ],
+      "decisions": [
+        "TOML for the dialogue file | `toml` 0.8.2 is already in `Cargo.lock` through `leko-core`, builds `--offline`, has `#` comments and is easy to read; YAML and KDL crates are not locked and would trip the no-new-package guardrail | REVERSIBLE",
+        "Tracked default at `voice_rs/dialogue/maeve.toml`, live copy at `~/Library/Application Support/Leko/maeve-dialogue.toml` | the default is reviewed with the code; the live copy is the one the user edits | REVERSIBLE",
+        "The 1 ms goal applies to the per-turn change check, with a 10 ms limit on a full re-parse | a file-time read costs microseconds, while parsing about 20 KB of TOML can take a few hundred microseconds and should not be a fragile gate | REVERSIBLE",
+        "Each missing or broken key falls back alone | one typo must not wipe out every edit the user made | REVERSIBLE",
+        "Shared option sets (`yes_no`) are named once and reused by many nodes | keeps the file short and the Yes and No labels identical everywhere | REVERSIBLE",
+        "All four target kinds go through `ask_schedule` | one flow for every kind matches \"block a site, an app or a policy pack for a set time\" | REVERSIBLE",
+        "`OfferBlock` \"yes\" and a bare length request now use `ask_schedule` instead of \"For how long, or until you turn it off?\" | one schedule question with the same options everywhere | REVERSIBLE",
+        "One voice countdown seal of 600 s (10 minutes) | a spoken \"seal\" or \"lock\" reaches `confirm_steps` first (`turn_steps.rs:251`, `COUNTDOWN_SECONDS = 600`); the 300 s `gated_change` path is only the fallback, so 10 minutes is what users get today (approved by the user) | REVERSIBLE",
+        "Router keyword lists stay in Rust in this queue | moving matching rules is a separate risk to routing accuracy | REVERSIBLE",
+        "C1 and C2 test in the debug profile (opt-level 2), not `--release` | 6.9 GB is free and the release LTO build doubles target size; no gate here depends on speed of compiled code beyond the 1 ms file check | REVERSIBLE"
+      ]
+    },
+    "tab-candidates-and-site-list-import": {
+      "goal": "When Maeve asks \"Which website should I block?\", the first options are the site in the user's front browser tab (\"Active tab: youtube.com\") and their busiest other recent site (\"Most-used tab: reddit.com\"), when Leko can tell. Both come from history the daemon already keeps, so no extension or daemon file changes. Typed and uploaded lists of sites or topics are cleaned the same careful way, fill the target, and move straight on to the schedule question.",
+      "domains": "data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "When the front app is a known browser and the daemon's evaluation log ends with a normal web page, `pick_site` lists \"Active tab: {domain}\" first, using that last row's domain. The front app is read through `leko_platform_macos::frontmost()`.",
+        "AC-002": "\"Most-used tab: {domain}\" is the domain with the most rows in the last 200 log rows. It excludes the active domain, domains an enabled rule already blocks, and non-web rows (`chrome://`, `about:`, `file:`, `localhost`, `127.0.0.1`, extension pages). A tie goes to the more recent domain. It is listed second.",
+        "AC-003": "With no log file, an empty or unreadable log, corrupt lines, or no browser in front, the tab options are left out. Type websites… and Upload site list… are still offered, and no error is spoken.",
+        "AC-004": "Candidates come from the same log path the cli reads (`$WAE_RUNTIME_DIR/evaluations.jsonl`, else the daemon's default). The file is only read, never written, and at most its last 64 KB. They are computed once when `pick_site` opens, in under 50 ms on a 64 KB fixture, and no HTTP client is added.",
+        "AC-005": "Picking \"Active tab: youtube.com\", by click or by saying \"the active tab\" or \"YouTube\", fills the target. The next reply is \"What schedule should I use for youtube.com?\" with the schedule options.",
+        "AC-006": "One site list parser serves typed and uploaded lists. It splits on newlines, commas and semicolons; drops whole-line and trailing `#` comments, blank lines, CRLF line ends and a UTF-8 byte order mark; strips the scheme, `www.` and a trailing slash; lowercases the host; removes duplicates; and keeps section targets such as `youtube.com/shorts` and `reddit.com/r/videos` with their path.",
+        "AC-007": "Entries that are not a valid domain or domain path are skipped and counted. The reply says how many sites were added and how many lines were skipped, in the file's words (\"Added 5 sites from list.txt. I skipped 2 lines I couldn't read.\"). A list with no valid site gets \"I couldn't find any sites in list.txt.\" and stays on `pick_site`.",
+        "AC-008": "Only `.txt` and `.csv` files are read. A file over 256 KB is refused, and a list longer than 200 sites keeps the first 200 and says so. A missing, unreadable or non-UTF-8 file gets one plain reply, and the draft does not change.",
+        "AC-009": "An uploaded site list fills the target and moves on to \"What schedule should I use for youtube.com, reddit.com and 3 more?\". The user's bubble shows that same short list with no \"uploaded\" or \"clicked\" word.",
+        "AC-010": "Text typed into Type websites… (\"youtube.com, reddit.com/r/videos\") goes through the same parser and reaches the same state as the same list uploaded.",
+        "AC-011": "Upload topic list… and Type custom rule… read one topic per line or comma, drop `#` comments and duplicates, and keep at most 20 topics of 2 to 60 characters each. Each topic becomes one custom rule draft, and the flow moves on to the schedule question.",
+        "AC-012": "Typed answers resolve the same way as spoken ones. Type app name… looks the name up in the installed and running app catalog, and an unknown name gets \"I don't know {name}. Which app did you mean?\" and stays on `pick_app`. Type pack name… uses the existing pack lookup. Type duration… uses the existing spoken length parser, and an unclear length gets the existing \"I couldn't read that length\" reply.",
+        "AC-013": "No file in `daemon/`, `src/blocker-extension/` or `enforcers/` changes, `Cargo.lock` gains no package, new code lives in `voice_rs/src/dialog/candidates/` with at most 349 lines per file and 8 code files per folder, and every new sentence lives in the dialogue file so the Contract 1 guardrail still passes."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/site_candidates/main.rs \"the active tab is the last checked page when a browser is in front\"",
+        "AC-002": "voice_rs/tests/site_candidates/main.rs \"the most used tab is the busiest other site and ties go to the newest\"",
+        "AC-003": "voice_rs/tests/site_candidates/main.rs \"missing or broken history just leaves the tab options out\"",
+        "AC-004": "voice_rs/tests/site_candidates/main.rs \"reading candidates touches only the log tail and is fast\"",
+        "AC-005": "voice_rs/tests/site_candidates/flows.rs \"picking a tab candidate moves on to the schedule\"",
+        "AC-006": "voice_rs/tests/site_candidates/site_list.rs \"a site list is split cleaned and deduplicated with sections kept\"",
+        "AC-007": "voice_rs/tests/site_candidates/site_list.rs \"bad lines are skipped and counted and an empty list stays on the question\"",
+        "AC-008": "voice_rs/tests/site_candidates/site_list.rs \"a wrong large or unreadable file is refused plainly and nothing changes\"",
+        "AC-009": "voice_rs/tests/site_candidates/flows.rs \"an uploaded list fills the target and moves to the schedule\"",
+        "AC-010": "voice_rs/tests/site_candidates/flows.rs \"typed websites use the same cleaning as an uploaded list\"",
+        "AC-011": "voice_rs/tests/site_candidates/site_list.rs \"a topic list fills the custom rule topics\"",
+        "AC-012": "voice_rs/tests/site_candidates/flows.rs \"typed app pack and duration answers resolve like spoken ones\"",
+        "AC-013": "voice_rs/tests/site_candidates/main.rs \"the layout rules hold and no daemon or extension file changes\""
+      },
+      "breakers": {
+        "AC-001": "The last row is used even when a text editor is in front, so Maeve offers to block a page the user left an hour ago.",
+        "AC-002": "The most-used option repeats the active tab, or offers a site that is already blocked.",
+        "AC-003": "A missing `evaluations.jsonl` makes the whole `pick_site` question fail, or Maeve says \"I couldn't read your history\".",
+        "AC-004": "The whole multi-megabyte log is read on every turn, or a new HTTP crate is pulled in to call `/api/history`.",
+        "AC-005": "The label text \"Active tab: youtube.com\" is used as the site name, so the rule blocks a site that does not exist.",
+        "AC-006": "`youtube.com/shorts` is cut to `youtube.com` and blocks all of YouTube, or `# my list` becomes a site.",
+        "AC-007": "One bad line makes the whole file fail, or a file of junk silently makes an empty rule.",
+        "AC-008": "A 50 MB file or a picture renamed `.txt` is read whole, or a read error crashes the turn.",
+        "AC-009": "The upload saves a rule at once with no schedule, or the bubble shows the full file path.",
+        "AC-010": "Typed text is sent to the site-name matcher as one name, so \"youtube.com, reddit.com\" becomes one odd site.",
+        "AC-011": "A topic list is read as sites and every line is rejected as a bad domain.",
+        "AC-012": "A typed app name skips the catalog and saves a rule for an app that is not installed.",
+        "AC-013": "A timestamp field is added to the daemon's `EvaluationRecord`, or an \"Added {n} sites\" string is hardcoded in Rust."
+      },
+      "checklist": {
+        "DATA-1": "out-of-scope: this contract only reads files (the log and the user's list); it writes no data file",
+        "DATA-2": "AC-003",
+        "DATA-3": "AC-008"
+      },
+      "edges": {
+        "The log's last row is a cached verdict for a background tab (accepted risk: the log has no tab focus data; the user can pick another option)": "AC-001",
+        "Every recent row is the active domain (no most-used option)": "AC-002",
+        "A list file with Windows line ends and a byte order mark": "AC-006",
+        "A line holding `https://www.YouTube.com/Shorts/`": "AC-006",
+        "A `.csv` with a header row such as `domain` (skipped and counted as unreadable)": "AC-007",
+        "The file is deleted between the pick and the read": "AC-008",
+        "A browser that is not in the known list is in front (no active tab option)": "AC-003",
+        "Reading the real front tab URL through AppleScript": "out-of-scope: it would trigger a macOS Automation permission prompt; it is a follow-up behind a 300 ms timeout"
+      },
+      "outOfScope": [
+        "Any daemon change, including a timestamp on `EvaluationRecord` for \"last 30 minutes\" windows (follow-up).",
+        "The NSOpenPanel and the inline text box (Contract 3); this contract receives a file path or a typed string.",
+        "Per-domain screen time, and any extension change."
+      ],
+      "decisions": [
+        "Read the daemon's `evaluations.jsonl` directly | the cli already does this (`cli/src/services/os_executor.rs:166`), voice has no HTTP client, and the no-new-package guardrail forbids adding one | REVERSIBLE",
+        "Front browser check through `leko_platform_macos::frontmost()` as a macOS-only path dependency | it already uses NSWorkspace with an `lsappinfo` fallback, and a workspace member adds no package to `Cargo.lock` | REVERSIBLE",
+        "\"Most used\" means the last 200 rows, not the last N minutes | the log has no timestamps | REVERSIBLE",
+        "Limits: 256 KB per file, 200 sites, 20 topics | keeps one upload from making a huge rule and keeps reads instant | REVERSIBLE",
+        "One custom rule per topic | matches how a spoken custom rule is saved today (`custom_rules/rule_create.rs`) | REVERSIBLE",
+        "The upload bubble shows the short list (\"youtube.com, reddit.com and 3 more\") | a clean user turn with no \"uploaded\" label, as the footer spec asks | REVERSIBLE"
+      ]
+    },
+    "native-pill-flush-footer": {
+      "goal": "When Maeve asks an open question, a quiet 31 px bar sits flush at the bottom of her reply card with the answers she will accept. The user can say an answer or click it, and a click or a typed answer becomes a plain user turn through the same engine as speech. The pill also stops animating as soon as Maeve finishes talking, even while the card stays open.",
+      "domains": "ui",
+      "verifyTimeout": "2400",
+      "criteria": {
+        "AC-001": "The footer is 0 px tall and not drawn when the current reply has no options, and exactly 31 px tall when it has 1 or more; the card grows by exactly 31 px and the scroll viewport and fade move up by 31 px.",
+        "AC-002": "With 1 or 2 options the footer splits the full card width into equal cells, with one 1 px hairline between 2 cells and none for 1.",
+        "AC-003": "With 3 or more options the footer shows `[ ‹ | Label n/N | › ]` with 32 px chevron cells, 1 px dividers, and the counter always visible; a label too long for the center cell ends in an ellipsis.",
+        "AC-004": "The chevrons, the Left and Right arrow keys while the pill has key focus, and the scroll wheel move one option at a time and wrap from last to first and first to last; a trackpad scroll moves one option per 24 points of travel.",
+        "AC-005": "Clicking a cell, or the center cell in the 3+ layout, writes exactly one `{\"action\":\"footer_pick\",\"node\":\"ask_target_kind\",\"id\":\"website\"}` line (node and id of the open question and the picked option) to stdout per question; later clicks on the same question send nothing.",
+        "AC-006": "Voice reads `footer_pick`, `footer_text` and `footer_file` lines from the pill, turns each into a plain user turn through the Contract 1 text-turn function, and the reply matches saying the same answer.",
+        "AC-007": "Chat bubbles never hold a button, and the user bubble for a picked or typed answer shows only the answer text with no \"clicked\", \"typed\" or \"said\" label.",
+        "AC-008": "Picking a `type` option morphs the footer into `[ ‹ | text input | Apply ↵ ]`; Enter or Apply sends one `{\"action\":\"footer_text\",\"node\",\"id\",\"text\"}` line, and Escape or ‹ returns to the option view without sending.",
+        "AC-009": "The panel can become key only while the type input is active and gives it up the moment type mode ends; the app in front stays in front (no `activateIgnoringOtherApps`), and the term-help AC-012 click-through rules still hold.",
+        "AC-010": "Picking an `upload` option opens a file picker limited to `.txt` and `.csv`; choosing a file sends one `{\"action\":\"footer_file\",\"node\",\"id\",\"path\"}` line, and Cancel sends nothing and returns to the options.",
+        "AC-011": "A new reply replaces the footer and resets it to option 1; closing the card clears it; a barge-in or a new spoken turn closes type mode and gives up key focus.",
+        "AC-012": "Showing, hiding or morphing the footer never moves the pill: its frame origin stays on the same pixel before and after.",
+        "AC-013": "Every footer color comes from the existing monochrome palette, and the mono palette test scans `ui/src/native/footer/`.",
+        "AC-014": "The pill returns to its resting look and stops its 30 fps animation as soon as spoken audio ends, even while the reply card stays open; the card's own fade still works on dismiss.",
+        "AC-015": "The footer is quiet and small: a pill with an open card and a 4-option footer uses at most 30 ms CPU over 30 s idle, at most 12 MB total idle `phys_footprint`, and at most 14 MB after 30 open-close cycles, and adds no repeating timer.",
+        "AC-016": "Every option can also be spoken, so the footer is never the only way to answer, and the arrow keys and Enter work while the pill has key focus.",
+        "AC-017": "A missing, malformed or oversized `footer` field (more than 12 options, an unknown mode, a label over 80 characters) shows the reply card without a footer and logs one line; the pill does not crash.",
+        "AC-018": "At the smallest card size (one short line) and at the largest (max height with scrolling text) the footer stays fully visible and readable, and its labels use the card's body font size.",
+        "AC-019": "New pill code lives in `ui/src/native/footer/` and `ui/src/native/controller/`, with at most 349 lines per file and 8 code files per folder; `card_flow.rs` and `voice_rs/src/main.rs` do not grow; `ui/src/native/footer` is added to the guardrail folder list; `Cargo.lock` gains no package; and no file in `src/blocker-extension/`, `src/page-regions/regions.mjs` or `enforcers/` changes."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/footer/layout.rs \"footer height is zero with no options and 31 with any\"",
+        "AC-002": "ui/src/native/footer/layout.rs \"one or two options split the width evenly with a hairline\"",
+        "AC-003": "ui/src/native/footer/layout.rs \"three or more options show chevrons a label and a counter\"",
+        "AC-004": "ui/src/native/footer/mode.rs \"cycling moves one step and wraps both ways\"",
+        "AC-005": "ui/src/native/footer/payload.rs \"a pick is sent once per question\"",
+        "AC-006": "voice_rs/tests/pill_footer_bridge/main.rs \"a footer pick becomes the same plain turn as speech\"",
+        "AC-007": "tests/ui/native/pill-native-footer.test.mjs \"no buttons in bubbles and a picked answer is a plain bubble\"",
+        "AC-008": "ui/src/native/footer/mode.rs \"type mode submits on enter and returns on escape\"",
+        "AC-009": "tests/ui/native/pill-native-footer.test.mjs \"the panel takes keys only while typing and the front app stays in front\"",
+        "AC-010": "tests/ui/native/pill-native-footer.test.mjs \"the upload picker sends a path and cancel sends nothing\"",
+        "AC-011": "ui/src/native/footer/mode.rs \"a new reply resets the footer and barge in closes type mode\"",
+        "AC-012": "tests/ui/native/pill-native-footer.test.mjs \"the pill stays on its pixel when the footer appears\"",
+        "AC-013": "tests/ui/test-pill-mono-palette.mjs \"the footer uses only palette colors\"",
+        "AC-014": "ui/src/native/controller/speech_rest.rs \"the pill stops animating when speech ends and the card stays open\"",
+        "AC-015": "tests/ui/native/pill-native-footer.test.mjs \"the footer adds no idle cpu timers or memory growth\"",
+        "AC-016": "voice_rs/tests/pill_footer_bridge/main.rs \"every footer option can also be answered by voice\"",
+        "AC-017": "ui/src/native/footer/payload.rs \"a broken footer payload shows the card without a footer\"",
+        "AC-018": "ui/src/native/footer/layout.rs \"the footer stays visible at the smallest and largest card\"",
+        "AC-019": "voice_rs/tests/guardrails.rs \"code layout and protected paths hold\""
+      },
+      "breakers": {
+        "AC-001": "An empty strip or a 1 px line shows under every reply, or the footer covers the last line of text.",
+        "AC-002": "Two cells of different widths, or a hairline drawn at the card edge.",
+        "AC-003": "A long label such as \"Most-used tab: averyverylongdomainname.com\" pushes the counter or a chevron off the card.",
+        "AC-004": "One trackpad swipe skips through all options, or the right chevron stops at the last option.",
+        "AC-005": "A double click sends two picks and Maeve answers the question twice.",
+        "AC-006": "The voice reader only forwards the action word, so the option id is lost and Maeve asks the question again.",
+        "AC-007": "The option labels are drawn as buttons inside Maeve's bubble, or the user bubble reads \"Clicked: Website\".",
+        "AC-008": "Escape sends the half-typed text, or Enter with an empty box sends an empty turn.",
+        "AC-009": "After one typed answer the pill keeps key focus and swallows the user's keystrokes in their editor.",
+        "AC-010": "Cancel sends an empty path and Maeve says \"I couldn't read .\"",
+        "AC-011": "The previous question's options stay under a new reply, so a click answers the wrong question.",
+        "AC-012": "The card grows downward and drags the pill 31 px up the screen.",
+        "AC-013": "A blue accent color is hardcoded for the selected cell.",
+        "AC-014": "`visual_state` keeps returning \"speaking\" while `hold_spoken` is set, so the waves run until the card closes.",
+        "AC-015": "A redraw timer ticks the footer 60 times a second while nothing changes.",
+        "AC-016": "The \"Most-used tab\" option has no spoken form, so a user who cannot click cannot pick it.",
+        "AC-017": "A footer with `\"mode\":\"voice\"` panics the pill and the card never appears.",
+        "AC-018": "When the card hits its max height the footer is pushed below the visible area.",
+        "AC-019": "The footer is wedged into `card_flow.rs`, which is already at 349 lines."
+      },
+      "checklist": {
+        "UI-1": "AC-017",
+        "UI-2": "AC-016",
+        "UI-3": "AC-018"
+      },
+      "edges": {
+        "A reply with 1 option (the \"Add seal\" button after a rule is applied)": "AC-002",
+        "12 options from a long app list": "AC-003",
+        "The user clicks a footer option while Maeve is still speaking": "AC-005",
+        "A new reply arrives while the type box is open with half-typed text": "AC-011",
+        "The user presses Escape while the file picker is open": "AC-010",
+        "A Magic Mouse sends many tiny scroll events": "AC-004",
+        "The pill runs on a second monitor with a different scale": "AC-012",
+        "Voice is muted, so the reply has no audio but the card shows": "AC-014",
+        "The file picker itself takes focus while open": "out-of-scope: macOS gives the picker focus; focus returns to the previous app when it closes (decision Q7)",
+        "Dark and light system appearance": "AC-013"
+      },
+      "outOfScope": [
+        "What the options say and which nodes have them (Contract 1), and where tab candidates and list parsing come from (Contract 2).",
+        "Drag and drop of a list file onto the pill.",
+        "Any change to the tooltip or term-hint behavior beyond keeping AC-012 of term-help true."
+      ],
+      "decisions": [
+        "Footer code in `ui/src/native/footer/` (layout, options, mode, payload, footer_layers, type_field, upload_panel) with glue in `controller/footer_actions.rs` | `ui/src/native/` already holds 8 files and `card_flow.rs` has zero lines free | REVERSIBLE",
+        "Fix the animation in `visual_state`, moved to `controller/speech_rest.rs`, and keep `hold_spoken` for the dismiss fade | the root cause is `controller.rs:71`, and clearing `hold_spoken` would break the fade | REVERSIBLE",
+        "Pill to voice lines `footer_pick`, `footer_text`, `footer_file`, and voice forwards the raw line from a reader moved into `voice_rs/src/conversation/` | today only the action word is forwarded and `main.rs` is at 348 lines | REVERSIBLE",
+        "Arrow keys cycle only when the pill already has key focus; chevrons and the scroll wheel always work | the panel must stay non-activating, so it cannot hear arrows while another app is in front | REVERSIBLE",
+        "The text input is a real NSTextField subview shown only in type mode | the panel draws with layers only, and layers cannot take typed text | REVERSIBLE",
+        "Test hook `LEKO_PILL_DEBUG` plus `LEKO_PILL_TEST_OPEN_PATH` skips the real file picker in tests | the on-screen suite cannot click inside a system file dialog | REVERSIBLE",
+        "The on-screen native suite runs once, in this contract's closing run, on a release pill build | it takes about 5 to 6 minutes and needs hands off the machine | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "editable-maeve-dialogue-spec": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 && cargo test --locked --jobs 2 -p leko-voice --test dialogue_spec --test guardrails --test maeve_replies --test turn_context_and_pass_k --test ui_bridge_and_idle --test setup_dialogue --test multi_turn --test term_help --test website_rules_voice --test pomodoro_restart_voice --test conversation -- --nocapture",
+      "time": "2026-12-11T05:41:33.117Z",
+      "criteria": 19
+    },
+    "tab-candidates-and-site-list-import": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 && cargo test --locked --jobs 2 -p leko-voice --test site_candidates --test dialogue_spec --test guardrails --test setup_dialogue --test website_rules_voice --test multi_turn -- --nocapture",
+      "time": "2026-12-11T05:53:20.001Z",
+      "criteria": 13
+    },
+    "native-pill-flush-footer": {
+      "command": "export PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_BUILD_JOBS=2 && cargo test --locked --jobs 2 -p leko-pill --lib -- --nocapture && cargo test --locked --jobs 2 -p leko-voice --test pill_footer_bridge --test dialogue_spec --test guardrails -- --nocapture && node --test tests/ui/test-pill-mono-palette.mjs && cargo build --release --locked --jobs 2 -p leko-pill && LEKO_PILL_BIN=\"$PWD/target/release/leko-pill\" node tests/ui/run-ui-tests.mjs",
+      "time": "2026-12-11T07:57:18.011Z",
+      "criteria": 19
+    }
+  },
+  "checkpoints": {
+    "editable-maeve-dialogue-spec": "46c48d7969deee7acf25f60384a7f20c6dd88de1",
+    "tab-candidates-and-site-list-import": "90e5a890c845fad3e7630846d073f1c66c9921f4",
+    "native-pill-flush-footer": "ce474c51717e52e350dd96f58a123edb6bd49c45"
+  },
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

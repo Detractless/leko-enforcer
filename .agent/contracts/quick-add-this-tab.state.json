@@ -1,0 +1,7 @@
+{
+  "status": "done",
+  "created": "2026-12-14",
+  "opened": "2026-12-14",
+  "authorizedBy": "Yes — update the guard in site_candidates/main.rs:207 to allowlist ONLY those exact 7 approved Wave 2A daemon files (site_routes/usage_site/, live_cache/usage_log/, evaluate.rs, server.rs, and the two mod.rs). Keep daemon/src/page_facts.rs, src/blocker-extension/**, page regions, and enforcers strictly locked. Hard rules for the rest of the queue: 1. Never create a second git worktree or second CARGO_TARGET_DIR (no base-target or baseline clean rebuilds). Build ONLY inside target/wave2a with CARGO_BUILD_JOBS=2 and --offline --locked. 2. Do not detour to fix pre-existing edd55e0 failures or daemon wave2. 3. Close usage-day-store and finish usage-qa-and-card and quick-add-this-tab hands-off, delete target/wave2a when done, and leave live LaunchAgents and target/release untouched until all 3 contracts pass.",
+  "done": "2026-12-15"
+}

@@ -1,0 +1,185 @@
+{
+ "harness": "isolation-probe.mjs: exact ui_bridge.rs inline script, talk-venv python, /usr/bin/time -l; 1 warm-up discarded per clip; prod runs 5, phase-marked runs 3, interleaved",
+ "python": "/Users/calibro/.t3/scratch/phone-pilot/talk-venv/bin/python",
+ "script_bytes": 1234,
+ "first_spawn_01_short": {
+  "wall_ms": 741.1,
+  "max_rss_mib": 72.171875,
+  "peak_footprint_mib": 48.06298065185547,
+  "verdict": "MATCH"
+ },
+ "clips": [
+  {
+   "clip": "clip-03s",
+   "seconds": 3,
+   "verdicts": [
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH"
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "wall_ms": {
+    "median": 225.4,
+    "p95": 232.5,
+    "runs": [
+     233.8,
+     227.2,
+     224.4,
+     223.6,
+     225.4
+    ]
+   },
+   "over_10s_timeout": 0,
+   "max_rss_mib": 62.1,
+   "peak_footprint_mib": 42.4,
+   "phase_median_ms": {
+    "interpreter_start": 10.4,
+    "numpy": 23.5,
+    "alkove": 12.2,
+    "wav_read": 0.1,
+    "voiceprint": 0.1,
+    "models": 11,
+    "process": 159.4,
+    "post": 0.6,
+    "exit": 8.1
+   }
+  },
+  {
+   "clip": "01-short",
+   "seconds": 10.885,
+   "verdicts": [
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH"
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "wall_ms": {
+    "median": 687.9,
+    "p95": 735.6,
+    "runs": [
+     694,
+     746,
+     665.7,
+     659.3,
+     687.9
+    ]
+   },
+   "over_10s_timeout": 0,
+   "max_rss_mib": 67.5,
+   "peak_footprint_mib": 45,
+   "phase_median_ms": {
+    "interpreter_start": 11.1,
+    "numpy": 24.5,
+    "alkove": 12.7,
+    "wav_read": 0.2,
+    "voiceprint": 0.1,
+    "models": 11.5,
+    "process": 604,
+    "post": 2.2,
+    "exit": 8.7
+   }
+  },
+  {
+   "clip": "02-medium",
+   "seconds": 39.045,
+   "verdicts": [
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH",
+    "MATCH"
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "wall_ms": {
+    "median": 2262.7,
+    "p95": 2290.2,
+    "runs": [
+     2222.3,
+     2294.3,
+     2273.7,
+     2262.7,
+     2171.7
+    ]
+   },
+   "over_10s_timeout": 0,
+   "max_rss_mib": 81.6,
+   "peak_footprint_mib": 52.7,
+   "phase_median_ms": {
+    "interpreter_start": 11,
+    "numpy": 24.4,
+    "alkove": 12.5,
+    "wav_read": 0.7,
+    "voiceprint": 0.2,
+    "models": 11.5,
+    "process": 2101.3,
+    "post": 4.3,
+    "exit": 9
+   }
+  },
+  {
+   "clip": "03-long",
+   "seconds": 63.235,
+   "verdicts": [
+    "REJECT",
+    "REJECT",
+    "REJECT",
+    "REJECT",
+    "REJECT"
+   ],
+   "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "wall_ms": {
+    "median": 3527.7,
+    "p95": 4096.7,
+    "runs": [
+     3466.3,
+     3527.7,
+     4127.7,
+     3972.8,
+     3504.4
+    ]
+   },
+   "over_10s_timeout": 0,
+   "max_rss_mib": 87,
+   "peak_footprint_mib": 57,
+   "phase_median_ms": {
+    "interpreter_start": 10.9,
+    "numpy": 23.6,
+    "alkove": 12.2,
+    "wav_read": 1,
+    "voiceprint": 0.2,
+    "models": 11.2,
+    "process": 3726.7,
+    "post": 0.9,
+    "exit": 9
+   }
+  }
+ ]
+}

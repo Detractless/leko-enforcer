@@ -1,13 +1,14 @@
 // Time-left notch: a 64x64 px square tab that hugs one window edge on a page whose site has a
 // daily time limit. It stacks the LEKO mark, a hairline and the time upright on every edge, with
 // curved shoulders that melt it into the edge and a faint light outline so it shows on dark pages.
-// It shows m:ss, counts down on its own each second while the tab is
-// visible, checks the daemon's number every 10 s (asked through the background worker, which
-// alone can reach 127.0.0.1) and, at zero, asks the worker for the block page. On the same page a
-// check may lower the time but never raise it, so an old saved count cannot make it jump back up;
-// a new page load or in-page move takes the daemon's number as it is. Any missing,
-// negative or non-number answer hides it. The edge, dragging and the saved spot live in
-// pill-drag.js, which sets the host's data-edge. Pure helpers are exported for the headless tests.
+// It shows minutes and seconds up to 99:59 and hours to one decimal above that, counts down on its
+// own each second while the tab is visible, checks the daemon's number every 10 s (asked through
+// the background worker, which alone can reach 127.0.0.1) and, at zero, asks the worker for the
+// block page. On the same page a check may lower the time but never raise it, so an old saved
+// count cannot make it jump back up; a new page load or in-page move takes the daemon's number as
+// it is. Any missing, negative or non-number answer hides it. The edge, dragging and the saved
+// spot live in pill-drag.js, which sets the host's data-edge. Pure helpers are exported for the
+// headless tests.
 (function (root) {
   'use strict';
   const HOST_ID = '__leko_countdown_host__';
@@ -40,15 +41,16 @@
     '.pill:focus-visible{outline:2px solid #98af91;outline-offset:2px}' +
     '.pill:active{cursor:grabbing}' +
     '.pill::before,.pill::after{content:"";position:absolute;width:12px;height:12px}' +
-    '.brand{font:8px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-weight:650;' +
-    'color:rgba(255,255,255,.7);letter-spacing:.15em}' +
-    '.rule{width:26px;height:1px;background:rgba(255,255,255,.32)}' +
+    '.brand{font:11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-weight:700;' +
+    'color:rgba(255,255,255,.74);letter-spacing:.14em}' +
+    '.rule{width:40px;height:1px;background:rgba(255,255,255,.34)}' +
     '.time{font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;' +
     'color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}' + EDGE_RULES;
 
-  // 42 -> "0:42", 725 -> "12:05": seconds always take two digits.
+  // 42 -> "0:42", 725 -> "12:05", 5999 -> "99:59", 6000 -> "1.7h": over 99 minutes shows hours to one decimal.
   function formatTime(seconds) {
     const total = Math.max(0, Math.floor(seconds));
+    if (total >= 100 * 60) return (total / 3600).toFixed(1) + 'h';
     const rest = total % 60;
     return Math.floor(total / 60) + ':' + (rest < 10 ? '0' : '') + rest;
   }

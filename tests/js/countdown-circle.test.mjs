@@ -36,6 +36,11 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
   assert.equal(formatTime(0), '0:00');
   assert.equal(formatTime(60), '1:00');
+  assert.equal(formatTime(5999), '99:59', '99 min 59 s is the last minute-second reading');
+  assert.equal(formatTime(6000), '1.7h', '100 min becomes hours to one decimal');
+  assert.equal(formatTime(9000), '2.5h');
+  assert.equal(formatTime(7200), '2.0h');
+  assert.equal(formatTime(86400), '24.0h');
   assert.equal(circle.barShare, undefined, 'the notch has no bar');
 
   const t = rig(answer(7));
@@ -53,7 +58,7 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.match(host.style.cssText, /width:88px;height:64px/, '64 px square notch plus a 12 px shoulder each side');
   const css = host.shadow.children[0].textContent;
   for (const piece of ['#151515', 'drop-shadow(0 0 .6px rgba(255,255,255,.75))', '#98af91', 'tabular-nums', '600 13px', '#fff',
-    'gap:4px', '.brand{', 'letter-spacing:.15em', '.rule{width:26px;height:1px',
+    'gap:4px', '.brand{', 'font:11px/1', 'font-weight:700', 'letter-spacing:.14em', '.rule{width:40px;height:1px',
     ':host([data-edge=bottom]) .pill{left:12px;bottom:0;width:64px;height:64px;border-radius:12px 12px 0 0}',
     ':host([data-edge=top]) .pill{left:12px;top:0;width:64px;height:64px;border-radius:0 0 12px 12px}',
     ':host([data-edge=right]) .pill{right:0;top:12px;width:64px;height:64px;border-radius:12px 0 0 12px}',
@@ -87,6 +92,10 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   long.make().start();
   await flush();
   assert.equal(long.text(), '25:00');
+  const hours = rig(answer(9000));
+  hours.make().start();
+  await flush();
+  assert.equal(hours.text(), '2.5h', 'over 99 minutes shows hours in the notch');
 });
 
 test('the circle counts only while the tab is visible and re-syncs with the daemon', async () => {

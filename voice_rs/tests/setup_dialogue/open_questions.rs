@@ -64,7 +64,7 @@ fn a_question_is_never_spoken_without_being_opened() {
     for text in PHRASES {
         let mut thread = Thread::with(vec![crate::youtube(leko_core::models::Seal::NoSeal)]);
         let reply = thread.say(text);
-        for (id, node) in spec.nodes.iter().filter(|(_, node)| !node.options.is_empty()) {
+        for (id, _) in spec.nodes.iter().filter(|(_, node)| !node.options.is_empty()) {
             if reply == spec::node_say(id, &[]) {
                 assert_eq!(open(&thread), Some(id.as_str()), "{text}: spoke {id} without opening it");
                 assert_eq!(footer_node(&thread).as_deref(), Some(id.as_str()), "{text}: no footer for {id}");

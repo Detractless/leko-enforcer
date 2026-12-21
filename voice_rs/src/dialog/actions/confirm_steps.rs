@@ -10,7 +10,8 @@ use serde_json::json;
 
 use super::turn_off::{holds, sealed_reply};
 use super::undo_step::save_noted;
-use super::{rule_targets, DialogueFrame, PendingQuestion};
+use super::{rule_targets, DialogueFrame, PendingQuestion, SealDuration};
+use super::turn_steps::TurnIn;
 use crate::dialog::block_step::plain;
 use crate::dialog::rule_form::{card_payloads, payload};
 use crate::dialog::setup::rule_view::clock_time;
@@ -85,6 +86,81 @@ pub fn ask_seal(frame: &mut DialogueFrame, text: &str, sites: &[String], snap: &
     question
 }
 
+/// Start a seal choice bound to the rule that was just saved.
+pub fn after_setup_seal(frame: &mut DialogueFrame, input: &TurnIn) -> String {
+    let snap = input.snap();
+    if snap.unreadable {
+        return spec::say("errors.unreadable", &[]);
+    }
+    let Some(view) = frame.last_rule_id.as_deref().and_then(|id| snap.rule(id)) else {
+        return spec::say("seal.nothing_to_seal", &[]);
+    };
+    if view.rule.seal != Seal::NoSeal {
+        return spec::say("seal.already_sealed", &[("name", &view.name)]);
+    }
+    ask_seal_selection(frame, &view.id, None, view.ends_at.is_some_and(|end| end > input.now.moment.utc))
+}
+
+fn ask_seal_selection(frame: &mut DialogueFrame, rule_id: &str, duration: Option<SealDuration>, active: bool) -> String {
+    let key = match duration {
+        Some(SealDuration::Countdown) => "seal.choose_countdown_duration",
+        Some(SealDuration::Delay) => "seal.choose_delay_duration",
+        None if active => "seal.choose_kind_active",
+        None => "seal.choose_kind",
+    };
+    frame.pending_question = Some(PendingQuestion::SelectSeal { rule_id: rule_id.to_owned(), duration });
+    ask(frame, "rule_applied", &[]);
+    spec::say(key, &[])
+}
+
+pub fn answer_seal_selection(frame: &mut DialogueFrame, question: PendingQuestion, input: &TurnIn) -> String {
+    let PendingQuestion::SelectSeal { rule_id, duration } = question else { unreachable!() };
+    let snap = input.snap();
+    if snap.unreadable {
+        return spec::say("errors.unreadable", &[]);
+    }
+    let Some(view) = snap.rule(&rule_id) else { return spec::say("errors.gone", &[]) };
+    if view.rule.seal != Seal::NoSeal {
+        return spec::say("seal.already_sealed", &[("name", &view.name)]);
+    }
+    let said = plain(input.text);
+    if crate::dialog::block_step::is_no(&said) {
+        frame.cancel_waiting();
+        return spec::say("general.cancel", &[]);
+    }
+    let active = view.ends_at.is_some_and(|end| end > input.now.moment.utc);
+    if active && matches!(said.as_str(), "active schedule" | "active schedule seal") {
+        return seal_now(frame, &rule_id, Seal::ActiveScheduleSeal { buffer_minutes: 0 }, input.rules_path, &input.now);
+    }
+    let named = said.split_whitespace().filter_map(|word| match word {
+        "countdown" => Some(SealDuration::Countdown),
+        "delay" => Some(SealDuration::Delay),
+        _ => None,
+    }).collect::<Vec<_>>();
+    if named.windows(2).any(|pair| pair[0] != pair[1]) {
+        return ask_seal_selection(frame, &rule_id, None, active);
+    }
+    let amount_words_only = said.split_whitespace().all(|word| {
+        matches!(word, "countdown" | "queued" | "delay" | "seal" | "for" | "a" | "an" | "and" | "half")
+            || word.parse::<u32>().is_ok()
+            || crate::dialog::spoken_length::small_number(word).is_some()
+            || crate::dialog::spoken_length::unit_minutes(word).is_some()
+    });
+    if !amount_words_only || input.text.split_whitespace().any(|word| word.starts_with(['-', '−'])) {
+        return ask_seal_selection(frame, &rule_id, duration, active);
+    }
+    let duration = named.first().copied().or(duration);
+    let crate::dialog::spoken_length::Length::Minutes(minutes) = crate::dialog::spoken_length::parse_length(input.text)
+        else { return ask_seal_selection(frame, &rule_id, duration, active) };
+    let seconds = u64::from(minutes) * 60;
+    let seal = match duration {
+        Some(SealDuration::Countdown) => Seal::CountdownSeal { wait_seconds: seconds, unseal_requested_at: None },
+        Some(SealDuration::Delay) => Seal::QueuedDelaySeal { delay_seconds: seconds, pending_edits: Vec::new() },
+        None => return ask_seal_selection(frame, &rule_id, None, active),
+    };
+    seal_now(frame, &rule_id, seal, input.rules_path, &input.now)
+}
+
 /// "Delete the YouTube rule": asks first, naming what opens again. A sealed rule is kept.
 pub fn ask_delete(frame: &mut DialogueFrame, text: &str, sites: &[String], snap: &LiveSetupSnapshot, now: &ProofNow) -> String {
     if snap.unreadable {
@@ -112,12 +188,20 @@ pub fn ask_delete_all(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> St
         return spec::say("errors.unreadable", &[]);
     }
     let open: Vec<&RuleView> = snap.rules.iter().filter(|view| !holds(view)).collect();
+    let sealed: Vec<String> = snap.rules.iter().filter(|view| holds(view)).map(|view| view.name.clone()).collect();
+    let kept = (!sealed.is_empty()).then(|| spec::say("rules.seal_blocks", &[
+        ("verb", &spec::say("rules.verbs.deleting", &[])), ("name", &super::joined(&sealed)),
+    ]));
     if open.is_empty() {
-        return spec::say("rules.nothing_to_delete", &[]);
+        return kept.unwrap_or_else(|| spec::say("rules.nothing_to_delete", &[]));
     }
     let names: Vec<String> = open.iter().map(|view| view.name.clone()).collect();
     frame.pending_question = Some(PendingQuestion::DeleteAll { rule_ids: open.iter().map(|view| view.id.clone()).collect() });
-    ask(frame, "confirm_delete_all", &[("names", &super::joined(&names))])
+    let question = ask(frame, "confirm_delete_all", &[("names", &super::joined(&names))]);
+    match kept {
+        Some(kept) => format!("{question} {kept}"),
+        None => question,
+    }
 }
 
 /// The "yes" to delete all: each rule through the seal gate, saved once so one undo brings all back.
@@ -165,6 +249,14 @@ pub fn seal_now(frame: &mut DialogueFrame, rule_id: &str, seal: Seal, rules_path
             Some(end) => spec::say("seal.sealed_until", &[("name", &rule.name), ("time", &clock_time(end, now))]),
             None => spec::say("seal.sealed_until_end", &[("name", &rule.name)]),
         },
+        Seal::CountdownSeal { wait_seconds, .. } if *wait_seconds != COUNTDOWN_SECONDS => {
+            let length = crate::dialog::spoken_length::say_minutes((*wait_seconds / 60) as u32);
+            spec::say("seal.sealed_countdown_duration", &[("name", &rule.name), ("length", &length)])
+        }
+        Seal::QueuedDelaySeal { delay_seconds, .. } => {
+            let length = crate::dialog::spoken_length::say_minutes((*delay_seconds / 60) as u32);
+            spec::say("seal.sealed_delay_duration", &[("name", &rule.name), ("length", &length)])
+        }
         _ => spec::say("seal.sealed_countdown", &[("name", &rule.name)]),
     };
     rule.seal = seal;

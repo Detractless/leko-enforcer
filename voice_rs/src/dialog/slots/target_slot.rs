@@ -27,7 +27,7 @@ impl Aim {
 const FILLER: &[&str] = &[
     "it", "them", "that", "this", "something", "some", "stuff", "things", "a", "an", "the", "me", "my", "site", "sites",
     "website", "websites", "app", "apps", "for", "please", "now", "too", "also", "again", "one", "thing", "out", "off",
-    "on", "and", "to", "of", "i", "want", "can", "you", "everything", "anything", "all", "rule", "new", "do",
+    "on", "and", "to", "of", "i", "want", "can", "you", "everything", "anything", "all", "rule", "new", "do", "named", "called",
 ];
 
 /// Words that end the name part of a block sentence.
@@ -43,7 +43,10 @@ fn plain_words(text: &str) -> Vec<String> {
 
 /// The name said after "block", as said, with filler and the length part left out.
 fn unknown_after_block(text: &str) -> Option<String> {
-    let words = plain_words(text);
+    let command = text.split(". ").flat_map(|part| part.split(['?', '!', ';'])).find(|part| {
+        plain_words(part).iter().any(|word| word.eq_ignore_ascii_case("block"))
+    })?;
+    let words = plain_words(command);
     let start = words.iter().position(|w| w.eq_ignore_ascii_case("block"))? + 1;
     let named: Vec<&String> = words[start..]
         .iter()

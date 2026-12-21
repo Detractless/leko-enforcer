@@ -65,7 +65,12 @@ pub fn asked(plain: &str) -> Option<Asked> {
         }
         return None;
     }
-    TERM_ASKS.iter().find_map(|head| text.strip_prefix(head)).and_then(|rest| terms::named(trim_tails(rest))).map(Asked::Term)
+    TERM_ASKS
+        .iter()
+        .find_map(|head| text.strip_prefix(head))
+        .filter(|rest| !rest.starts_with("my ") && !rest.starts_with("your "))
+        .and_then(|rest| terms::named(trim_tails(rest)))
+        .map(Asked::Term)
 }
 
 /// The words X of "what is X" or "what does X do", up to four words and not a pronoun.
@@ -118,7 +123,6 @@ pub fn app_status(app: &InstalledApp, snap: &LiveSetupSnapshot) -> String {
         spec::say("terms.app_is", &[("app", name)]),
         spec::say(if app.running { "terms.app_running" } else { "terms.app_not_running" }, &[]),
         spec::say(if covered { "terms.app_covered" } else { "terms.app_not_covered" }, &[]),
-        spec::say("terms.app_unknown_use", &[]),
         spec::say("terms.app_make_rule", &[("app", name)]),
     ]
     .join(" ")

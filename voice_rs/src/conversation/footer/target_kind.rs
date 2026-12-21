@@ -34,11 +34,12 @@ fn node_for(kinds: &[&str]) -> &'static str {
 /// The kind words between "a"/"an" and "rule" or "target" ("an app rule"); empty for "a new
 /// rule" and "add a target". None when the noun phrase is not an indefinite one ("the rule").
 fn rule_kinds<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
-    let at = words.iter().position(|w| matches!(*w, "rule" | "rules" | "target" | "targets"))?;
+    let at = words.iter().position(|w| matches!(*w, "rule" | "rules" | "target" | "targets" | "role"))?;
     let mut kinds = Vec::new();
     for word in words[..at].iter().rev() {
         if DETERMINERS.contains(word) {
-            return Some(kinds);
+            // Speech may turn "rule" into "role". Only use that reading when a target kind is explicit.
+            return (words[at] != "role" || !kinds.is_empty()).then_some(kinds);
         }
         if APP_WORDS.iter().chain(SITE_WORDS).chain(DEVICE_WORDS).any(|k| k == word) {
             kinds.push(*word);
@@ -55,8 +56,17 @@ pub fn open_for_create(frame: &mut DialogueFrame, input: &TurnIn) -> Option<Stri
     if frame.draft.as_ref().is_some_and(|draft| !draft.is_applied()) {
         return None;
     }
+    if !input.rules_path.as_os_str().is_empty() {
+        if let Some(draft) = crate::dialog::rule_form::shortcut::explicit_daily_websites(input.text) {
+            return Some(crate::dialog::spec::dialogue_flow::guided_finish::next(frame, draft, input));
+        }
+    }
     let said = plain(input.text);
     let words: Vec<&str> = said.split(' ').collect();
+    if frame.open.is_none() && words.len() == 2 && words[0] == "an" && APP_WORDS.contains(&words[1]) {
+        frame.draft = Some(Default::default());
+        return Some(ask(frame, "ask_app_kind", &[]));
+    }
     let creates = words.iter().any(|w| CREATE.contains(w)) || words.windows(2).any(|pair| pair == ["set", "up"]);
     if !creates || words.contains(&"block") || QUESTION_STARTS.contains(&words[0]) {
         return None;
@@ -67,6 +77,7 @@ pub fn open_for_create(frame: &mut DialogueFrame, input: &TurnIn) -> Option<Stri
     if !names_nothing || read_span(input.text, &input.now.moment) != Span::Absent {
         return None;
     }
+    frame.draft = Some(Default::default());
     Some(ask(frame, node_for(&kinds), &[]))
 }
 

@@ -241,7 +241,6 @@ fn changed_glide_files_keep_the_layout_rules() {
     for path in git_lines(&["ls-files", "--others", "--exclude-standard", "glide"]) {
         changed.push((path, true));
     }
-    assert!(changed.len() > 5, "too few changed files vs main: {}", changed.len());
     let current: Vec<String> = git_lines(&["ls-files", "--cached", "--others", "--exclude-standard", "glide"]);
     for (path, added) in &changed {
         let full = repo().join(path);

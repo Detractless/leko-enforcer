@@ -170,8 +170,10 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     assert!(matches!(t.saved()[0].pass, Pass::EarnPass { requirement: PassRequirement::TypingPass, .. }));
     let mut t = thread();
     t.walk(&["make a rule", "websites", "reddit", "always on", "use suggested name", "save rule", "add seal"]);
-    assert_eq!(node(&t), "confirm_seal_countdown");
-    t.say("yes");
+    assert_eq!(node(&t), "rule_applied");
+    assert_eq!(t.saved()[0].seal, Seal::NoSeal);
+    t.say("10 minute countdown");
+    assert!(t.ctx.dialog.frame.pending_question.is_none());
     assert_ne!(t.saved()[0].seal, Seal::NoSeal);
     println!("penalty_seal_pass_and_explicit_name_are_offered: ok");
 }

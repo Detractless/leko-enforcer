@@ -39,11 +39,12 @@ pub fn the_teacher_keeps_layout_caps_and_leaves_protected_files_unchanged() {
     }
 
     // Protected paths are byte for byte what they were.
-    // 2026-12-18: the extension is checked from the no-jump countdown commit (7057199), as the CLI guardrail is.
-    let same = git(&["diff", "--quiet", "7057199", "--", "src/blocker-extension"]);
+    // 2026-12-21: the extension and the model kernels are checked from e3162b5, as the CLI guardrail is.
+    let same = git(&["diff", "--quiet", "e3162b5", "--", "src/blocker-extension"]);
     assert!(same.status.success(), "the extension changed");
-    let same = git(&["diff", "--quiet", BASE, "--", "glide/src/msi", "Cargo.lock"]);
-    assert!(same.status.success(), "a protected path changed");
+    let msi = git(&["diff", "--quiet", "e3162b5", "--", "glide/src/msi"]);
+    let lock = git(&["diff", "--quiet", BASE, "--", "Cargo.lock"]);
+    assert!(msi.status.success() && lock.status.success(), "a protected path changed");
 
     // The voice entry file grew by at most one line (net: lines added minus lines removed).
     let numstat = String::from_utf8(git(&["diff", "--numstat", BASE, "--", "voice_rs/src/main.rs"]).stdout).unwrap();

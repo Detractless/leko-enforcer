@@ -65,9 +65,9 @@ fn the_full_workspace_builds_with_the_native_core() {
     assert_eq!(DeviceAction::Restart, DeviceAction::Restart);
 }
 
-const PROTECTED_DIGEST: &str = "8c29ce679cb9bf74c953572dede7d09ec7de8704441c9f249b2342e48db1cc5b";
+const PROTECTED_DIGEST: &str = "d5a025db9b0347dfce3d14b2893ebc69833d31cebc61e9f87a47d80bf7a58409";
 
-/// Sha256 over the names and bytes of the 28 protected files (repinned 2026-12-18: the countdown never jumps back up).
+/// Sha256 over the names and bytes of the 28 protected files (repinned 2026-12-21: the upright LEKO timer notch).
 fn protected_digest(root: &Path) -> String {
     let output = std::process::Command::new("git")
         .args([
@@ -217,7 +217,7 @@ fn pill_plist_targets_native_leko_voice_binary() {
 
 /// `main` just before F5 (covers F5's files after it merges); protected paths use PROTECTED_BASE (2026-12-17).
 const F5_BASE: &str = "2ebc835be1d272c99bb925ff7ee388efece4051f";
-const PROTECTED_BASE: &str = "7057199"; // the no-jump countdown (2026-12-18) last changed the extension
+const PROTECTED_BASE: &str = "e3162b5"; // 2026-12-21: after the timer notch, Wi GPTQ and the CPU batch fix
 
 fn git_lines(args: &[&str]) -> Vec<String> {
     let output = std::process::Command::new("git").args(args).current_dir(workspace()).output().unwrap();

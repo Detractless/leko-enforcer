@@ -74,7 +74,10 @@ pub fn read(text: &str) -> Option<Ask> {
     if (has(text, &["most"]) && has(text, &using)) || has(text, &["top apps", "top sites", "top websites", "top app", "top site"]) {
         return Some(Ask::Top { period });
     }
-    if text.contains("usage") && starts(text, &["show", "open", "see", "pull up", "display", "how is", "how are", "hows", "whats", "what is", "check", "give me"]) {
+    let asks_for_summary = starts(text, &["what does ", "what did "]) && text.ends_with("look like");
+    if text.split_whitespace().any(|word| word == "usage")
+        && (asks_for_summary || starts(text, &["show", "open", "see", "pull up", "display", "how is", "how are", "hows", "whats", "what is", "check", "give me"]))
+    {
         return Some(Ask::Card { week: matches!(period, Period::ThisWeek | Period::Last7) });
     }
     let how_much = has(text, &["how much time", "how long", "how many hours", "how many minutes", "how much did i"]);

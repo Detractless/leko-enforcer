@@ -407,6 +407,12 @@ sealed_until_end = "Sealed {name} until its schedule ends."
 sealed_countdown = "Sealed {name} with a 10 minute countdown seal."
 # was: dialog/actions/confirm_steps.rs:107
 seal_failed = "I couldn't seal that rule, so nothing changed."
+choose_kind = "I can use a Countdown Seal or a Queued Delay Seal. Which seal should I use?"
+choose_kind_active = "I can use a Countdown Seal, a Queued Delay Seal or an Active Schedule Seal. Which seal should I use?"
+choose_countdown_duration = "How long should the countdown be?"
+choose_delay_duration = "How long should changes wait?"
+sealed_countdown_duration = "Sealed {name} with a countdown of {length}."
+sealed_delay_duration = "Sealed {name} with a delay of {length}."
 # {outcome} is one of the two outcome phrases below. {seal} is a seal kind with its article.
 # was: dialog/actions/turn_off.rs:31
 sealed_reply = "{name} has {seal}, so {outcome}. {step}"
@@ -665,7 +671,7 @@ target_kinds_info = "A rule can block Apps, Websites or the Whole Device. Say ad
 schedule_kinds = "Time-Based schedules run by the clock: always on, once, on a routine or in Pomodoro blocks. Usage-Based schedules allow only so much use, as a time limit or a session limit."
 penalty_kinds = "The penalty is Force Close: a blocked app or site closes again each time you reopen it."
 seal_kinds = "Seals keep a rule from being weakened. There are countdown, delay, typing, task, edit window, active schedule, partner password, restart and verifier seals."
-pass_kinds = "A pass is a short break you earn by doing a small task first, such as typing or waiting. It never changes the rule."
+pass_kinds = "A pass can last a set time or the rest of the day. You can earn one by typing, waiting, or doing another task set on the rule."
 # was: dialog/term_help/terms.rs:12 TERM_LIST. Built from the term file; a test keeps them equal.
 term_list = "rule, target, schedule, penalty, pass and seal"
 # was: dialog/term_help/explain.rs:71
@@ -977,7 +983,7 @@ no_next = "end"
 
 # "Delete all rules" (new in the dialog bugfix pass). Rules with a seal on them are left out.
 [node.confirm_delete_all]
-say = "Delete every rule without a seal: {names}? Those blocks will be open again right away."
+say = "Delete every rule without a seal: {names}?"
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"

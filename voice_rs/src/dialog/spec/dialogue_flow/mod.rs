@@ -75,7 +75,7 @@ fn starts_command(said: &str) -> bool {
 
 /// True when the sentence asks something ("what is a pass", "can I pick two apps") rather than
 /// answering the open question. "How about an hour" is still an answer.
-fn is_question(said: &str) -> bool {
+pub(crate) fn is_question(said: &str) -> bool {
     let mut words = said.split(' ');
     let (first, second) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
     match first {
@@ -89,6 +89,14 @@ fn is_question(said: &str) -> bool {
 /// Before routing: the answer to the open guided node, or None when the sentence is not one.
 /// A question goes on to the usual help, and the open question stays open for the next turn.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    if (frame.open.is_some() || frame.is_open()) && crate::dialog::block_step::explicit_cancel(input.text) {
+        frame.cancel_waiting();
+        return Some(spec::say("general.cancel", &[]));
+    }
+    if matches!(frame.pending_question, Some(crate::dialog::actions::PendingQuestion::SelectSeal { .. })) {
+        let question = frame.pending_question.take().expect("seal selection");
+        return Some(crate::dialog::actions::confirm_steps::answer_seal_selection(frame, question, input));
+    }
     let node_id = frame.open.clone().filter(|id| is_guided(id))?;
     let said = plain(input.text);
     if is_question(&said) && !matches!(node_id.as_str(), "ask_term" | "ask_rule_name") {
@@ -99,7 +107,9 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return crate::dialog::rule_form::review_step::answer(frame, &said, input);
     }
     if node_id == "rule_applied" {
-        // The Add Seal option asks the seal question for the rule just made.
+        if matches!(said.as_str(), "add seal" | "add a seal") {
+            return Some(crate::dialog::actions::confirm_steps::after_setup_seal(frame, input));
+        }
         if said.split_whitespace().any(|word| word == "seal") {
             return Some(crate::dialog::actions::confirm_steps::ask_seal(frame, "", &[], &input.snap(), &input.now));
         }

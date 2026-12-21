@@ -67,7 +67,6 @@ pub enum Weights {
     None,
     V3Only,
     V3WithFp16,
-    V2Only,
     V2WithFp16,
     Fp16Only,
 }
@@ -86,7 +85,6 @@ pub fn build(lab: &Path, label: &str, weights: Weights, manifest: bool, shader: 
         Weights::None => (None, false),
         Weights::V3Only => (Some(v3_file(lab)), false),
         Weights::V3WithFp16 => (Some(v3_file(lab)), true),
-        Weights::V2Only => (Some(v2_file(lab)), false),
         Weights::V2WithFp16 => (Some(v2_file(lab)), true),
         Weights::Fp16Only => (None, true),
     };
@@ -109,6 +107,32 @@ pub fn build(lab: &Path, label: &str, weights: Weights, manifest: bool, shader: 
 /// The common setup: a v3-only folder with the old manifest and the shader archive.
 pub fn v3_only(lab: &Path, label: &str) -> PathBuf {
     build(lab, label, Weights::V3Only, true, true)
+}
+
+/// A tiny folder with no real weights: a manifest, two empty small files and a q8 file that is
+/// only the fixed header of `version`. Enough for every check made before the weights are read,
+/// so it needs no lab folder.
+pub fn stub_folder(label: &str, version: u32) -> PathBuf {
+    let dir = temp_folder(label);
+    let mut q8 = [0u8; 256];
+    q8[..8].copy_from_slice(b"GLIDEQ82");
+    q8[8..12].copy_from_slice(&version.to_le_bytes());
+    q8[32..40].copy_from_slice(&256u64.to_le_bytes());
+    fs::write(dir.join(Q8), q8).expect("write the q8 header");
+    let entry = |bytes: usize| format!(r#"{{"role":"stub","bytes":{bytes},"sha256":""}}"#);
+    for name in SMALL {
+        fs::write(dir.join(name), "{}").expect("write a small file");
+    }
+    let manifest = format!(
+        r#"{{"format_version":1,"model_name":"glide-0.4b","selected_variant":"msi_fp16","files":{{"{FP16}":{},"{}":{},"{}":{}}}}}"#,
+        entry(1),
+        SMALL[0],
+        entry(2),
+        SMALL[1],
+        entry(2),
+    );
+    fs::write(dir.join("manifest.json"), manifest).expect("write the manifest");
+    dir
 }
 
 /// Every entry's name, size and change time under `dir` (links are not followed).

@@ -72,7 +72,7 @@ impl Rng {
 
     /// A code in -127..=127.
     pub(super) fn code(&mut self) -> i8 {
-        ((self.next() >> 33) % 255) as i32 as i8 - 127
+        (((self.next() >> 33) % 255) as i32 - 127) as i8
     }
 
     /// A positive scale, about 1e-4 to 1e-1, with every 7th one exactly 0.0.

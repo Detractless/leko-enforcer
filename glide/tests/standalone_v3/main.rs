@@ -11,7 +11,10 @@ use std::process::Command;
 use std::sync::Arc;
 
 use commands::providers;
-use folders::{build, lab, live_models, names_and_bytes, need, snapshot, temp_folder, v3_file, v3_only, Weights, ENV, FP16, NOT_RUN, Q8};
+use folders::{
+    build, lab, live_models, names_and_bytes, need, snapshot, stub_folder, temp_folder, v3_file, v3_only, Weights, ENV, FP16,
+    NOT_RUN, Q8,
+};
 use leko_glide::{
     custom_rule_request, model_file_to_open, validate_model_dir_for, choose_model_file, DecisionError, ExecutionProvider, GlideConfig,
     GlideEngine, Scorer,
@@ -96,15 +99,14 @@ fn a_folder_with_only_the_v3_q8_file_opens_and_gives_the_same_answers_on_metal_a
 #[test]
 fn a_v2_q8_file_without_the_fp16_file_is_refused_and_the_fp16_file_is_named() {
     println!("a v2 q8 file without the fp16 file is refused and the fp16 file is named");
-    let Some(lab) = lab() else { return };
-    let v2 = build(&lab, "v2-only", Weights::V2Only, true, false);
+    let v2 = stub_folder("v2-only", 2);
     let needs = format!("so it needs {FP16}");
     for provider in providers() {
         let err = open_err(&v2, provider);
         assert!(err.contains("version 2") && err.contains(&needs), "{provider}: {err}");
         assert_eq!(err.lines().count(), 1, "one plain line: {err}");
     }
-    let v3 = v3_only(&lab, "v3-forced-fp16");
+    let v3 = stub_folder("v3-forced-fp16", 3);
     let forced = choose_model_file(&v3, false).expect_err("q8 turned off with only the v3 file").to_string();
     assert!(forced.contains(&needs), "the forced FP16 path names the FP16 file: {forced}");
     let out = Command::new(env!("CARGO_BIN_EXE_glide-eval-cli"))
@@ -260,7 +262,7 @@ fn the_live_model_folder_is_never_opened_or_changed_by_these_tests() {
     let me = std::env::current_exe().expect("this test binary");
     let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/standalone_v3/folders.rs")).expect("folders.rs");
     assert!(!src.contains(&format!("{}{}", "resolve_model_dir", "(None)")), "the tests never fall back to the default folder");
-    let unset = Command::new(&me).args(["--exact", "a_v2_q8_file_without_the_fp16_file_is_refused_and_the_fp16_file_is_named", "--nocapture"]).env_remove(ENV).output().expect("run unset");
+    let unset = Command::new(&me).args(["--exact", "the_fp16_only_folder_and_the_two_file_q8_folder_still_open_as_before", "--nocapture"]).env_remove(ENV).output().expect("run unset");
     assert!(unset.status.success() && String::from_utf8_lossy(&unset.stdout).contains(NOT_RUN), "with {ENV} unset the test prints {NOT_RUN}");
     let Some(lab) = lab() else { return };
     let live_glide = live_models().join("glide-0.4b-msi");

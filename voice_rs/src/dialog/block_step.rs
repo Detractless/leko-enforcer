@@ -40,3 +40,11 @@ pub fn only_a_length(said: &str) -> bool {
     // Filler alone, such as "um", is not a length.
     all_length && said.split(' ').any(|w| unit_minutes(w).is_some() || number(w))
 }
+
+
+/// Standalone abandonment, including an optional negative answer before the cancel.
+pub fn explicit_cancel(text: &str) -> bool {
+    let said = plain(text);
+    let said = said.trim_start_matches("no ").trim_start_matches("none ");
+    matches!(said, "cancel" | "cancel that" | "never mind" | "forget it" | "forget that" | "scratch that")
+}

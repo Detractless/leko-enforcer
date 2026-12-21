@@ -5,8 +5,6 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "ort-fallback")]
-use ort::environment::Environment;
-#[cfg(feature = "ort-fallback")]
 use ort::ep;
 #[cfg(feature = "ort-fallback")]
 use ort::session::builder::GraphOptimizationLevel;

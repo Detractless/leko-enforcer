@@ -1,5 +1,5 @@
 //! Reads the typed answers of the value questions: routine days and hours, minutes a day and
-//! sessions a day. Zero, a non-number or anything unclear returns None, so the question asks again.
+//! sessions a day. An unclear input returns None, so the question asks again.
 
 use leko_core::models::Window;
 
@@ -24,11 +24,15 @@ fn number(token: &str) -> Option<f64> {
 /// Minutes a day: "45 minutes", "1 hour", "one and a half" is not read, a bare "30" is minutes.
 /// A limit may be as long as `max` minutes (a day, a week or a month).
 pub fn minutes_up_to(text: &str, max: u32) -> Option<u32> {
+    let negative = regex::Regex::new(r"(?i)(?:^|\s)(?:[-−]\s*\d|minus\b|negative\b)").expect("valid negative amount regex");
+    if negative.is_match(text) {
+        return None;
+    }
     let t = tokens(text);
     let from_unit = t.windows(2).find_map(|pair| Some(number(&pair[0])? * unit_minutes(&pair[1])?));
     let bare = || t.iter().find_map(|token| token.chars().all(|c| c.is_ascii_digit()).then(|| token.parse::<f64>().ok()).flatten());
     let value = from_unit.or_else(bare)?;
-    (value >= 1.0 && value <= f64::from(max)).then_some(value.round() as u32)
+    (value >= 0.0 && value <= f64::from(max) && value.fract() == 0.0).then_some(value as u32)
 }
 
 /// Sessions a day: digits or a number word, at least one.

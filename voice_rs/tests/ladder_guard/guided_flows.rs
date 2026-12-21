@@ -6,6 +6,7 @@ use leko_voice::conversation::footer_of;
 use leko_voice::dialog::spec;
 
 #[path = "../dialogue_spec/scripted_thread.rs"]
+#[allow(dead_code)]
 pub mod scripted_thread;
 
 use scripted_thread::{serial, Thread};

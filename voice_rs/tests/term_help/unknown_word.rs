@@ -21,7 +21,7 @@ fn what_is_an_app_gives_its_local_status_and_an_unknown_word_never_gets_the_menu
         assert!(reply.starts_with("FluidVoice is an app on this Mac."), "{reply}");
         assert!(reply.contains(&spec::say("terms.app_not_running", &[])), "{reply}");
         assert!(reply.contains(&spec::say("terms.app_not_covered", &[])), "{reply}");
-        assert!(reply.contains("I do not know what apps do."), "{reply}");
+        assert!(!reply.contains("I do not know what apps do."), "{reply}");
         assert!(reply.contains("block FluidVoice for an hour"), "{reply}");
     }
     let covered_reply = thread.say_raw("What is Vivaldi?");

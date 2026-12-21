@@ -74,10 +74,16 @@ fn choice_and_noul_prompt_tokenization_and_scoring_match_reference() {
         .expect("score noul");
     assert!(noul_res.noul > 0.50);
 
+    // A folder with a q8 file runs the compressed weights, which have their own pinned scores.
+    let pins = if model_dir.join("glide-0.4b-fp16.glidem-q8").is_file() {
+        "tools/glide-export/parity_reference_q8.json"
+    } else {
+        "tools/glide-export/parity_reference.json"
+    };
     let ref_fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
-        .join("tools/glide-export/parity_reference.json");
+        .join(pins);
     if ref_fixture.is_file() {
         let raw = std::fs::read_to_string(&ref_fixture).expect("read parity_reference.json");
         let parsed: serde_json::Value = serde_json::from_str(&raw).expect("parse parity_reference");

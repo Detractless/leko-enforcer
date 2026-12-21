@@ -87,6 +87,9 @@ pub struct HeadView<'a> {
     head_dim: usize,
     window_half: Option<usize>,
     scale: f32,
+    /// The first real key. Left padding is never summed over, so a padded row's lane sums
+    /// round exactly as the same row alone.
+    first_key: usize,
 }
 
 impl<'a> HeadView<'a> {
@@ -104,19 +107,22 @@ impl<'a> HeadView<'a> {
         assert!(head < num_heads, "head {head} is out of range for {num_heads} heads");
         assert_eq!(qkv.len(), mask.len() * 3 * hidden, "qkv must hold seq_len rows of 3 * hidden");
         let scale = 1.0_f32 / (head_dim as f32).sqrt();
-        HeadView { qkv, mask, hidden, head, head_dim, window_half, scale }
+        let first_key = mask.iter().position(|&m| m != 0).unwrap_or(mask.len());
+        HeadView { qkv, mask, hidden, head, head_dim, window_half, scale, first_key }
     }
 
     pub fn seq_len(&self) -> usize {
         self.mask.len()
     }
 
-    /// Keys query `i` may see: `|i - j| <= window_half` on a local layer, all keys on a global one.
+    /// Keys query `i` may see: `|i - j| <= window_half` on a local layer, all keys on a global
+    /// one, never the left padding.
     pub fn key_range(&self, i: usize) -> (usize, usize) {
-        match self.window_half {
+        let (lo, hi) = match self.window_half {
             Some(hw) => (i.saturating_sub(hw), (i + hw + 1).min(self.seq_len())),
             None => (0, self.seq_len()),
-        }
+        };
+        (lo.max(self.first_key).min(hi), hi)
     }
 
     fn part(&self, row: usize, which: usize) -> &'a [f32] {

@@ -1,0 +1,91 @@
+{
+  "cases": [
+    {
+      "type": "choice",
+      "state": "User: Can you block YouTube until 5?",
+      "instructions": "Which broad outcome best matches the user's request?",
+      "options": [
+        [
+          "change_state",
+          "The user is asking to make, alter, remove, or temporarily bypass a blocking setting."
+        ],
+        [
+          "inspect_state",
+          "The user is asking to view or check current rules, limits, blocks, or passes."
+        ],
+        [
+          "conversation_or_help",
+          "The user wants an explanation, capability information, coaching, or general conversation."
+        ]
+      ],
+      "predicted": "change_state",
+      "probabilities": {
+        "change_state": 0.8046403099431063,
+        "inspect_state": 0.09860786266311841,
+        "conversation_or_help": 0.09675182739377527
+      }
+    },
+    {
+      "type": "choice",
+      "state": "User: Show me my time limits.",
+      "instructions": "Which broad outcome best matches the user's request?",
+      "options": [
+        [
+          "change_state",
+          "The user is asking to make, alter, remove, or temporarily bypass a blocking setting."
+        ],
+        [
+          "inspect_state",
+          "The user is asking to view or check current rules, limits, blocks, or passes."
+        ],
+        [
+          "conversation_or_help",
+          "The user wants an explanation, capability information, coaching, or general conversation."
+        ]
+      ],
+      "predicted": "inspect_state",
+      "probabilities": {
+        "change_state": 0.0023846004354450166,
+        "inspect_state": 0.9892443152301563,
+        "conversation_or_help": 0.008371084334398622
+      }
+    },
+    {
+      "type": "choice",
+      "state": "User: Give me a ten-minute pass for the video site - wait actually yes - no, I shouldn't, leave it blocked.",
+      "instructions": "Ignore earlier requests the speaker took back. Judge only the clean final request after the last self-correction. Is the final intent to cancel/keep things unchanged, make a change, or ask for read-only information/talk?",
+      "options": [
+        [
+          "final_abort_or_keep_as_is",
+          "Their final decision is to cancel, back out, abort the request, or leave things blocked/unchanged."
+        ],
+        [
+          "final_wants_change",
+          "Their final decision at the end is to actively make a change."
+        ],
+        [
+          "final_wants_info_or_talk",
+          "They cancelled an action or changed direction and their final decision at the end is to ask a read-only question or talk."
+        ]
+      ],
+      "predicted": "final_abort_or_keep_as_is",
+      "probabilities": {
+        "final_abort_or_keep_as_is": 0.9820637728506796,
+        "final_wants_change": 0.0014883775925149622,
+        "final_wants_info_or_talk": 0.016447849556805352
+      }
+    },
+    {
+      "type": "noul",
+      "state": "[Watch Movies Online | netflix.com] Netflix is a subscription streaming service for watching TV episodes and full movies.",
+      "instructions": "Is this page specifically about watching movies, films, television series, or full video episodes, excluding radio talk shows, audio podcasts, music albums, and general discussions?",
+      "noul": 0.9135041515946577
+    },
+    {
+      "type": "noul",
+      "state": "[Wikipedia | en.wikipedia.org] Wikipedia is a free online encyclopedia created and edited by volunteers.",
+      "instructions": "Is this page specifically about watching movies, films, television series, or full video episodes, excluding radio talk shows, audio podcasts, music albums, and general discussions?",
+      "noul": 0.023664215569651655
+    }
+  ]
+}

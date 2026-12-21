@@ -92,6 +92,17 @@ fn real_model_dir() -> Option<String> {
     dir.join("manifest.json").is_file().then(|| dir.to_str().unwrap().to_string())
 }
 
+/// The pinned page scores for the weights in `model_dir`: compressed (q8) weights score a little
+/// differently from FP16, so each has its own file and both keep the same limits.
+fn reference_for(model_dir: Option<&str>) -> &'static str {
+    let q8 = model_dir.is_some_and(|d| std::path::Path::new(d).join("glide-0.4b-fp16.glidem-q8").is_file());
+    if q8 {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/q8_pins/facts_blob_m4_cpu_reference.json")
+    } else {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/facts_blob_m4_cpu_reference.json")
+    }
+}
+
 /// Contract x86-parity-bench-baseline AC-004.
 #[test]
 fn cpu_bench_prints_one_line_per_pass_then_a_summary_for_all_four_shapes() {
@@ -165,8 +176,8 @@ fn cpu_bench_prints_one_line_per_pass_then_a_summary_for_all_four_shapes() {
 /// Contract x86-parity-bench-baseline AC-006.
 #[test]
 fn cpu_bench_parity_passes_on_the_m4_reference_and_fails_on_a_changed_score() {
-    let reference_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/facts_blob_m4_cpu_reference.json");
-    let reference: serde_json::Value = serde_json::from_str(&fs::read_to_string(reference_path).unwrap()).unwrap();
+    let reference_path = reference_for(real_model_dir().as_deref());
+    let reference: serde_json::Value =serde_json::from_str(&fs::read_to_string(reference_path).unwrap()).unwrap();
     assert_eq!(reference["pages"].as_array().map(Vec::len), Some(12));
     let tmp = tempfile::tempdir().expect("tempdir");
     let changed = |name: &str, edit: &dyn Fn(&mut serde_json::Value)| {
@@ -196,7 +207,7 @@ fn cpu_bench_parity_passes_on_the_m4_reference_and_fails_on_a_changed_score() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("missing model"));
 
     let Some(model_dir) = real_model_dir() else { return };
-    let out = cpu_bench(&["parity", "--threads", "physical", "--model-dir", &model_dir]);
+    let out = cpu_bench(&["parity", "--threads", "physical", "--reference", reference_path, "--model-dir", &model_dir]);
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let lines = json_lines(&out);
     assert_eq!(lines.len(), 13, "12 page lines and a summary");
@@ -277,7 +288,8 @@ fn cpu_bench_limit_flags_fail_the_run_when_a_score_or_a_time_is_over() {
 
     let Some(model_dir) = real_model_dir() else { return };
     // A tight limit on the reference made on this machine passes and is reported.
-    let out = cpu_bench(&["parity", "--limit", "0.001", "--model-dir", &model_dir]);
+    let reference_path = reference_for(Some(&model_dir));
+    let out = cpu_bench(&["parity", "--limit", "0.001", "--reference", reference_path, "--model-dir", &model_dir]);
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let summary = json_lines(&out).pop().expect("summary line");
     assert_eq!((&summary["limit"], &summary["pass"]), (&0.001.into(), &true.into()));
@@ -289,7 +301,6 @@ fn cpu_bench_limit_flags_fail_the_run_when_a_score_or_a_time_is_over() {
     }
 
     // A score moved by 0.05 fails at the default 0.02 (see AC-006 of the baseline) but passes at 0.1.
-    let reference_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/facts_blob_m4_cpu_reference.json");
     let mut moved: serde_json::Value = serde_json::from_str(&fs::read_to_string(reference_path).unwrap()).unwrap();
     let score = moved["pages"][11]["score"].as_f64().unwrap();
     moved["pages"][11]["score"] = (score + 0.05).into();

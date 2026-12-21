@@ -2,6 +2,7 @@
 //! The checks live in the three modules; each named test here runs one and prints its name.
 
 #[path = "../dialogue_spec/scripted_thread.rs"]
+#[allow(dead_code)]
 mod scripted_thread;
 
 mod counts_and_times;

@@ -20,7 +20,13 @@ use super::spec;
 use super::slots::Span;
 pub use undo_step::UndoStep;
 
-/// The one question Maeve is waiting on. Each has a real yes and no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SealDuration {
+    Countdown,
+    Delay,
+}
+
+/// The one question Maeve is waiting on.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PendingQuestion {
     /// "Did you want to block YouTube?" after a turn off found no rule.
@@ -30,6 +36,7 @@ pub enum PendingQuestion {
     /// "The Discord app, the discord.com website, or both?"
     Clash { app: InstalledApp, site: String, span: Span },
     Seal { rule_id: String, seal: Seal },
+    SelectSeal { rule_id: String, duration: Option<SealDuration> },
     Delete { rule_id: String },
     /// "Delete every rule without a seal: A and B?"
     DeleteAll { rule_ids: Vec<String> },
@@ -47,6 +54,7 @@ impl PendingQuestion {
             PendingQuestion::OfferStart => "an offer to make a first rule".to_string(),
             PendingQuestion::Clash { app, site, .. } => format!("block the {} app, the {site} website, or both", app.name),
             PendingQuestion::Seal { rule_id, .. } => format!("sealing rule {rule_id}"),
+            PendingQuestion::SelectSeal { rule_id, .. } => format!("choosing a seal for rule {rule_id}"),
             PendingQuestion::Delete { rule_id } => format!("deleting rule {rule_id}"),
             PendingQuestion::DeleteAll { rule_ids } => format!("deleting rules {}", rule_ids.join(", ")),
             PendingQuestion::FocusBlock { sites } => format!("an offer to block {} for an hour", say_sites(sites)),
@@ -100,6 +108,11 @@ impl DialogueFrame {
     /// True when a question or a draft is open, which is when Stage 0 runs.
     pub fn is_open(&self) -> bool {
         self.pending_question.is_some() || self.draft.is_some()
+    }
+
+    pub fn cancel_waiting(&mut self) {
+        self.expire();
+        self.timed_out = false;
     }
 
     /// The 50 second timer ran out.

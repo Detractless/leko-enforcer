@@ -76,7 +76,7 @@ pub fn check_term_file() {
         let (spoken, tooltip) = (text(term, "spoken"), text(term, "tooltip"));
         assert!(spoken.chars().count() <= 160, "{spoken}");
         assert!(tooltip.chars().count() <= 110, "{tooltip}");
-        [spoken, tooltip].map(no_dash);
+        for value in [spoken, tooltip] { no_dash(value); }
         assert!(vocabulary.contains(text(term, "doc_anchor")), "{}: agrees with USER_VOCABULARY.md", text(term, "id"));
     }
     for near in ["lock", "timer", "block list", "focus mode"] {

@@ -16,6 +16,14 @@ use crate::dialog::spec;
 
 use explain::Asked;
 
+/// A question about available explanations is a glossary request even without a named term.
+pub fn catalog_question(text: &str) -> bool {
+    let said = plain(text);
+    let words: Vec<_> = said.split_whitespace().collect();
+    words.first() == Some(&"what") && words.contains(&"explain")
+        && words.iter().any(|word| matches!(*word, "terms" | "else" | "words"))
+}
+
 /// A reply before routing when the sentence clearly asks about a Leko word, what Maeve can do,
 /// focus help, or is a craving for a site. None leaves the sentence to the router.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
@@ -25,7 +33,7 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return Some(resume_chip::offer(frame, explain::explain(term), input));
     }
     let snap = input.snap();
-    // "What is FluidVoice?" for an installed app is answered from this Mac alone.
+    // A factual question about an app uses the local app catalog before any draft slots.
     if let Some(app) = explain::app_named(&said, &snap.apps) {
         return Some(explain::app_status(&app, &snap));
     }

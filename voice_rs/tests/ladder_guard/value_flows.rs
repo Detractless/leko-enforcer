@@ -115,13 +115,21 @@ pub fn usage_limits_save_minutes_or_sessions_per_day() {
     settle(&mut count, reply);
     assert_eq!(last_rule(&count).schedule.usage_based, sessions(4));
 
-    for bad in ["0", "lots"] {
-        for (limit, node) in [("time limit", "ask_time_limit"), ("session limit", "ask_session_limit")] {
-            let mut thread = at_limit(limit, node);
-            assert_eq!(thread.say(bad), spec::say("errors.ask_amount_again", &[]), "{limit}: {bad}");
-            assert_eq!(thread.open_node().as_deref(), Some(node));
-            assert!(thread.saved().is_empty(), "{limit}: {bad} saved a rule");
-        }
+    let mut zero = at_limit("time limit", "ask_time_limit");
+    let reply = zero.say("0 minutes");
+    settle(&mut zero, reply);
+    assert_eq!(last_rule(&zero).schedule.usage_based, minutes(0));
+
+    for (limit, node, bad) in [
+        ("time limit", "ask_time_limit", "-1 minutes"),
+        ("time limit", "ask_time_limit", "lots"),
+        ("session limit", "ask_session_limit", "0"),
+        ("session limit", "ask_session_limit", "lots"),
+    ] {
+        let mut thread = at_limit(limit, node);
+        assert_eq!(thread.say(bad), spec::say("errors.ask_amount_again", &[]), "{limit}: {bad}");
+        assert_eq!(thread.open_node().as_deref(), Some(node));
+        assert!(thread.saved().is_empty(), "{limit}: {bad} saved a rule");
     }
     println!("usage limits save minutes or sessions per day: ok");
 }

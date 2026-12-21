@@ -82,6 +82,7 @@ fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &Turn
             reply
         }
         PendingQuestion::Seal { rule_id, seal } => confirm_steps::seal_now(frame, &rule_id, seal, input.rules_path, &input.now),
+        question @ PendingQuestion::SelectSeal { .. } => confirm_steps::answer_seal_selection(frame, question, input),
         PendingQuestion::Delete { rule_id } => confirm_steps::delete_now(frame, &rule_id, &input.snap(), input.rules_path, &input.now),
         PendingQuestion::DeleteAll { rule_ids } => confirm_steps::delete_all_now(frame, &rule_ids, input.rules_path, &input.now),
         PendingQuestion::FocusBlock { sites } => focus_offer::block_now(frame, sites, input.rules_path, &input.now),
@@ -110,7 +111,6 @@ fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &T
     Some(finish(frame, draft, input))
 }
 
-/// Before routing. Returns Maeve's reply when a plain answer settles the turn.
 pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
     if let Some(reply) = crate::dialog::quick_add::answer(frame, input) {
@@ -137,11 +137,13 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     if timed_out && is_yes(&said) && !frame.is_open() {
         return Some(spec::say("general.timed_out", &[]));
     }
-    if let Some(question) = frame.pending_question.take() {
+    if let Some(question) = frame.pending_question.clone().filter(|_| !dialogue_flow::is_question(&said)) {
         if is_yes(&said) {
+            frame.pending_question = None;
             return Some(answer_yes(frame, question, input));
         }
         if is_no(&said) {
+            frame.cancel_waiting();
             return Some(spec::say("general.cancel", &[]));
         }
         if let Some(reply) = answer_clash(frame, &question, input) {
@@ -169,7 +171,6 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     Some(finish(frame, draft, input))
 }
 
-/// The usual seal gate path at the turn's time: start unlock, pomodoro, pass and turn on.
 fn delegate(input: &TurnIn) -> Option<String> {
     let site = named_sites(input.text).into_iter().next();
     crate::seal_gate::run_at(&input.text.to_lowercase(), site, input.rules_path, &input.now)
@@ -262,7 +263,6 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     None
 }
 
-/// A change turn on `frame`. None means no action took it, so the usual change handling runs.
 fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let sites = named_sites(input.text);
     let words = input.words();
@@ -309,6 +309,7 @@ pub fn after_route(frame: &mut DialogueFrame, stage0: &str, input: &TurnIn) -> O
     if input.rules_path.as_os_str().is_empty() {
         return None;
     }
+    frame.pending_question = None;
     if stage0 != "new_topic" {
         return change(frame, input);
     }
@@ -340,7 +341,6 @@ pub fn unhandled_change(frame: &mut DialogueFrame, sub_label: &str, text: &str) 
     spec::say("general.unclear_change", &[])
 }
 
-/// An inspect turn from the live setup; None when the sentence asks about none of it.
 pub fn inspect(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if input.rules_path.as_os_str().is_empty() {
         return None;

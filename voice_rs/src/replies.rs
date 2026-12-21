@@ -148,6 +148,11 @@ fn turn_body(
         let _ = tts.speak(&reply);
         return Ok(VoiceTurnResult { predicted: predicted.to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
+    if term_help::catalog_question(&normalized) {
+        let reply = crate::dialog::spec::dialogue_flow::ask(&mut ctx.dialog.frame, "ask_term", &[]);
+        let _ = tts.speak(&reply);
+        return Ok(VoiceTurnResult { predicted: "explain_term".into(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
+    }
     let lower_norm = normalized.to_lowercase();
     if UI_WORDS.iter().any(|w| lower_norm.contains(w)) {
         if is_cancelled(cancel) {
@@ -210,7 +215,6 @@ fn turn_body(
     }));
 
     if out.weak_moment_abort {
-        drop_waiting(ctx);
         return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.dialog.frame.is_open() });
     }
 
@@ -237,9 +241,10 @@ fn turn_body(
         "unsupported_feature_request" => Some(spec_wording::boundary::unsupported_reply(&active_text)),
         "gibberish_or_aborted" => {
             if out.path == "standalone_cancel_immediate_exit" {
-                drop_waiting(ctx);
+                ctx.dialog.frame.cancel_waiting();
                 Some(spec::say("general.cancel", &[]))
             } else {
+                ctx.dialog.frame.next_open = ctx.dialog.frame.open.clone();
                 Some(spec::say("general.gibberish", &[]))
             }
         }
@@ -257,14 +262,6 @@ fn turn_body(
     }
 
     Ok(VoiceTurnResult { predicted: out.predicted, speech, draft_preserved: ctx.dialog.frame.is_open() })
-}
-
-/// A cancel drops the waiting question and the draft still being built.
-fn drop_waiting(ctx: &mut TurnContext) {
-    ctx.dialog.frame.pending_question = None;
-    if ctx.dialog.frame.draft.as_ref().is_some_and(|d| !d.is_applied()) {
-        ctx.dialog.frame.draft = None;
-    }
 }
 
 #[derive(Debug)]

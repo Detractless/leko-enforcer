@@ -261,7 +261,9 @@ fn both_voice_seal_paths_use_one_ten_minute_countdown() {
     // A rule made for an hour is sealed until that hour ends, not by a countdown.
     let (mut timed, _, _) = through_schedule("websites/specific websites", "Reddit", "one hour");
     let ask = timed.pick(Some("rule_applied"), "Add Seal").expect("rule_applied is open");
-    assert!(ask.starts_with("Seal the") && ask.contains(" until "), "{ask}");
+    assert!(ask.contains("Active Schedule Seal") && ask.ends_with("Which seal should I use?"), "{ask}");
+    assert!(timed.say("active schedule seal").starts_with("Sealed "));
+    assert!(matches!(timed.saved()[0].seal, Seal::ActiveScheduleSeal { .. }));
 
     // Path one: the question and its yes, for a rule with no end.
     let mut existing = Thread::with(vec![site_rule("r", "Block Reddit", &["reddit.com"], true)]);

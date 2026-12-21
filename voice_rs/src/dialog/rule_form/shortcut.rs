@@ -47,3 +47,41 @@ pub fn read(text: &str) -> Extras {
         None => Extras { name, penalty: None, rest: before },
     }
 }
+
+/// A new daily website limit with explicit sites and no seal can go straight to draft review.
+/// Reading the target clause alone keeps packs and names in later clauses out of the target.
+pub fn explicit_daily_websites(text: &str) -> Option<crate::dialog::rule_draft::RuleDraft> {
+    use leko_core::models::{Period, UsageLimit};
+
+    let extras = read(text);
+    let rest = extras.rest.trim();
+    let lower = rest.to_ascii_lowercase();
+    let target_start = ["add a rule for ", "create a rule for ", "make a rule for "]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix).map(|_| prefix.len()))?;
+    let tail = rest.get(target_start..)?;
+    let (target, limit) = tail.split_once(',').or_else(|| {
+        [" limited to ", " with a limit of ", " up to "]
+            .iter()
+            .find_map(|marker| lower[target_start..].find(marker).map(|at| tail.split_at(at)))
+    })?;
+    let limit_words = crate::dialog::block_step::plain(limit);
+    if !limit_words.contains(" per day") || !limit_words.ends_with(" no seal")
+        || limit_words.contains(" per week") || limit_words.contains(" per month")
+    {
+        return None;
+    }
+    let sites = crate::dialog::block_sites::named_sites(target);
+    if sites.is_empty() || target.split_whitespace().any(|word| {
+        matches!(word.trim_matches(','), "pack" | "except" | "without" | "excluding")
+    }) {
+        return None;
+    }
+    let minutes = crate::dialog::spec::dialogue_flow::value_parse::minutes_up_to(limit, 24 * 60)?;
+    Some(crate::dialog::rule_draft::RuleDraft {
+        sites,
+        usage: Some(UsageLimit::TimeLimit { minutes, period: Period::Daily, sharing: Default::default() }),
+        name: extras.name,
+        ..Default::default()
+    })
+}

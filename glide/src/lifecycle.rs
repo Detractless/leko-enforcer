@@ -185,7 +185,7 @@ impl GlideEngine {
                 .with_name("leko-glide")
                 .build()
                 .map_err(|e| DecisionError::Runtime(format!("ort init failed: {e}")))?;
-            let builder = Session::builder(&env)
+            let mut builder = Session::builder(&env)
                 .map_err(|e| DecisionError::Runtime(format!("session builder failed: {e}")))?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| DecisionError::Runtime(format!("opt level failed: {e}")))?

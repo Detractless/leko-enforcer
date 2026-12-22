@@ -113,7 +113,7 @@ impl App {
         self.route_posts();
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
-        if self.ctrl.card.active { self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
+        if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.
         let card = visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h));
@@ -141,7 +141,7 @@ impl App {
         // Clicks land only on the pill and inside the column; the rest of the window lets them through.
         let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
-        let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
+        let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
         self.card.hot_thumb(over);
         self.card.hot_term(over, &self.palette);
@@ -155,7 +155,7 @@ impl App {
     /// The press watcher for other apps exists only while the card or menu is open.
     /// At rest there is none.
     fn sync_outside_watch(&mut self) {
-        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.open;
+        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.is_open();
         if wanted && self.outside.is_none() {
             self.outside = panel::add_outside_click_monitor(|event| with_app(|app| { app.on_event(event, false); }));
         } else if !wanted {
@@ -186,10 +186,10 @@ impl App {
     fn hover(&mut self, p: (f64, f64), now: f64) {
         self.ctrl.set_hover(inside(self.slot, p));
         if self.ctrl.card.visible() {
-            let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
+            let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu);
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
             self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
-            self.card.hover_inline(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open);
+            self.card.hover_inline(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.is_open());
         }
     }
 
@@ -215,14 +215,14 @@ impl App {
             self.hover(p, now);
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
-            let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
+            let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
             if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
             if inside(self.capsule(), p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
                 match hit {
                     CardHit::Close => self.ctrl.close_click(now),
-                    CardHit::Menu => self.ctrl.menu_toggle(),
+                    CardHit::Menu => self.ctrl.menu_toggle(), CardHit::Model => self.ctrl.model_toggle(),
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
@@ -279,6 +279,7 @@ impl App {
                 eprintln!("[leko-pill] theme {}", config.theme);
                 self.ctrl.quiet = config.quiet;
                 if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; }
+                if let Some(m) = update.models { self.ctrl.thread.menu.lists.follow(m); }
                 if let Some(corner) = update.corner { self.corner = corner; }
                 if let Some(anchor) = update.anchor {
                     self.anchor = anchor;
@@ -321,7 +322,7 @@ pub fn run() {
         press: Default::default(), wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; if app.debug { app.card.trace = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
+    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; app.ctrl.thread.menu.lists.follow(config.models.clone()); if app.debug { app.card.trace = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };

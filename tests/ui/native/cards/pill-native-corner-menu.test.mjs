@@ -1,4 +1,4 @@
-// The card's corner: one twin capsule (dots and cross) and its two row menu.
+// The message bar's top strip: the model button, the three dots with the X, and the lists that open upward.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionCount, actionsFrom, click, corner, debug, msg, render, replay, reply, sleep, snapshot, state, withDebugPill, place } from '../pill-probe.mjs';
@@ -24,7 +24,7 @@ function box(s, r, base) {
   return [x0, y0, x1 - x0 + 0.5, y1 - y0 + 0.5];
 }
 
-test('the corner shows one twin capsule with a hairline divider and no header text', { timeout: 60_000 }, async () => {
+test('the message bar has a 28 pt strip with the model button, the dots and the X, and no capsule', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     // Two turns, so a "Turn 2" style label would have a reason to show.
@@ -32,39 +32,25 @@ test('the corner shows one twin capsule with a hairline divider and no header te
     const rest = await reply(pill, 'Second answer is short too.', 'Second question?');
     assert.ok(rest.card, 'the card is open');
     const { cap } = corner(rest);
-    // The capsule rests dimmed to 60%; a pointer anywhere in the column brings it to full strength.
-    const dim = rest.at(cap.x + 8, cap.y + 4)[3];
-    assert.ok(dim > 138 && dim < 168, `the capsule rests at about 60% strength (alpha ${dim} of 255)`);
-    await debug(pill, { debug: 'mouse', kind: 'moved', x: rest.card[0] + 5, y: rest.card[1] + rest.card[3] / 2 });
-    await sleep(150);
+    // The strip is the top 28 pt of the message bar, on the bar's own solid backing; the column has no box.
     const s = await snapshot(pill);
-    const [clear, fill] = [s.at(cap.x - 8, cap.y + 12), s.at(cap.x + 8, cap.y + 4)];
-    assert.equal(clear[3], 0, 'nothing is drawn beside the capsule: the column has no box');
-    assert.equal(fill[3], 255, 'the capsule sits on its own solid backing');
-    const bg = clear[0];
-    const found = box(s, [cap.x - 10, cap.y - 1.5, cap.w + 10.5, cap.h + 3], bg);
-    assert.ok(Math.abs(found[0] - cap.x) <= 1.5 && Math.abs(found[1] - cap.y) <= 1.5, `capsule corner ${found.slice(0, 2)} is 6 pt from the top and right edges (${cap.x}, ${cap.y})`);
-    assert.ok(Math.abs(found[2] - 53) <= 2 && Math.abs(found[3] - 24) <= 2, `capsule is 53 x 24 pt, found ${found[2]} x ${found[3]}`);
-    // The hairline: one thin column between the halves that differs from both sides.
-    const mid = cap.x + 26;
-    const rows = [cap.y + 7, cap.y + 10, cap.y + 12, cap.y + 15, cap.y + 17];
-    const columns = [];
-    for (let x = cap.x + 20; x <= cap.x + 33; x += 0.5) if (rows.every((y) => Math.abs(s.at(x, y)[0] - fill[0]) > 6)) columns.push(x);
-    assert.ok(columns.length >= 1 && columns.at(-1) - columns[0] <= 1.5, `one hairline about 1 pt wide near the middle (${columns})`);
-    assert.ok(Math.abs(columns[0] - mid) <= 2, `the hairline sits in the middle (${columns[0]} against ${mid})`);
-    // Dots on the left, a cross on the right: ink in both halves, none in the old round button spot.
-    assert.ok(differing(s, [cap.x + 3, cap.y + 3, 20, 18], s.at(cap.x + 4, cap.y + 12)[0]) > 4, 'the dots are drawn in the left half');
-    assert.ok(differing(s, [cap.x + 30, cap.y + 3, 20, 18], s.at(cap.x + 31, cap.y + 4)[0]) > 4, 'the cross is drawn in the right half');
-    const top = [cap.x + 29, cap.y + 3, 15, 0.5];
-    assert.equal(differing(s, top, fill[0], 4), 0, 'the right half is flat above the cross: no round button edge');
-    // No header text: the strip left of the capsule is clear.
-    const strip = [s.card[0] + 20, s.card[1] + 3, cap.x - s.card[0] - 30, 26];
-    assert.equal(differing(s, strip, bg, 6), 0, 'no header text or label in the strip beside the capsule');
+    const bar = [cap.x, cap.y, cap.w, 68];
+    assert.equal(s.at(cap.x - 6, cap.y + 14)[3], 0, 'nothing is drawn beside the bar: the column has no box');
+    assert.equal(s.at(cap.x + 150, cap.y + 3)[3], 255, 'the strip sits on the bar solid backing');
+    const bg = s.at(cap.x - 6, cap.y + 14)[0];
+    const found = box(s, [cap.x - 4, cap.y - 4, cap.w + 8, 76], bg);
+    assert.ok(Math.abs(found[0] - bar[0]) <= 1.5 && Math.abs(found[2] - 316) <= 2 && Math.abs(found[3] - 68) <= 2, `the closed bar is 316 x 68 pt at x 12 (${found})`);
+    // The model button is on the left, the three dots and the X on the right, and the strip ends in a 1 pt divider.
+    assert.ok(differing(s, [cap.x + 8, cap.y + 4, 80, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 20, 'the model name is drawn on the left');
+    assert.ok(differing(s, [cap.x + 316 - 30, cap.y + 4, 26, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 8, 'the X is drawn on the right');
+    assert.ok(differing(s, [cap.x + 316 - 56, cap.y + 4, 22, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 3, 'the three dots are drawn beside the X');
+    assert.ok(differing(s, [cap.x + 150, cap.y + 27, 40, 1], s.at(cap.x + 150, cap.y + 14)[0], 4) > 20, 'the strip ends in a divider');
     assert.equal(s.turns, 2, 'both turns are on the card');
   });
-  // The same facts from the layer layout: the viewport starts under the strip.
-  const [scene] = render([{ theme: 'dark', t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }] }]);
-  assert.deepEqual(scene.layout.layers.viewport.slice(0, 2), [0, 32], 'the scrolling area starts 32 pt down, 2 pt under the capsule');
+  // The same facts from the layer layout: the viewport starts under the 6 pt top margin, and the bar is 68 pt.
+  const [scene] = render([{ theme: 'dark', t: 1000, footer: true, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }] }]);
+  assert.deepEqual(scene.layout.layers.viewport.slice(0, 2), [0, 6], 'the scrolling area starts 6 pt down');
+  assert.equal(scene.layout.bar.top, 28, 'the strip is 28 pt');
 });
 
 test('each half lights up alone and shows the hand, in dark and in light', { timeout: 60_000 }, async () => {
@@ -77,12 +63,14 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
       await sleep(150);
       return snapshot(pill);
     };
-    const away = await hoverAt({ x: open.card[0] + 20, y: open.card[1] + open.card[3] - 14 });
+    const away = await hoverAt({ x: open.card[0] + 20, y: open.card[1] + 20 });
+    const modelOnly = await hoverAt(c.modelPt);
+    assert.equal(modelOnly.menu.hot, 'none', 'the model button is never lit');
     assert.deepEqual([away.hand, away.menu.hot], [false, 'none'], 'the card body keeps the arrow');
     const left = await hoverAt(c.menuPt);
     const right = await hoverAt(c.closePt);
     const leftOnly = await hoverAt(c.menuPt);
-    const halves = (s) => [[c.cap.x + 1, c.cap.y + 1, 25, 22], [c.cap.x + 27, c.cap.y + 1, 25, 22]];
+    const halves = () => [[c.menuPt.x - 11, c.cap.y + 2, 22, 24], [c.closePt.x - 11, c.cap.y + 2, 22, 24]];
     const lit = (a, b, half) => differing(b, halves()[half], 0, 0) && (() => {
       let n = 0;
       for (let y = halves()[half][1]; y < halves()[half][1] + 22; y += 0.5) for (let x = halves()[half][0]; x < halves()[half][0] + 25; x += 0.5) if (Math.abs(a.at(x, y)[0] - b.at(x, y)[0]) > 6) n += 1;
@@ -95,7 +83,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
     assert.ok(lit(away, right, 1) > 30, 'the right half changes when the pointer is on it');
     assert.ok(lit(away, right, 0) < 4, 'and the left half does not');
     assert.equal(left.menu.hot, 'menu');
-    const body = await hoverAt({ x: open.card[0] + open.card[2] / 2, y: open.card[1] + open.card[3] - 10 });
+    const body = await hoverAt({ x: open.card[0] + open.card[2] / 2, y: open.card[1] + 20 });
     assert.deepEqual([body.hand, body.menu.hot], [false, 'none'], 'the hand goes away over the card body');
   });
   // Neutral grays only, in both themes, with each half and each menu row lit.
@@ -123,16 +111,17 @@ test('the menu opens inside the card with exactly one row and the pill does not 
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
-      const menuBg = s.at(c.rowRect(0)[0] + 2, c.rowRect(0)[1] + 2)[0];
+      const o = corner(s, 1);
+      const menuBg = s.at(o.rowRect(0)[0] + 2, o.rowRect(0)[1] + 2)[0];
       for (const i of [0]) {
-        const r = c.rowRect(i);
+        const r = o.rowRect(i);
         assert.ok(r[1] + r[3] <= s.card[1] + s.card[3] - 3, `row ${i} lies inside the card`);
         assert.ok(r[0] >= s.win[0] && r[0] + r[2] <= s.win[0] + s.win[2] && r[1] + r[3] <= s.win[1] + s.win[3], `row ${i} lies inside the window, where clicks are taken`);
         assert.ok(differing(s, r, menuBg, 40) > 12, `row ${i} has its label drawn in full`);
-        const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...c.rowPt(i) });
+        const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...o.rowPt(i) });
         assert.equal(over.through, false, `row ${i} takes the mouse instead of passing it through`);
       }
-      await click(pill, c.menuPt);
+      await click(pill, o.menuPt);
       await sleep(200);
       const back = await snapshot(pill);
       assert.equal(back.menu.open, false, 'the dots close it again');
@@ -180,7 +169,7 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
   });
 });
 
-test('mute voice silences the reply at once and the row flips to unmute', { timeout: 60_000 }, async () => {
+test('mute voice silences the reply at once and the row keeps its name and flips its on or off state', { timeout: 60_000 }, async () => {
   const out = replay([
     msg(0, state('speaking', { duration_ms: 9000 })),
     msg(10, { type: 'reply_card', text: 'one two three four five six seven eight nine ten', query: QUERY, duration_ms: 9000 }),
@@ -194,10 +183,10 @@ test('mute voice silences the reply at once and the row flips to unmute', { time
   assert.equal(clicked.card.speaking, false, 'the voice is silent at the click');
   assert.equal(clicked.state, 'idle', 'the pill stops looking like it speaks');
   assert.equal(clicked.card.active, true, 'the card stays');
-  assert.equal(clicked.thread.rows[0].label, 'Unmute voice', 'the row flips at once');
+  assert.deepEqual([clicked.thread.rows[0].label, clicked.thread.muted, clicked.thread.list], ['Mute voice', true, 'Menu'], 'the state flips at once and the menu stays open');
   assert.ok(soon.card.body.split(' ').length > partial.card.body.split(' ').length || soon.card.body.includes('ten'), 'the text keeps appearing');
   assert.equal(later.card.body.trim(), 'one two three four five six seven eight nine ten', 'and finishes within 290 ms of the click');
-  assert.equal(reopened.thread.rows[0].label, 'Unmute voice');
+  assert.equal(reopened.thread.muted, true);
   assert.deepEqual(again.posts, ['mute_off'], 'clicking again posts mute_off');
   assert.equal(again.thread.rows[0].label, 'Mute voice', 'and the label flips back');
   // The live pill: the click writes the action to the voice, the setting file decides at start.
@@ -210,10 +199,11 @@ test('mute voice silences the reply at once and the row flips to unmute', { time
     const c = corner(s);
     const sent = actionCount(pill);
     await click(pill, c.menuPt);
-    await click(pill, c.rowPt(0));
+    await sleep(150);
+    await click(pill, corner(await snapshot(pill), 1).rowPt(0));
     const after = await snapshot(pill);
     assert.deepEqual(actionsFrom(pill, sent), ['mute_on'], 'mute_on reaches the voice with the click');
-    assert.ok(after.card && after.menu.rows[0].label === 'Unmute voice' && after.menu.muted, 'the card stays and the row reads Unmute voice');
+    assert.ok(after.card && after.menu.rows[0].label === 'Mute voice' && after.menu.muted, 'the card stays and the row shows the on state');
     assert.notEqual(after.state, 'speaking', 'the pill is no longer speaking');
   }, { muteVoice: false });
   await withDebugPill(async (pill) => {
@@ -222,7 +212,7 @@ test('mute voice silences the reply at once and the row flips to unmute', { time
     const s = await snapshot(pill);
     assert.equal(s.menu.muted, true, 'a saved muteVoice true is read at start');
     await click(pill, corner(s).menuPt);
-    assert.equal((await snapshot(pill)).menu.rows[0].label, 'Unmute voice', 'so the first row already offers Unmute voice');
+    assert.equal((await snapshot(pill)).menu.muted, true, 'so the first row already shows the on state');
   }, { muteVoice: true });
 });
 

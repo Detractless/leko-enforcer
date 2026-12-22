@@ -11,6 +11,7 @@ use crate::native::card_layers::CardLayers;
 use crate::native::controller::Controller;
 use crate::native::palette::palette;
 use crate::native::pill_layers::{canvas, rect, PillLayers};
+use crate::native::model_strip::strip_lists::{ModelChoice, Open};
 use crate::native::thread::corner_menu::Hot;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2_app_kit::NSPanel;
@@ -123,21 +124,48 @@ fn report_png(v: &Value, s: &mut Value, buf: &mut [u8], pw: usize, ph: usize) {
     match write_png(std::path::Path::new(file), buf, pw, ph) { Ok(()) => s["png"] = json!(file), Err(e) => s["png_error"] = json!(e) }
 }
 
-/// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "menu", "hot", "max_h",
-/// "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
+/// The bar's scene keys: `model` (one of the four names; its tool counts as set up unless
+/// `tools` lists the set-up ones) and `list` (`models`, `menu`, or none). The older `menu: true`
+/// still opens the menu.
+fn apply_bar(ctrl: &mut Controller, v: &Value) {
+    if let Some(name) = v.get("model").and_then(Value::as_str) {
+        let tools = v.get("tools").cloned().unwrap_or_else(|| json!([name]));
+        ctrl.thread.menu.lists.follow(ModelChoice::from_value(&json!({ "chosenModel": name, "modelTools": tools })));
+    }
+    let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
+    ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
+}
+
+/// The probe's layer tree and pill, kept between scenes.
+struct Scene { root: Retained<CALayer>, top: Retained<CALayer>, pill: PillLayers, card: CardLayers, ctrl: Controller }
+
+/// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "model", "tools", "list", "hot",
+/// "max_h", "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
 /// Scenes build on each other, like one pill receiving messages over time.
 pub fn run() {
-    // Same tree as the panel: a plain root holding the flipped top-left canvas.
-    let root = CALayer::new();
-    let top = canvas(&root, 1.0, 1.0);
-    let mut pill = PillLayers::new(&top);
-    let mut card = CardLayers::new(&top);
-    pill.set_scale(SCALE);
-    card.set_scale(SCALE);
-    let mut ctrl = Controller::new(false);
+    let mut scene = Scene::new();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        println!("{}", scene.play(&v));
+    }
+}
+
+impl Scene {
+    fn new() -> Scene {
+        // Same tree as the panel: a plain root holding the flipped top-left canvas.
+        let root = CALayer::new();
+        let top = canvas(&root, 1.0, 1.0);
+        let mut pill = PillLayers::new(&top);
+        let mut card = CardLayers::new(&top);
+        pill.set_scale(SCALE);
+        card.set_scale(SCALE);
+        Scene { root, top, pill, card, ctrl: Controller::new(false) }
+    }
+
+    /// Draws one scene and returns its report line.
+    fn play(&mut self, v: &Value) -> Value {
+        let Scene { root, top, pill, card, ctrl } = self;
         autoreleasepool(|_| {
             let t = v.get("t").and_then(Value::as_f64).unwrap_or(0.0);
             let p = palette(v.get("theme").and_then(Value::as_str).unwrap_or("dark"));
@@ -145,7 +173,7 @@ pub fn run() {
             ctrl.advance(t);
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
             ctrl.advance(t);
-            if v.get("menu").and_then(Value::as_bool).is_some_and(|open| open != ctrl.thread.menu.open) { ctrl.menu_toggle(); }
+            apply_bar(ctrl, v);
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some("menu") => Hot::Menu, Some("close") => Hot::Close, Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             let visible = ctrl.card.visible();
             // A pill low on a large screen, unless the scene places it; the column stands in its corner.
@@ -155,6 +183,7 @@ pub fn run() {
             let room = placement::tallest(corner, slot, screen);
             let max_h = v.get("max_h").and_then(Value::as_f64).map_or(room, |h| h.min(room));
             let footer = v.get("footer").and_then(Value::as_bool).unwrap_or(false);
+            ctrl.footer.top = ctrl.thread.menu.top_h();
             if ctrl.card.active { card.footer_h = if footer { ctrl.footer.height() } else { 0.0 }; card.layout(&ctrl.card, &ctrl.thread, p, max_h); }
             if let Some(dy) = v.get("scroll").and_then(Value::as_f64) { card.scroll_by(dy); }
             let at = visible.then(|| placement::column_rect(corner, slot, screen, card.card_h));
@@ -166,30 +195,61 @@ pub fn run() {
             root.setBounds(rect(0.0, 0.0, w, h));
             root.setPosition(CGPoint::new(w / 2.0, h / 2.0));
             top.setFrame(rect(0.0, 0.0, w, h));
-            pill.render(&mut ctrl, p, (slot.0 - win.0, slot.1 - win.1, slot.2, slot.3), t);
+            pill.render(ctrl, p, (slot.0 - win.0, slot.1 - win.1, slot.2, slot.3), t);
             match at { Some(c) => card.render(&ctrl.card, &ctrl.thread, p, c.0 - win.0, c.1 - win.1, slot.1 - win.1, t), None => card.clear() }
             CATransaction::commit();
-            if footer && visible { card.render_footer(&ctrl.footer, p, false, t); }
+            if footer && visible { card.render_footer(&ctrl.footer, &ctrl.thread.menu, p, false, t); }
             let _ = ctrl.take_posts();
-            let out = match draw(&root, w, h) {
+            let out = match draw(root, w, h) {
                 Some((mut buf, pw, ph)) => {
                     let mut s = summarize(&buf);
                     (s["width"], s["height"]) = (json!(pw), json!(ph));
                     if let Some(c) = at { s["column_non_gray"] = json!(tinted_in(&buf, pw, pw as f64 / w, (c.0 - win.0, c.1 - win.1, c.2, c.3))); }
-                    report_png(&v, &mut s, &mut buf, pw, ph);
+                    report_png(v, &mut s, &mut buf, pw, ph);
                     s
                 }
                 None => json!({ "error": "no bitmap" }),
             };
-            let layout = json!({ "layers": card.report(), "card_h": card.card_h, "content_h": card.content_h, "scroll": card.scroll, "column": at, "window": win });
-            println!("{}", json!({ "state": ctrl.visual_state(), "card": visible, "layout": layout, "render": out }));
-        });
+            let menu = &ctrl.thread.menu;
+            let bar = json!({ "model": menu.lists.shown().name(), "list": format!("{:?}", menu.lists.open), "rows": menu.rows_open(), "top": menu.top_h() });
+            let layout = json!({ "layers": card.report(), "card_h": card.card_h, "content_h": card.content_h, "scroll": card.scroll, "column": at, "window": win, "bar": bar });
+            json!({ "state": ctrl.visual_state(), "card": visible, "layout": layout, "render": out })
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_keys_model_and_list_draw_the_four_states_of_the_bar() {
+        let dir = std::env::temp_dir().join(format!("leko-scene-bar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut scene = Scene::new();
+        let thread = [json!({ "type": "state", "state": "thinking", "query": "What is on my list?" }), json!({ "type": "reply_card", "text": "Two items." })];
+        scene.play(&json!({ "t": 0.0, "msgs": thread, "footer": true }));
+        let mut shots = Vec::new();
+        for (model, list) in [("instant", None), ("instant", Some("models")), ("claude", None), ("claude", Some("models")), ("claude", Some("menu"))] {
+            let file = dir.join(format!("{model}-{}.png", list.unwrap_or("closed")));
+            let mut s = json!({ "t": 400.0, "footer": true, "model": model, "tools": ["claude"], "png": file.to_str().unwrap() });
+            if let Some(l) = list { s["list"] = json!(l); }
+            let out = scene.play(&s);
+            let bar = &out["layout"]["bar"];
+            assert_eq!(bar["model"], json!(if model == "claude" { "Claude" } else { "Instant" }));
+            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(1), None => None }));
+            assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
+            shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
+        }
+        // An open model list makes the column 99 pt taller, the menu 39 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (99.0, 99.0, 39.0));
+        assert_eq!(shots[0].0, shots[2].0);
+        for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
+        let back = scene.play(&json!({ "t": 500.0, "footer": true }));
+        assert_eq!((back["layout"]["card_h"].as_f64().unwrap(), &back["layout"]["bar"]["rows"]), (shots[0].0, &json!(null)), "a scene with no list folds it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_scene_with_a_png_key_writes_the_picture_and_a_failed_write_is_reported() {

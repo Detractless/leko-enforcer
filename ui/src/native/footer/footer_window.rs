@@ -5,7 +5,7 @@ use super::*;
 use crate::native::{emit, emit_line};
 use crate::native::card_layers::ENTER_RISE;
 use crate::native::footer::app_discovery;
-use crate::native::footer::layout::{composer_layout_for, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
+use crate::native::footer::layout::{composer_layout_top, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
 use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
 use crate::native::thread::reply_thumbs::{reply_notes, reply_ratings};
@@ -22,7 +22,7 @@ impl App {
     /// The composer's layout for the current options and box height.
     fn composer(&self) -> ComposerLayout {
         let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        composer_layout_for(crate::corner_column::COLUMN_W, &labels, self.ctrl.footer.grow, self.ctrl.footer.index)
+        composer_layout_top(crate::corner_column::COLUMN_W, &labels, self.ctrl.footer.grow, self.ctrl.footer.index, self.ctrl.footer.top)
     }
 
     /// Grows or shrinks the box to its typed lines and lays the card out again right away when
@@ -43,7 +43,7 @@ impl App {
         self.ctrl.footer.flat = self.ctrl.thread.rules.is_picker();
         if visible {
             let has_text = !self.typer.text().trim().is_empty() || !self.ctrl.footer.pending_text.is_empty();
-            self.card.render_footer(&self.ctrl.footer, self.palette, has_text, now);
+            self.card.render_footer(&self.ctrl.footer, &self.ctrl.thread.menu, self.palette, has_text, now);
             if let Some(cell) = self.card.footer.input {
                 let at = (self.card.card_x + cell.0, self.card.card_y + cell.1, cell.2, cell.3);
                 if !self.typer.is_open() {
@@ -203,7 +203,7 @@ impl App {
     /// A scroll on the card. Over the text box it goes to the box's own scroll bar; elsewhere
     /// on the footer it stops; above the footer it scrolls the thread.
     pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
-        match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.open) {
+        match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu) {
             CardHit::Footer(x, y) => !(self.typer.is_open() && self.composer().on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating)),
             _ => {
                 let dy = event.scrollingDeltaY() * step;

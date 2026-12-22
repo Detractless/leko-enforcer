@@ -1,4 +1,4 @@
-// The column's thread: earlier bubbles stay, the view glides and fades, nothing slides under the capsule.
+// The column's thread: earlier bubbles stay, the view glides and fades, nothing slides under the message bar strip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -164,19 +164,19 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
   assert.doesNotMatch(src, /NSScroller|NSScrollView|hasVerticalScroller/, 'the card draws its own layers and has no scroll view');
 });
 
-test('no bubble ever passes under the corner capsule at any scroll position', { timeout: 90_000 }, async () => {
+test('no bubble ever passes under the message bar strip at any scroll position', { timeout: 90_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const s = await longThread(pill, 3, 120);
     const max = s.layers.content_h - s.layers.view_h;
-    assert.deepEqual(s.layers.viewport.slice(0, 2), [0, 32], 'the scrolling area starts 2 pt under the capsule');
+    assert.deepEqual(s.layers.viewport.slice(0, 2), [0, 6], 'the scrolling area starts under the 6 pt top margin; there is no capsule');
     const base = await scrollTo(pill, 0);
     const c = corner(base);
     const bg = base.at(c.cap.x - 8, c.cap.y + 12)[0];
     const rects = [
-      ['the capsule', [c.cap.x, c.cap.y, c.cap.w, c.cap.h]],
+      ['the strip', [c.cap.x, c.cap.y, c.cap.w, c.cap.h]],
       ['the gap on its left', [c.cap.x - 6, c.cap.y, 6, c.cap.h]],
-      ['the gap under it', [c.cap.x - 6, c.cap.y + c.cap.h, c.cap.w + 6, 2]],
+      ['the gap above it', [c.cap.x, c.cap.y - 3, c.cap.w, 3]],
     ];
     const grab = (shot, r) => { const v = []; for (let y = r[1]; y < r[1] + r[3]; y += 1) for (let x = r[0]; x < r[0] + r[2]; x += 1) v.push(shot.at(x, y)[0]); return v; };
     const reference = grab(base, rects[0][1]);
@@ -188,7 +188,7 @@ test('no bubble ever passes under the corner capsule at any scroll position', { 
       assert.deepEqual([x, y], [0, 0], 'the card itself does not move');
       const now = grab(m, rects[0][1]);
       const moved = now.filter((p, i) => Math.abs(p - reference[i]) > 8).length;
-      assert.equal(moved, 0, `scroll ${Math.round(v)}: nothing changes inside the capsule rectangle`);
+      assert.equal(moved, 0, `scroll ${Math.round(v)}: nothing changes inside the strip rectangle`);
       for (const [name, r] of rects.slice(1)) assert.equal(grab(m, r).filter((p) => Math.abs(p - bg) > 8).length, 0, `scroll ${Math.round(v)}: ${name} stays clear`);
     }
   });

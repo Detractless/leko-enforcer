@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::corner_column::Corner;
+use crate::native::model_strip::strip_lists::ModelChoice;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TimerUpdate {
@@ -20,6 +21,8 @@ pub struct PillSettings {
     pub mute_voice: bool,
     /// Which bottom corner the chat column opens in; anything unknown means bottom-right.
     pub thread_corner: Corner,
+    /// The model the strip shows and the tools that are set up; the pill only reads them.
+    pub models: ModelChoice,
 }
 
 impl Default for PillSettings {
@@ -31,6 +34,7 @@ impl Default for PillSettings {
             threshold_minutes: 15,
             mute_voice: false,
             thread_corner: Corner::default(),
+            models: ModelChoice::default(),
         }
     }
 }
@@ -45,6 +49,7 @@ impl PillSettings {
             threshold_minutes: value.get("timerThresholdMinutes").and_then(|v| v.as_u64()).unwrap_or(defaults.threshold_minutes),
             mute_voice: value.get("muteVoice").and_then(|v| v.as_bool()).unwrap_or(defaults.mute_voice),
             thread_corner: Corner::parse(value.get("threadCorner").and_then(|v| v.as_str())),
+            models: ModelChoice::from_value(value),
         }
     }
 }
@@ -191,6 +196,7 @@ pub fn poll_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::model_strip::strip_lists::Model;
 
     #[test]
     fn poll_step_tracks_usage_and_emits_stop() {
@@ -267,6 +273,37 @@ mod tests {
             assert_eq!(read_config(&dir).thread_corner, Corner::BottomRight);
             assert_eq!(fs::read(&path).unwrap(), bytes, "reading never overwrites the file");
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_without_a_chosen_model_or_with_a_broken_one_means_instant() {
+        let dir = std::env::temp_dir().join(format!("leko-timer-model-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pill-config.json");
+        let instant = |s: &PillSettings| (s.models.shown(), s.models.tools.clone());
+        // No such keys, a missing file, an empty file and a corrupt file: Instant, no tool set up.
+        assert_eq!(instant(&read_config(&dir)), (Model::Instant, vec![]), "a missing file");
+        for bytes in [&b""[..], &b"{not json"[..], &br#"{"theme":"light","muteVoice":true}"#[..], &b"[]"[..]] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(instant(&read_config(&dir)), (Model::Instant, vec![]), "{}", String::from_utf8_lossy(bytes));
+            assert_eq!(fs::read(&path).unwrap(), bytes, "reading never overwrites the file");
+        }
+        // A hand-typed value, and a list that is only text, are not taken.
+        for text in [r#"{"chosenModel":"gpt","modelTools":["claude"]}"#, r#"{"chosenModel":"claude","modelTools":"claude"}"#, r#"{"chosenModel":7,"modelTools":[3,"gpt"]}"#] {
+            fs::write(&path, text).unwrap();
+            let s = read_config(&dir);
+            assert_eq!(s.models.shown(), Model::Instant, "{text}");
+            assert!(s.models.tools.iter().all(|m| *m != Model::Instant) && !s.models.is_set_up(Model::Gemini), "{text}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        // A chosen tool that is not set up shows as Instant; once it is in the list it shows.
+        fs::write(&path, r#"{"chosenModel":"claude","modelTools":["codex"]}"#).unwrap();
+        let s = read_config(&dir);
+        assert_eq!((s.models.chosen, s.models.shown()), (Model::Claude, Model::Instant));
+        fs::write(&path, r#"{"chosenModel":"claude","modelTools":["claude","codex"]}"#).unwrap();
+        assert_eq!(read_config(&dir).models.shown(), Model::Claude);
         fs::remove_dir_all(dir).unwrap();
     }
 

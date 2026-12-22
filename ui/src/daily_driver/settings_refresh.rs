@@ -1,4 +1,5 @@
 use crate::corner_column::Corner;
+use crate::native::model_strip::strip_lists::ModelChoice;
 use crate::timer_poll::PillSettings;
 
 const ANCHORS: [&str; 6] = [
@@ -16,6 +17,8 @@ pub struct SettingsUpdate {
     pub mute: Option<bool>,
     /// The new chat column corner, only when it changed.
     pub corner: Option<Corner>,
+    /// The new model choice and set-up tools, only when they changed.
+    pub models: Option<ModelChoice>,
 }
 
 pub fn valid_anchor(value: &str) -> bool {
@@ -61,6 +64,9 @@ pub fn detect_changes(previous: &PillSettings, current: &PillSettings) -> Settin
     }
     if previous.thread_corner != current.thread_corner {
         update.corner = Some(current.thread_corner);
+    }
+    if previous.models != current.models {
+        update.models = Some(current.models.clone());
     }
     if current.anchor != previous.anchor && valid_anchor(&current.anchor) {
         update.anchor_script = Some(anchor_script(&current.anchor));
@@ -141,6 +147,36 @@ mod tests {
         let right = crate::corner_column::placement::column_rect(Corner::BottomRight, pill, usable, 300.0);
         let left = crate::corner_column::placement::column_rect(Corner::BottomLeft, pill, usable, 300.0);
         assert_ne!(right, left, "an open column moves when the corner changes");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_model_change_is_picked_up_without_a_restart() {
+        use crate::native::model_strip::strip_lists::{Model, StripLists};
+        let dir = std::env::temp_dir().join(format!("leko-model-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pill-config.json");
+        let read = || crate::timer_poll::read_config(&dir);
+        std::fs::write(&path, r#"{"chosenModel":"instant","modelTools":["claude"]}"#).unwrap();
+        let first = read();
+        let mut strip = StripLists::default();
+        strip.follow(first.models.clone());
+        assert_eq!((strip.shown(), strip.model_rows()[0].hint.as_str(), strip.model_rows()[1].hint.as_str()), (Model::Instant, "sends your message to Claude", "not set up"));
+        assert_eq!(detect_changes(&first, &read()).models, None, "nothing changed");
+        // The file now chooses Claude and sets up Gemini: both show without a restart.
+        std::fs::write(&path, r#"{"chosenModel":"claude","modelTools":["claude","gemini"]}"#).unwrap();
+        let second = read();
+        let update = detect_changes(&first, &second);
+        assert_eq!(update.models.as_ref(), Some(&second.models));
+        strip.follow(update.models.unwrap());
+        assert_eq!(strip.shown(), Model::Claude);
+        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["on this Mac", "sends your message to Gemini", "not set up"]);
+        // The tool goes away while the app runs: the strip falls back to Instant.
+        std::fs::write(&path, r#"{"chosenModel":"claude","modelTools":[]}"#).unwrap();
+        let third = read();
+        strip.follow(detect_changes(&second, &third).models.expect("a change"));
+        assert_eq!(strip.shown(), Model::Instant);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

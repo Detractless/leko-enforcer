@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ROOT, debug, mid, msg, place, replay, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
+import { ROOT, corner, debug, mid, msg, place, replay, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
 
 const QUERY = 'What is on my list today?';
 const REPLY = { type: 'reply_card', text: 'An old reply that is still being spoken.', query: QUERY, duration_ms: 9000 };
@@ -120,8 +120,9 @@ test('the pointer is a hand over the pill and the close X, and an arrow everywhe
       const spots = [
         ['the pill', cap, true, false],
         ['the card body', mid(s.card), false, false],
-        ['the close half', { x: s.card[0] + s.card[2] - 19.5, y: s.card[1] + 18 }, true, false],
-        ['well left of the capsule', { x: s.card[0] + s.card[2] - 80, y: s.card[1] + 18 }, false, false],
+        ['the model button', corner(s).modelPt, true, false],
+        ['the X', corner(s).closePt, true, false],
+        ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 14 }, false, false],
         ['the pill again', cap, true, false],
         ['the clear panel area beside the pill', { x: s.win[0] + 4, y: cap.y }, false, true],
         ['far away', { x: cap.x + 300, y: cap.y + (where === 'top' ? 300 : -300) }, false, true],
@@ -156,6 +157,7 @@ test('the hand cursor code cannot stop the pill from starting and only touches t
   assert.ok(!/NSTrackingArea|addCursorRect|resetCursorRects/.test(panel), 'no tracking area or cursor rect: hover stays poll free');
   const app = source('app.rs');
   // native-pill-flush-footer: the footer's buttons show the hand too.
-  assert.match(app, /matches!\(over, CardHit::Menu \| CardHit::Close \| CardHit::Row\(_\) \| CardHit::Footer\(_\)\)/);
+  assert.match(app, /CardHit::Footer\(x, y\) => self\.footer_hand\(x, y\), h => h\.points\(\)/);
+  assert.match(source('card_layers.rs'), /CardHit::Menu \| CardHit::Model \| CardHit::Close \| CardHit::Row\(_\)/, 'the model button shows the hand too');
   assert.ok(app.indexOf('panel::point_hand(') > app.indexOf('fn refresh'), 'the hand is decided in the one refresh step, with click-through');
 });

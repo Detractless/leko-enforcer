@@ -103,7 +103,7 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
       assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb/, `${path} builds a color by hand`);
       assert.deepEqual((text.match(/NSColor::\w+/g) || []).filter((c) => c !== 'NSColor::clearColor'), [], `${path} uses a system color`);
     }
-    if (!/(pill|card|bubble)_layers\.rs$|\/(term_hints|footer)\//.test(path)) continue;
+    if (!/(pill|card|bubble)_layers\.rs$|\/(term_hints|footer|model_strip)\//.test(path)) continue;
     for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
       assert.ok(field in both.dark, `${path} reads palette field ${field}, which the palette does not define`);
     }

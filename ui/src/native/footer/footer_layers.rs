@@ -2,7 +2,7 @@
 //! composer card, live dictation waveform, outline mic button, and circular `↑` send button.
 
 use super::app_discovery;
-use super::layout::{composer_layout_for, cut, BODY_FONT_PT, BTN_SIZE};
+use super::layout::{composer_layout_top, cut, BODY_FONT_PT, BTN_SIZE};
 use super::mode::FooterState;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, named, rect, set_text, shape, text_layer};
@@ -147,7 +147,7 @@ impl FooterLayers {
         self.shown.clear();
         self.looks.clear();
         let labels: Vec<&str> = state.options().iter().map(|o| o.label.as_str()).collect();
-        let lay = composer_layout_for(width, &labels, state.grow, state.index);
+        let lay = composer_layout_top(width, &labels, state.grow, state.index, state.top);
         // Chevron mode draws the chip, then the two arrows, in the first three slots.
         let mut cells: Vec<(String, (f64, f64, f64, f64), bool)> = lay.chips.iter()
             .map(|&(k, r)| (if lay.arrows.is_some() { app_discovery::chip_text(&labels, k, width) } else { cut(&labels[k], 22) }, r, state.options()[k].primary)).collect();

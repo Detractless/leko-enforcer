@@ -178,7 +178,7 @@ impl Controller {
 
     /// A click outside the card: the open menu closes first, then the card on the next one.
     pub fn outside_click(&mut self, now: f64) {
-        if self.thread.menu.open { self.thread.menu.close(); } else { self.close_thread(now); }
+        if self.thread.menu.is_open() { self.thread.menu.close(); } else { self.close_thread(now); }
     }
 
     pub fn close_click(&mut self, now: f64) { self.close_thread(now); }
@@ -272,7 +272,6 @@ impl Controller {
             if self.card.thinking && !self.thread.turns.is_empty() { self.drop_followup(false); } else { self.dismiss_card(now); }
             return;
         }
-        self.thread.menu.close();
         self.footer.on_reply(event);
         self.footer.arm(now);
         if !self.card.thinking { self.next_turn(); }

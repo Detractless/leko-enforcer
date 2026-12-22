@@ -3,6 +3,8 @@
 //! controller, so it reaches the controller's private state.
 
 use super::Controller;
+use crate::native::model_strip::strip_lists::Open;
+use crate::native::thread::corner_menu::Hot;
 use crate::native::thread::hold_rule::{self, Phase};
 use crate::native::thread::reply_thumbs::reply_ratings;
 
@@ -37,7 +39,6 @@ impl Controller {
         let busy = self.state == "thinking" || self.state == "speaking";
         let phase = hold_rule::phase(self.card.active, self.card.thinking, self.thread.turns.len());
         let plan = hold_rule::plan(phase, busy);
-        self.thread.menu.close();
         self.card.pause_idle();
         if plan.clear_thread { self.dismiss_card(now); }
         if plan.silence { self.card.silence(now); }
@@ -87,9 +88,16 @@ impl Controller {
         turn.map(|t| t.plain_text()).filter(|text| !text.trim().is_empty())
     }
 
-    pub fn menu_toggle(&mut self) {
+    /// The three dots: open the menu inside the bar, or fold it when it is the open list.
+    pub fn menu_toggle(&mut self) { self.toggle_list(Open::Menu); }
+
+    /// The model button: open the model list inside the bar, or fold it.
+    pub fn model_toggle(&mut self) { self.toggle_list(Open::Models); }
+
+    fn toggle_list(&mut self, list: Open) {
         if !self.card.active { return; }
-        if self.thread.menu.open { self.thread.menu.close(); } else { self.thread.menu.open = true; }
+        self.thread.menu.hot = Hot::None;
+        self.thread.menu.lists.toggle(list);
     }
 
     /// A thumb click under block `block` (earlier turns first, the card's turn last): toggles
@@ -104,12 +112,17 @@ impl Controller {
 
     /// Esc: the menu first, then the card.
     pub fn escape(&mut self, now: f64) {
-        if self.thread.menu.open { self.thread.menu.close(); } else if self.card.active { self.close_thread(now); }
+        if self.thread.menu.is_open() { self.thread.menu.close(); } else if self.card.active { self.close_thread(now); }
     }
 
-    /// A click on menu row `row`: row 0 is mute.
+    /// A click on row `row` of the open list. In the model list it picks that model and sends its
+    /// word; in the menu, row 0 is mute and the menu stays open.
     pub fn menu_row(&mut self, row: usize, now: f64) {
-        if row != 0 { return; }
+        match self.thread.menu.lists.open {
+            Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } return; }
+            Open::Menu if row == 0 => {}
+            _ => return,
+        }
         self.thread.menu.muted = !self.thread.menu.muted;
         let muted = self.thread.menu.muted;
         self.post(if muted { "mute_on" } else { "mute_off" });

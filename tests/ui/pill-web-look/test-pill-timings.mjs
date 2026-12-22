@@ -90,7 +90,7 @@ test('card_cursor_updates_close_button_and_card_hover_without_window_focus', () 
   assert.match(app, /self\.ctrl\.thread\.menu\.hot = match hit \{ CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close/);
   assert.match(app, /self\.ctrl\.set_card_hover\(hit != CardHit::Outside, now\)/);
   assert.match(src('native/panel.rs'), /KEY_FOCUS: AtomicBool = AtomicBool::new\(false\)/);
-  assert.match(src('native/thread/corner_capsule.rs'), /Hot::Close/);
+  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Close/);
 });
 
 test('card_close_click_stops_active_speaking_but_only_dismisses_when_idle', () => {

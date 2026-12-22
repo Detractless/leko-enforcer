@@ -13,10 +13,9 @@ pub enum Part {
     ThumbsRow,
     Chip,
     MessageBar,
-    Capsule,
 }
 
-pub const PARTS: [Part; 7] = [Part::UserBubble, Part::ReplyBubble, Part::Table, Part::ThumbsRow, Part::Chip, Part::MessageBar, Part::Capsule];
+pub const PARTS: [Part; 6] = [Part::UserBubble, Part::ReplyBubble, Part::Table, Part::ThumbsRow, Part::Chip, Part::MessageBar];
 
 /// Corner radius of the table backing, of the thumbs row and of a one line message bar.
 pub const TABLE_RADIUS: f64 = 10.5;
@@ -36,7 +35,6 @@ pub fn backing(part: Part, p: &Palette) -> Gray {
         // The message bar keeps the gray it had inside the card: a touch lighter than the fill.
         Part::MessageBar if p.fill.level < 0.5 => Gray { level: 0x16 as f64 / 255.0, alpha: 1.0 },
         Part::MessageBar => p.hover,
-        Part::Capsule => p.fill,
     };
     solid(gray, p)
 }
@@ -90,7 +88,7 @@ mod tests {
             (include_str!("../bubble_layers.rs"), vec!["Part::UserBubble", "Part::ReplyBubble", "Part::Table"]),
             (include_str!("../reply_thumbs/thumb_row.rs"), vec!["Part::ThumbsRow"]),
             (include_str!("../../footer/footer_layers.rs"), vec!["Part::Chip", "Part::MessageBar"]),
-            (include_str!("../corner_capsule.rs"), vec!["Part::Capsule"]),
+            (include_str!("../../model_strip/strip_layers.rs"), vec!["Part::MessageBar"]),
         ];
         for (source, parts) in drawn {
             for part in parts {

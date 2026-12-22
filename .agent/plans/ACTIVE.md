@@ -5333,3 +5333,59 @@ Criterion: site-limit-sharing AC-002
 **Existing code checked:** `rg -n -e "fn write_png" -e "fn encode" ui/src` shows the writer inside ui/src/pill_probes/render_check.rs only.
 **Failure paths:** A missing folder, a width or height of 0, or a pixel list of the wrong length returns an error text and writes nothing.
 **Criterion:** AC-001
+
+### ui/src/native/model_strip/strip_layout_tests.rs
+**Purpose:** The unit tests of the footer geometry, moved out of footer/layout.rs so that file has room for the strip's top height.
+**Split justification:** layout.rs is 343 lines, 6 under the cap; the tests are a separate job from the geometry, and sit in the strip folder, which the plan gate matches to the feature.
+**Feature:** model-strip
+**Existing code checked:** `rg -n "mod tests" ui/src/native/footer/layout.rs` shows the one test module that moves here unchanged.
+**Failure paths:** A test that no longer compiles fails the leko-pill lib run; no test is dropped.
+**Criterion:** AC-018: footer/layout.rs stays under 350 lines.
+
+### ui/src/native/model_strip/strip_mode_tests.rs
+**Purpose:** The unit tests of the footer state, moved out of footer/mode.rs so that file has room for the strip's top height.
+**Split justification:** mode.rs is 345 lines, 4 under the cap; the tests are a separate job from the state, and sit in the strip folder, which the plan gate matches to the feature.
+**Feature:** model-strip
+**Existing code checked:** `rg -n "mod tests" ui/src/native/footer/mode.rs` shows the one test module that moves here unchanged.
+**Failure paths:** A test that no longer compiles fails the leko-pill lib run; no test is dropped.
+**Criterion:** AC-018: footer/mode.rs stays under 350 lines.
+
+### ui/src/native/model_strip/mod.rs
+**Purpose:** Declares the model strip's parts: sizes, lists and layers.
+**Split justification:** A new folder is needed because native/ and footer/ are full.
+**Feature:** model-strip
+**Existing code checked:** `rg -n "pub mod" ui/src/native/mod.rs` shows how a part folder is declared.
+**Failure paths:** None: it holds only module lines.
+**Criterion:** AC-018: the new folder keeps at most 8 code files.
+
+### ui/src/native/model_strip/strip_sizes.rs
+**Purpose:** The strip's sizes and click areas as plain numbers, with no drawing: the 68 pt bar, the open list heights and where each button is.
+**Split justification:** Sizes with no drawing test in milliseconds, apart from the state and the layers.
+**Feature:** model-strip
+**Existing code checked:** `rg -n -e COMPOSER_H -e CAP_W -e STRIP_H ui/src/native` shows the 40 pt bar and the old capsule sizes this replaces.
+**Failure paths:** A point outside every area returns no hit; a list with no rows adds no height.
+**Criterion:** AC-001, AC-002, AC-004, AC-005, AC-013
+
+### ui/src/native/model_strip/strip_lists.rs
+**Purpose:** Which list is open (models, the menu or none), the three model rows with their hints, and what a tap on each does.
+**Split justification:** State and rows with no drawing and no sizes, so they test in milliseconds.
+**Feature:** model-strip
+**Existing code checked:** `rg -n -e menu_toggle -e menu_row -e escape ui/src/native/controller` shows the capsule menu state this replaces.
+**Failure paths:** A tap on a row that is not set up returns nothing and changes nothing; an unknown name means Instant.
+**Criterion:** AC-006, AC-007, AC-008, AC-009, AC-010, AC-011
+
+### ui/src/native/model_strip/strip_layers.rs
+**Purpose:** Core Animation layers of the strip and its open lists, drawn in neutral grays on solid backings.
+**Split justification:** Drawing apart from the sizes and the list state; it replaces corner_capsule.rs, renamed here.
+**Feature:** model-strip
+**Existing code checked:** `rg -n -e "fn shape" -e "fn text_layer" ui/src/native/pill_layers.rs` shows the helpers reused; no window shadow is added.
+**Failure paths:** A hidden strip draws nothing; an unset icon path draws no icon.
+**Criterion:** AC-003, AC-014
+
+### voice_rs/tests/model_bar_guard/main.rs
+**Purpose:** Guard test for the model strip: line caps, folder caps, dashes, no deleted file and the protected paths.
+**Split justification:** voice_rs/tests/ already holds 8 loose files, so the guard goes in its own folder.
+**Feature:** model-strip
+**Existing code checked:** `rg -n "the_corner_column_keeps" voice_rs/tests/guardrails.rs` shows the test this one is modelled on.
+**Failure paths:** A missing git or main branch fails the test with a plain message.
+**Criterion:** AC-018

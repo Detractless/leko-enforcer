@@ -12,8 +12,6 @@ pub mod turns;
 
 #[cfg(target_os = "macos")]
 pub mod bubble_layers;
-#[cfg(target_os = "macos")]
-pub mod corner_capsule;
 
 use reply_thumbs::reply_ratings::{Rated, ReplyIds};
 

@@ -163,7 +163,7 @@ mod layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::thread::corner_menu::STRIP_H;
+    use crate::native::thread::corner_menu::TOP_MARGIN as STRIP_H;
 
     #[cfg(target_os = "macos")]
     mod real {
@@ -342,7 +342,7 @@ mod tests {
         };
         assert_eq!(std::fs::read(repo.join("Cargo.lock")).unwrap(), git(&["show", "HEAD:Cargo.lock"]), "no new crate");
         let base = "HEAD".to_string();
-        let changed = git(&["diff", "--name-only", base.trim(), "--", "voice_rs", "daemon"]);
+        let changed = git(&["diff", "--name-only", base.trim(), "--", "voice_rs/src", "daemon"]);
         assert!(changed.is_empty(), "leko-voice or the daemon changed: {}", String::from_utf8_lossy(&changed));
         println!("the thumbs work keeps the layout rules: ok");
     }

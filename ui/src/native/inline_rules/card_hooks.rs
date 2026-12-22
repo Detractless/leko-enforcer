@@ -12,8 +12,8 @@ impl CardLayers {
     /// scrolls as before.
     pub fn list_wheel(&mut self, x: f64, y: f64, dy: f64) -> Option<f64> {
         let (cx, cy) = (x - self.card_x, y - self.card_y);
-        if cx < 0.0 || cx >= CARD_W || cy < STRIP_H || cy >= STRIP_H + self.view_h() { return None; }
-        self.bubbles.inline.wheel(cx, cy - STRIP_H + self.scroll, -dy)
+        if cx < 0.0 || cx >= CARD_W || cy < TOP_MARGIN || cy >= TOP_MARGIN + self.view_h() { return None; }
+        self.bubbles.inline.wheel(cx, cy - TOP_MARGIN + self.scroll, -dy)
     }
 
     /// Everything a probe checks, with rects in global points: each drawn piece, the view state
@@ -31,6 +31,6 @@ impl CardLayers {
             json!({ "view": [view.0 + g.0, view.1 + g.1, view.2, view.3], "content_h": spec.content_h, "offset": self.bubbles.inline.offset, "rows": rows })
         });
         json!({ "view": views.report(), "pieces": pieces, "hits": hits, "list": list, "bottom": self.bubbles.inline.bottom + g.1,
-            "scroll": self.scroll, "viewport": [win.0 + self.card_x, win.1 + self.card_y + STRIP_H, CARD_W, self.view_h()] })
+            "scroll": self.scroll, "viewport": [win.0 + self.card_x, win.1 + self.card_y + TOP_MARGIN, CARD_W, self.view_h()] })
     }
 }

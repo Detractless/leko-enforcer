@@ -158,3 +158,11 @@ Apps and Websites is a pair marker: it only appears when a name is both an insta
 ## Planned, not built
 
 `CommunityLinkedApps` and `CommunityLinkedWebsites` are `[PLANNED]`. They are not represented in code until implemented. `PomodoroSchedule` and `RestartSeal` are implemented.
+
+## The model strip
+
+The top of the chat column's message bar is the model strip. It holds the model button on the left and the three dots and the X on the right.
+
+- Models, in fixed order: `Instant` (on this Mac), `Claude`, `Gemini`, `Codex`. A tool shows the hint "sends your message to Claude" (or Gemini, Codex), or "not set up" when it is missing from `modelTools`.
+- Config keys in `pill-config.json`: `chosenModel` (`instant`, `claude`, `gemini` or `codex`) and `modelTools` (the tools that are set up).
+- Actions posted by a pick: `model_instant`, `model_claude`, `model_gemini`, `model_codex`. The three dots list one row, "Mute voice", which posts `mute_on` or `mute_off`.

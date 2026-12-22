@@ -56,7 +56,7 @@ mod tests {
     use crate::native::footer::mode::FooterState;
     use crate::native::palette::palette;
     use crate::native::pill_layers::measure;
-    use crate::native::thread::corner_menu::STRIP_H;
+    use crate::native::thread::corner_menu::TOP_MARGIN as STRIP_H;
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSFont;
     use serde_json::json;
@@ -259,13 +259,15 @@ mod tests {
         }
         // Drawn for real under a thread: the bar and its buttons land where the layout says.
         autoreleasepool(|_| {
-            let (mut c, state) = (Column::new("dark"), FooterState::default());
+            let (mut c, mut state) = (Column::new("dark"), FooterState::default());
+            let menu = crate::native::thread::corner_menu::CornerMenu::default();
+            state.top = menu.top_h();
             c.say("Hi", "Hello.", &[], &[]);
             c.card.footer_h = state.height();
             c.show(640.0, 0.0);
-            c.card.render_footer(&state, palette("dark"), false, 0.0);
+            c.card.render_footer(&state, &menu, palette("dark"), false, 0.0);
             let bar = c.named("composer-box");
-            assert_eq!((bar.len(), bar[0].0, bar[0].2, bar[0].3), (1, 12.0, 316.0, 40.0));
+            assert_eq!((bar.len(), bar[0].0, bar[0].2, bar[0].3), (1, 12.0, 316.0, 68.0), "the closed bar is the 28 pt strip over the 40 pt typing line");
             for name in ["composer-mic", "composer-send"] {
                 let button = c.named(name);
                 assert!(button.len() == 1 && (button[0].2, button[0].3) == (28.0, 28.0) && holds(bar[0], button[0]), "{name}: {button:?}");

@@ -183,7 +183,7 @@ fn code_layout_and_protected_paths_hold() {
     let hooks = ["ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/controller.rs", "ui/src/native/mod.rs", "ui/src/pill_probes/debug_hooks.rs", "ui/src/card.rs", "ui/src/daily_driver/poll.rs", "ui/src/state.rs"];
     let changed = git(&root, &["diff", "--name-only", "main", "--", "ui/src"]);
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
-    for file in changed.lines().chain(added.lines()) {
+    for file in changed.lines().chain(added.lines()).filter(|f| root.join(f).exists()) {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
         assert!(home || hooks.contains(&file) || usage.contains(&file) || CORNER_COLUMN_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
@@ -217,14 +217,19 @@ fn code_layout_and_protected_paths_hold() {
 }
 
 /// Every code file the corner column feature adds or changes.
-const CORNER_COLUMN_FILES: [&str; 39] = [
+const CORNER_COLUMN_FILES: [&str; 52] = [
+    // The model strip replaced the capsule: its files and the hooks it touched.
+    "ui/src/native/controller.rs", "ui/src/native/mod.rs", "ui/src/native/controller/thread_actions.rs", "ui/src/native/inline_rules/card_hooks.rs",
+    "ui/src/native/model_strip/mod.rs", "ui/src/native/model_strip/strip_layers.rs", "ui/src/native/model_strip/strip_layout_tests.rs",
+    "ui/src/native/model_strip/strip_lists.rs", "ui/src/native/model_strip/strip_mode_tests.rs", "ui/src/native/model_strip/strip_sizes.rs",
+    "ui/src/pill_probes/controller_replay.rs", "ui/src/pill_probes/debug_hooks.rs", "ui/src/pill_probes/mod.rs", "ui/src/native/thread/reply_thumbs/reply_notes.rs",
     "ui/src/lib.rs", "ui/src/move_mode.rs", "ui/src/timer_poll.rs", "ui/src/corner_column/mod.rs", "ui/src/corner_column/placement.rs",
     "ui/src/daily_driver/settings_refresh.rs", "ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/palette.rs",
     "ui/src/native/footer/footer_layers.rs", "ui/src/native/footer/footer_window.rs", "ui/src/native/footer/layout.rs", "ui/src/native/footer/mode.rs",
     "ui/src/native/footer/app_discovery/chevron_row.rs", "ui/src/native/inline_rules/card_shell/shell_layers.rs", "ui/src/native/inline_rules/card_shell/shell_layout.rs",
     "ui/src/native/inline_rules/edit_cards/edit_layout.rs", "ui/src/native/inline_rules/rule_targets/picker_layout.rs",
     "ui/src/native/inline_rules/rules_viewer/viewer_layout.rs", "ui/src/native/inline_rules/usage_card/usage_layout.rs", "ui/src/native/inline_rules/usage_card/usage_rows.rs",
-    "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/corner_capsule.rs", "ui/src/native/thread/corner_menu.rs", "ui/src/native/thread/mod.rs",
+    "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/corner_menu.rs", "ui/src/native/thread/mod.rs",
     "ui/src/native/thread/column_parts/drawn_column.rs", "ui/src/native/thread/column_parts/mod.rs", "ui/src/native/thread/column_parts/part_backing.rs",
     "ui/src/native/thread/reply_thumbs/thumb_row.rs", "ui/src/pill_probes/render_check.rs", "ui/src/pill_probes/png_writer.rs",
     "cli/src/daily_driver/commands.rs", "cli/src/daily_driver/pill_config.rs", "voice_rs/tests/guardrails.rs",

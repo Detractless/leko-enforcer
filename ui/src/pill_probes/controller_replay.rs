@@ -63,6 +63,7 @@ impl Sim {
             "close" => c.close_click(now),
             "query" => c.card.toggle_query(),
             "menu" => c.menu_toggle(),
+            "model" => c.model_toggle(),
             "menu_row" => c.menu_row(v.get("row").and_then(Value::as_u64).unwrap_or(0) as usize, now),
             "mute_setting" => c.thread.menu.muted = on,
             "hover" => c.set_hover(on),
@@ -101,7 +102,7 @@ impl Sim {
             "click_through": !clicks,
             "thread": {
                 "earlier": c.thread.turns.iter().map(|t| t.query.clone()).collect::<Vec<_>>(), "serial": c.thread.serial,
-                "menu_open": c.thread.menu.open, "muted": c.thread.menu.muted,
+                "menu_open": c.thread.menu.is_open(), "list": format!("{:?}", c.thread.menu.lists.open), "model": c.thread.menu.lists.shown().name(), "muted": c.thread.menu.muted,
                 "rows": c.thread.menu.rows().map(|r| json!({ "label": r.0, "dim": r.1 })),
                 "last_reply": c.last_reply_text(), "cancelled": c.thread.cancelled,
             },

@@ -1,7 +1,7 @@
 // AC-006: the reply card reveals words on time, lays out tables, wraps, scrolls and closes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { centroid, debug, inside, mid, msg, outputLines, place, render, replay, sleep, snapshot, state, waitFor, withDebugPill } from '../pill-probe.mjs';
+import { centroid, corner, debug, inside, mid, msg, outputLines, place, render, replay, sleep, snapshot, state, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const words = (body) => body.trim().split(/\s+/).filter(Boolean).length;
 const card = (text, extra = {}) => ({ type: 'reply_card', text, ...extra });
@@ -118,7 +118,7 @@ function tableLines(s) {
 
 const apart = (a, b) => a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
 
-test('the thread is a clear column in the bottom right corner, read top to bottom with the capsule at its top right', async () => {
+test('the thread is a clear column in the bottom right corner, read top to bottom with the message bar and its top strip at the bottom', async () => {
   await withDebugPill(async (pill) => {
     for (const where of ['bottom', 'top']) {
       const slot = await place(pill, where);
@@ -150,13 +150,13 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       assert.ok(count(s, header, gray(0x80, 0x9C)) > 15, 'it holds the muted header text');
       assert.ok(count(s, firstRow, gray(0xD0, 0xFF)) > 15, 'the band below it holds row text');
 
-      // A pointer anywhere in the column brings the dimmed capsule to full strength; start
-      // from there, so the only change left is the close half lighting up.
+      // A pointer anywhere in the column brings the dimmed X to full strength; start
+      // from there, so the only change left is the X lighting up.
       const inColumn = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + 5, y: mid(c).y });
       assert.equal(inColumn.through, false, 'the gaps of the column take the mouse too');
       await sleep(150);
       const plain = await snapshot(pill);
-      const hover = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + c[2] - 19.5, y: c[1] + 18 });
+      const hover = await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(plain).closePt });
       assert.equal(hover.through, false, 'the close half takes the mouse');
       await sleep(150);
       const hovered = await snapshot(pill);
@@ -168,8 +168,8 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       }
       assert.ok(n > 100, `hovering the close button lights it up (${n} pixels)`);
       const x = { x: sx / n, y: sy / n };
-      assert.ok(x.x > c[0] + c[2] / 2 && x.y < c[1] + c[3] / 2, `close button ${x.x},${x.y} is in the upper right of ${c}`);
-      assert.ok(c[0] + c[2] - x.x < 40 && x.y - c[1] < 40, 'and tucked into that corner');
+      assert.ok(x.x > c[0] + c[2] / 2 && x.y > c[1] + c[3] - 80, `close button ${x.x},${x.y} is in the strip at the bottom right of ${c}`);
+      assert.ok(c[0] + c[2] - x.x < 40, 'and tucked into that corner');
 
       const stops = outputLines(pill).filter((l) => l.action === 'stop').length;
       const ends = outputLines(pill).filter((l) => l.action === 'thread_end').length;

@@ -193,13 +193,17 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
   return snapshot(pill);
 }
 
-/** Card-local geometry of the corner capsule and its menu, in global points from a snapshot. */
-export function corner(s) {
-  const [cx, cy, cw] = s.card;
-  const cap = { x: cx + cw - 6 - 53, y: cy + 6, w: 53, h: 24 };
+/** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
+ *  The closed bar is 68 pt (28 strip + 40 typing line) at x 12..328; `rows` is how many list rows are open. */
+export function corner(s, rows = 0) {
+  const [cx, cy, cw, ch] = s.card;
+  const grow = rows ? rows * 30 + 9 : 0;
+  const top = cy + ch - 68 - grow;
+  const cap = { x: cx + 12, y: top, w: 316, h: 28 };
+  const close = { x: cap.x + cap.w - 4 - 11, y: top + 14 };
   return {
-    cap, menuPt: { x: cap.x + 13, y: cap.y + 12 }, closePt: { x: cap.x + 53 - 13, y: cap.y + 12 },
-    rowPt: (i) => ({ x: cx + cw - 6 - 53 + 53 - 75, y: cy + 32 + 4 + 24 * i + 12 }),
-    rowRect: (i) => [cx + cw - 6 - 150, cy + 32 + 4 + 24 * i, 150, 24],
+    cap, modelPt: { x: cap.x + 45, y: top + 14 }, closePt: close, menuPt: { x: close.x - 22, y: top + 14 },
+    rowPt: (i) => ({ x: cap.x + 158, y: top + 33 + 30 * i + 15 }),
+    rowRect: (i) => [cap.x + 5, top + 33 + 30 * i, 306, 30],
   };
 }

@@ -1,18 +1,18 @@
-//! Core Animation layers for the reply card: the card itself, the corner capsule and menu,
-//! and under them a scrolling thread of bubbles with fade edges and an eased glide to the
+//! Core Animation layers for the reply card: the card itself, the message bar's strip,
+//! and above it a scrolling thread of bubbles with fade edges and an eased glide to the
 //! newest message. Text is measured with Core Text inside an autorelease pool.
 
 use super::card_flow::CardFlow;
 use super::footer::footer_layers::FooterLayers;
-use super::footer::layout::{card_height, view_height};
+use super::footer::layout::{card_height, view_height, CHIPS_H};
 use super::footer::mode::FooterState;
 use super::inline_rules::Hit;
 use super::palette::{Gray, Palette};
 use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
-use super::thread::corner_capsule::CornerCapsule;
-use super::thread::corner_menu::{capsule_half, row_at, Hot, MENU_CARD_MIN_H, STRIP_H};
+use super::model_strip::{strip_layers::StripLayers, strip_sizes::{self, StripHit}};
+use super::thread::corner_menu::{CornerMenu, TOP_MARGIN};
 use super::thread::glide_scroll::Glide;
 use super::thread::reply_thumbs::{reply_notes::tag, thumb_row::{shows_thumbs, thumb_hit}};
 use super::thread::turns::cut;
@@ -32,11 +32,11 @@ pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 pub const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
+pub enum CardHit { Outside, Card, Close, Menu, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Model | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -45,7 +45,7 @@ pub struct CardLayers {
     fade: Retained<CAGradientLayer>,
     content: Retained<CALayer>,
     bubbles: BubbleLayers,
-    capsule: CornerCapsule,
+    strip: StripLayers,
     glide: Glide,
     seen_serial: u64,
     built: Option<(u64, u64, usize, usize, u64)>,
@@ -55,6 +55,8 @@ pub struct CardLayers {
     pub footer: FooterLayers,
     /// Height of the footer under the thread, set before `layout`; 0 without options.
     pub footer_h: f64,
+    /// The quick-reply chip row's height above the bar, set when the footer is drawn.
+    pub chips_h: f64,
     /// Debug pill only: (time, scroll) at every drawn frame, so a test can see the glide.
     pub trace: Option<Vec<(f64, f64)>>,
     pub card_h: f64,
@@ -80,12 +82,12 @@ impl CardLayers {
         card.addSublayer(&viewport);
         let content = CALayer::new();
         viewport.addSublayer(&content);
-        let capsule = CornerCapsule::new(&card, 2.0);
         let bubbles = BubbleLayers::new(&content);
         let footer = FooterLayers::new(&card, 2.0);
+        let strip = StripLayers::new(&card, 2.0);
         CardLayers {
-            card, viewport, fade, content, bubbles, capsule, glide: Glide::default(), seen_serial: 0, built: None,
-            fade_key: None, tab_rect: None, live_bottom: 0.0, footer, footer_h: 0.0, trace: None, card_h: 0.0, content_h: 0.0, scroll: 0.0,
+            card, viewport, fade, content, bubbles, strip, glide: Glide::default(), seen_serial: 0, built: None,
+            fade_key: None, tab_rect: None, live_bottom: 0.0, footer, footer_h: 0.0, chips_h: 0.0, trace: None, card_h: 0.0, content_h: 0.0, scroll: 0.0,
             card_x: 0.0, card_y: 0.0, scale: 2.0,
         }
     }
@@ -94,7 +96,7 @@ impl CardLayers {
         self.scale = scale;
         for l in [&*self.card, &*self.viewport, &**self.fade, &*self.content] { l.setContentsScale(scale); }
         self.bubbles.set_scale(scale);
-        self.capsule.set_scale(scale);
+        self.strip.set_scale(scale);
         self.footer.set_scale(scale);
         self.built = None;
     }
@@ -104,7 +106,7 @@ impl CardLayers {
         if self.built.is_none() && self.card.isHidden() { return; }
         self.bubbles.hints.free();
         self.bubbles.clear();
-        self.capsule.clear();
+        self.strip.clear();
         self.footer.hide();
         self.footer_h = 0.0;
         self.glide.reset();
@@ -145,14 +147,13 @@ impl CardLayers {
         out
     }
 
-    fn fit(&mut self, max_h: f64, menu_open: bool) -> f64 {
-        let floor = if menu_open { MENU_CARD_MIN_H } else { 60.0 };
-        self.card_h = card_height(STRIP_H, self.content_h, self.footer_h, max_h, floor);
+    fn fit(&mut self, max_h: f64) -> f64 {
+        self.card_h = card_height(TOP_MARGIN, self.content_h, self.footer_h, max_h, 60.0);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.card_h
     }
 
-    fn view_h(&self) -> f64 { view_height(self.card_h, STRIP_H, self.footer_h) }
+    fn view_h(&self) -> f64 { view_height(self.card_h, TOP_MARGIN, self.footer_h) }
 
     fn max_scroll(&self) -> f64 { (self.content_h - self.view_h()).max(0.0) }
 
@@ -160,14 +161,14 @@ impl CardLayers {
     pub fn layout(&mut self, flow: &CardFlow, thread: &Thread, p: &'static Palette, max_h: f64) -> f64 {
         let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
         let key = (flow.generation, thread.serial, thread.turns.len(), p as *const Palette as usize, thread.rating_rev * 2 + finished as u64 + (thread.rules.rev << 40));
-        if self.built == Some(key) { return self.fit(max_h, thread.menu.open); }
+        if self.built == Some(key) { return self.fit(max_h); }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         let built = self.bubbles.build(&Self::blocks(flow, thread), p, self.scale);
         (self.content_h, self.tab_rect) = (built.content_h, built.tab);
         self.built = Some(key);
         CATransaction::commit();
-        self.fit(max_h, thread.menu.open)
+        self.fit(max_h)
     }
 
     /// Fades the content under the top edge unless scrolled to the top, and under the bottom
@@ -197,7 +198,7 @@ impl CardLayers {
         self.card.setHidden(false);
         self.card.setFrame(rect(card_x, card_y, CARD_W, self.card_h));
         let view_h = self.view_h();
-        self.viewport.setFrame(rect(0.0, STRIP_H, CARD_W, view_h));
+        self.viewport.setFrame(rect(0.0, TOP_MARGIN, CARD_W, view_h));
         self.fade.setFrame(rect(0.0, 0.0, CARD_W, view_h));
         let body = flow.body();
         let ink = if flow.label.is_some() { p.muted } else { p.ink };
@@ -213,7 +214,6 @@ impl CardLayers {
         if let Some(t) = self.trace.as_mut().filter(|t| t.len() < 400) { t.push((now, self.scroll)); }
         self.set_fade(self.scroll > 0.5, self.scroll < max - 0.5, view_h);
         self.content.setFrame(rect(0.0, -self.scroll, CARD_W, self.content_h));
-        self.capsule.render(&thread.menu, p);
         CATransaction::commit();
         CATransaction::begin();
         CATransaction::setDisableActions(entering);
@@ -224,10 +224,12 @@ impl CardLayers {
     }
 
     /// Draws the always-on composer and optional quick-reply chips along the card's bottom edge.
-    pub fn render_footer(&mut self, state: &FooterState, p: &Palette, has_text: bool, now: f64) {
+    pub fn render_footer(&mut self, state: &FooterState, menu: &CornerMenu, p: &'static Palette, has_text: bool, now: f64) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        self.chips_h = if state.count() > 0 { CHIPS_H } else { 0.0 };
         self.footer.render(state, p, self.card_h - self.footer_h, CARD_W, has_text, now);
+        self.strip.render(menu, p, self.card_h - self.footer_h + self.chips_h);
         CATransaction::commit();
     }
 
@@ -255,7 +257,7 @@ impl CardLayers {
     }
 
     /// Content points to global points: the card's place in the window, the window, the scroll.
-    fn to_global(&self, win: (f64, f64)) -> (f64, f64) { (win.0 + self.card_x, win.1 + self.card_y + STRIP_H - self.scroll) }
+    fn to_global(&self, win: (f64, f64)) -> (f64, f64) { (win.0 + self.card_x, win.1 + self.card_y + TOP_MARGIN - self.scroll) }
 
     /// Debug pill only: turns the underlines on or off and rebuilds the thread.
     pub fn set_terms(&mut self, on: bool) { self.bubbles.hints.enabled = on; self.built = None; }
@@ -263,36 +265,42 @@ impl CardLayers {
     /// The term report plus the thread's viewport in global points, so a probe needs no snapshot.
     pub fn terms_report(&self, win: (f64, f64)) -> serde_json::Value {
         let mut out = self.bubbles.hints.report(self.to_global(win));
-        out["view"] = serde_json::json!([win.0 + self.card_x, win.1 + self.card_y + STRIP_H, CARD_W, self.view_h()]);
+        out["view"] = serde_json::json!([win.0 + self.card_x, win.1 + self.card_y + TOP_MARGIN, CARD_W, self.view_h()]);
         out
     }
 
     /// What a window-local point is over.
-    pub fn hit(&self, x: f64, y: f64, menu_open: bool) -> CardHit {
+    pub fn hit(&self, x: f64, y: f64, menu: &CornerMenu) -> CardHit {
         let (cx, cy) = (x - self.card_x, y - self.card_y);
         if cx < 0.0 || cy < 0.0 || cx >= CARD_W || cy >= self.card_h { return CardHit::Outside; }
-        match capsule_half(cx, cy) {
-            Some(Hot::Menu) => return CardHit::Menu,
-            Some(_) => return CardHit::Close,
-            None => {}
+        if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h {
+            let fy = cy - (self.card_h - self.footer_h);
+            let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
+            return match strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) {
+                Some(StripHit::Model) => CardHit::Model,
+                Some(StripHit::Dots) => CardHit::Menu,
+                Some(StripHit::Close) => CardHit::Close,
+                Some(StripHit::Row(i)) => CardHit::Row(i),
+                Some(StripHit::Empty) => CardHit::Card,
+                None => CardHit::Footer(cx, fy),
+            };
         }
-        if menu_open { return row_at(cx, cy).map_or(CardHit::Card, CardHit::Row); }
-        if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h { return CardHit::Footer(cx, cy - (self.card_h - self.footer_h)); }
-        let sy = cy - STRIP_H + self.scroll;
+        if menu.is_open() { return CardHit::Card; }
+        let sy = cy - TOP_MARGIN + self.scroll;
         if let Some((qx, qy, qw, qh)) = self.tab_rect {
-            if cy >= STRIP_H && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }
+            if cy >= TOP_MARGIN && cx >= qx && cx < qx + qw && sy >= qy && sy < qy + qh { return CardHit::Query; }
         }
-        if cy >= STRIP_H { if let Some(h) = self.bubbles.inline.hit(cx, sy) { return CardHit::Inline(h); } }
-        if cy >= STRIP_H { if let Some(i) = self.bubbles.hints.term_at((cx, sy)) { return CardHit::Term(i); } }
-        thumb_hit(&self.bubbles.thumbs.rows, cx, cy, STRIP_H, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
+        if cy >= TOP_MARGIN { if let Some(h) = self.bubbles.inline.hit(cx, sy) { return CardHit::Inline(h); } }
+        if cy >= TOP_MARGIN { if let Some(i) = self.bubbles.hints.term_at((cx, sy)) { return CardHit::Term(i); } }
+        thumb_hit(&self.bubbles.thumbs.rows, cx, cy, TOP_MARGIN, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
     }
 
     /// The pointer moved to `(x, y)`: the rule card under it lights what the pointer is on and
     /// shows its tip. Outside the thread's viewport, or with the menu open, nothing is lit.
     pub fn hover_inline(&mut self, x: f64, y: f64, menu_open: bool) {
         let (cx, cy) = (x - self.card_x, y - self.card_y);
-        let over = !menu_open && cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < self.card_h - self.footer_h;
-        let at = if over { (cx, cy - STRIP_H + self.scroll) } else { (-1.0e6, -1.0e6) };
+        let over = !menu_open && cx >= 0.0 && cx < CARD_W && cy >= TOP_MARGIN && cy < self.card_h - self.footer_h;
+        let at = if over { (cx, cy - TOP_MARGIN + self.scroll) } else { (-1.0e6, -1.0e6) };
         self.bubbles.inline.hover(at.0, at.1);
     }
 
@@ -316,6 +324,6 @@ impl CardLayers {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({ "bubbles": self.bubbles.count, "scroll": self.scroll, "content_h": self.content_h, "view_h": self.view_h(),
             "following": self.glide.following, "fade_top": self.scroll > 0.5, "fade_bottom": self.scroll < self.max_scroll() - 0.5,
-            "viewport": [0.0, STRIP_H, CARD_W, self.view_h()], "thumbs": self.bubbles.thumbs.rows.iter().map(|r| r.0).collect::<Vec<_>>() })
+            "viewport": [0.0, TOP_MARGIN, CARD_W, self.view_h()], "thumbs": self.bubbles.thumbs.rows.iter().map(|r| r.0).collect::<Vec<_>>() })
     }
 }

@@ -281,10 +281,10 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   assert.match(flow, /pub fn can_dismiss_outside/);
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs + src('corner_column/mod.rs'), /CARD_W: f64 = crate::corner_column::COLUMN_W;[^]*COLUMN_W: f64 = 340\.0/);
-  assert.match(src('native/thread/corner_menu.rs'), /CAP_X: f64 = CARD_W - 6\.0 - CAP_W/);
+  assert.match(src('native/thread/corner_menu.rs'), /TOP_MARGIN: f64 = 6\.0/);
   assert.match(src('native/app.rs'), /placement::column_rect\(self\.corner, self\.slot, screen, self\.card\.card_h\)/, 'the thread is a column in its screen corner');
   assert.match(src('native/thread/bubble_layers.rs'), /user_bubble/);
-  assert.match(src('native/thread/corner_capsule.rs'), /close_hover_bg/);
+  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Close/);
   const palette = src('native/palette.rs');
   assert.match(palette, /close_hover_bg: tint\(1\.0, 0\.14\)/);
   assert.match(palette, /close_hover_ink: hex\(0xFF\)/);

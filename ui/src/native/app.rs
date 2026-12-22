@@ -118,6 +118,7 @@ impl App {
         let screen = self.visible_for(self.slot);
         let at = self.ticks.step_time(now);
         if let Some(t) = at { self.ctrl.thread.menu.step(t); }
+        self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
         if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.
@@ -196,7 +197,7 @@ impl App {
         if self.ctrl.card.visible() {
             let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu);
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
-            self.ctrl.thread.menu.hot = match hit { CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close, CardHit::Row(i) => Hot::Row(i), _ => Hot::None };
+            self.ctrl.thread.menu.hot = if let CardHit::Row(i) = hit { Hot::Row(i) } else { Hot::None };
             self.card.hover_inline(p.0 - self.win.0, p.1 - self.win.1, self.ctrl.thread.menu.is_open());
         }
     }
@@ -208,7 +209,7 @@ impl App {
         let now = now_ms();
         let kind = event.r#type();
         let pointer = matches!(kind, NSEventType::MouseMoved | NSEventType::LeftMouseDragged | NSEventType::LeftMouseDown
-            | NSEventType::LeftMouseUp);
+            | NSEventType::LeftMouseUp | NSEventType::RightMouseDown);
         let p = if pointer { panel::event_point(self.mtm, event, self.primary_h) } else { self.mouse() };
         let lp = (p.0 - self.win.0, p.1 - self.win.1);
         let mut swallow = false;
@@ -228,13 +229,13 @@ impl App {
             if inside(self.capsule(), p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
+                self.bar_press(hit, lp, p, now);
                 match hit {
-                    CardHit::Close => self.ctrl.close_click(now),
-                    CardHit::Menu => self.ctrl.menu_toggle(), CardHit::Model => self.ctrl.model_toggle(),
+                    CardHit::Model => self.ctrl.model_toggle(),
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
-                    CardHit::Card => self.ctrl.close_menu(),
+                    CardHit::Card | CardHit::Bar => self.ctrl.close_menu(),
                     CardHit::Thumb(i, up) => self.thumb_click(i, up),
                     CardHit::Term(i) => { if let Some(line) = self.card.term_question(i, now) { super::emit_line(&line); } }
                     CardHit::Inline(h) => self.inline_click(h),
@@ -243,7 +244,10 @@ impl App {
             }
         } else if kind == NSEventType::LeftMouseDown {
             self.ctrl.outside_click(now);
+        } else if kind == NSEventType::RightMouseDown && local && self.ctrl.card.visible() && self.card.on_bar(lp.0, lp.1) {
+            swallow = true; self.ctrl.open_menu();
         } else if kind == NSEventType::LeftMouseUp {
+            self.ctrl.thread.menu.hold.release(now);
             match self.press.release() {
                 move_mode::Release::Click => self.ctrl.click_down(now),
                 move_mode::Release::Dragged => self.save(),

@@ -76,7 +76,9 @@ pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
     let mut next = ctrl.next_deadline();
     // An opening or folding list is redrawn twice as often, so its short move looks smooth.
     let frame = if ctrl.thread.menu.moving() { thread::corner_menu::LIST_FRAME_MS } else { FRAME_MS };
-    if ctrl.animating() { next = Some(next.map_or(now + frame, |x| x.min(now + frame))); }
+    // The ring of a hold on the bar is redrawn as often as a moving list.
+    let frame = if ctrl.thread.menu.hold.active(now) { thread::corner_menu::LIST_FRAME_MS } else { frame };
+    if ctrl.animating() || ctrl.thread.menu.hold.active(now) { next = Some(next.map_or(now + frame, |x| x.min(now + frame))); }
     if ctrl.hold_active() { let at = now + controller::WATCHDOG_MS; next = Some(next.map_or(at, |x| x.min(at))); }
     next
 }

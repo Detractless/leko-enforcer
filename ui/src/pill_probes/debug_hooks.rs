@@ -17,7 +17,7 @@ impl App {
                 self.pointer = Some(p);
                 self.refresh();
                 out["through"] = json!(self.ignoring);
-                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("drag") => NSEventType::LeftMouseDragged, _ => NSEventType::MouseMoved };
+                let kind = match v.get("kind").and_then(Value::as_str) { Some("down") => NSEventType::LeftMouseDown, Some("up") => NSEventType::LeftMouseUp, Some("drag") => NSEventType::LeftMouseDragged, Some("right") => NSEventType::RightMouseDown, _ => NSEventType::MouseMoved };
                 if !self.ignoring { self.panel.post_mouse(self.mtm, kind, p, self.primary_h); }
             }
             // A wheel turn at global (x, y): over an inner list only the list moves, else the thread.
@@ -64,13 +64,13 @@ impl App {
         let side = self.card_win.map(|c| if c.1 < self.slot.1 { "above" } else { "below" });
         let menu = &self.ctrl.thread.menu;
         let rows: Vec<Value> = menu.rows().iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
-        let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Menu => "menu".into(), Hot::Close => "close".into(), Hot::Row(i) => format!("row{i}") };
+        let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Row(i) => format!("row{i}") };
         json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
             "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),
-            "menu": { "open": menu.is_open(), "list": format!("{:?}", menu.lists.open), "model": menu.lists.shown().name(), "muted": menu.muted, "hot": hot, "rows": rows, "moving": menu.moving(), "steps": menu.motion.steps, "top_h": menu.top_h() },
+            "menu": { "open": menu.is_open(), "list": format!("{:?}", menu.lists.open), "model": menu.lists.shown().name(), "muted": menu.muted, "ring": menu.hold.ring(now_ms()), "hot": hot, "rows": rows, "moving": menu.moving(), "steps": menu.motion.steps, "top_h": menu.top_h() },
             "layers": self.card.report(), "footer": self.card.footer_report(&self.ctrl.footer),
             "key_window": self.panel.window.isKeyWindow(), "can_be_key": self.panel.window.canBecomeKeyWindow(), "typing_field": self.typer.is_open(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
             "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()) })

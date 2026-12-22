@@ -202,10 +202,24 @@ export function corner(s, rows = 0) {
   const grow = rows ? rows * 30 + 9 : 0;
   const top = cy + ch - 68 - grow;
   const cap = { x: cx + 12, y: top, w: 316, h: 28 };
-  const close = { x: cap.x + cap.w - 4 - 11, y: top + 14 };
   return {
-    cap, modelPt: { x: cap.x + 45, y: top + 14 }, closePt: close, menuPt: { x: close.x - 22, y: top + 14 },
+    // `barPt` is an empty spot of the strip: a hold or a right-click there opens the menu.
+    cap, modelPt: { x: cap.x + 45, y: top + 14 }, barPt: { x: cap.x + 250, y: top + 14 },
     rowPt: (i) => ({ x: cap.x + 158, y: top + 33 + 30 * i + 15 }),
     rowRect: (i) => [cap.x + 5, top + 33 + 30 * i, 306, 30],
   };
+}
+
+/** A real right-click on the bar at a global point: it opens the menu. Returns the settled snapshot. */
+export async function openMenu(pill, p) {
+  await debug(pill, { debug: 'mouse', kind: 'moved', ...p });
+  await debug(pill, { debug: 'mouse', kind: 'right', ...p });
+  await sleep(300);
+  return snapshot(pill);
+}
+
+/** Closes the card the way a user does: the menu, then its Close row. */
+export async function closeByMenu(pill) {
+  const open = await openMenu(pill, corner(await snapshot(pill)).barPt);
+  await click(pill, corner(open, 2).rowPt(1));
 }

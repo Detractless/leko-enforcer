@@ -308,7 +308,7 @@ const OWN_EVENTS: NSEventMask = NSEventMask(GLOBAL_EVENTS.0 | NSEventMask::LeftM
 
 /// Events delivered to the pill's own window.
 pub const LOCAL_EVENTS: NSEventMask = NSEventMask(
-    OWN_EVENTS.0 | NSEventMask::ScrollWheel.0 | NSEventMask::KeyDown.0,
+    OWN_EVENTS.0 | NSEventMask::ScrollWheel.0 | NSEventMask::KeyDown.0 | NSEventMask::RightMouseDown.0,
 );
 
 /// Installs both monitors. `local` returns true to swallow the event.

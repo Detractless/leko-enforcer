@@ -32,11 +32,11 @@ pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 pub const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Close, Menu, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
+pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Menu | CardHit::Model | CardHit::Close | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Model | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -229,7 +229,9 @@ impl CardLayers {
         CATransaction::setDisableActions(true);
         self.chips_h = if state.count() > 0 { CHIPS_H } else { 0.0 };
         self.footer.render(state, p, self.card_h - self.footer_h, CARD_W, has_text, now);
-        self.strip.render(menu, p, self.card_h - self.footer_h + self.chips_h);
+        let bar_y = self.card_h - self.footer_h + self.chips_h;
+        self.strip.render(menu, p, bar_y);
+        self.strip.render_ring(menu.hold.ring(now), p, bar_y, self.card_h - bar_y);
         CATransaction::commit();
     }
 
@@ -269,6 +271,12 @@ impl CardLayers {
         out
     }
 
+    /// True when a window-local point is on the message bar: its strip, an open list or the typing line.
+    pub fn on_bar(&self, x: f64, y: f64) -> bool {
+        let (bx, by) = (x - self.card_x - crate::corner_column::SIDE, y - self.card_y - (self.card_h - self.footer_h + self.chips_h));
+        self.footer_h > 0.0 && bx >= 0.0 && bx < strip_sizes::BAR_W && by >= 0.0 && y - self.card_y < self.card_h
+    }
+
     /// What a window-local point is over.
     pub fn hit(&self, x: f64, y: f64, menu: &CornerMenu) -> CardHit {
         let (cx, cy) = (x - self.card_x, y - self.card_y);
@@ -278,10 +286,8 @@ impl CardLayers {
             let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
             return match strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) {
                 Some(StripHit::Model) => CardHit::Model,
-                Some(StripHit::Dots) => CardHit::Menu,
-                Some(StripHit::Close) => CardHit::Close,
                 Some(StripHit::Row(i)) => CardHit::Row(i),
-                Some(StripHit::Empty) => CardHit::Card,
+                Some(StripHit::Empty) => CardHit::Bar,
                 None => CardHit::Footer(cx, fy),
             };
         }

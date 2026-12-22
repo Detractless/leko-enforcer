@@ -1,6 +1,6 @@
 //! Draws the message bar's top strip and its open list with Core Animation layers: the model
-//! button, the three dots, the X, the dividers and the rows. Every fill is solid, and all of it
-//! is neutral gray but the Claude and Gemini marks, which keep their own color.
+//! button, the dividers, the rows and the ring a hold runs round the bar. Every fill is solid,
+//! and all of it is neutral gray but the Claude and Gemini marks, which keep their own color.
 
 use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
@@ -8,7 +8,7 @@ use crate::native::footer::layout::BODY_FONT_PT;
 use crate::native::palette::Palette;
 use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, set_text, shape, text_layer};
 use crate::native::robot_art::path_data::{bounds, parse_path};
-use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part};
+use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
@@ -16,8 +16,6 @@ use objc2_core_foundation::{CFRetained, CGAffineTransform};
 use objc2_core_graphics::{CGColor, CGMutablePath};
 use objc2_quartz_core::{kCAAlignmentRight, kCAFillRuleEvenOdd, kCAFillRuleNonZero, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
-/// How strong the dots and the X are drawn at rest; the pointer on one makes it full.
-pub const REST_OPACITY: f32 = 0.8;
 /// A row that is not set up is drawn at this strength.
 pub const DIM_OPACITY: f32 = 0.45;
 const NAME_PT: f64 = BODY_FONT_PT + 1.0;
@@ -39,8 +37,9 @@ pub struct StripLayers {
     pub icon: Retained<CAShapeLayer>,
     name: Retained<CATextLayer>,
     pub arrow: Retained<CAShapeLayer>,
-    pub dots: Retained<CAShapeLayer>,
-    pub cross: Retained<CAShapeLayer>,
+    /// The ring a hold runs round the whole bar, over everything else on it.
+    pub ring: Retained<CAShapeLayer>,
+    ring_key: (f64, f64, f64),
     rows: [Row; MODEL_ROWS],
     /// How strong each row is drawn once it is fully uncovered.
     strength: [f32; MODEL_ROWS],
@@ -137,20 +136,8 @@ impl StripLayers {
         icon.setLineWidth(0.0);
         let name = text(&group, &name_font, scale, false);
         let arrow = stroked(&group, 1.5);
-        let dots = shape(&group);
-        dots.setLineWidth(0.0);
-        let cross = stroked(&group, 1.5);
-        let d = centered(dots_rect(), DOTS_SIZE.0, DOTS_SIZE.1);
-        dots.setFrame(rect(d.0, d.1, d.2, d.3));
-        let all = CGMutablePath::new();
-        for i in 0..3 {
-            let circle = rounded_path(0.0, 4.0 * i as f64, 2.0, 2.0, [1.0; 4]);
-            unsafe { CGMutablePath::add_path(Some(&all), std::ptr::null(), Some(&circle)) };
-        }
-        dots.setPath(Some(as_path(&all)));
-        let x = centered(close_rect(), X_SIZE, X_SIZE);
-        cross.setFrame(rect(x.0, x.1, x.2, x.3));
-        cross.setPath(Some(as_path(&lines(&[&[(0.0, 0.0), (X_SIZE, X_SIZE)], &[(X_SIZE, 0.0), (0.0, X_SIZE)]]))));
+        let ring = stroked(card, RING_W);
+        (named(&ring, "hold-ring"), ring.setHidden(true));
         let rows = [0, 1, 2].map(|i| {
             let g = CALayer::new();
             let r = row_rect(i);
@@ -167,7 +154,7 @@ impl StripLayers {
             Row { group: g, bg, icon, label, hint }
         });
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, dots, cross, rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, ring, ring_key: (0.0, 0.0, 0.0), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
         s.set_scale(scale);
         s.group.setHidden(true);
         s
@@ -179,7 +166,20 @@ impl StripLayers {
     }
 
     /// Hides the strip and forgets what was drawn when the card goes away.
-    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; }
+    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.render_ring(0.0, &crate::native::palette::DARK, 0.0, 0.0); }
+
+    /// Draws the hold's ring `turn` of the way round the bar (top at `bar_y`, `bar_h` tall), in its ink.
+    pub fn render_ring(&mut self, turn: f64, p: &Palette, bar_y: f64, bar_h: f64) {
+        if self.ring_key == (turn, bar_y, bar_h) || (turn <= 0.0 && self.ring_key.0 <= 0.0) { return; }
+        self.ring_key = (turn, bar_y, bar_h);
+        (CATransaction::begin(), CATransaction::setDisableActions(true));
+        self.ring.setHidden(turn <= 0.0);
+        self.ring.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, bar_h));
+        self.ring.setPath(Some(as_path(&lines(&[&ring_track(bar_h, BAR_RADIUS)]))));
+        self.ring.setStrokeColor(Some(&cg(p.ink)));
+        self.ring.setStrokeEnd(turn);
+        CATransaction::commit();
+    }
 
     /// Draws the strip and its open list with the bar's top-left at (`SIDE`, `bar_y`) in the card.
     pub fn render(&mut self, menu: &CornerMenu, p: &'static Palette, bar_y: f64) {
@@ -213,11 +213,6 @@ impl StripLayers {
         self.arrow.setFrame(rect(name_x + name_width(shown.name()) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
         self.arrow.setPath(Some(as_path(&lines(&[&[(0.5, top), (4.0, bottom), (7.5, top)]]))));
         self.arrow.setStrokeColor(Some(&cg(p.muted)));
-        for (layer, on, filled) in [(&self.dots, menu.hot == Hot::Menu, true), (&self.cross, menu.hot == Hot::Close, false)] {
-            layer.setOpacity(if on { 1.0 } else { REST_OPACITY });
-            let ink = cg(if on { p.close_hover_ink } else { p.muted });
-            if filled { layer.setFillColor(Some(&ink)); } else { layer.setStrokeColor(Some(&ink)); }
-        }
         let list: Vec<ListRow> = match lists.open {
             Open::Models => lists.model_rows(),
             Open::Menu => StripLists::menu_rows(menu.muted),
@@ -280,24 +275,29 @@ mod tests {
     }
 
     #[test]
-    fn the_dots_and_the_x_rest_at_eighty_percent_and_the_model_button_is_never_lit() {
-        assert_eq!(REST_OPACITY, 0.8);
+    fn the_strip_has_no_dots_and_no_x_and_a_hold_draws_the_ring_in_the_bars_ink() {
         objc2::rc::autoreleasepool(|_| {
             let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            // The top row holds the icon, the name, the arrow, two dividers and three rows: nothing else.
+            assert_eq!(unsafe { strip.group.sublayers() }.map_or(0, |s| s.len()), 8, "no dots and no X are drawn");
+            assert!(DARK.ink.level > 0.9 && LIGHT.ink.level < 0.2, "the ink is white on the dark bar, black on the light one");
             for p in [&DARK, &LIGHT] {
-                for (hot, dots, cross) in [(Hot::None, 0.8, 0.8), (Hot::Menu, 1.0, 0.8), (Hot::Close, 0.8, 1.0), (Hot::None, 0.8, 0.8)] {
-                    menu.hot = hot;
-                    strip.render(&menu, p, 100.0);
-                    assert_eq!((strip.dots.opacity(), strip.cross.opacity()), (dots, cross), "{hot:?}");
+                strip.render(&menu, p, 100.0);
+                assert!(strip.ring.isHidden(), "at rest there is no ring");
+                for turn in [0.25, 0.5, 1.0] {
+                    strip.render_ring(turn, p, 100.0, CLOSED_H);
+                    assert_eq!((strip.ring.isHidden(), strip.ring.strokeEnd(), strip.ring.lineWidth()), (false, turn, 2.0));
                 }
+                let f = strip.ring.frame();
+                assert_eq!((f.origin.x, f.origin.y, f.size.width, f.size.height), (12.0, 100.0, 316.0, 68.0), "it runs round the whole bar");
+                assert!(strip.ring.fillColor().is_none() && alpha(strip.ring.strokeColor()) == p.ink.alpha as f64);
+                strip.render_ring(0.0, p, 100.0, CLOSED_H);
+                assert!(strip.ring.isHidden() && !strip.arrow_up, "let go: the ring is gone once it has run back");
                 // Over the model button nothing lights, and only the arrow turns when the list opens.
-                assert!(!strip.arrow_up);
                 menu.lists.toggle(Open::Models);
-                menu.hot = Hot::None;
                 strip.render(&menu, p, 100.0);
                 assert!(strip.arrow_up, "the arrow turns over");
                 assert!(strip.group.backgroundColor().is_none(), "the strip draws no fill of its own");
-                assert_eq!((strip.dots.opacity(), strip.cross.opacity()), (0.8, 0.8));
                 menu.lists.fold();
             }
         });
@@ -325,7 +325,7 @@ mod tests {
                 assert!(strip.rows.iter().all(|r| r.group.isHidden()) && strip.dividers[1].isHidden());
                 menu.lists.toggle(Open::Menu);
                 strip.render(&menu, p, 50.0);
-                assert_eq!((strip.rows[0].group.isHidden(), strip.rows[1].group.isHidden()), (false, true));
+                assert_eq!(strip.rows.each_ref().map(|r| r.group.isHidden()), [false, false, true], "Mute voice and Close");
                 menu.lists.fold();
             }
         });

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { actionsFrom, children, click, corner, debug, footprintBytes, openFiles, place, reply, sleep, snapshot, startPill, state, waitFor, withDebugPill } from '../pill-probe.mjs';
+import { actionsFrom, children, click, corner, debug, footprintBytes, openFiles, openMenu, place, reply, sleep, snapshot, startPill, state, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const MB = 1024 * 1024;
 const answer = (n) => `Answer ${n}: here is the plan for the day, in plain words. Start with the first task, keep the second for after lunch, and leave the rest for tomorrow so nothing is rushed.`;
@@ -56,8 +56,7 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     assert.equal(rest.next_wake, null, 'no timer before any card');
     const open = await reply(pill, answer(1), 'Question?');
     assert.equal(open.outside_monitor, false, 'an open card with no list open has no outside watcher');
-    await click(pill, corner(open).menuPt);
-    await sleep(150);
+    await openMenu(pill, corner(open).barPt);
     const menu = await snapshot(pill);
     assert.deepEqual([menu.menu.open, menu.outside_monitor], [true, true], 'the watcher is there while the menu is open');
     await debug(pill, { debug: 'key', name: 'cancel' });
@@ -72,7 +71,7 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     assert.equal(closed.next_wake, null, 'no timer is left to run');
     // The glide and the menu leave nothing running either. An outside click only folds the menu.
     await reply(pill, answer(2), 'Again?');
-    await click(pill, corner(await snapshot(pill)).menuPt);
+    await openMenu(pill, corner(await snapshot(pill)).barPt);
     await debug(pill, { debug: 'outside' });
     await sleep(200);
     const folded = await snapshot(pill);
@@ -115,20 +114,18 @@ test('the pill stays on its exact spot while the thread and menu change the card
         last = await reply(pill, `${answer(turn)} ${answer(turn + 40)} ${answer(turn + 80)}`, `Question ${turn}?`, { settle: 250 });
         await check(`while turn ${turn} grew the thread`, last);
         if (turn === 5) {
-          await click(pill, corner(last).menuPt);
-          await sleep(150);
+          await openMenu(pill, corner(last).barPt);
           const opened = await check('with the menu open');
           assert.equal(opened.menu.open, true);
-          // With the list open the bar is one row (39 pt) taller, so its strip moved up.
-          await click(pill, corner(opened, 1).menuPt);
+          // With the list open the bar is two rows (69 pt) taller, so its strip moved up.
+          await click(pill, corner(opened, 2).barPt);
           await sleep(150);
           assert.equal((await check('after the menu closed')).menu.open, false);
         }
       }
       assert.equal(last.turns, 12, `${where}: the 13th turn dropped the oldest`);
       for (const dy of [-400, 700, -150]) { await debug(pill, { debug: 'scroll', dy }); await sleep(120); await check(`after scrolling by ${dy}`); }
-      await click(pill, corner(await snapshot(pill)).menuPt);
-      await sleep(150);
+      await openMenu(pill, corner(await snapshot(pill)).barPt);
       await check('with the menu open on a full thread');
       await debug(pill, { debug: 'key', name: 'cancel' });
       await debug(pill, { debug: 'key', name: 'cancel' });

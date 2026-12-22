@@ -24,13 +24,9 @@ pub const ROWS_X: f64 = 5.0;
 /// The model button: 22 pt tall, 5 pt inside the bar, round-ended.
 pub const BUTTON_H: f64 = 22.0;
 pub const BUTTON_X: f64 = 5.0;
-/// The dots and the X each own a 22 x 24 pt click area; the X area ends 4 pt inside the bar.
-pub const AREA_W: f64 = 22.0;
-pub const AREA_H: f64 = 24.0;
-pub const RIGHT_INSET: f64 = 4.0;
-/// The drawn sizes of the dots and the X, as the app's own icons have them.
-pub const DOTS_SIZE: (f64, f64) = (2.0, 10.0);
-pub const X_SIZE: f64 = 9.0;
+/// The ring a hold runs round the bar: its line width, and how many short lines draw each corner.
+pub const RING_W: f64 = 2.0;
+pub const RING_CORNER_STEPS: usize = 16;
 /// Inside the model button: side padding, icon, gap, arrow.
 pub const BUTTON_PAD: f64 = 8.0;
 pub const ICON_W: f64 = 14.0;
@@ -42,7 +38,7 @@ pub const HINT_CHAR_W: f64 = 5.9;
 
 /// What a point on the strip or in an open list is over.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum StripHit { Model, Dots, Close, Row(usize), Empty }
+pub enum StripHit { Model, Row(usize), Empty }
 
 /// The height an open list adds to the bar: its rows, 4 pt above and below them, and a divider.
 pub fn list_extra(rows: usize) -> f64 { if rows == 0 { 0.0 } else { rows as f64 * ROW_H + 2.0 * LIST_PAD + DIVIDER_H } }
@@ -55,7 +51,23 @@ pub fn bar_height(open_rows: Option<usize>, grow: f64) -> f64 { top_height(open_
 
 fn button_y() -> f64 { (STRIP_H - DIVIDER_H - BUTTON_H) / 2.0 }
 
-fn area_y() -> f64 { (STRIP_H - DIVIDER_H - AREA_H) / 2.0 }
+/// The ring's track round a bar `h` tall with corners of radius `radius`: points from the top
+/// middle clockwise and back to it. The line's middle runs half its width inside the bar's
+/// edge, so the whole line stays on the bar.
+pub fn ring_track(h: f64, radius: f64) -> Vec<(f64, f64)> {
+    let (inset, r) = (RING_W / 2.0, radius - RING_W / 2.0);
+    let mut out = vec![(BAR_W / 2.0, inset)];
+    // Each corner's centre and the angle its curve starts at, in quarter turns from "up".
+    let centres = [(BAR_W - radius, radius), (BAR_W - radius, h - radius), (radius, h - radius), (radius, radius)];
+    for (quarter, (cx, cy)) in centres.into_iter().enumerate() {
+        for step in 0..=RING_CORNER_STEPS {
+            let a = (quarter as f64 + step as f64 / RING_CORNER_STEPS as f64) * std::f64::consts::FRAC_PI_2;
+            out.push((cx + r * a.sin(), cy - r * a.cos()));
+        }
+    }
+    out.push((BAR_W / 2.0, inset));
+    out
+}
 
 /// The text width a name is given inside the model button.
 pub fn name_width(name: &str) -> f64 { (name.chars().count() as f64 * NAME_CHAR_W).ceil() }
@@ -64,13 +76,6 @@ pub fn button_rect(name: &str) -> Rect {
     let w = BUTTON_PAD + ICON_W + ICON_GAP + name_width(name) + ICON_GAP + ARROW_W + BUTTON_PAD;
     (BUTTON_X, button_y(), w, BUTTON_H)
 }
-
-pub fn close_rect() -> Rect { (BAR_W - RIGHT_INSET - AREA_W, area_y(), AREA_W, AREA_H) }
-
-pub fn dots_rect() -> Rect { (BAR_W - RIGHT_INSET - 2.0 * AREA_W, area_y(), AREA_W, AREA_H) }
-
-/// An icon of `w` x `h` centered in `area`.
-pub fn centered(area: Rect, w: f64, h: f64) -> Rect { (area.0 + (area.2 - w) / 2.0, area.1 + (area.3 - h) / 2.0, w, h) }
 
 /// Row `i` of an open list, in full row width.
 pub fn row_rect(i: usize) -> Rect { (ROWS_X, STRIP_H + LIST_PAD + i as f64 * ROW_H, BAR_W - 2.0 * ROWS_X, ROW_H) }
@@ -90,10 +95,7 @@ pub fn hit(x: f64, y: f64, open_rows: Option<usize>, name: &str) -> Option<Strip
     if let Some(n) = open_rows {
         if let Some(i) = (0..n).find(|i| inside(row_rect(*i), x, y)) { return Some(StripHit::Row(i)); }
     }
-    Some(if inside(close_rect(), x, y) { StripHit::Close }
-        else if inside(dots_rect(), x, y) { StripHit::Dots }
-        else if inside(button_rect(name), x, y) { StripHit::Model }
-        else { StripHit::Empty })
+    Some(if inside(button_rect(name), x, y) { StripHit::Model } else { StripHit::Empty })
 }
 
 #[cfg(test)]
@@ -130,31 +132,42 @@ mod tests {
     }
 
     #[test]
-    fn the_model_button_the_dots_and_the_x_fit_the_strip_at_their_real_sizes() {
-        let (dots, x) = (dots_rect(), close_rect());
-        assert_eq!((dots.2, dots.3, x.2, x.3), (22.0, 24.0, 22.0, 24.0));
-        assert_eq!(x.0 + x.2, BAR_W - 4.0, "the X area ends 4 pt inside the bar");
-        assert!(dots.0 + dots.2 <= x.0, "the dots and the X areas do not overlap");
-        assert_eq!((DOTS_SIZE, X_SIZE), ((2.0, 10.0), 9.0));
-        for area in [dots, x] { assert!(area.1 >= 0.0 && area.1 + area.3 <= STRIP_H - DIVIDER_H, "{area:?} is inside the strip"); }
+    fn the_model_button_fits_the_strip_and_the_rest_of_the_strip_holds_no_button() {
         for name in NAMES {
             let b = button_rect(name);
             assert_eq!((b.0, b.3), (5.0, 22.0), "{name}: starts 5 pt inside, 22 pt tall");
             assert!(b.1 >= 0.0 && b.1 + b.3 <= STRIP_H - DIVIDER_H);
-            assert!(b.0 + b.2 + 8.0 <= dots.0, "{name} runs under the dots");
+            assert!(b.0 + b.2 <= BAR_W / 2.0, "{name} stays in the left half");
             // The name's text room is the button less its padding, icon and arrow.
             let room = b.2 - BUTTON_PAD * 2.0 - ICON_W - ARROW_W - ICON_GAP * 2.0;
             assert!(room >= name.chars().count() as f64 * 7.0, "{name} is cut off");
             // A click on each part lands on that part and nowhere else.
             let mid = |r: Rect| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
             assert_eq!(hit(mid(b).0, mid(b).1, None, name), Some(StripHit::Model));
-            assert_eq!(hit(mid(dots).0, mid(dots).1, None, name), Some(StripHit::Dots));
-            assert_eq!(hit(mid(x).0, mid(x).1, None, name), Some(StripHit::Close));
-            assert_eq!(hit(dots.0 + dots.2 - 0.5, 10.0, None, name), Some(StripHit::Dots));
-            assert_eq!(hit(x.0, 10.0, None, name), Some(StripHit::Close));
-            assert_eq!(hit(b.0 + b.2 + 20.0, 10.0, None, name), Some(StripHit::Empty));
+            // Where the dots and the X were there is nothing to click: the strip is plain there.
+            for x in [b.0 + b.2 + 20.0, BAR_W - 37.0, BAR_W - 15.0, BAR_W - 1.0] { assert_eq!(hit(x, 13.0, None, name), Some(StripHit::Empty), "{name} at {x}"); }
         }
         assert_eq!(hit(100.0, STRIP_H + 1.0, None, "Instant"), None, "under the strip is the typing line");
+    }
+
+    #[test]
+    fn the_ring_runs_from_the_top_middle_clockwise_round_the_bar_and_stays_on_it() {
+        for h in [CLOSED_H, bar_height(Some(2), 0.0), bar_height(Some(3), 72.0)] {
+            let t = ring_track(h, BAR_RADIUS);
+            assert_eq!((t[0], t[t.len() - 1]), ((158.0, 1.0), (158.0, 1.0)), "it starts and ends at the top middle");
+            assert_eq!(t.len(), 2 + 4 * (RING_CORNER_STEPS + 1));
+            assert!(t[1].0 > 158.0 && t[1].1 == 1.0, "it sets off to the right, so it runs clockwise");
+            // The line's middle is 1 pt inside the edge, so its 2 pt width never leaves the bar.
+            assert!(t.iter().all(|p| p.0 >= 1.0 - 1e-9 && p.0 <= BAR_W - 1.0 + 1e-9 && p.1 >= 1.0 - 1e-9 && p.1 <= h - 1.0 + 1e-9), "{h}");
+            // It reaches all four sides: right, bottom, left, then the top again.
+            let side = |f: fn(&(f64, f64)) -> f64, want: f64| t.iter().position(|p| (f(p) - want).abs() < 1e-9);
+            let (right, bottom, left) = (side(|p| p.0, BAR_W - 1.0), side(|p| p.1, h - 1.0), side(|p| p.0, 1.0));
+            assert!(right.is_some() && right < bottom && bottom < left, "{right:?} {bottom:?} {left:?}");
+            // Each corner follows the bar's own curve, 1 pt inside it, in steps too short to see.
+            let (cx, cy) = (BAR_W - BAR_RADIUS, BAR_RADIUS);
+            for p in &t[1..=RING_CORNER_STEPS + 1] { assert!(((p.0 - cx).hypot(p.1 - cy) - 19.0).abs() < 1e-9); }
+            assert!(t.windows(2).skip(1).take(RING_CORNER_STEPS).all(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1) < 2.0));
+        }
     }
 
     #[test]

@@ -90,7 +90,7 @@ impl StripLists {
 
     /// How many rows the open list has; none when folded.
     pub fn open_rows(&self) -> Option<usize> {
-        match self.open { Open::Folded => None, Open::Models => Some(MODEL_ROWS), Open::Menu => Some(1) }
+        match self.open { Open::Folded => None, Open::Models => Some(MODEL_ROWS), Open::Menu => Some(2) }
     }
 
     pub fn is_open(&self) -> bool { self.open != Open::Folded }
@@ -110,9 +110,10 @@ impl StripLists {
         }).collect()
     }
 
-    /// The menu's one row: Mute voice with its state.
+    /// The menu's two rows: Mute voice with its state, and Close, which ends the conversation.
     pub fn menu_rows(muted: bool) -> Vec<ListRow> {
-        vec![ListRow { label: "Mute voice", hint: if muted { "on" } else { "off" }.to_string(), icon: None, dim: false, model: None }]
+        let row = |label, hint: &str| ListRow { label, hint: hint.to_string(), icon: None, dim: false, model: None };
+        vec![row("Mute voice", if muted { "on" } else { "off" }), row("Close", "")]
     }
 
     /// A tap on model row `row`: the model goes into the strip at once, the list folds and the
@@ -126,9 +127,10 @@ impl StripLists {
     }
 }
 
-/// The part of the strip a click on `hit` opens or folds, when it is one of the three buttons.
+/// The list a click on `hit` opens or folds: only the model button has one. The menu opens
+/// from a hold or a right-click on the bar.
 pub fn list_of(hit: StripHit) -> Option<Open> {
-    match hit { StripHit::Model => Some(Open::Models), StripHit::Dots => Some(Open::Menu), _ => None }
+    match hit { StripHit::Model => Some(Open::Models), _ => None }
 }
 
 #[cfg(test)]
@@ -208,12 +210,46 @@ mod tests {
     }
 
     #[test]
-    fn the_three_dots_open_the_mute_row_inside_the_bar() {
+    fn a_full_hold_or_a_right_click_opens_the_menu_and_an_early_release_opens_nothing() {
+        let (mut c, at) = (open_column(), (100.0, 500.0));
+        c.thread.menu.hold.press(0.0, at);
+        c.hold_tick(400.0, at, true);
+        assert!(!c.thread.menu.is_open() && crate::native::next_wake(&c, 400.0) == Some(416.0), "halfway: shut, and redrawn every 16 ms");
+        c.hold_tick(450.0, at, false);
+        c.hold_tick(900.0, at, true);
+        assert!(!c.thread.menu.is_open(), "let go early: nothing opens");
+        assert_eq!(crate::native::next_wake(&c, 900.0), None, "and nothing is left running");
+        c.thread.menu.hold.press(1000.0, at);
+        c.hold_tick(1799.0, at, true);
+        assert!(!c.thread.menu.is_open());
+        c.hold_tick(1800.0, at, true);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.1 s wait plus 0.7 s ring");
+        c.hold_tick(1816.0, at, true);
+        assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
+        c.close_menu();
+        c.open_menu();
+        c.open_menu();
+        assert_eq!(c.thread.menu.lists.open, Open::Menu, "a right-click opens it, and a second one leaves it open");
+        c.model_toggle();
+        c.thread.menu.hold.press(3000.0, at);
+        c.hold_tick(3800.0, at, true);
+        assert_eq!(c.thread.menu.lists.open, Open::Menu, "a hold with the model list open swaps to the menu");
+        // Close does what the X did: the column goes and the conversation ends.
+        c.menu_row(1, 4000.0);
+        assert!(!c.card.active && c.take_posts().contains(&"thread_end".to_string()));
+        c.thread.menu.hold.press(5000.0, at);
+        c.hold_tick(5800.0, at, true);
+        c.open_menu();
+        assert!(!c.thread.menu.is_open(), "with no column there is no menu to open");
+    }
+
+    #[test]
+    fn the_menu_holds_the_mute_row_and_the_close_row_inside_the_bar() {
         let mut c = open_column();
         c.menu_toggle();
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(1)));
-        assert_eq!(c.thread.menu.rows().map(|r| r.0), ["Mute voice"]);
-        assert_eq!(StripLists::menu_rows(false)[0].hint, "off");
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)));
+        assert_eq!(c.thread.menu.rows().map(|r| r.0), ["Mute voice", "Close"]);
+        assert_eq!(StripLists::menu_rows(false).iter().map(|r| (r.label, r.hint.as_str())).collect::<Vec<_>>(), [("Mute voice", "off"), ("Close", "")]);
         c.menu_row(0, 10.0);
         assert_eq!(c.take_posts(), ["mute_on"]);
         assert_eq!(StripLists::menu_rows(c.thread.menu.muted)[0].hint, "on", "the row shows its state");

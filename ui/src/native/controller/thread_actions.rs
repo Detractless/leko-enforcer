@@ -87,8 +87,16 @@ impl Controller {
         turn.map(|t| t.plain_text()).filter(|text| !text.trim().is_empty())
     }
 
-    /// The three dots: open the menu inside the bar, or fold it when it is the open list.
+    /// Opens the menu inside the bar, or folds it when it is the open list.
     pub fn menu_toggle(&mut self) { self.toggle_list(Open::Menu); }
+
+    /// A right-click on the bar, or a hold gone all the way round: the menu opens and stays open.
+    pub fn open_menu(&mut self) { if self.thread.menu.lists.open != Open::Menu { self.menu_toggle(); } }
+
+    /// The bar's hold, checked at every redraw with the pointer at `at` and the button `down` or up.
+    pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
+        if self.thread.menu.hold.step(now, at, down) { self.open_menu(); }
+    }
 
     /// The model button: open the model list inside the bar, or fold it.
     pub fn model_toggle(&mut self) { self.toggle_list(Open::Models); }
@@ -115,10 +123,11 @@ impl Controller {
     }
 
     /// A click on row `row` of the open list. In the model list it picks that model and sends its
-    /// word; in the menu, row 0 is mute and the menu stays open.
+    /// word; in the menu, row 0 is mute and the menu stays open, and row 1 closes the column.
     pub fn menu_row(&mut self, row: usize, now: f64) {
         match self.thread.menu.lists.open {
             Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } return; }
+            Open::Menu if row == 1 => return self.close_click(now),
             Open::Menu if row == 0 => {}
             _ => return,
         }

@@ -1,7 +1,7 @@
 // What a hold, a tap and every close does to the card, the thread and the voice.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionCount, actionsFrom, click, corner, debug, mid, msg, place, replay, reply, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
+import { actionCount, actionsFrom, click, closeByMenu, debug, mid, msg, place, replay, reply, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
 
 const LONG = 'one two three four five six seven eight nine ten';
 const acts = (pill, from) => actionsFrom(pill, from).filter((a) => !/^hover_|^card_dismiss$/.test(a));
@@ -251,9 +251,10 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     assert.equal((await snapshot(pill)).card, null, 'live: the card is closed');
     const last = await reply(pill, 'Last answer.', 'Last?');
     const mark = actionCount(pill);
-    await click(pill, corner(last).closePt);
+    assert.ok(last.card, 'live: the card is open again');
+    await closeByMenu(pill);
     await sleep(400);
-    assert.deepEqual(acts(pill, mark), ['thread_end'], 'live: the close half ends the thread');
+    assert.deepEqual(acts(pill, mark), ['thread_end'], 'live: the Close row ends the thread');
     assert.equal((await snapshot(pill)).card, null, 'live: and the card is gone');
   });
 });

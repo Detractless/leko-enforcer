@@ -1,7 +1,7 @@
 // One hotkey hold interrupts and talks: a press while she thinks or speaks stops that turn and
 // listens in the same hold; a quick tap only stops. The mouse on the pill only clicks: it
 // stops her and ends the thread, and never records. And the pointer becomes a hand over the
-// pill and over the card's close X, and nowhere else.
+// pill and over the bar's model button, and not over the rest of the bar.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -132,7 +132,7 @@ test('an interrupting hotkey hold can never get stuck (lost focus, the 5 minute 
   assert.deepEqual([capped[2].state, capped[2].hold], ['held', true]);
   assert.deepEqual([capped[3].posts, capped[3].hold], [['ptt_end'], false], 'the 5 minute cap ends the hold');
 
-  // The close X still only stops: it never starts a recording.
+  // Closing the card still only stops: it never starts a recording.
   const close = replay([msg(0, state('speaking')), msg(10, REPLY), { t: 500, op: 'close' }, { t: 1800, op: 'query' }]);
   assert.deepEqual([close[2].state, close[2].posts.filter((a) => a === 'stop' || a === 'thread_end' || a.startsWith('ptt'))], ['stopped', ['stop', 'thread_end']]);
   assert.equal(close[3].state, 'idle');
@@ -144,7 +144,7 @@ test('an interrupting hotkey hold can never get stuck (lost focus, the 5 minute 
   assert.match(ctrl.slice(ctrl.indexOf('pub fn pointer_down')), /hold_plan/, 'the press follows the hold plan');
 });
 
-test('the pointer is a hand over the pill and the close X, and an arrow everywhere else', { timeout: 60_000 }, async () => {
+test('the pointer is a hand over the pill and the model button, and an arrow everywhere else', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     for (const where of ['top', 'bottom']) {
       await place(pill, where);
@@ -159,8 +159,8 @@ test('the pointer is a hand over the pill and the close X, and an arrow everywhe
         ['the pill', cap, true, false],
         ['the card body', mid(s.card), false, false],
         ['the model button', corner(s).modelPt, true, false],
-        ['the X', corner(s).closePt, true, false],
         ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 14 }, false, false],
+        ['the right end of the strip, where the X used to be', { x: corner(s).cap.x + 301, y: corner(s).cap.y + 14 }, false, false],
         ['the pill again', cap, true, false],
         // The window holds the pill's slot and the column plus a 16 pt clear margin around the column.
         ['the clear window margin beside the column', { x: s.card[0] - 8, y: mid(s.card).y }, false, true],

@@ -176,7 +176,7 @@ impl Scene {
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
             ctrl.advance(t);
             apply_bar(ctrl, v);
-            ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some("menu") => Hot::Menu, Some("close") => Hot::Close, Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
+            ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             let visible = ctrl.card.visible();
             // A pill low on a large screen, unless the scene places it; the column stands in its corner.
             let corner = Corner::parse(v.get("corner").and_then(Value::as_str));
@@ -240,12 +240,12 @@ mod tests {
             let out = scene.play(&s);
             let bar = &out["layout"]["bar"];
             assert_eq!(bar["model"], json!(if model == "claude" { "Claude" } else { "Instant" }));
-            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(1), None => None }));
+            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(2), None => None }));
             assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
             shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
         }
-        // An open model list makes the column 99 pt taller, the menu 39 pt; closing it again gives the height back.
-        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (99.0, 99.0, 39.0));
+        // An open model list makes the column 99 pt taller, the menu 69 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (99.0, 99.0, 69.0));
         assert_eq!(shots[0].0, shots[2].0);
         for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));

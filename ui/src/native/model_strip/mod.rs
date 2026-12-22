@@ -1,4 +1,4 @@
-//! The message bar's top strip: the model button, the three dots and the X, and the lists
+//! The message bar's top strip: the model button, the ring of a hold, and the lists
 //! that grow the bar upward. Sizes and list state are plain; the layers draw them on macOS.
 
 pub mod strip_lists;

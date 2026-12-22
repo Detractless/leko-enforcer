@@ -1,7 +1,7 @@
-// The message bar's top strip: the model button, the three dots with the X, and the lists that open upward.
+// The message bar's top strip: the model button, the hold that rings the bar and opens the menu, and the lists that open upward.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionCount, actionsFrom, click, corner, debug, msg, render, replay, reply, sleep, snapshot, state, withDebugPill, place } from '../pill-probe.mjs';
+import { actionCount, actionsFrom, click, corner, debug, msg, openMenu, render, replay, reply, sleep, snapshot, state, withDebugPill, place } from '../pill-probe.mjs';
 
 const QUERY = 'What is on my list today?';
 const SHORT = 'Two things today.';
@@ -24,7 +24,7 @@ function box(s, r, base) {
   return [x0, y0, x1 - x0 + 0.5, y1 - y0 + 0.5];
 }
 
-test('the message bar has a 28 pt strip with the model button, the dots and the X, and no capsule', { timeout: 60_000 }, async () => {
+test('the message bar has a 28 pt strip with the model button, no dots, no X and no capsule', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     // Two turns, so a "Turn 2" style label would have a reason to show.
@@ -40,10 +40,9 @@ test('the message bar has a 28 pt strip with the model button, the dots and the 
     const bg = s.at(cap.x - 6, cap.y + 14)[0];
     const found = box(s, [cap.x - 4, cap.y - 4, cap.w + 8, 76], bg);
     assert.ok(Math.abs(found[0] - bar[0]) <= 1.5 && Math.abs(found[2] - 316) <= 2 && Math.abs(found[3] - 68) <= 2, `the closed bar is 316 x 68 pt at x 12 (${found})`);
-    // The model button is on the left, the three dots and the X on the right, and the strip ends in a 1 pt divider.
+    // The model button is on the left, the rest of the strip is empty, and the strip ends in a 1 pt divider.
     assert.ok(differing(s, [cap.x + 8, cap.y + 4, 80, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 20, 'the model name is drawn on the left');
-    assert.ok(differing(s, [cap.x + 316 - 30, cap.y + 4, 26, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 8, 'the X is drawn on the right');
-    assert.ok(differing(s, [cap.x + 316 - 56, cap.y + 4, 22, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 3, 'the three dots are drawn beside the X');
+    assert.equal(differing(s, [cap.x + 316 - 80, cap.y + 4, 70, 20], s.at(cap.x + 150, cap.y + 14)[0]), 0, 'no dots and no X are drawn on the right');
     assert.ok(differing(s, [cap.x + 150, cap.y + 27, 40, 1], s.at(cap.x + 150, cap.y + 14)[0], 4) > 20, 'the strip ends in a divider');
     assert.equal(s.turns, 2, 'both turns are on the card');
   });
@@ -53,43 +52,63 @@ test('the message bar has a 28 pt strip with the model button, the dots and the 
   assert.equal(scene.layout.bar.top, 28, 'the strip is 28 pt');
 });
 
-test('each half lights up alone and shows the hand, in dark and in light', { timeout: 60_000 }, async () => {
+test('a hold on the bar rings it once round and opens the menu, and letting go early opens nothing', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
-    const open = await reply(pill, SHORT, QUERY);
-    const c = corner(open);
-    const hoverAt = async (p) => {
-      await debug(pill, { debug: 'mouse', kind: 'moved', ...p });
-      await sleep(150);
-      return snapshot(pill);
-    };
-    const away = await hoverAt({ x: open.card[0] + 20, y: open.card[1] + 20 });
-    const modelOnly = await hoverAt(c.modelPt);
-    assert.equal(modelOnly.menu.hot, 'none', 'the model button is never lit');
-    assert.deepEqual([away.hand, away.menu.hot], [false, 'none'], 'the card body keeps the arrow');
-    const left = await hoverAt(c.menuPt);
-    const right = await hoverAt(c.closePt);
-    const leftOnly = await hoverAt(c.menuPt);
-    const halves = () => [[c.menuPt.x - 11, c.cap.y + 2, 22, 24], [c.closePt.x - 11, c.cap.y + 2, 22, 24]];
-    const lit = (a, b, half) => differing(b, halves()[half], 0, 0) && (() => {
-      let n = 0;
-      for (let y = halves()[half][1]; y < halves()[half][1] + 22; y += 0.5) for (let x = halves()[half][0]; x < halves()[half][0] + 25; x += 0.5) if (Math.abs(a.at(x, y)[0] - b.at(x, y)[0]) > 6) n += 1;
-      return n;
-    })();
-    assert.deepEqual([leftOnly.hand, leftOnly.menu.hot], [true, 'menu'], 'the dots half shows the hand and lights');
-    assert.deepEqual([right.hand, right.menu.hot], [true, 'close'], 'the cross half shows the hand and lights');
-    assert.ok(lit(away, leftOnly, 0) > 30, 'the left half changes when the pointer is on it');
-    assert.ok(lit(away, leftOnly, 1) < 4, 'and the right half does not');
-    assert.ok(lit(away, right, 1) > 30, 'the right half changes when the pointer is on it');
-    assert.ok(lit(away, right, 0) < 4, 'and the left half does not');
-    assert.equal(left.menu.hot, 'menu');
-    const body = await hoverAt({ x: open.card[0] + open.card[2] / 2, y: open.card[1] + 20 });
-    assert.deepEqual([body.hand, body.menu.hot], [false, 'none'], 'the hand goes away over the card body');
+    const rest = await reply(pill, SHORT, QUERY);
+    const c = corner(rest);
+    const look = () => debug(pill, { debug: 'snapshot' });
+    const press = async (p) => { await debug(pill, { debug: 'mouse', kind: 'moved', ...p }); await debug(pill, { debug: 'mouse', kind: 'down', ...p }); };
+    await debug(pill, { debug: 'mouse', kind: 'moved', ...c.barPt });
+    const over = await snapshot(pill);
+    assert.deepEqual([over.hand, over.menu.hot, over.menu.ring], [false, 'none', 0], 'the empty strip keeps the arrow, lights nothing and shows no ring');
+    // A plain click: the button is up again before the ring shows, and nothing opens.
+    await click(pill, c.barPt, 40);
+    await sleep(900);
+    assert.deepEqual([(await look()).menu.open, (await look()).menu.ring], [false, 0], 'a click opens nothing');
+    // Let go half way: the ring was part of the way round, runs back and nothing opens.
+    await press(c.barPt);
+    await sleep(420);
+    const half = await snapshot(pill);
+    assert.ok(half.menu.ring > 0.2 && half.menu.ring < 0.9 && !half.menu.open, `part of the way round after 0.42 s (${half.menu.ring})`);
+    const edge = [c.cap.x + 150, c.cap.y, 150, 3];
+    assert.ok(differing(half, edge, rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60) > 40, 'the ring is drawn along the top edge, right of the middle');
+    assert.equal(differing(half, [c.cap.x + 30, c.cap.y, 90, 3], rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60), 0, 'and it has not reached the left of the top edge yet');
+    await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
+    await sleep(900);
+    const let_go = await look();
+    assert.deepEqual([let_go.menu.open, let_go.menu.ring], [false, 0], 'let go early: nothing opens and the ring is gone');
+    assert.equal(differing(await snapshot(pill), edge, rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60), 0, 'and no ring is left on the bar');
+    // A pointer that moves away ends the hold too.
+    await press(c.barPt);
+    await sleep(200);
+    await debug(pill, { debug: 'mouse', kind: 'drag', x: c.barPt.x + 12, y: c.barPt.y });
+    await sleep(900);
+    assert.equal((await look()).menu.open, false, 'a drag ends the hold');
+    await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
+    // Held all the way, on the strip and on the typing line: the menu opens with its two rows.
+    for (const [name, p] of [['the strip', c.barPt], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 48 }]]) {
+      await press(p);
+      await sleep(1000);
+      const held = await snapshot(pill);
+      assert.deepEqual([held.menu.open, held.menu.ring, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Close']], `a hold on ${name} opens the menu`);
+      await debug(pill, { debug: 'mouse', kind: 'up', ...p });
+      await sleep(100);
+      assert.equal((await look()).menu.open, true, `${name}: letting go after the ring leaves the menu open`);
+      await debug(pill, { debug: 'key', name: 'cancel' });
+      await sleep(300);
+      assert.equal((await snapshot(pill)).menu.open, false);
+    }
+    // A hold on the model button or a row is a click, never the ring.
+    await press(c.modelPt);
+    await sleep(400);
+    assert.equal((await look()).menu.ring, 0, 'the model button starts no ring');
+    await debug(pill, { debug: 'mouse', kind: 'up', ...c.modelPt });
   });
-  // Neutral grays only, in both themes, with each half and each menu row lit.
+  // Neutral grays only, in both themes, with each menu row lit.
   const scenes = [];
   for (const theme of ['dark', 'light']) {
-    for (const hot of ['none', 'menu', 'close', 'row0']) {
+    for (const hot of ['none', 'row0', 'row1']) {
       scenes.push({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot });
     }
   }
@@ -97,23 +116,20 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
   out.forEach((o, i) => assert.equal(o.render.column_non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit: the column paints only neutral grays (${o.render.column_non_gray} tinted pixels)`));
 });
 
-test('the menu opens inside the card with exactly one row and the pill does not move', { timeout: 60_000 }, async () => {
+test('a right-click opens the menu inside the card with its two rows and the pill does not move', { timeout: 60_000 }, async () => {
   for (const where of ['bottom', 'top']) {
     await withDebugPill(async (pill) => {
       await place(pill, where);
       const closed = await reply(pill, SHORT, QUERY);
-          const c = corner(closed);
-      await click(pill, c.menuPt);
-      await sleep(200);
-      const s = await snapshot(pill);
-      assert.equal(s.menu.open, true, `${where}: the dots open the menu`);
-      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice'], 'exactly one row');
+      const s = await openMenu(pill, corner(closed).barPt);
+      assert.equal(s.menu.open, true, `${where}: a right-click on the bar opens the menu`);
+      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Close'], 'exactly two rows');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
-      const o = corner(s, 1);
+      const o = corner(s, 2);
       const menuBg = s.at(o.rowRect(0)[0] + 2, o.rowRect(0)[1] + 2)[0];
-      for (const i of [0]) {
+      for (const i of [0, 1]) {
         const r = o.rowRect(i);
         assert.ok(r[1] + r[3] <= s.card[1] + s.card[3] - 3, `row ${i} lies inside the card`);
         assert.ok(r[0] >= s.win[0] && r[0] + r[2] <= s.win[0] + s.win[2] && r[1] + r[3] <= s.win[1] + s.win[3], `row ${i} lies inside the window, where clicks are taken`);
@@ -121,10 +137,10 @@ test('the menu opens inside the card with exactly one row and the pill does not 
         const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...o.rowPt(i) });
         assert.equal(over.through, false, `row ${i} takes the mouse instead of passing it through`);
       }
-      await click(pill, o.menuPt);
+      await click(pill, o.barPt);
       await sleep(200);
       const back = await snapshot(pill);
-      assert.equal(back.menu.open, false, 'the dots close it again');
+      assert.equal(back.menu.open, false, 'a click on the strip closes it again');
       assert.ok(back.card, 'and the card stays');
       assert.deepEqual(back.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill still has not moved`);
     });
@@ -145,9 +161,11 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       while (Date.now() - started < 450) { seen.push(await debug(pill, { debug: 'snapshot' })); await sleep(5); }
       return seen;
     };
-    for (const [name, rows, full] of [['modelPt', 3, 127], ['menuPt', 1, 67]]) {
+    for (const [name, rows, full] of [['modelPt', 3, 127], ['barPt', 2, 97]]) {
       assert.equal(rest.menu.top_h, 28, 'the bar starts folded');
-      await click(pill, corner(rest)[name]);
+      // The model list opens with a click; the menu opens with a right-click on the strip.
+      await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(rest)[name] });
+      if (name === 'barPt') await debug(pill, { debug: 'mouse', kind: 'right', ...corner(rest)[name] }); else await click(pill, corner(rest)[name]);
       const up = await watch();
       const rising = up.map((s) => s.menu.top_h);
       assert.ok(rising.every((h, i) => i === 0 || h >= rising[i - 1]), `${name}: the bar only grows while it opens: ${rising}`);
@@ -226,7 +244,7 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
     const base = await reply(pill, 'Second answer.', 'Second question?');
     const c = corner(base);
     const sent = actionCount(pill);
-    const open = async () => { await click(pill, c.menuPt); await sleep(150); assert.equal((await snapshot(pill)).menu.open, true, 'the menu is open'); };
+    const open = async () => { assert.equal((await openMenu(pill, c.barPt)).menu.open, true, 'the menu is open'); };
     const onlyMenuClosed = async (why) => {
       await sleep(150);
       const s = await snapshot(pill);
@@ -291,9 +309,7 @@ test('mute voice silences the reply at once and the row keeps its name and flips
     const s = await snapshot(pill);
     const c = corner(s);
     const sent = actionCount(pill);
-    await click(pill, c.menuPt);
-    await sleep(150);
-    await click(pill, corner(await snapshot(pill), 1).rowPt(0));
+    await click(pill, corner(await openMenu(pill, c.barPt), 2).rowPt(0));
     const after = await snapshot(pill);
     assert.deepEqual(actionsFrom(pill, sent), ['mute_on'], 'mute_on reaches the voice with the click');
     assert.ok(after.card && after.menu.rows[0].label === 'Mute voice' && after.menu.muted, 'the card stays and the row shows the on state');
@@ -304,18 +320,27 @@ test('mute voice silences the reply at once and the row keeps its name and flips
     await sleep(300);
     const s = await snapshot(pill);
     assert.equal(s.menu.muted, true, 'a saved muteVoice true is read at start');
-    await click(pill, corner(s).menuPt);
-    assert.equal((await snapshot(pill)).menu.muted, true, 'so the first row already shows the on state');
+    assert.equal((await openMenu(pill, corner(s).barPt)).menu.muted, true, 'so the first row already shows the on state');
   }, { muteVoice: true });
 });
 
-test('a row past the one menu row does nothing', { timeout: 60_000 }, () => {
-  const out = replay([
-    msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }),
-    { t: 500, op: 'menu' }, { t: 510, op: 'menu_row', row: 1 },
-  ]);
-  const after = out.at(-1);
-  assert.equal(after.card.active, true, 'the card stays open');
-  assert.deepEqual(after.thread.rows.map((r) => r.label), ['Mute voice'], 'one row is left');
-  assert.ok(!after.posts.some((a) => a === 'thread_end' || a.startsWith('move_')), 'nothing ends the thread or starts a move');
+test('the Close row stops the voice and ends the thread, and a row past it does nothing', { timeout: 60_000 }, async () => {
+  const start = [msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }), { t: 500, op: 'menu' }];
+  const past = replay([...start, { t: 510, op: 'menu_row', row: 2 }]).at(-1);
+  assert.equal(past.card.active, true, 'a row past the two rows leaves the card open');
+  assert.deepEqual(past.thread.rows.map((r) => r.label), ['Mute voice', 'Close'], 'the two rows');
+  assert.ok(!past.posts.some((a) => a === 'thread_end' || a.startsWith('move_')), 'and it ends no thread and starts no move');
+  const shut = replay([...start, { t: 510, op: 'menu_row', row: 1 }]).at(-1);
+  assert.equal(shut.card.active, false, 'the Close row closes the card');
+  assert.deepEqual(shut.posts.filter((a) => a === 'stop' || a === 'thread_end'), ['stop', 'thread_end'], 'it stops the voice, then ends the thread');
+  // The live pill: right-click, then the Close row.
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const rest = await reply(pill, SHORT, QUERY);
+    const sent = actionCount(pill);
+    await click(pill, corner(await openMenu(pill, corner(rest).barPt), 2).rowPt(1));
+    await sleep(500);
+    assert.equal((await debug(pill, { debug: 'snapshot' })).card, null, 'live: the card is gone');
+    assert.deepEqual(actionsFrom(pill, sent), ['thread_end'], 'live: the thread ends');
+  });
 });

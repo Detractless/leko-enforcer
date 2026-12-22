@@ -73,9 +73,48 @@ pub struct ListMotion {
     pub steps: u32,
 }
 
-/// The part of the strip the pointer is over. The model button is never lit, so it has no entry.
+/// The list row the pointer is over. The model button is never lit, so it has no entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Hot { #[default] None, Menu, Close, Row(usize) }
+pub enum Hot { #[default] None, Row(usize) }
+
+/// A press on the bar rests this long before the ring shows, so a plain click draws nothing.
+pub const HOLD_WAIT_MS: f64 = 100.0;
+/// The ring then takes this long to run once round the bar; at the end the menu opens.
+pub const HOLD_MS: f64 = 700.0;
+/// A ring let go early runs back to nothing in at most this long.
+pub const HOLD_BACK_MS: f64 = 180.0;
+/// A pointer that moves farther than this from where it went down ends the hold.
+pub const HOLD_SLOP: f64 = 4.0;
+
+/// The press held on the bar: when and where it went down, or when and how far round it was let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BarHold { down: Option<(f64, (f64, f64))>, back: Option<(f64, f64)> }
+
+impl BarHold {
+    pub fn press(&mut self, now: f64, at: (f64, f64)) { *self = BarHold { down: Some((now, at)), back: None }; }
+
+    /// How far round the bar the ring is drawn, from 0 to 1.
+    pub fn ring(&self, now: f64) -> f64 {
+        if let Some((start, _)) = self.down { return ((now - start - HOLD_WAIT_MS) / HOLD_MS).clamp(0.0, 1.0); }
+        self.back.map_or(0.0, |(t, from)| from * (1.0 - (now - t) / HOLD_BACK_MS).clamp(0.0, 1.0))
+    }
+
+    /// The button came up: the ring runs back from where it is.
+    pub fn release(&mut self, now: f64) { if self.down.is_some() { *self = BarHold { down: None, back: Some((now, self.ring(now))) }; } }
+
+    /// One check with the pointer at `at` and the button `down` or up. True, once, when the
+    /// ring has gone all the way round; a button that came up or a pointer that moved ends it.
+    pub fn step(&mut self, now: f64, at: (f64, f64), down: bool) -> bool {
+        let Some((_, from)) = self.down else { if self.ring(now) <= 0.0 { self.back = None; } return false };
+        if !down || (at.0 - from.0).hypot(at.1 - from.1) > HOLD_SLOP { self.release(now); return false; }
+        if self.ring(now) < 1.0 { return false; }
+        *self = BarHold::default();
+        true
+    }
+
+    /// True while the button is held or the ring still runs back, so redraws keep coming.
+    pub fn active(&self, now: f64) -> bool { self.down.is_some() || self.ring(now) > 0.0 }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CornerMenu {
@@ -85,13 +124,13 @@ pub struct CornerMenu {
     /// The pointer is somewhere inside the column, as the last redraw saw it.
     pub pointer_in: bool,
     pub motion: ListMotion,
+    /// The press held on the bar that opens the menu.
+    pub hold: BarHold,
 }
 
 impl CornerMenu {
-    /// The menu's one row as (label, dimmed).
-    pub fn rows(&self) -> [(&'static str, bool); 1] {
-        [("Mute voice", false)]
-    }
+    /// The menu's two rows as (label, dimmed).
+    pub fn rows(&self) -> [(&'static str, bool); 2] { [("Mute voice", false), ("Close", false)] }
 
     pub fn is_open(&self) -> bool { self.lists.is_open() }
 
@@ -128,7 +167,7 @@ impl CornerMenu {
     pub fn close(&mut self) { self.lists.fold(); self.hot = Hot::None; }
 
     /// A conversation ended: the list folds at once, but the mute and model choices stay.
-    pub fn reset(&mut self) { self.close(); self.motion = ListMotion::default(); }
+    pub fn reset(&mut self) { self.close(); (self.motion, self.hold) = Default::default(); }
 }
 
 #[cfg(test)]
@@ -190,17 +229,17 @@ mod tests {
         run(&mut m, 0.0);
         m.lists.toggle(Open::Menu);
         let swap = run(&mut m, 1000.0);
-        assert_eq!((swap[0], swap[12]), (127.0, 67.0));
-        assert!(swap.iter().all(|h| *h >= 67.0), "it never folds to nothing on the way: {swap:?}");
-        // Folding, then the dots are clicked again 48 ms in: it turns around from where it is.
+        assert_eq!((swap[0], swap[12]), (127.0, 97.0));
+        assert!(swap.iter().all(|h| *h >= 97.0), "it never folds to nothing on the way: {swap:?}");
+        // Folding, then the menu is opened again 48 ms in: it turns around from where it is.
         m.close();
         m.step(2000.0);
         m.step(2048.0);
         let mid = m.top_h();
-        assert!(mid > 28.0 && mid < 67.0, "partly folded: {mid}");
+        assert!(mid > 28.0 && mid < 97.0, "partly folded: {mid}");
         m.lists.toggle(Open::Menu);
         let back = run(&mut m, 2064.0);
-        assert_eq!((back[0], back[12]), (mid, 67.0), "no jump at the turn");
+        assert_eq!((back[0], back[12]), (mid, 97.0), "no jump at the turn");
         assert!(!m.moving());
         // The conversation ends with a list open: it is gone at once, with nothing left to step.
         m.lists.toggle(Open::Models);
@@ -256,10 +295,36 @@ mod tests {
     }
 
     #[test]
-    fn the_one_row_reads_mute_voice_and_follows_the_settings() {
+    fn the_two_rows_read_mute_voice_and_close() {
         let mut m = CornerMenu::default();
-        assert_eq!(m.rows().map(|r| r.0), ["Mute voice"]);
+        assert_eq!(m.rows().map(|r| r.0), ["Mute voice", "Close"]);
         m.muted = true;
-        assert_eq!(m.rows().map(|r| r.0), ["Mute voice"], "the name stays; the strip shows the on or off state");
+        assert_eq!(m.rows().map(|r| r.0), ["Mute voice", "Close"], "the names stay; the strip shows the on or off state");
+    }
+
+    #[test]
+    fn a_hold_waits_a_tenth_of_a_second_then_rings_once_round_in_seven_tenths() {
+        assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_SLOP), (100.0, 700.0, 4.0));
+        let (mut h, at) = (BarHold::default(), (50.0, 60.0));
+        assert!(!h.active(0.0) && !h.step(0.0, at, true), "nothing is held at rest");
+        h.press(1000.0, at);
+        assert_eq!((h.ring(1000.0), h.ring(1099.0)), (0.0, 0.0), "a plain click draws nothing");
+        assert_eq!((h.ring(1450.0), h.ring(1800.0)), (0.5, 1.0));
+        assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet round");
+        assert!(h.step(1800.0, (53.0, 60.0), true), "round: the menu opens, and a 3 pt shake is still a hold");
+        assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.ring(1816.0) == 0.0, "it opens once and the ring is gone");
+        // Let go at the halfway point: the ring runs back from there and nothing opens.
+        h.press(2000.0, at);
+        assert!(!h.step(2450.0, at, false));
+        assert_eq!((h.ring(2450.0), h.ring(2540.0), h.ring(2630.0)), (0.5, 0.25, 0.0));
+        assert!(h.active(2540.0) && !h.active(2630.0), "redraws stop when the ring is back");
+        assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
+        // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.
+        h.press(4000.0, at);
+        assert!(!h.step(4300.0, (55.0, 60.0), true) && !h.step(5000.0, (55.0, 60.0), true));
+        let mut m = CornerMenu::default();
+        m.hold.press(0.0, at);
+        m.reset();
+        assert!(!m.hold.active(10.0) && !m.hold.step(900.0, at, true));
     }
 }

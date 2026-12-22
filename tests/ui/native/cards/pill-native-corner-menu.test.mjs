@@ -131,6 +131,49 @@ test('the menu opens inside the card with exactly one row and the pill does not 
   }
 });
 
+test('a list opens and folds softly in steps, lands on its full height and the pill does not move', { timeout: 90_000 }, async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const rest = await reply(pill, SHORT, QUERY);
+    const centre = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
+    const spot = (s) => JSON.stringify([s.slot, centre(s.capsule), centre(s.anchor.capsule.live)]);
+    const home = spot(rest);
+    /** Raw looks for 450 ms, without waiting for the list to stop: the bar as it is drawn each time. */
+    const watch = async () => {
+      const seen = [];
+      const started = Date.now();
+      while (Date.now() - started < 450) { seen.push(await debug(pill, { debug: 'snapshot' })); await sleep(5); }
+      return seen;
+    };
+    for (const [name, rows, full] of [['modelPt', 3, 127], ['menuPt', 1, 67]]) {
+      assert.equal(rest.menu.top_h, 28, 'the bar starts folded');
+      await click(pill, corner(rest)[name]);
+      const up = await watch();
+      const rising = up.map((s) => s.menu.top_h);
+      assert.ok(rising.every((h, i) => i === 0 || h >= rising[i - 1]), `${name}: the bar only grows while it opens: ${rising}`);
+      assert.ok(rising.some((h) => h > 28 && h < full), `${name}: it was seen part of the way open, so it did not snap: ${rising}`);
+      assert.deepEqual([rising.at(-1), up.at(-1).menu.moving], [full, false], `${name}: it lands on ${full} and stops`);
+      for (const s of up) assert.equal(spot(s), home, `${name}: the pill stayed put with the bar at ${s.menu.top_h}`);
+      const open = await snapshot(pill);
+      assert.equal(open.card[3], rest.card[3] + full - 28, `${name}: the card is taller by exactly the list`);
+      await click(pill, corner(open, rows)[name]);
+      const down = await watch();
+      const falling = down.map((s) => s.menu.top_h);
+      assert.ok(falling.every((h, i) => i === 0 || h <= falling[i - 1]), `${name}: the bar only shrinks while it folds: ${falling}`);
+      assert.ok(falling.some((h) => h > 28 && h < full), `${name}: it was seen part of the way folded: ${falling}`);
+      assert.deepEqual([falling.at(-1), down.at(-1).menu.moving], [28, false], `${name}: it lands folded and stops`);
+      for (const s of down) assert.equal(spot(s), home, `${name}: the pill stayed put while it folded`);
+      console.log(`# ${name}: seen opening at ${[...new Set(rising)]}, folding at ${[...new Set(falling)]}`);
+    }
+    // With nobody looking, the pill redraws the move often enough to look smooth.
+    await click(pill, corner(rest).modelPt);
+    await sleep(500);
+    const calm = await debug(pill, { debug: 'snapshot' });
+    assert.ok(calm.menu.steps >= 6, `the opening was drawn in ${calm.menu.steps} steps, at least 6`);
+    console.log(`# steps in one 200 ms opening: ${calm.menu.steps}`);
+  });
+});
+
 test('outside click and Esc close only the menu and leave the thread alone', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');

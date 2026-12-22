@@ -113,6 +113,7 @@ impl App {
         self.route_posts();
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
+        self.ctrl.thread.menu.step(now);
         if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.

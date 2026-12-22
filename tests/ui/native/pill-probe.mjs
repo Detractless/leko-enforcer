@@ -111,7 +111,9 @@ export async function debug(pill, command) {
  */
 export async function snapshot(pill) {
   const path = join(pill.supportDir, `shot-${Date.now()}.rgba`);
-  const info = await debug(pill, { debug: 'snapshot', path });
+  let info = await debug(pill, { debug: 'snapshot', path });
+  // A list that is still opening or folding is given time to stop, so the picture is the settled bar.
+  for (let i = 0; i < 40 && info.menu.moving; i += 1) { await sleep(20); info = await debug(pill, { debug: 'snapshot', path }); }
   const buf = readFileSync(path);
   const scale = info.width / info.win[2];
   const at = (x, y) => {

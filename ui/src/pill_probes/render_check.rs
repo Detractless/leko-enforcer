@@ -134,6 +134,8 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
     }
     let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
     ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
+    // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.
+    for at in v.get("list_ms").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64) { ctrl.thread.menu.step(at); }
 }
 
 /// The probe's layer tree and pill, kept between scenes.

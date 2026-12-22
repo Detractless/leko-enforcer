@@ -74,7 +74,9 @@ pub const FRAME_MS: f64 = 33.0;
 /// animating, or the next button check while a hold is active. None means sleep.
 pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
     let mut next = ctrl.next_deadline();
-    if ctrl.animating() { next = Some(next.map_or(now + FRAME_MS, |x| x.min(now + FRAME_MS))); }
+    // An opening or folding list is redrawn twice as often, so its short move looks smooth.
+    let frame = if ctrl.thread.menu.moving() { thread::corner_menu::LIST_FRAME_MS } else { FRAME_MS };
+    if ctrl.animating() { next = Some(next.map_or(now + frame, |x| x.min(now + frame))); }
     if ctrl.hold_active() { let at = now + controller::WATCHDOG_MS; next = Some(next.map_or(at, |x| x.min(at))); }
     next
 }

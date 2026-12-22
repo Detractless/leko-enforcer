@@ -42,6 +42,8 @@ pub struct StripLayers {
     pub dots: Retained<CAShapeLayer>,
     pub cross: Retained<CAShapeLayer>,
     rows: [Row; MODEL_ROWS],
+    /// How strong each row is drawn once it is fully uncovered.
+    strength: [f32; MODEL_ROWS],
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
     key: Option<String>,
@@ -164,7 +166,8 @@ impl StripLayers {
             hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 14.0) / 2.0, HINT_W, 14.0));
             Row { group: g, bg, icon, label, hint }
         });
-        let mut s = StripLayers { group, dividers, icon, name, arrow, dots, cross, rows, arrow_up: false, key: None };
+        group.setMasksToBounds(true);
+        let mut s = StripLayers { group, dividers, icon, name, arrow, dots, cross, rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
         s.set_scale(scale);
         s.group.setHidden(true);
         s
@@ -180,16 +183,18 @@ impl StripLayers {
 
     /// Draws the strip and its open list with the bar's top-left at (`SIDE`, `bar_y`) in the card.
     pub fn render(&mut self, menu: &CornerMenu, p: &'static Palette, bar_y: f64) {
-        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, bar_y.round() as i64));
+        // The list is drawn as far as it has opened: the strip's lower edge uncovers the rows.
+        let edge = menu.top_h();
+        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, bar_y.round() as i64, edge.to_bits()));
         if self.key.as_deref() == Some(key.as_str()) { return; }
         self.key = Some(key);
         let lists: &StripLists = &menu.lists;
-        let (open, shown) = (lists.open_rows(), lists.shown());
+        let shown = lists.shown();
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.group.setHidden(false);
-        self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, top_height(open)));
-        let ys = divider_ys(open);
+        self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, edge));
+        let ys = if edge > STRIP_H { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] } else { divider_ys(None) };
         for (i, d) in self.dividers.iter().enumerate() {
             d.setHidden(i >= ys.len());
             if let Some(y) = ys.get(i) { d.setFrame(rect(0.0, *y, BAR_W, DIVIDER_H)); }
@@ -218,11 +223,17 @@ impl StripLayers {
             Open::Menu => StripLists::menu_rows(menu.muted),
             Open::Folded => Vec::new(),
         };
+        // A folding list keeps the rows it had until it is shut.
+        let keep = lists.open == Open::Folded && menu.moving();
         for (i, row) in self.rows.iter().enumerate() {
+            // A row is as strong as the part of it the edge has uncovered.
+            let seen = ((edge - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32;
+            if keep { row.group.setOpacity(self.strength[i] * seen); continue; }
             let Some(item) = list.get(i) else { row.group.setHidden(true); continue };
             let lit = menu.hot == Hot::Row(i) && !item.dim;
+            self.strength[i] = if item.dim { DIM_OPACITY } else { 1.0 };
             row.group.setHidden(false);
-            row.group.setOpacity(if item.dim { DIM_OPACITY } else { 1.0 });
+            row.group.setOpacity(self.strength[i] * seen);
             row.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
             row.icon.setHidden(item.icon.is_none());
             if let Some(icon) = item.icon { set_icon(&row.icon, icon, p, BUTTON_PAD, ROW_H / 2.0); }
@@ -272,9 +283,7 @@ mod tests {
     fn the_dots_and_the_x_rest_at_eighty_percent_and_the_model_button_is_never_lit() {
         assert_eq!(REST_OPACITY, 0.8);
         objc2::rc::autoreleasepool(|_| {
-            let card = CALayer::new();
-            let mut strip = StripLayers::new(&card, 2.0);
-            let mut menu = CornerMenu::default();
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
             for p in [&DARK, &LIGHT] {
                 for (hot, dots, cross) in [(Hot::None, 0.8, 0.8), (Hot::Menu, 1.0, 0.8), (Hot::Close, 0.8, 1.0), (Hot::None, 0.8, 0.8)] {
                     menu.hot = hot;
@@ -297,9 +306,7 @@ mod tests {
     #[test]
     fn the_strip_and_rows_draw_solid_gray_parts_in_dark_and_light() {
         objc2::rc::autoreleasepool(|_| {
-            let card = CALayer::new();
-            let mut strip = StripLayers::new(&card, 2.0);
-            let mut menu = CornerMenu::default();
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
             menu.lists.follow(ModelChoice::from_value(&json!({"chosenModel": "Claude", "modelTools": ["Claude"]})));
             for p in [&DARK, &LIGHT] {
                 menu.lists.toggle(Open::Models);
@@ -321,6 +328,22 @@ mod tests {
                 assert_eq!((strip.rows[0].group.isHidden(), strip.rows[1].group.isHidden()), (false, true));
                 menu.lists.fold();
             }
+        });
+    }
+
+    #[test]
+    fn an_opening_list_is_cut_at_its_drawn_height_and_a_folding_one_keeps_its_rows() {
+        objc2::rc::autoreleasepool(|_| {
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            menu.lists.toggle(Open::Models);
+            for now in [0.0, 32.0] { menu.step(now); }
+            strip.render(&menu, &DARK, 50.0);
+            let (h, line) = (strip.group.frame().size.height, strip.dividers[1].frame().origin.y);
+            assert!(strip.group.masksToBounds() && h == menu.top_h() && h > 28.0 && h < 127.0 && line == h - DIVIDER_H, "cut at {h}, line at {line}");
+            assert!(strip.rows[0].group.opacity() > strip.rows[2].group.opacity(), "rows show as the edge uncovers them");
+            menu.close(); menu.step(48.0);
+            strip.render(&menu, &DARK, 50.0);
+            assert!(!strip.rows[0].group.isHidden() && menu.moving(), "a folding list keeps its rows until it is shut");
         });
     }
 }

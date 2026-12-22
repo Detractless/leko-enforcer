@@ -1,19 +1,36 @@
 //! Questions about the setup, answered from the live snapshot: "Is YouTube blocked?" tells a
 //! whole-site block from a section block, an off rule, a schedule that is not active and a pass;
-//! "What rules do I have?" says how many rules are saved and shows them in the table.
+//! "What rules do I have?" says how many rules are saved and shows them in the table. It also
+//! reads which saved rules a command means ("turn them both off", "delete the first two",
+//! "everything except Reddit") from the rules themselves and what this chat showed last.
 
 use std::path::Path;
 
 use leko_core::domain::ProofNow;
 
-use super::turn_off::host_of;
-use super::{joined, DialogueFrame, PendingQuestion};
+use super::turn_off::{self, host_of};
+use super::turn_steps::TurnIn;
+use super::{confirm_steps, joined, DialogueFrame, PendingQuestion};
 use crate::dialog::block_sites::{named_sites, say_site};
+use crate::dialog::block_step::{drop_opener, is_no, plain, rule_act, RuleAct};
 use crate::dialog::rule_form::payload;
+use crate::dialog::setup::rule_view::pack_words;
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
 use crate::dialog::spec::{self, dialogue_flow::ask};
+use crate::seal_gate::rule_match::{pick, pick_word, PickMemory, PickRule, Picked};
 
 const RULE_WORDS: &[&str] = &["rule", "rules", "blocks", "setup"];
+/// Words of a rule name or target that belong to other features, so they never pick a rule alone.
+const NOT_A_KEY: &[&str] = &["pomodoro", "timer", "session", "pass", "seal", "pack", "topic", "limit", "www", "m", "app"];
+/// The first words of a command that changes the setup, for a politely asked one.
+const COMMANDS: &[&str] = &[
+    "block", "unblock", "turn", "switch", "delete", "remove", "seal", "lock", "add", "set", "pause", "make", "create", "start", "stop",
+    "limit", "allow", "rename", "change", "disable", "enable", "resume",
+];
+/// "Pause" and "resume" also belong to timers, so they need a rule named or a word such as "rules".
+const TIMER_VERBS: &[&str] = &["pause", "resume", "unpause"];
+const RULE_NOUNS: &[&str] = &["rule", "rules", "ones", "them", "all", "both", "everything"];
+const EVERY: &[&str] = &["all", "every", "everything"];
 
 fn on_host(site: &str, host: &str) -> bool {
     let h = host_of(site);
@@ -66,6 +83,8 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
     let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
     let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
     frame.payload = Some(payload::rules_table_gated(&rules, &locked));
+    frame.shown_rule_ids = rules.iter().map(|rule| rule.id.clone()).collect();
+    frame.last_picked.clear();
     if rules.is_empty() {
         frame.pending_question = Some(PendingQuestion::OfferStart);
         return ask(frame, "offer_first_rule", &[]);
@@ -94,4 +113,125 @@ pub fn inspect(frame: &mut DialogueFrame, text: &str, snap: &LiveSetupSnapshot, 
         return Some(rule_list(frame, snap));
     }
     None
+}
+
+fn split(text: &str) -> Vec<String> {
+    plain(text).split(' ').filter(|word| !word.is_empty()).map(str::to_string).collect()
+}
+
+/// Every saved rule as the pick reader sees it: its name, and the single words that point at it.
+fn pick_rules(snap: &LiveSetupSnapshot) -> Vec<PickRule> {
+    let rule = |view: &RuleView| {
+        let name = split(&view.name);
+        let mut keys = name.clone();
+        for site in view.sites.iter().chain(&view.sections) {
+            let host = host_of(site);
+            keys.extend(host.split('.').next().map(str::to_string));
+            keys.extend(split(&say_site(host)));
+        }
+        for id in &view.apps {
+            keys.extend(snap.apps.iter().filter(|app| &app.bundle_id == id).flat_map(|app| split(&app.name)));
+        }
+        keys.extend(view.pack.iter().flat_map(|pack| split(&pack_words(pack))));
+        keys.retain(|word| !confirm_steps::GENERIC.contains(&word.as_str()) && !NOT_A_KEY.contains(&word.as_str()) && !pick_word(word));
+        PickRule { id: view.id.clone(), on: view.enabled, name, keys }
+    };
+    snap.rules.iter().map(rule).collect()
+}
+
+/// True when a sentence with its polite opener dropped starts like a command and names a site,
+/// an installed app or a saved rule: "Can you block YouTube for an hour?" asks for a change.
+pub fn names_target(rest: &str, input: &TurnIn) -> bool {
+    let words = split(rest);
+    if !words.first().is_some_and(|word| COMMANDS.contains(&word.as_str())) {
+        return false;
+    }
+    if !named_sites(rest).is_empty() {
+        return true;
+    }
+    let snap = input.snap();
+    let padded = format!(" {} ", words.join(" "));
+    let app = |name: &str| !plain(name).is_empty() && padded.contains(&format!(" {} ", plain(name)));
+    snap.apps.iter().any(|a| app(&a.name)) || pick_rules(&snap).iter().any(|rule| rule.keys.iter().any(|key| words.contains(key)))
+}
+
+/// "Which ones do you mean?", and the action waits one turn for the pick.
+fn ask_which(frame: &mut DialogueFrame, act: RuleAct, key: &str, snap: &LiveSetupSnapshot) -> String {
+    match &snap.rules[..] {
+        [] => spec::say("status.list_none_plain", &[]),
+        _ if key.starts_with("switch.none_") => spec::say(key, &[]),
+        rules => {
+            frame.pick_asked = Some(act);
+            match rules {
+                [only] => spec::say("switch.which_rules_one", &[("name", &only.name)]),
+                _ => spec::say(key, &[("n", &rules.len().to_string())]),
+            }
+        }
+    }
+}
+
+/// A command about saved rules, answered before the router: on, off, delete or seal for the
+/// rules the sentence picks by name, by place in the list last shown, by "all", "both", "them",
+/// "the others", "except" or by state. None when it is not one, so the usual handling runs. It
+/// never guesses: a pick that fits nothing the user has is asked about.
+pub fn pick_answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let asked = frame.pick_due.take();
+    let busy = frame.pending_question.is_some() || frame.edit.is_some() || frame.draft.as_ref().is_some_and(|draft| !draft.is_applied());
+    if busy || input.rules_path.as_os_str().is_empty() {
+        return None;
+    }
+    let said = plain(&drop_opener(input.text).0.replace(['\'', '\u{2019}'], ""));
+    if asked.is_some() && is_no(&said) {
+        return Some(spec::say("general.cancel", &[]));
+    }
+    let (act, words, state) = rule_act(&said).or_else(|| asked.map(|act| (act, split(&said), None)))?;
+    if words.iter().any(|word| matches!(word.as_str(), "pack" | "packs" | "topic" | "topics")) {
+        return None;
+    }
+    let snap = input.snap();
+    if snap.unreadable {
+        return None;
+    }
+    let rules = pick_rules(&snap);
+    let memory = PickMemory { shown: &frame.shown_rule_ids, picked: &frame.last_picked, last: frame.last_rule_id.as_deref() };
+    let (ids, minus, by_name) = match pick(&words, state, &rules, &memory) {
+        Picked::Nothing => return None,
+        Picked::Unclear(key) => return Some(ask_which(frame, act, key, &snap)),
+        Picked::Rules { ids, minus, by_name } => (ids, minus, by_name),
+    };
+    let timer_verb = said.split(' ').next().is_some_and(|verb| TIMER_VERBS.contains(&verb));
+    if timer_verb && !by_name && !words.iter().any(|word| RULE_NOUNS.contains(&word.as_str())) {
+        return None;
+    }
+    if ids.is_empty() {
+        return match act {
+            RuleAct::Delete => None,
+            _ => Some(ask_which(frame, act, "switch.which_rules", &snap)),
+        };
+    }
+    let now = &input.now;
+    match act {
+        RuleAct::Off | RuleAct::On => {
+            // A rule named by its site keeps the sentences "Turn off YouTube" always had.
+            let sites = named_sites(input.text);
+            let covered = |id: &String| sites.iter().any(|site| snap.covering(host_of(site)).iter().any(|view| &view.id == id));
+            if act == RuleAct::Off && by_name && !sites.is_empty() && ids.iter().all(covered) {
+                return turn_off::turn_off(frame, &sites, &snap, input.rules_path, now);
+            }
+            Some(turn_off::switch(frame, &ids, act == RuleAct::On, &minus, &snap, input.rules_path, now))
+        }
+        // "Delete all rules" keeps its own question, with one rule saved too.
+        RuleAct::Delete | RuleAct::Seal if ids.len() == 1 && !(act == RuleAct::Delete && words.iter().any(|w| EVERY.contains(&w.as_str()))) => {
+            frame.last_rule_id = ids.first().cloned();
+            Some(match act {
+                RuleAct::Delete => confirm_steps::ask_delete(frame, "", &[], &snap, now),
+                _ => confirm_steps::ask_seal(frame, "", &[], &snap, now),
+            })
+        }
+        RuleAct::Seal => {
+            frame.pick_asked = Some(RuleAct::Seal);
+            Some(spec::say("switch.seal_one", &[]))
+        }
+        RuleAct::Delete => Some(confirm_steps::ask_delete_all(frame, &snap, (ids.len() < snap.rules.len()).then_some(&ids[..]))),
+    }
 }

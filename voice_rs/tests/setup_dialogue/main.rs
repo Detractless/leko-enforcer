@@ -7,6 +7,7 @@ mod follow_ups;
 mod frame;
 mod open_questions;
 mod rule_names;
+mod rule_pick;
 mod slots;
 mod snapshot;
 mod store_safety;

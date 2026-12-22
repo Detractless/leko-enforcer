@@ -80,6 +80,8 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
             crate::dialog::spec::dialogue_flow::ask(frame, "ask_target_kind", &[])
         }
         "practical_focus_help" => focus_offer::offer(frame, &snap),
-        _ => spec::say("general.coaching", &[]),
+        // The calm line is for venting only; a chat turn with no topic gets the plain fallback.
+        "coaching_or_venting" => spec::say("general.coaching", &[]),
+        _ => spec::say("general.all_clear", &[]),
     }
 }

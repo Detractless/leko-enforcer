@@ -66,6 +66,9 @@ struct Row {
     open: String,
     #[serde(default)]
     days: usize,
+    /// The thread starts with a second rule, Block Reddit, for sentences such as "both".
+    #[serde(default)]
+    two_rules: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -92,10 +95,12 @@ struct Abilities {
     ability: Vec<Ability>,
 }
 
-/// Says the sentences in order on a fresh thread with one rule. Gives the last reply, the open
-/// question afterwards and the days of a usage card.
-fn replay(scorer: &GlideEngine, sentences: &[&String]) -> (String, String, usize) {
-    let mut thread = Thread::with(vec![site_rule("012", "Rule 012", &["example.com"], true)]);
+/// Says the sentences in order on a fresh thread with one rule, or two. Gives the last reply,
+/// the open question afterwards and the days of a usage card.
+fn replay(scorer: &GlideEngine, sentences: &[&String], two_rules: bool) -> (String, String, usize) {
+    let mut rules = vec![site_rule("012", "Rule 012", &["example.com"], true)];
+    rules.extend(two_rules.then(|| site_rule("013", "Block Reddit", &["reddit.com"], true)));
+    let mut thread = Thread::with(rules);
     thread.install(&[("FluidVoice", "org.example.fluidvoice")], &[]);
     let empty = Path::new("");
     let mut reply = String::new();
@@ -113,7 +118,7 @@ fn replay_abilities(scorer: &GlideEngine) -> Vec<String> {
     let list: Abilities = toml::from_str(include_str!("../../dialogue/abilities.toml")).expect("abilities.toml reads");
     let mut problems = Vec::new();
     for row in &list.ability {
-        let (reply, open, days) = replay(scorer, &[&row.say]);
+        let (reply, open, days) = replay(scorer, &[&row.say], false);
         let known = leko_voice::teacher::prompt::ROUTE_LABELS.contains(&row.label.as_str()) && !row.does.is_empty();
         let passes = known && !reply.is_empty() && reply != "Done." && reply.to_lowercase().contains(&row.expect.to_lowercase())
             && (row.open.is_empty() || row.open == open) && (row.days == 0 || row.days == days);
@@ -146,13 +151,15 @@ fn replay_status_list(scorer: &GlideEngine) -> Vec<String> {
             continue;
         }
         let sentences: Vec<&String> = row.earlier.iter().chain([&row.said]).collect();
-        let (reply, open, days) = replay(scorer, &sentences);
+        let started = std::time::Instant::now();
+        let (reply, open, days) = replay(scorer, &sentences, row.two_rules);
+        let ms = started.elapsed().as_millis() as u64;
         let lower = reply.to_lowercase();
         let passes = !reply.is_empty() && reply != "Done." && lower.contains(&row.expect.to_lowercase())
             && (row.never.is_empty() || !lower.contains(&row.never.to_lowercase()))
             && (row.open.is_empty() || row.open == open) && (row.days == 0 || row.days == days);
         println!("RATED {}", serde_json::json!({"turn":row.turn, "rated":row.rated, "state":row.state, "user":row.said,
-                 "reply":reply, "open":open, "days":days, "pass":passes}));
+                 "reply":reply, "open":open, "days":days, "ms":ms, "pass":passes}));
         if passes != (row.state == "fixed") {
             problems.push(format!("turn {} {:?} is marked {} but {}", row.turn, row.said, row.state, if passes { "passes" } else { "fails" }));
         }

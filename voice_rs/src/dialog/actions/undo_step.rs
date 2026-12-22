@@ -126,6 +126,7 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
     }
     match (removed.is_empty(), restored.is_empty()) {
         (false, true) => spec::say("undo.done_removed", &[("names", &joined(&removed))]),
+        (true, false) if restored.len() > 1 => spec::say("undo.done_restored_many", &[("names", &joined(&restored))]),
         (true, false) => spec::say("undo.done_restored", &[("names", &joined(&restored))]),
         _ => spec::say("undo.done_both", &[("removed", &joined(&removed)), ("restored", &joined(&restored))]),
     }

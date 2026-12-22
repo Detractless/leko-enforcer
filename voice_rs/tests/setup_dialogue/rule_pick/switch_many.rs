@@ -1,0 +1,88 @@
+//! Several rules turned on or off by one sentence, with one save and so one undo step.
+
+use leko_core::models::Seal;
+
+use super::{four, on, two};
+use crate::COUNTDOWN;
+
+/// The sentence from the thumbs down: the rules are shown, then "Can you turn them both off?".
+#[test]
+fn shown_rules_then_turn_them_both_off_and_one_undo_brings_both_back() {
+    let mut thread = two(Seal::NoSeal);
+    assert_eq!(thread.say("What rules do I have?"), "You have 2 rules. You can manage them below, or ask me to make a change.");
+    let calls = thread.calls();
+    assert_eq!(thread.say("Can you turn them both off?"), "Both rules are off now. Say undo to turn them back on.");
+    assert_eq!(on(&thread), [false, false]);
+    assert_eq!(thread.calls(), calls, "the command never reaches the router");
+    assert_eq!(thread.say("Undo that"), "Undone. Block YouTube and Block Reddit are back as they were.");
+    assert_eq!(on(&thread), [true, true], "one undo brings both back");
+}
+
+#[test]
+fn all_rules_go_off_and_on_and_a_repeat_says_they_already_are() {
+    let mut thread = four();
+    assert_eq!(thread.say("Turn off all my rules."), "All 4 rules are off now. Say undo to turn them back on.");
+    assert_eq!(on(&thread), [false; 4]);
+    assert_eq!(thread.say("Turn everything off"), "All 4 rules are already off.");
+    assert_eq!(thread.say("Please turn them all back on"), "All 4 rules are on now. Say undo to turn them back off.");
+    assert_eq!(on(&thread), [true; 4]);
+    assert_eq!(thread.say("Enable every rule"), "All 4 rules are already on.");
+}
+
+#[test]
+fn places_follow_the_saved_order_and_the_list_last_shown() {
+    let mut thread = four();
+    assert_eq!(thread.say("Turn off the first one"), "Block YouTube is now off.");
+    assert_eq!(thread.say("Turn off the last two"), "TikTok time and Instagram are off now. Say undo to turn them back on.");
+    assert_eq!(on(&thread), [false, true, false, false]);
+    assert_eq!(thread.say("Switch number 2 off"), "Block Reddit is now off.");
+    assert_eq!(thread.say("Turn on the first two"), "Block YouTube and Block Reddit are on now. Say undo to turn them back off.");
+    assert_eq!(thread.say("turn the 3rd one on"), "TikTok time is now on.");
+    assert_eq!(on(&thread), [true, true, true, false]);
+    assert_eq!(thread.say("Turn off the ninth one"), "You have 4 rules, so there's no rule at that place. Which ones do you mean?");
+    assert_eq!(on(&thread), [true, true, true, false], "a place that is not there changes nothing");
+}
+
+#[test]
+fn rules_are_picked_by_name_and_several_names_at_once() {
+    let mut thread = four();
+    assert_eq!(thread.say("Disable TikTok time"), "TikTok time is now off.");
+    thread.say("Turn off Reddit and Instagram");
+    assert_eq!(on(&thread), [true, false, false, false]);
+    assert_eq!(thread.say("Turn on the Reddit rule and the Instagram one"), "Block Reddit and Instagram are on now. Say undo to turn them back off.");
+    assert_eq!(on(&thread), [true, true, false, true]);
+    assert_eq!(thread.say("Could you please turn it off?"), "Block Reddit is now off.", "it is the first rule of the last pick");
+}
+
+#[test]
+fn except_leaves_the_named_rule_alone_and_them_and_the_others_follow() {
+    let mut thread = four();
+    assert_eq!(thread.say("Turn off everything except Reddit"), "Block YouTube, TikTok time and Instagram are off now. I left Block Reddit alone.");
+    assert_eq!(on(&thread), [false, true, false, false]);
+    assert_eq!(thread.say("Turn them back on"), "Block YouTube, TikTok time and Instagram are on now. Say undo to turn them back off.");
+    assert_eq!(thread.say("Now turn off the other one"), "Block Reddit is now off.");
+    assert_eq!(on(&thread), [true, false, true, true]);
+}
+
+#[test]
+fn the_ones_that_are_off_picks_by_state() {
+    let mut thread = four();
+    thread.say("Turn off the first two");
+    assert_eq!(thread.say("Turn on the ones that are off"), "Block YouTube and Block Reddit are on now. Say undo to turn them back off.");
+    assert_eq!(on(&thread), [true; 4]);
+    assert_eq!(thread.say("Turn on the ones that are off"), "None of your rules are off right now.");
+    assert_eq!(thread.say("Turn off everything that's on"), "All 4 rules are off now. Say undo to turn them back on.");
+}
+
+#[test]
+fn a_sealed_rule_stays_on_and_is_named() {
+    let mut mixed = two(COUNTDOWN);
+    assert_eq!(mixed.say("Turn off all my rules"), "Block Reddit is now off. A seal keeps Block YouTube on.");
+    assert_eq!(on(&mixed), [true, false]);
+    assert_eq!(mixed.say("Undo that"), "Undone. Block Reddit is back as it was.");
+
+    let mut sealed = crate::Thread::with(vec![crate::youtube(COUNTDOWN), crate::site_rule("rd", "Block Reddit", &["reddit.com"], Seal::RestartSeal)]);
+    let before = std::fs::read(&sealed.rules).unwrap();
+    assert_eq!(sealed.say("Turn both off"), "A seal keeps Block YouTube and Block Reddit on, so nothing changed.");
+    assert_eq!(std::fs::read(&sealed.rules).unwrap(), before, "sealed rules are left as they were");
+}

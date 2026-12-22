@@ -275,7 +275,7 @@ fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     }
     let every = has("all") && (has("rules") || has("blocks")) || has("everything");
     if (has("delete") || has("remove")) && every && sites.is_empty() {
-        return Some(confirm_steps::ask_delete_all(frame, &input.snap()));
+        return Some(confirm_steps::ask_delete_all(frame, &input.snap(), None));
     }
     if has("delete") || (has("remove") && (has("rule") || has("block") && sites.is_empty())) {
         return Some(confirm_steps::ask_delete(frame, input.text, &sites, &input.snap(), &input.now));

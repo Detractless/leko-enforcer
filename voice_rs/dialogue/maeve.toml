@@ -450,6 +450,48 @@ verifier = "verifier seal"
 
 
 # =====================================================================
+[switch]
+# Turning several rules on or off in one sentence ("turn them both off", "turn on the first
+# two", "everything except Reddit"). One rule alone keeps its sentence from [rules].
+# =====================================================================
+# dialog/actions/turn_off.rs switch: what changed, by count or by name.
+both_now_off = "Both rules are off now."
+both_now_on = "Both rules are on now."
+all_now_off = "All {n} rules are off now."
+all_now_on = "All {n} rules are on now."
+some_now_off = "{names} are off now."
+some_now_on = "{names} are on now."
+# Nothing changed because the rules were already that way.
+both_already_off = "Both rules are already off."
+both_already_on = "Both rules are already on."
+all_already_off = "All {n} rules are already off."
+all_already_on = "All {n} rules are already on."
+some_already_off = "{names} are already off."
+some_already_on = "{names} are already on."
+# More than four rules that are not every rule are counted, so the reply stays short.
+count_now_off = "{n} rules are off now."
+count_now_on = "{n} rules are on now."
+count_already_off = "{n} rules are already off."
+count_already_on = "{n} rules are already on."
+# The second sentence after several rules changed: one undo brings them all back.
+undo_off = "Say undo to turn them back on."
+undo_on = "Say undo to turn them back off."
+# The rules an "except" kept out of the change.
+left_alone = "I left {names} alone."
+# Rules a seal holds on while the others went off.
+sealed_stay = "A seal keeps {names} on."
+sealed_all = "A seal keeps {names} on, so nothing changed."
+# dialog/actions/setup_answers.rs ask_which: the pick fits nothing the user has.
+which_rules = "You have {n} rules. Which ones do you mean?"
+which_rules_one = "You have 1 rule, {name}. Say its name and I'll change it."
+no_position = "You have {n} rules, so there's no rule at that place. Which ones do you mean?"
+none_off = "None of your rules are off right now."
+none_on = "None of your rules are on right now."
+# Sealing asks about one rule at a time.
+seal_one = "I can seal one rule at a time. Which one first?"
+
+
+# =====================================================================
 [undo]
 # "Undo that".
 # =====================================================================
@@ -463,6 +505,8 @@ refused = "{name} has {seal}, so I can't undo that yet. {step}"
 done_removed = "Undone. I removed {names}."
 # was: dialog/actions/undo_step.rs:127
 done_restored = "Undone. {names} is back as it was."
+# Several rules put back by one undo ("turn them both off", then "undo").
+done_restored_many = "Undone. {names} are back as they were."
 # was: dialog/actions/undo_step.rs:128
 done_both = "Undone. I removed {removed} and put back {restored}."
 
@@ -1003,6 +1047,13 @@ no_next = "end"
 # "Delete all rules" (new in the dialog bugfix pass). Rules with a seal on them are left out.
 [node.confirm_delete_all]
 say = "Delete every rule without a seal: {names}?"
+option_set = "yes_no"
+yes_next = "end"
+no_next = "end"
+
+# "Delete the first two": the same question for just the rules picked.
+[node.confirm_delete_picked]
+say = "Delete {names}?"
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"

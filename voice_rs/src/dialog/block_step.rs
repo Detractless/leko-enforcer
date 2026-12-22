@@ -41,6 +41,90 @@ pub fn only_a_length(said: &str) -> bool {
     all_length && said.split(' ').any(|w| unit_minutes(w).is_some() || number(w))
 }
 
+/// Openers shaped like a question, and softer lead ins. Each is whole words.
+const ASKING: &[&str] = &["can you", "could you", "would you", "will you", "can we", "could we", "can i", "could i"];
+const SOFT: &[&str] = &[
+    "i want you to", "i want to", "i need you to", "i need to", "i would like you to", "i would like to", "id like you to", "id like to",
+    "go ahead and", "please", "just", "hey", "okay", "ok", "so", "now", "then", "and", "maeve", "kindly",
+];
+
+fn lead(bare: &[String], openers: &[&str]) -> Option<usize> {
+    openers.iter().find_map(|opener| {
+        let parts: Vec<&str> = opener.split(' ').collect();
+        (bare.len() > parts.len() && bare.iter().zip(&parts).all(|(word, part)| word == part)).then_some(parts.len())
+    })
+}
+
+/// The sentence without its polite opener ("Can you please turn it off?" gives "turn it off?"),
+/// and whether a question shaped opener was dropped. The rest keeps its own spelling.
+pub fn drop_opener(text: &str) -> (String, bool) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let bare: Vec<String> = words.iter().map(|w| w.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()).collect();
+    let (mut at, mut asked) = (0, false);
+    while let Some((n, question)) = lead(&bare[at..], ASKING).map(|n| (n, true)).or_else(|| lead(&bare[at..], SOFT).map(|n| (n, false))) {
+        at += n;
+        asked |= question;
+    }
+    (words[at..].join(" "), asked)
+}
+
+/// What a command asks to do with saved rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleAct {
+    Off,
+    On,
+    Delete,
+    Seal,
+}
+
+const PAIR_VERBS: &[&str] = &["turn", "switch", "shut", "flip", "put"];
+const OFF_VERBS: &[&str] = &["disable", "deactivate", "pause"];
+const ON_VERBS: &[&str] = &["enable", "activate", "resume", "unpause", "reactivate"];
+/// "Remove" is a delete only next to one of these, so "remove Reddit" stays an edit of a rule.
+const REMOVE_NEEDS: &[&str] = &["rule", "rules", "one", "ones", "them", "all", "both", "everything"];
+
+/// The action a command starts with, the words left to name rules, and the state the sentence
+/// filters by ("the ones that are off"). `said` is plain words with the opener dropped. None
+/// when it is not one clear action, such as a sentence with both "on" and "off".
+pub fn rule_act(said: &str) -> Option<(RuleAct, Vec<String>, Option<bool>)> {
+    let mut words: Vec<String> = said.split(' ').map(str::to_string).collect();
+    let mut state = None;
+    let is = |w: &String, list: &[&str]| list.contains(&w.as_str());
+    if let Some(at) = words.iter().position(|w| is(w, &["that", "which", "thats"])) {
+        let from = at + 1;
+        let mut end = from;
+        while words.get(end).is_some_and(|w| is(w, &["are", "is", "currently", "still"])) {
+            end += 1;
+        }
+        if (words[at] == "thats" || end > from) && words.get(end).is_some_and(|w| is(w, &["on", "off"])) {
+            state = Some(words[end] == "on");
+            words.drain(at..=end);
+        }
+    } else if let Some(at) = words.windows(3).position(|w| w[0] == "the" && is(&w[1], &["on", "off"]) && is(&w[2], &["one", "ones"])) {
+        state = Some(words.remove(at + 1) == "on");
+    }
+    let verb = words.first()?.clone();
+    words.remove(0);
+    let act = if PAIR_VERBS.contains(&verb.as_str()) {
+        let found: Vec<usize> = (0..words.len()).filter(|at| is(&words[*at], &["on", "off"])).collect();
+        let [at] = found[..] else { return None };
+        if words.remove(at) == "on" { RuleAct::On } else { RuleAct::Off }
+    } else if verb == "stop" && words.first().is_some_and(|w| w == "blocking") {
+        words.remove(0);
+        RuleAct::Off
+    } else if OFF_VERBS.contains(&verb.as_str()) {
+        RuleAct::Off
+    } else if ON_VERBS.contains(&verb.as_str()) {
+        RuleAct::On
+    } else if matches!(verb.as_str(), "delete" | "erase" | "trash") || verb == "remove" && words.iter().any(|w| is(w, REMOVE_NEEDS)) {
+        RuleAct::Delete
+    } else if matches!(verb.as_str(), "seal" | "lock") {
+        RuleAct::Seal
+    } else {
+        return None;
+    };
+    Some((act, words, state))
+}
 
 /// Standalone abandonment, including an optional negative answer before the cancel.
 pub fn explicit_cancel(text: &str) -> bool {

@@ -72,6 +72,20 @@ impl Dialog {
         route_turn_in_frame(scorer, self.frame_summary(pending).as_deref(), text)
     }
 
+    /// A command asked politely ("Can you block YouTube for an hour?") that the first route took
+    /// for a question is routed once more without its opener. Only a sentence that starts like a
+    /// command and names a site, an app or a saved rule gets the second route, and only a change
+    /// result replaces the first one.
+    pub fn route_again(&self, scorer: &dyn Scorer, first: &TurnRouteOutcome, text: &str, input: &actions::turn_steps::TurnIn) -> Result<Option<(String, TurnRouteOutcome)>, DecisionError> {
+        let settled = first.weak_moment_abort || matches!(first.predicted.as_str(), "change_state" | "follow_up");
+        let (rest, asked) = block_step::drop_opener(text);
+        if settled || !asked || !actions::setup_answers::names_target(&rest, input) {
+            return Ok(None);
+        }
+        let again = self.route_in(scorer, &rest, None)?;
+        Ok((again.predicted == "change_state").then_some((rest, again)))
+    }
+
     /// The open frame in at most `FRAME_CHARS` characters: the block being built or applied,
     /// or a change waiting for a yes, plus Maeve's last words. None when nothing is open.
     pub fn frame_summary(&self, pending: Option<&str>) -> Option<String> {

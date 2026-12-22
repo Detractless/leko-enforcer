@@ -23,7 +23,7 @@ use crate::seal_gate::load_rules;
 
 const COUNTDOWN_SECONDS: u64 = 600;
 /// Words a rule name made only of says nothing about which rule ("Block", "New rule").
-const GENERIC: &[&str] = &["block", "blocks", "rule", "rules", "the", "my", "a", "new", "app", "site", "website"];
+pub(super) const GENERIC: &[&str] = &["block", "blocks", "rule", "rules", "the", "my", "a", "new", "app", "site", "website"];
 
 /// The rule the sentence names by its own name or by an app it blocks ("remove the Anki
 /// block"). The longest name heard wins.
@@ -183,12 +183,14 @@ pub fn ask_delete(frame: &mut DialogueFrame, text: &str, sites: &[String], snap:
 }
 
 /// "Delete all rules": names every rule without a seal on it and asks once. Sealed rules stay.
-pub fn ask_delete_all(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
+/// With `only`, the same for just the rules picked ("delete the first two").
+pub fn ask_delete_all(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot, only: Option<&[String]>) -> String {
     if snap.unreadable {
         return spec::say("errors.unreadable", &[]);
     }
-    let open: Vec<&RuleView> = snap.rules.iter().filter(|view| !holds(view)).collect();
-    let sealed: Vec<String> = snap.rules.iter().filter(|view| holds(view)).map(|view| view.name.clone()).collect();
+    let meant = |view: &&RuleView| only.is_none_or(|ids| ids.contains(&view.id));
+    let open: Vec<&RuleView> = snap.rules.iter().filter(meant).filter(|view| !holds(view)).collect();
+    let sealed: Vec<String> = snap.rules.iter().filter(meant).filter(|view| holds(view)).map(|view| view.name.clone()).collect();
     let kept = (!sealed.is_empty()).then(|| spec::say("rules.seal_blocks", &[
         ("verb", &spec::say("rules.verbs.deleting", &[])), ("name", &super::joined(&sealed)),
     ]));
@@ -197,7 +199,8 @@ pub fn ask_delete_all(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> St
     }
     let names: Vec<String> = open.iter().map(|view| view.name.clone()).collect();
     frame.pending_question = Some(PendingQuestion::DeleteAll { rule_ids: open.iter().map(|view| view.id.clone()).collect() });
-    let question = ask(frame, "confirm_delete_all", &[("names", &super::joined(&names))]);
+    let node = if only.is_some() { "confirm_delete_picked" } else { "confirm_delete_all" };
+    let question = ask(frame, node, &[("names", &super::joined(&names))]);
     match kept {
         Some(kept) => format!("{question} {kept}"),
         None => question,

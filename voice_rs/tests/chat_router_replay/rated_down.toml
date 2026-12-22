@@ -277,6 +277,116 @@ said = "Show my rules."
 expect = "You have 1 rule. You can manage it below"
 never = "no rules on"
 
+# Turn 501 on 12-22: "Can you turn them both off?" after the rule list got the calm line. The
+# rows after it are the commands the model alone read wrong that day; `two_rules` gives the
+# thread the second rule those sentences need.
+
+[[row]]
+turn = 501
+rated = "12-22"
+state = "fixed"
+two_rules = true
+earlier = ["What rules do I have?"]
+said = "Can you turn them both off?"
+expect = "Both rules are off now. Say undo to turn them back on."
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+earlier = ["What rules do I have?"]
+said = "Can you turn the first one off?"
+expect = "Rule 012 is now off"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you turn off the Reddit rule?"
+expect = "Block Reddit is now off"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+earlier = ["Turn off the Reddit rule."]
+said = "Can you turn on the Reddit rule?"
+expect = "Block Reddit is now on"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you turn off all my rules?"
+expect = "Both rules are off now"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you delete the Reddit rule?"
+expect = "Delete the rule for Reddit"
+open = "confirm_delete"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you block YouTube for an hour?"
+expect = "YouTube"
+never = "I can"
+
+# The same command without the opener: the time between this row and the one above is what
+# the second look by the model costs.
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Block YouTube for an hour."
+expect = "Blocked YouTube for 1 hour"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you seal the Reddit rule?"
+expect = "seal"
+never = "A seal is"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+earlier = ["Turn off all my rules."]
+said = "Will you turn all my rules on?"
+expect = "Both rules are on now"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Turn everything off."
+expect = "Both rules are off now"
+
+[[row]]
+turn = 501
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+earlier = ["Turn everything off."]
+said = "Turn the second one back on."
+expect = "Block Reddit is now on"
+
 # Reported by hand on 12-21, not rated: a tap on an underlined word while a setup question is open.
 
 [[row]]

@@ -34,6 +34,187 @@ pub fn named_rules(rules: &[TechnologyManagementRule], said: &[String], site: Op
         .collect()
 }
 
+/// One saved rule as the pick reader sees it: its whole name in plain words, and the single
+/// words that point at it (a site, an app, a Topic or a telling word of its name).
+#[derive(Debug, Clone)]
+pub struct PickRule {
+    pub id: String,
+    pub on: bool,
+    pub name: Vec<String>,
+    pub keys: Vec<String>,
+}
+
+/// What the chat remembers: the list last shown, the rules picked last, the rule touched last.
+pub struct PickMemory<'a> {
+    pub shown: &'a [String],
+    pub picked: &'a [String],
+    pub last: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picked {
+    /// Not a sentence about saved rules: a word fits no rule, no pick word and no filler.
+    Nothing,
+    /// The rules meant, in saved order, the rules an "except" left out, and whether only names picked them.
+    Rules { ids: Vec<String>, minus: Vec<String>, by_name: bool },
+    /// The pick fits nothing the user has: the key of the sentence that says so.
+    Unclear(&'static str),
+}
+
+const FILLER: &[&str] = &[
+    "the", "a", "an", "my", "your", "of", "one", "ones", "rule", "rules", "please", "now", "right", "just", "and", "also", "back",
+    "again", "com", "too", "so", "then", "okay", "ok", "hey", "well", "thanks", "all", "every", "each", "everything", "both", "them",
+    "those", "these", "it", "that", "this", "other", "others", "rest", "remaining", "else",
+];
+const ORDINALS: &[&str] = &["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+const COUNTS: &[&str] = &["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+fn count(word: &str) -> Option<usize> {
+    if word == "both" {
+        return Some(2);
+    }
+    COUNTS.iter().position(|w| *w == word).map(|at| at + 2).or_else(|| word.parse().ok().filter(|n| *n > 0))
+}
+
+fn ordinal(word: &str) -> Option<usize> {
+    let digits = || ["st", "nd", "rd", "th"].iter().find_map(|end| word.strip_suffix(end)?.parse().ok());
+    ORDINALS.iter().position(|w| *w == word).map(|at| at + 1).or_else(digits).or((word == "top").then_some(1))
+}
+
+/// True for a word the pick reader gives its own meaning, so it never stands for one rule.
+pub fn pick_word(word: &str) -> bool {
+    let joins = ["last", "bottom", "number", "except", "besides", "excluding", "but", "apart", "from", "than", "not", "for", "on", "off"];
+    FILLER.contains(&word) || joins.contains(&word) || ordinal(word).is_some() || count(word).is_some()
+}
+
+type Found = Result<Option<(Vec<String>, bool)>, &'static str>;
+
+/// The rules one run of words means. Ok(None) when a word is unknown or nothing picks a rule.
+fn resolve(words: &[String], rules: &[PickRule], memory: &PickMemory) -> Found {
+    let mut used = vec![false; words.len()];
+    let mut ids: Vec<String> = Vec::new();
+    let has = |word: &str| words.iter().any(|w| w == word);
+    // Whole names first, longest first, so "Block Reddit" wins over the single word "reddit".
+    let mut by_length: Vec<&PickRule> = rules.iter().filter(|rule| !rule.name.is_empty()).collect();
+    by_length.sort_by_key(|rule| std::cmp::Reverse(rule.name.len()));
+    for rule in by_length {
+        let n = rule.name.len();
+        let at = (0..(words.len() + 1).saturating_sub(n)).find(|at| words[*at..*at + n] == rule.name[..] && !used[*at..*at + n].contains(&true));
+        if let Some(at) = at {
+            used[at..at + n].fill(true);
+            ids.push(rule.id.clone());
+        }
+    }
+    for (at, word) in words.iter().enumerate() {
+        let keyed: Vec<&PickRule> = rules.iter().filter(|rule| !used[at] && rule.keys.contains(word)).collect();
+        used[at] |= !keyed.is_empty();
+        ids.extend(keyed.iter().map(|rule| rule.id.clone()));
+    }
+    let by_name = !ids.is_empty();
+    // Places follow the list last shown; with none shown they follow the saved order.
+    let base: Vec<String> = if memory.shown.is_empty() { rules.iter().map(|rule| rule.id.clone()).collect() } else { memory.shown.to_vec() };
+    let mut placed = false;
+    let mut wanted = None;
+    for at in 0..words.len() {
+        if used[at] {
+            continue;
+        }
+        let word = words[at].as_str();
+        let next = words.get(at + 1).filter(|_| !used.get(at + 1).copied().unwrap_or(true)).and_then(|w| count(w));
+        let from_end = matches!(word, "last" | "bottom");
+        let picked: Option<Vec<usize>> = match (ordinal(word), from_end, next) {
+            (Some(1), _, Some(n)) => Some((0..n).collect()),
+            (None, true, Some(n)) => Some((0..n).map(|back| base.len().wrapping_sub(back + 1)).collect()),
+            (Some(place), _, _) => Some(vec![place - 1]),
+            (None, true, _) => Some(vec![base.len().wrapping_sub(1)]),
+            _ if matches!(word, "number" | "rule") => next.map(|n| vec![n - 1]),
+            _ => None,
+        };
+        if let Some(places) = picked {
+            if places.iter().any(|place| *place >= base.len()) {
+                return Err("switch.no_position");
+            }
+            ids.extend(places.iter().map(|place| base[*place].clone()));
+            used[at] = true;
+            let took_next = next.is_some() && (ordinal(word) == Some(1) || from_end || matches!(word, "number" | "rule"));
+            if took_next {
+                used[at + 1] = true;
+            }
+            placed = true;
+        } else if let Some(n) = count(word) {
+            // Typed text arrives with "one" written as "1"; alone it is filler ("the other 1").
+            wanted = (n > 1).then_some(n).or(wanted);
+            used[at] = true;
+        } else if !FILLER.contains(&word) {
+            return Ok(None);
+        }
+    }
+    if by_name || placed {
+        return Ok(Some((ids, by_name && !placed)));
+    }
+    let all: Vec<String> = rules.iter().map(|rule| rule.id.clone()).collect();
+    let last: Vec<String> = memory.last.map(str::to_string).into_iter().collect();
+    let any = |list: &[&str]| list.iter().any(|word| has(word));
+    let found = if let Some(n) = wanted {
+        // "Both" and "all three" must fit what is in view; a count that fits nothing is asked about.
+        [memory.picked, memory.shown, &all[..]].into_iter().find(|set| set.len() == n).ok_or("switch.which_rules")?.to_vec()
+    } else if any(&["other", "others", "rest", "remaining", "else"]) {
+        let known = if memory.picked.is_empty() { &last[..] } else { memory.picked };
+        if known.is_empty() {
+            return Err("switch.which_rules");
+        }
+        all.iter().filter(|id| !known.contains(id)).cloned().collect()
+    } else if any(&["all", "every", "each", "everything"]) || words.windows(2).any(|w| matches!(w[0].as_str(), "my" | "your" | "the") && w[1] == "rules") {
+        all
+    } else if any(&["them", "those", "these"]) {
+        [memory.picked, memory.shown, &last[..]].into_iter().find(|set| !set.is_empty()).ok_or("switch.which_rules")?.to_vec()
+    } else if any(&["it", "that", "this"]) {
+        if memory.picked.len() == 1 { memory.picked.to_vec() } else { last }
+    } else {
+        return Ok(None);
+    };
+    Ok((!found.is_empty() || any(&["all", "every", "each", "everything"])).then_some((found, false)))
+}
+
+/// Which saved rules a command means, from the words left after its action. `state` keeps only
+/// rules that are on (true) or off (false). It never guesses: a pick that fits nothing is `Unclear`.
+pub fn pick(words: &[String], state: Option<bool>, rules: &[PickRule], memory: &PickMemory) -> Picked {
+    let cut = (0..words.len()).find_map(|at| match (words[at].as_str(), words.get(at + 1).map(String::as_str)) {
+        ("apart", Some("from")) | ("other", Some("than")) | ("except", Some("for")) | ("but", Some("not")) => Some((at, at + 2)),
+        ("except" | "besides" | "excluding" | "but", _) => Some((at, at + 1)),
+        _ => None,
+    });
+    let (main, rest) = cut.map_or((words, &words[words.len()..]), |(end, from)| (&words[..end], &words[from..]));
+    let run = |part: &[String]| match resolve(part, rules, memory) {
+        Ok(Some(found)) => Ok(found),
+        Ok(None) => Err(Picked::Nothing),
+        Err(key) => Err(Picked::Unclear(key)),
+    };
+    // "Everything except Reddit" and "the ones that are off" start from every rule.
+    let bare = main.iter().all(|word| ["the", "a", "one", "ones", "rule", "rules", "my"].contains(&word.as_str()));
+    let every = bare && (cut.is_some() || state.is_some());
+    let first = if every { Ok((rules.iter().map(|rule| rule.id.clone()).collect(), false)) } else { run(main) };
+    let (mut ids, by_name) = match first {
+        Ok(found) => found,
+        Err(other) => return other,
+    };
+    let minus = match cut.map(|_| run(rest)) {
+        Some(Ok((left_out, _))) => left_out,
+        Some(Err(other)) => return other,
+        None => Vec::new(),
+    };
+    ids.retain(|id| !minus.contains(id) && rules.iter().any(|rule| &rule.id == id));
+    if let Some(on) = state {
+        ids.retain(|id| rules.iter().any(|rule| &rule.id == id && rule.on == on));
+        if ids.is_empty() && !rules.is_empty() {
+            return Picked::Unclear(if on { "switch.none_on" } else { "switch.none_off" });
+        }
+    }
+    ids.sort_by_key(|id| rules.iter().position(|rule| &rule.id == id));
+    ids.dedup();
+    Picked::Rules { ids, minus, by_name: by_name && cut.is_none() && state.is_none() }
+}
+
 fn names_site(rule: &TechnologyManagementRule, site: &str) -> bool {
     if words(&rule.name).iter().any(|word| word == site) {
         return true;

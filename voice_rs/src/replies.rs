@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::audio::normalize_quiet_speech;
 use crate::dialog::spec::{self, spec_wording};
 use crate::dialog::term_help::{self, label_reply};
-use crate::dialog::actions::turn_steps::{self, TurnIn};
+use crate::dialog::actions::{setup_answers::pick_answer, turn_steps::{self, TurnIn}};
 use crate::spoken_to_written::normalize_written_text;
 use crate::playbook::{self, turn_log::TurnLog, Hit};
 use crate::turn_context::{execute_core_command, TurnContext};
@@ -105,7 +105,7 @@ pub fn handle_text_turn(
     // One decision log row per turn, whichever step answered.
     let _teacher_turn = crate::teacher::turn_guard(decision_log_path);
     let mut log = TurnLog::start(ctx, decision_log_path);
-    ctx.dialog.frame.payload = None;
+    ctx.dialog.frame.start_turn();
     let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel, &mut log);
     let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
     log.finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());
@@ -177,7 +177,7 @@ fn turn_body(
     // Only stats the scanned folders; a change starts a background rescan, never a walk here.
     let _ = apps.rescan_if_changed();
     let before = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
-    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &before) {
+    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &before).or_else(|| pick_answer(&mut ctx.dialog.frame, &before)) {
         let _ = tts.speak(&reply);
         return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
@@ -200,6 +200,7 @@ fn turn_body(
         }
         _ => (normalized.clone(), ctx.dialog.route_in(scorer, &normalized, None)?),
     };
+    if let Some(again) = ctx.dialog.route_again(scorer, &out, &active_text, &before)? { (active_text, out) = again; }
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
@@ -227,7 +228,7 @@ fn turn_body(
     let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     // A rewording from the Teacher or a learned entry meets the front readers again, as if typed.
     let front = (active_text != normalized).then(|| turn_steps::before_route(&mut ctx.dialog.frame, &input)
-        .or_else(|| crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &active_text, rules_path, &input.now))).flatten();
+        .or_else(|| pick_answer(&mut ctx.dialog.frame, &input)).or_else(|| crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &active_text, rules_path, &input.now))).flatten();
     // Help about Leko itself is answered from the setup; the router still saw the same prompts.
     let help = front.or_else(|| (out.predicted != "follow_up" || term_help::asks_term(&active_text)).then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten());
     // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.

@@ -92,6 +92,14 @@ pub struct DialogueFrame {
     pub resume: Option<super::rule_edit::resume_chip::Resume>,
     /// The usage card payload held whole, so a view or scope pick switches it without a new read.
     pub usage: Option<serde_json::Value>,
+    /// The rules of the rule list last shown, in that order, so "the first one" means something.
+    pub shown_rule_ids: Vec<String>,
+    /// The rules the last on, off or delete command picked, for "them" and "the others".
+    pub last_picked: Vec<String>,
+    /// The action waiting for a pick after "Which ones do you mean?".
+    pub pick_asked: Option<super::block_step::RuleAct>,
+    /// `pick_asked` of the turn before, so the wait lasts exactly one turn whoever answers it.
+    pub pick_due: Option<super::block_step::RuleAct>,
 }
 
 /// Interactive edit mode of one rule.
@@ -108,6 +116,12 @@ impl DialogueFrame {
     /// True when a question or a draft is open, which is when Stage 0 runs.
     pub fn is_open(&self) -> bool {
         self.pending_question.is_some() || self.draft.is_some()
+    }
+
+    /// A new turn starts: the last reply's payload is gone and a waiting pick becomes due.
+    pub fn start_turn(&mut self) {
+        self.payload = None;
+        self.pick_due = self.pick_asked.take();
     }
 
     pub fn cancel_waiting(&mut self) {
@@ -133,10 +147,13 @@ impl DialogueFrame {
         self.targets_in = None;
         self.resume = None;
         self.usage = None;
+        self.pick_asked = None;
     }
 
     /// Forgets everything that points at `id`, after that rule is deleted.
     pub fn forget_rule(&mut self, id: &str) {
+        self.shown_rule_ids.retain(|shown| shown != id);
+        self.last_picked.retain(|picked| picked != id);
         if self.last_rule_id.as_deref() == Some(id) {
             self.last_rule_id = None;
         }

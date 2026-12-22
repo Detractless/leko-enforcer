@@ -96,8 +96,8 @@ fn protected_paths_are_byte_identical_to_main() {
     }
     assert_eq!(
         text,
-        // Repinned 2026-12-17 for the countdown notch that snaps to a window edge (28 files).
-        "374a96efbb27fa03d326cdb1c62c2c1feaf01a02350e7032f011cfec59f920ee",
+        // Repinned 2026-12-21 for the LEKO timer notch tab and its time label (28 files).
+        "d5a025db9b0347dfce3d14b2893ebc69833d31cebc61e9f87a47d80bf7a58409",
         "a protected path was modified"
     );
 }

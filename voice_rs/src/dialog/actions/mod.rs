@@ -100,6 +100,9 @@ pub struct DialogueFrame {
     pub pick_asked: Option<super::block_step::RuleAct>,
     /// `pick_asked` of the turn before, so the wait lasts exactly one turn whoever answers it.
     pub pick_due: Option<super::block_step::RuleAct>,
+    /// What this turn's pick of saved rules was based on, for the decision log: `named`, `all`,
+    /// `list_shown`, `just_changed`, or `asked` when nothing fit and the rules were shown.
+    pub pick_basis: Option<&'static str>,
 }
 
 /// Interactive edit mode of one rule.
@@ -122,15 +125,24 @@ impl DialogueFrame {
     pub fn start_turn(&mut self) {
         self.payload = None;
         self.pick_due = self.pick_asked.take();
+        self.pick_basis = None;
     }
 
     pub fn cancel_waiting(&mut self) {
-        self.expire();
+        self.drop_waiting();
         self.timed_out = false;
     }
 
-    /// The 50 second timer ran out.
+    /// The 50 second timer ran out: what waited is dropped, and nothing is in view any more, so
+    /// "them", "it" and "the first one" point at no rule until a reply shows or changes one.
     pub fn expire(&mut self) {
+        self.drop_waiting();
+        self.shown_rule_ids.clear();
+        self.last_picked.clear();
+        self.last_rule_id = None;
+    }
+
+    fn drop_waiting(&mut self) {
         let dropped = self.pending_question.take().is_some();
         self.open = None;
         self.next_open = None;

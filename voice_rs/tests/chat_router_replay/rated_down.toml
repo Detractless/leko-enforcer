@@ -383,9 +383,48 @@ turn = 501
 rated = "reported 12-22"
 state = "fixed"
 two_rules = true
-earlier = ["Turn everything off."]
+earlier = ["What rules do I have?", "Turn everything off."]
 said = "Turn the second one back on."
 expect = "Block Reddit is now on"
+
+# Turn 508 on 12-22, reported by hand: "Can you turn them both off?" 24 minutes after the last
+# list turned a rule off. A pointing word with nothing in view changes nothing: the rules are
+# shown and asked about, and the next sentence can be only the pick.
+
+[[row]]
+turn = 508
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you turn them both off?"
+expect = "You have 2 rules. Which ones do you mean?"
+never = "off now"
+
+[[row]]
+turn = 508
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+earlier = ["Can you turn them both off?"]
+said = "Both of them."
+expect = "Both rules are off now. Say undo to turn them back on."
+
+[[row]]
+turn = 508
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you turn the first one off?"
+expect = "You have 2 rules. Which ones do you mean?"
+never = "is now off"
+
+[[row]]
+turn = 508
+rated = "reported 12-22"
+state = "fixed"
+two_rules = true
+said = "Can you turn off both my rules?"
+expect = "Both rules are off now"
 
 # Reported by hand on 12-21, not rated: a tap on an underlined word while a setup question is open.
 

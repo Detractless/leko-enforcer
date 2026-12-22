@@ -44,7 +44,9 @@ pub struct PickRule {
     pub keys: Vec<String>,
 }
 
-/// What the chat remembers: the list last shown, the rules picked last, the rule touched last.
+/// What this chat has in view: the list last shown, the rules picked last, the rule touched last.
+/// All three are dropped when the context timer runs out or the chat is closed, and pointing
+/// words ("them", "both", "it", "the first one") mean only these, never the saved order.
 pub struct PickMemory<'a> {
     pub shown: &'a [String],
     pub picked: &'a [String],
@@ -55,8 +57,9 @@ pub struct PickMemory<'a> {
 pub enum Picked {
     /// Not a sentence about saved rules: a word fits no rule, no pick word and no filler.
     Nothing,
-    /// The rules meant, in saved order, the rules an "except" left out, and whether only names picked them.
-    Rules { ids: Vec<String>, minus: Vec<String>, by_name: bool },
+    /// The rules meant, in saved order, the rules an "except" left out, whether only names picked
+    /// them, and what the pick was based on: `named`, `all`, `list_shown` or `just_changed`.
+    Rules { ids: Vec<String>, minus: Vec<String>, by_name: bool, basis: &'static str },
     /// The pick fits nothing the user has: the key of the sentence that says so.
     Unclear(&'static str),
 }
@@ -87,9 +90,10 @@ pub fn pick_word(word: &str) -> bool {
     FILLER.contains(&word) || joins.contains(&word) || ordinal(word).is_some() || count(word).is_some()
 }
 
-type Found = Result<Option<(Vec<String>, bool)>, &'static str>;
+type Found = Result<Option<(Vec<String>, &'static str)>, &'static str>;
 
-/// The rules one run of words means. Ok(None) when a word is unknown or nothing picks a rule.
+/// The rules one run of words means and what the pick was based on. Ok(None) when a word is
+/// unknown or nothing picks a rule; Err when a pointing word has nothing in view to point at.
 fn resolve(words: &[String], rules: &[PickRule], memory: &PickMemory) -> Found {
     let mut used = vec![false; words.len()];
     let mut ids: Vec<String> = Vec::new();
@@ -111,9 +115,9 @@ fn resolve(words: &[String], rules: &[PickRule], memory: &PickMemory) -> Found {
         ids.extend(keyed.iter().map(|rule| rule.id.clone()));
     }
     let by_name = !ids.is_empty();
-    // Places follow the list last shown; with none shown they follow the saved order.
-    let base: Vec<String> = if memory.shown.is_empty() { rules.iter().map(|rule| rule.id.clone()).collect() } else { memory.shown.to_vec() };
-    let mut placed = false;
+    // Places follow the list this chat showed. With none in view they are asked about.
+    let base = memory.shown;
+    let (mut placed, mut blind) = (false, false);
     let mut wanted = None;
     for at in 0..words.len() {
         if used[at] {
@@ -131,10 +135,13 @@ fn resolve(words: &[String], rules: &[PickRule], memory: &PickMemory) -> Found {
             _ => None,
         };
         if let Some(places) = picked {
-            if places.iter().any(|place| *place >= base.len()) {
+            if base.is_empty() {
+                blind = true;
+            } else if places.iter().any(|place| *place >= base.len()) {
                 return Err("switch.no_position");
+            } else {
+                ids.extend(places.iter().map(|place| base[*place].clone()));
             }
-            ids.extend(places.iter().map(|place| base[*place].clone()));
             used[at] = true;
             let took_next = next.is_some() && (ordinal(word) == Some(1) || from_end || matches!(word, "number" | "rule"));
             if took_next {
@@ -149,31 +156,42 @@ fn resolve(words: &[String], rules: &[PickRule], memory: &PickMemory) -> Found {
             return Ok(None);
         }
     }
+    if blind {
+        return Err("switch.which_rules");
+    }
     if by_name || placed {
-        return Ok(Some((ids, by_name && !placed)));
+        return Ok(Some((ids, if placed { "list_shown" } else { "named" })));
     }
     let all: Vec<String> = rules.iter().map(|rule| rule.id.clone()).collect();
     let last: Vec<String> = memory.last.map(str::to_string).into_iter().collect();
     let any = |list: &[&str]| list.iter().any(|word| has(word));
-    let found = if let Some(n) = wanted {
-        // "Both" and "all three" must fit what is in view; a count that fits nothing is asked about.
-        [memory.picked, memory.shown, &all[..]].into_iter().find(|set| set.len() == n).ok_or("switch.which_rules")?.to_vec()
-    } else if any(&["other", "others", "rest", "remaining", "else"]) {
-        let known = if memory.picked.is_empty() { &last[..] } else { memory.picked };
-        if known.is_empty() {
-            return Err("switch.which_rules");
+    let says_all = any(&["all", "every", "each", "everything"]);
+    let pointing = any(&["them", "those", "these"]);
+    // What is in view. A pointing word that fits none of it is asked about, never guessed.
+    let (picked, shown, touched) = ((memory.picked, "just_changed"), (memory.shown, "list_shown"), (&last[..], "just_changed"));
+    let seen = |view: [(&[String], &'static str); 3], fits: &dyn Fn(&[String]) -> bool| {
+        view.into_iter().find(|(set, _)| fits(set)).map(|(set, basis)| (set.to_vec(), basis)).ok_or("switch.which_rules")
+    };
+    let (found, basis) = if let Some(n) = wanted {
+        // "Both my rules" and "all three" count the rules the user has. "Them both" must fit what is in view.
+        if (has("rules") || says_all) && !pointing && all.len() == n {
+            (all, "all")
+        } else {
+            seen([picked, shown, touched], &|set| set.len() == n)?
         }
-        all.iter().filter(|id| !known.contains(id)).cloned().collect()
-    } else if any(&["all", "every", "each", "everything"]) || words.windows(2).any(|w| matches!(w[0].as_str(), "my" | "your" | "the") && w[1] == "rules") {
-        all
-    } else if any(&["them", "those", "these"]) {
-        [memory.picked, memory.shown, &last[..]].into_iter().find(|set| !set.is_empty()).ok_or("switch.which_rules")?.to_vec()
-    } else if any(&["it", "that", "this"]) {
-        if memory.picked.len() == 1 { memory.picked.to_vec() } else { last }
+    } else if any(&["other", "others", "rest", "remaining", "else"]) {
+        let (known, _) = seen([picked, touched, touched], &|set| !set.is_empty())?;
+        (all.iter().filter(|id| !known.contains(id)).cloned().collect(), "just_changed")
+    } else if says_all || words.windows(2).any(|w| matches!(w[0].as_str(), "my" | "your" | "the") && w[1] == "rules") {
+        (all, "all")
+    } else if pointing {
+        seen([picked, shown, touched], &|set| !set.is_empty())?
+    } else if any(&["it", "that", "this"]) && !all.is_empty() {
+        seen([picked, touched, shown], &|set| set.len() == 1)?
     } else {
         return Ok(None);
     };
-    Ok((!found.is_empty() || any(&["all", "every", "each", "everything"])).then_some((found, false)))
+    Ok((!found.is_empty() || says_all).then_some((found, basis)))
 }
 
 /// Which saved rules a command means, from the words left after its action. `state` keeps only
@@ -193,8 +211,8 @@ pub fn pick(words: &[String], state: Option<bool>, rules: &[PickRule], memory: &
     // "Everything except Reddit" and "the ones that are off" start from every rule.
     let bare = main.iter().all(|word| ["the", "a", "one", "ones", "rule", "rules", "my"].contains(&word.as_str()));
     let every = bare && (cut.is_some() || state.is_some());
-    let first = if every { Ok((rules.iter().map(|rule| rule.id.clone()).collect(), false)) } else { run(main) };
-    let (mut ids, by_name) = match first {
+    let first = if every { Ok((rules.iter().map(|rule| rule.id.clone()).collect(), "all")) } else { run(main) };
+    let (mut ids, basis) = match first {
         Ok(found) => found,
         Err(other) => return other,
     };
@@ -212,7 +230,7 @@ pub fn pick(words: &[String], state: Option<bool>, rules: &[PickRule], memory: &
     }
     ids.sort_by_key(|id| rules.iter().position(|rule| &rule.id == id));
     ids.dedup();
-    Picked::Rules { ids, minus, by_name: by_name && cut.is_none() && state.is_none() }
+    Picked::Rules { ids, minus, by_name: basis == "named" && cut.is_none() && state.is_none(), basis }
 }
 
 fn names_site(rule: &TechnologyManagementRule, site: &str) -> bool {

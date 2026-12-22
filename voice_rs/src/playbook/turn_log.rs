@@ -72,6 +72,13 @@ impl TurnLog {
         TurnLog { turn_id: ctx.turn_count, playbook_id: String::new(), base: None, extra: Vec::new(), waiting_question: ctx.dialog.frame.open.clone() }
     }
 
+    /// Notes what a pick of saved rules was based on (`named`, `all`, `list_shown`,
+    /// `just_changed`, `asked`), so a turn that changed the wrong rules can be traced in the row.
+    pub fn picked(mut self, basis: Option<&'static str>) -> TurnLog {
+        self.extra.extend(basis.map(|basis| ("pick_basis".to_string(), json!(basis))));
+        self
+    }
+
     /// Writes the row. `result` is None when the turn ended early, which still keeps the router's
     /// row if the router had answered.
     pub fn finish(self, path: &Path, ts_ms: i64, utterance: &str, result: Option<&VoiceTurnResult>) {

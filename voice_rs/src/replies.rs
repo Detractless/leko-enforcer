@@ -108,7 +108,7 @@ pub fn handle_text_turn(
     ctx.dialog.frame.start_turn();
     let res = turn_body(scorer, tts, ctx, initial_transcript, rules_path, pill_config_path, decision_log_path, cancel, &mut log);
     let ts_ms = ctx.clock.proof_now().moment.utc.timestamp_millis();
-    log.finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());
+    log.picked(ctx.dialog.frame.pick_basis).finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());
     let res = res?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
     let asked = ctx.dialog.frame.next_open.take();

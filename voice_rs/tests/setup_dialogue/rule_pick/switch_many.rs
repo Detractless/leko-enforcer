@@ -58,8 +58,9 @@ fn all_rules_go_off_and_on_and_a_repeat_says_they_already_are() {
 }
 
 #[test]
-fn places_follow_the_saved_order_and_the_list_last_shown() {
+fn places_follow_the_list_last_shown() {
     let mut thread = four();
+    thread.say("What rules do I have?");
     assert_eq!(thread.say("Turn off the first one"), "Block YouTube is now off.");
     assert_eq!(thread.say("Turn off the last two"), "TikTok time and Instagram are off now. Say undo to turn them back on.");
     assert_eq!(on(&thread), [false, true, false, false]);
@@ -95,7 +96,7 @@ fn except_leaves_the_named_rule_alone_and_them_and_the_others_follow() {
 #[test]
 fn the_ones_that_are_off_picks_by_state() {
     let mut thread = four();
-    thread.say("Turn off the first two");
+    thread.say("Turn off YouTube and Reddit");
     assert_eq!(thread.say("Turn on the ones that are off"), "Block YouTube and Block Reddit are on now. Say undo to turn them back off.");
     assert_eq!(on(&thread), [true; 4]);
     assert_eq!(thread.say("Turn on the ones that are off"), "None of your rules are off right now.");
@@ -111,6 +112,6 @@ fn a_sealed_rule_stays_on_and_is_named() {
 
     let mut sealed = crate::Thread::with(vec![crate::youtube(COUNTDOWN), crate::site_rule("rd", "Block Reddit", &["reddit.com"], Seal::RestartSeal)]);
     let before = std::fs::read(&sealed.rules).unwrap();
-    assert_eq!(sealed.say("Turn both off"), "A seal keeps Block YouTube and Block Reddit on, so nothing changed.");
+    assert_eq!(sealed.say("Turn both rules off"), "A seal keeps Block YouTube and Block Reddit on, so nothing changed.");
     assert_eq!(std::fs::read(&sealed.rules).unwrap(), before, "sealed rules are left as they were");
 }

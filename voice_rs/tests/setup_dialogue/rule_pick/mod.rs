@@ -3,6 +3,7 @@
 //! and what the chat showed last, before any router call.
 
 mod delete_and_seal;
+mod in_view;
 mod polite_route;
 mod switch_many;
 mod which_rules;

@@ -73,6 +73,15 @@ pub fn is_blocked(site: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Strin
     spec::say("status.nothing_blocks", &[("site", &said)])
 }
 
+/// Puts the rules table in the reply card, which is what puts the list in view for a pick.
+fn show_table(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> Vec<leko_core::TechnologyManagementRule> {
+    let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
+    let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
+    frame.payload = Some(payload::rules_table_gated(&rules, &locked));
+    frame.shown_rule_ids = rules.iter().map(|rule| rule.id.clone()).collect();
+    rules
+}
+
 /// "What rules do I have?": a short count line, and the rules table in the reply card. The rules
 /// are never listed in the text. The line counts every saved rule, on or off, because the
 /// question is what exists; the table shows which are on. Only with no rule at all does it offer one.
@@ -80,10 +89,7 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
     if snap.unreadable {
         return spec::say("errors.unreadable", &[]);
     }
-    let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
-    let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
-    frame.payload = Some(payload::rules_table_gated(&rules, &locked));
-    frame.shown_rule_ids = rules.iter().map(|rule| rule.id.clone()).collect();
+    let rules = show_table(frame, snap);
     frame.last_picked.clear();
     if rules.is_empty() {
         frame.pending_question = Some(PendingQuestion::OfferStart);
@@ -155,13 +161,16 @@ pub fn names_target(rest: &str, input: &TurnIn) -> bool {
     snap.apps.iter().any(|a| app(&a.name)) || pick_rules(&snap).iter().any(|rule| rule.keys.iter().any(|key| words.contains(key)))
 }
 
-/// "Which ones do you mean?", and the action waits one turn for the pick.
+/// "Which ones do you mean?", and the action waits one turn for the pick. Nothing changes. The
+/// rules are shown with the question, so "both", "the first one" or a name can answer it.
 fn ask_which(frame: &mut DialogueFrame, act: RuleAct, key: &str, snap: &LiveSetupSnapshot) -> String {
     match &snap.rules[..] {
         [] => spec::say("status.list_none_plain", &[]),
         _ if key.starts_with("switch.none_") => spec::say(key, &[]),
         rules => {
             frame.pick_asked = Some(act);
+            frame.pick_basis = Some("asked");
+            show_table(frame, snap);
             match rules {
                 [only] => spec::say("switch.which_rules_one", &[("name", &only.name)]),
                 _ => spec::say(key, &[("n", &rules.len().to_string())]),
@@ -194,21 +203,22 @@ pub fn pick_answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> 
     }
     let rules = pick_rules(&snap);
     let memory = PickMemory { shown: &frame.shown_rule_ids, picked: &frame.last_picked, last: frame.last_rule_id.as_deref() };
-    let (ids, minus, by_name) = match pick(&words, state, &rules, &memory) {
+    // "Pause it" belongs to a timer unless a rule is named or the sentence says "rules".
+    let timer_only = said.split(' ').next().is_some_and(|verb| TIMER_VERBS.contains(&verb)) && !words.iter().any(|word| RULE_NOUNS.contains(&word.as_str()));
+    let (ids, minus, by_name, basis) = match pick(&words, state, &rules, &memory) {
         Picked::Nothing => return None,
+        Picked::Unclear(_) if timer_only => return None,
         Picked::Unclear(key) => return Some(ask_which(frame, act, key, &snap)),
-        Picked::Rules { ids, minus, by_name } => (ids, minus, by_name),
+        Picked::Rules { by_name: false, .. } if timer_only => return None,
+        Picked::Rules { ids, minus, by_name, basis } => (ids, minus, by_name, basis),
     };
-    let timer_verb = said.split(' ').next().is_some_and(|verb| TIMER_VERBS.contains(&verb));
-    if timer_verb && !by_name && !words.iter().any(|word| RULE_NOUNS.contains(&word.as_str())) {
-        return None;
-    }
     if ids.is_empty() {
         return match act {
             RuleAct::Delete => None,
             _ => Some(ask_which(frame, act, "switch.which_rules", &snap)),
         };
     }
+    frame.pick_basis = Some(basis);
     let now = &input.now;
     match act {
         RuleAct::Off | RuleAct::On => {
@@ -230,6 +240,7 @@ pub fn pick_answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> 
         }
         RuleAct::Seal => {
             frame.pick_asked = Some(RuleAct::Seal);
+            show_table(frame, &snap);
             Some(spec::say("switch.seal_one", &[]))
         }
         RuleAct::Delete => Some(confirm_steps::ask_delete_all(frame, &snap, (ids.len() < snap.rules.len()).then_some(&ids[..]))),

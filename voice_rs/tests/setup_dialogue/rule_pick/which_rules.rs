@@ -14,6 +14,7 @@ fn both_with_four_rules_and_no_list_asks_and_the_next_sentence_can_be_only_a_pic
     let mut thread = four();
     assert_eq!(thread.say("Turn them both off"), "You have 4 rules. Which ones do you mean?");
     assert_eq!(on(&thread), [true; 4], "asking changes nothing");
+    // The question showed the rules, so the place follows a list the user can see.
     assert_eq!(thread.say("The first two"), "Block YouTube and Block Reddit are off now. Say undo to turn them back on.");
     assert_eq!(on(&thread), [false, false, true, true]);
 

@@ -13,6 +13,8 @@ pub const ANCHORS: [&str; 6] = [
 
 pub const THREAD_CORNERS: [&str; 2] = ["bottom-right", "bottom-left"];
 
+pub const CHOSEN_MODELS: [&str; 4] = ["instant", "claude", "gemini", "codex"];
+
 #[derive(Clone, Debug)]
 pub struct Update {
     pub value: Value,
@@ -28,6 +30,7 @@ pub fn defaults() -> Value {
         "quietTimer": false,
         "timerThresholdMinutes": 15,
         "threadCorner": "bottom-right",
+        "chosenModel": "instant",
     })
 }
 
@@ -39,6 +42,8 @@ pub fn validate(key: &str, raw: &str) -> Result<Value, String> {
         "anchor" => Err(format!("Invalid anchor {}.", raw)),
         "threadCorner" if THREAD_CORNERS.contains(&raw) => Ok(Value::String(raw.to_string())),
         "threadCorner" => Err(format!("Invalid thread corner {}. Use bottom-right or bottom-left.", raw)),
+        "chosenModel" if CHOSEN_MODELS.contains(&raw) => Ok(Value::String(raw.to_string())),
+        "chosenModel" => Err(format!("Invalid model {}. Use instant, claude, gemini or codex.", raw)),
         "quietTimer" => match raw {
             "on" => Ok(Value::Bool(true)),
             "off" => Ok(Value::Bool(false)),
@@ -155,6 +160,32 @@ mod tests {
         let back = update(&path, "threadCorner", "bottom-right").unwrap();
         assert_eq!(back.value["threadCorner"], "bottom-right");
         assert_eq!(back.value["custom"], "keep");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn chosen_model_defaults_to_instant_and_only_four_values_are_saved() {
+        let dir = root("model");
+        let path = dir.join("pill-config.json");
+        assert_eq!(defaults()["chosenModel"], "instant");
+        let old = r#"{"theme":"light","muteVoice":true,"custom":"keep"}"#;
+        fs::write(&path, old).unwrap();
+        assert_eq!(read(&path).0["chosenModel"], "instant");
+        for bad in ["cluade", "Claude", "", "model_claude", "smart"] {
+            let err = update(&path, "chosenModel", bad).unwrap_err();
+            for word in ["instant", "claude", "gemini", "codex"] {
+                assert!(err.contains(word), "{err}");
+            }
+            assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        }
+        for name in ["claude", "gemini", "codex", "instant"] {
+            let saved = update(&path, "chosenModel", name).unwrap();
+            assert!(saved.changed, "{name}");
+            let disk: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(disk["chosenModel"], name);
+            assert_eq!((disk["theme"].as_str(), disk["muteVoice"].as_bool(), disk["custom"].as_str()), (Some("light"), Some(true), Some("keep")));
+            assert!(!update(&path, "chosenModel", name).unwrap().changed, "{name} twice");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

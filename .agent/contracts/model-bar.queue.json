@@ -9,7 +9,7 @@
     "model-strip",
     "model-choice"
   ],
-  "position": 1,
+  "position": 2,
   "approval": {
     "words": "/contract queue open model-bar",
     "date": "2026-12-22",
@@ -295,10 +295,16 @@
       "command": "CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_bar_guard",
       "time": "2026-12-22T13:02:05.080Z",
       "criteria": 18
+    },
+    "model-choice": {
+      "command": "CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_choice --test model_bar_guard && CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib model_choice && CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-cli pill_config",
+      "time": "2026-12-22T13:13:17.492Z",
+      "criteria": 16
     }
   },
   "checkpoints": {
-    "pill-probes-png": "ca28037ec9374e84ad58df95999df4da8bb0af81"
+    "pill-probes-png": "ca28037ec9374e84ad58df95999df4da8bb0af81",
+    "model-strip": "95a1edca0764b80a1ae600b209c97b9f69c03ebb"
   },
   "amendments": {},
   "pause": null,

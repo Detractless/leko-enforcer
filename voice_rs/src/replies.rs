@@ -4,14 +4,14 @@ use std::sync::mpsc;
 
 use leko_glide::scoring::Scorer;
 use leko_glide::DecisionError;
-use serde_json::json;
 
 use crate::audio::normalize_quiet_speech;
 use crate::dialog::spec::{self, spec_wording};
 use crate::dialog::term_help::{self, label_reply};
 use crate::dialog::actions::{setup_answers::pick_answer, turn_steps::{self, TurnIn}};
 use crate::spoken_to_written::normalize_written_text;
-use crate::playbook::{self, turn_log::TurnLog, Hit};
+use crate::model_choice::{self, model_turn::Decided};
+use crate::playbook::turn_log::TurnLog;
 use crate::turn_context::{execute_core_command, TurnContext};
 use crate::isolation::isolate_turn;
 use crate::ui_bridge::TurnRequest;
@@ -177,50 +177,17 @@ fn turn_body(
     // Only stats the scanned folders; a change starts a background rescan, never a walk here.
     let _ = apps.rescan_if_changed();
     let before = TurnIn { text: &normalized, rules_path, apps: &apps, now: ctx.clock.proof_now() };
-    if let Some(reply) = turn_steps::before_route(&mut ctx.dialog.frame, &before).or_else(|| pick_answer(&mut ctx.dialog.frame, &before)) {
-        let _ = tts.speak(&reply);
-        return Ok(VoiceTurnResult { predicted: "change_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
-    }
-
-    if let Some(reply) = crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &normalized, rules_path, &before.now) {
-        let _ = tts.speak(&reply);
-        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
-    }
-    // A learned sentence is answered here, or hands the router's own output to the dispatch below.
-    let hit = playbook::answer(ctx, &normalized, rules_path, decision_log_path);
-    if let Some(Hit::Reply { id, text }) = &hit {
-        log.playbook_id = id.clone();
-        let _ = tts.speak(text);
-        return Ok(VoiceTurnResult { predicted: "inspect_state".to_string(), speech: Some(text.clone()), draft_preserved: ctx.dialog.frame.is_open() });
-    }
-    let (mut active_text, mut out) = match hit {
-        Some(Hit::Route { id, route }) => {
-            log.playbook_id = id;
-            (route.sentence.clone(), playbook::route_outcome(&route))
+    // The picked tool or Instant decides: the front readers, a learned reply, or the router.
+    let (mut active_text, mut out, lead, by_tool) = match model_choice::model_turn::decide(scorer, ctx, &normalized, &before, rules_path, pill_config_path, decision_log_path, cancel, log)? {
+        Decided::Go { text, out, lead, by_tool } => (text, out, lead, by_tool),
+        Decided::Done { predicted, speech } => {
+            if let Some(s) = &speech { let _ = tts.speak(s); }
+            return Ok(VoiceTurnResult { predicted, speech, draft_preserved: ctx.dialog.frame.is_open() });
         }
-        _ => (normalized.clone(), ctx.dialog.route_in(scorer, &normalized, None)?),
     };
-    if let Some(again) = ctx.dialog.route_again(scorer, &out, &active_text, &before)? { (active_text, out) = again; }
-    if is_cancelled(cancel) {
-        return Err(DecisionError::Runtime("turn cancelled".to_string()));
-    }
 
-    log.base = Some(json!({
-        "engine": "glide",
-        "utterance": active_text,
-        "outcome": out.predicted,
-        "path": out.path,
-        "sub_label": out.sub_label,
-        "stage0": out.stage0,
-        "weak_moment_abort": out.weak_moment_abort,
-    }));
-
-    if out.weak_moment_abort {
-        return Ok(VoiceTurnResult { predicted: out.predicted, speech: None, draft_preserved: ctx.dialog.frame.is_open() });
-    }
-
-    // Only when the local path gave up: the Teacher's answer, or a route for the dispatch below.
-    let teach = crate::teacher::turn_step::ask(ctx, &normalized, &mut active_text, &mut out, log, rules_path, decision_log_path, cancel)?;
+    // Only when the local path gave up and no tool was picked: the Teacher's answer or a route.
+    let teach = if by_tool { Default::default() } else { crate::teacher::turn_step::ask(ctx, &normalized, &mut active_text, &mut out, log, rules_path, decision_log_path, cancel)? };
     if let Some(reply) = teach.spoken() {
         let _ = tts.speak(&reply);
         return Ok(VoiceTurnResult { predicted: out.predicted, speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
@@ -260,6 +227,7 @@ fn turn_body(
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));
     }
+    let speech = model_choice::model_turn::with_lead(lead.as_deref(), speech);
     teach.finish(speech.as_deref(), rules_path, log);
     if let Some(ref s) = speech {
         let _ = tts.speak(s);

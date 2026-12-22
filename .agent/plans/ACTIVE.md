@@ -5389,3 +5389,51 @@ Criterion: site-limit-sharing AC-002
 **Existing code checked:** `rg -n "the_corner_column_keeps" voice_rs/tests/guardrails.rs` shows the test this one is modelled on.
 **Failure paths:** A missing git or main branch fails the test with a plain message.
 **Criterion:** AC-018
+
+### voice_rs/src/model_choice/chosen_model.rs
+**Purpose:** Read the saved model choice from pill-config.json (Instant when unsure) and save a pick with a temp file and a rename that keeps every other key.
+**Split justification:** The choice file work is apart from the tool lookup and from the turn step, and tests alone against temp folders.
+**Feature:** model-choice
+**Existing code checked:** `rg -n "muteVoice" voice_rs/src/conversation/mute_setting.rs` shows the read-keep-rename save this follows.
+**Failure paths:** A missing, empty or corrupt config reads as Instant and is never overwritten; a failed write leaves the old file whole.
+**Criterion:** AC-010, AC-011
+
+### voice_rs/src/model_choice/model_tools.rs
+**Purpose:** Find which of the three tools are set up with the Teacher's finder, save them as modelTools, and refuse a pick of a missing tool.
+**Split justification:** Tool lookup and the pick rule are apart from the saved choice and from the turn step.
+**Feature:** model-choice
+**Existing code checked:** `rg -n "pub fn find" voice_rs/src/teacher/cli_finder.rs` shows the finder reused; `rg -n "pub fn resolve" voice_rs/src/teacher/settings.rs` shows the backend settings reused.
+**Failure paths:** A tool not found is left out of the list; a pick of it changes nothing; a saved choice of a missing tool goes back to Instant.
+**Criterion:** AC-013, AC-014
+
+### voice_rs/src/model_choice/model_turn.rs
+**Purpose:** Ask the picked tool first for a message, take only a confident pick of one of the 6 labels, and hand every other case to Instant with a short line for a slow or failed tool.
+**Split justification:** The who-decides step moves out of replies.rs (348 of 349 lines) and owns the Instant route, so replies.rs does not grow.
+**Feature:** model-choice
+**Existing code checked:** `rg -n "pub fn invoke" voice_rs/src/teacher/cli_call.rs` and `rg -n "pub fn read" voice_rs/src/teacher/reply_json.rs` show the call and reader reused; `voice_rs/src/teacher/turn_step.rs` shows the Teacher flow this mirrors.
+**Failure paths:** Timeout, no tool, error exit or unreadable reply gives Instant the turn with a line; a cancel stops the tool and returns an error with no reply.
+**Criterion:** AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015
+
+### voice_rs/src/model_choice/mod.rs
+**Purpose:** Module list and the one call the main loop makes for mute words and model words.
+**Split justification:** The entry point of the new folder; main.rs is at its limit.
+**Feature:** model-choice
+**Existing code checked:** `rg -n "mute_on" voice_rs/src/main.rs` shows the branch this replaces.
+**Failure paths:** A model word that is not one of the four is ignored.
+**Criterion:** AC-010, AC-014
+
+### voice_rs/tests/model_choice/main.rs
+**Purpose:** Entry of the model-choice test folder.
+**Split justification:** Each test folder has its own entry file; the tests sit in model_turn_tests.rs.
+**Feature:** model-choice
+**Existing code checked:** `voice_rs/tests/live_teacher/main.rs` shows the fake tool lab and the serial lock reused.
+**Failure paths:** None; it only lists modules.
+**Criterion:** AC-001
+
+### voice_rs/tests/model_choice/model_turn_tests.rs
+**Purpose:** The ten turn tests of the picked model, run through the real turn path with the fake tool.
+**Split justification:** Tests apart from the entry file so each stays small.
+**Feature:** model-choice
+**Existing code checked:** `voice_rs/tests/live_teacher/harness.rs` and `route_tests.rs` show the lab and the sealed-rule check.
+**Failure paths:** Slow, failing, cancelled and unreadable tool cases are each a test.
+**Criterion:** AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015

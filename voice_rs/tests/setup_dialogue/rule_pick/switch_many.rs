@@ -41,6 +41,9 @@ fn a_site_rule_and_a_topic_rule_are_both_picked_and_a_rule_that_is_off_stays_nam
     assert_eq!(thread.say("Turn them both on"), "Both rules are on now. Say undo to turn them back off.");
     assert_eq!(thread.say("Turn off Streaming"), "Streaming is now off.");
     assert_eq!(on(&thread), [true, false]);
+    // Turn 489: the rule is called by its own name, never "the streaming pack".
+    assert_eq!(thread.say("Turn on the streaming rule"), "Streaming is now on.");
+    assert_eq!(thread.say("Turn off the streaming rule"), "Streaming is now off.");
 }
 
 #[test]

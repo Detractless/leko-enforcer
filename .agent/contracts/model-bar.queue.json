@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "model-bar",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-22",
   "minFreeMb": null,
   "contracts": [
@@ -304,7 +304,8 @@
   },
   "checkpoints": {
     "pill-probes-png": "ca28037ec9374e84ad58df95999df4da8bb0af81",
-    "model-strip": "95a1edca0764b80a1ae600b209c97b9f69c03ebb"
+    "model-strip": "95a1edca0764b80a1ae600b209c97b9f69c03ebb",
+    "model-choice": "8273bb523b9182b2c42a39612b0d382f361972ec"
   },
   "amendments": {},
   "pause": null,

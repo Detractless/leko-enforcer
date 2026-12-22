@@ -59,9 +59,12 @@ fn a_muted_reply_shows_its_text_plays_nothing_and_lets_the_wake_tone_go() {
     let other = at("} else {", shown);
     at("spawn_speech(&tts", other);
     assert!(!main[muted..other].contains("spawn_speech") && !main[muted..other].contains("event_speaking"), "the muted path makes no speech");
-    // A mute click in the middle of a spoken reply cuts the voice and lets the tone go too.
-    let cut = at("speech_cancel.store(true", at("\"mute_on\" | \"mute_off\" =>", 0));
-    assert!(main[cut..].find("live().settle()").is_some_and(|p| p < 120), "a mute click settles the tone");
+    // A mute click in the middle of a spoken reply cuts the voice and lets the tone go too. The
+    // main loop hands the mute words to one call, and that call holds the step.
+    at("leko_voice::model_choice::apply(word", at("leko_voice::model_choice::is_word(word) =>", 0));
+    let words = include_str!("../../src/model_choice/mod.rs");
+    let cut = words.find("conv.set_muted(").and_then(|p| words[p..].find("speech_cancel.store(true").map(|q| p + q)).expect("the mute step cuts the speech");
+    assert!(words[cut..].find("live().settle()").is_some_and(|p| p < 120), "a mute click settles the tone");
     println!("a muted reply shows its text, plays nothing and lets the wake tone go: ok");
 }
 

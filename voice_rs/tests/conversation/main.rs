@@ -167,7 +167,7 @@ fn context_is_kept_after_a_hush_and_empty_after_a_stop_a_tap_or_a_closed_thread(
     let complete = at("conv.complete(", gate);
     at("spawn_speech(&tts", complete);
     let hush = at("\"hush\" | \"thread_end\" =>", 0);
-    let after = at("\"mute_on\" | \"mute_off\" =>", hush);
+    let after = at("leko_voice::model_choice::is_word(word) =>", hush);
     assert!(!main[hush..after].contains("emit_event(&sink"), "hush and thread_end emit nothing");
     let speak = at("fn spawn_speech", 0);
     let idle_at = at("event_state(\"idle\", None)", at("thread::spawn", speak));

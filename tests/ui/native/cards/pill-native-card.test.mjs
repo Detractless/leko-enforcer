@@ -89,7 +89,7 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
   const small = out[5].layout;
   assert.ok(small.card_h <= 300, `the card fits a small screen: ${small.card_h}`);
   assert.ok(small.content_h > small.card_h, 'the rest of the text is reachable by scrolling');
-  assert.equal(out[6].layout.scroll, small.content_h - small.card_h + 32, 'scrolling reaches the last line');
+  assert.equal(out[6].layout.scroll, small.content_h - small.card_h + 6, 'scrolling reaches the last line');
   assert.ok(out[7].layout.card_h <= 640, `the column is never taller than 640 pt, however large the screen: ${out[7].layout.card_h}`);
   // The robot is colored on purpose; the column itself paints only neutral grays.
   for (const r of out) assert.equal(r.render.column_non_gray, 0);
@@ -110,7 +110,8 @@ async function openCard(pill, text, query) {
 /** Rows (card-local points) drawn as long #44 table lines, merged into one value per line. */
 function tableLines(s) {
   const c = s.card; const out = [];
-  for (let y = c[1]; y < c[1] + c[3]; y += 0.5) {
+  // Stop above the 68 pt message bar: its top and bottom edges are gray rules too.
+  for (let y = c[1]; y < c[1] + c[3] - 68; y += 0.5) {
     if (count(s, [c[0], y, c[2], 0.5], gray(0x40, 0x48)) > 200 && !out.some((v) => y - c[1] - v <= 1.5)) out.push(y - c[1]);
   }
   return out;

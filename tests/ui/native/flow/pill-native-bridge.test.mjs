@@ -37,8 +37,8 @@ test('the native pill speaks the same message protocol as the web pill', async (
     msg(800, { type: 'reset' }),
     msg(900, { type: 'card_dismiss' }),
     msg(1000, state('idle')),
-    { t: 1100, op: 'down' },
-    { t: 1400, op: 'up' },
+    { t: 1100, op: 'hotkey_down' },
+    { t: 1400, op: 'hotkey_up' },
   ]);
   assert.equal(out[0].state, 'thinking');
   assert.equal(out[0].card.query, 'what is next', 'a thinking query shows in the card');

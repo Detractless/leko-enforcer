@@ -113,8 +113,10 @@ test('the pill stays on its exact spot while the thread and menu change the card
         if (turn === 5) {
           await click(pill, corner(last).menuPt);
           await sleep(150);
-          assert.equal((await check('with the menu open')).menu.open, true);
-          await click(pill, corner(last).menuPt);
+          const opened = await check('with the menu open');
+          assert.equal(opened.menu.open, true);
+          // With the list open the bar is one row (39 pt) taller, so its strip moved up.
+          await click(pill, corner(opened, 1).menuPt);
           await sleep(150);
           assert.equal((await check('after the menu closed')).menu.open, false);
         }

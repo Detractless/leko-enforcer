@@ -148,7 +148,7 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
       assert.deepEqual(actionsFrom(pill, sent), [], `${why}: nothing is sent to the voice`);
     };
     await open();
-    await click(pill, base.card && { x: base.card[0] + 30, y: base.card[1] + base.card[3] - 12 });
+    await click(pill, base.card && { x: base.card[0] + 30, y: base.card[1] + 20 }); // thread body: the typing line at the bottom keeps the list open
     await onlyMenuClosed('a click on the card outside the menu');
     await open();
     const heard = await debug(pill, { debug: 'outside' });
@@ -160,7 +160,12 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
     await open();
     pill.send({ type: 'reply_card', text: 'A new reply.', query: 'Third?' });
     await sleep(300);
-    assert.equal((await snapshot(pill)).menu.open, false, 'a new reply closes the menu');
+    assert.equal((await snapshot(pill)).menu.open, true, 'a new reply leaves the open list as it is');
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(150);
+    const folded = await snapshot(pill);
+    assert.equal(folded.menu.open, false, 'Esc folds the list first');
+    assert.ok(folded.card, 'and the card stays');
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(500);
     const closed = await snapshot(pill);

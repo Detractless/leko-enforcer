@@ -10,7 +10,7 @@ import { ROOT } from './pill-probe.mjs';
 const BASELINE = '39d79f3';
 const NEAR_CAP = ['ui/src/native/card_flow.rs', 'voice_rs/src/main.rs', 'voice_rs/src/replies.rs'];
 const DIR = join(ROOT, 'ui/src/native/inline_rules');
-const SUBFOLDERS = ['card_shell', 'rule_setup', 'rules_viewer', 'edit_cards', 'rule_targets'];
+const SUBFOLDERS = ['card_shell', 'rule_setup', 'rules_viewer', 'edit_cards', 'rule_targets', 'usage_card'];
 const rs = (dir) => readdirSync(dir).filter((f) => f.endsWith('.rs')).map((f) => [f, readFileSync(join(dir, f), 'utf8')]);
 const sources = () => [...rs(DIR), ...SUBFOLDERS.flatMap((d) => rs(join(DIR, d)))];
 const countLines = (text) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
@@ -38,7 +38,7 @@ test('inline_rules_folder_stays_within_file_and_folder_caps', () => {
   const top = rs(DIR);
   assert.ok(top.length >= 1 && top.length <= 8, `at most 8 code files in inline_rules, found ${top.length}`);
   const dirs = readdirSync(DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-  assert.deepEqual(dirs, [...SUBFOLDERS].sort(), 'inline_rules holds only the five card folders');
+  assert.deepEqual(dirs, [...SUBFOLDERS].sort(), 'inline_rules holds only the six card folders');
   for (const d of SUBFOLDERS) {
     const files = readdirSync(join(DIR, d));
     assert.ok(files.length >= 1 && files.length <= 8, `${d} holds at most 8 files, found ${files.length}`);

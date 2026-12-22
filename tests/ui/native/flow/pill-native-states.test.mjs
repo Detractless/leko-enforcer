@@ -14,7 +14,7 @@ test('every pill state has the same size, marks and timing as the web pill', () 
     { t: 20, op: 'hover', on: false },
     msg(100, state('timer', { timer: '04:59' })),
     msg(200, state('listening')),
-    { t: 300, op: 'down' },
+    { t: 300, op: 'hotkey_down' },
     msg(400, state('thinking')),
     msg(500, state('speaking')),
     msg(520, { type: 'audio_level', level: 1 }),
@@ -80,22 +80,28 @@ test('light and dark palettes are pure gray and follow the settings file', async
   for (const hex of ['0x11', '0xFF', '0xD6', '0xB4', '0x74', '0x44']) assert.ok(source.includes(`hex(${hex})`), `dark uses ${hex}`);
   assert.doesNotMatch(source, /rgb\(|Color::from|srgb/i, 'no colored constructors');
 
+  // The robot is colored on purpose (it keeps the same look in both themes); gray is still the
+  // rule for the chat column and the message bar, which follow the theme: column fill and bar line.
   const expect = {
-    dark: { fill: '#111111', dash: '#444444', listen: '#FFFFFF', speak: '#B4B4B4', think: '#D6D6D6' },
-    light: { fill: '#F0F0F0', dash: '#B0B0B0', listen: '#111111', speak: '#555555', think: '#3D3D3D' },
+    dark: { column: '#1B1B1B', line: '#444444' },
+    light: { column: '#E8E8E8', line: '#B0B0B0' },
   };
   for (const theme of ['dark', 'light']) {
     const out = render(scenes(theme));
     const want = expect[theme];
     for (const r of out) {
       assert.ok(r.render.painted > 0, `${theme} ${r.state} draws something`);
-      assert.equal(r.render.non_gray, 0, `${theme} ${r.state}: every pixel has r = g = b`);
+      assert.ok(r.render.non_gray > 0, `${theme} ${r.state}: the robot is colored on purpose`);
+      assert.ok(has(r, '#FEFEFE'), `${theme} ${r.state}: the robot keeps its white parts`);
+      assert.equal(r.render.column_non_gray === undefined, !r.card, `${theme} ${r.state}: the column report is there exactly when the column shows`);
+      if (r.card) assert.equal(r.render.column_non_gray, 0, `${theme} ${r.state}: every column pixel has r = g = b`);
     }
-    assert.ok(has(out[0], want.fill) && has(out[0], want.dash), `${theme} idle fill and dash`);
-    assert.ok(out.some((r) => r.state === 'listening' && has(r, want.listen)), `${theme} listening bars ${want.listen}`);
-    assert.ok(out.some((r) => r.state === 'speaking' && has(r, want.speak)), `${theme} speaking bars ${want.speak}`);
-    assert.ok(out.some((r) => r.state === 'thinking' && has(r, want.think)), `${theme} thinking dots ${want.think}`);
-    assert.ok(out.some((r) => r.card), `${theme} card scene drew the card`);
+    const cards = out.filter((r) => r.card);
+    assert.ok(cards.length > 0, `${theme} card scene drew the card`);
+    for (const r of cards) {
+      assert.ok(has(r, want.column), `${theme} column fill ${want.column}`);
+      assert.ok(has(r, want.line), `${theme} bar line ${want.line}`);
+    }
   }
 
   // A theme change in the settings file reaches a running pill within 2 seconds.

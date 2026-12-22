@@ -1,5 +1,6 @@
-// One hold interrupts and talks: a press while she thinks or speaks stops that turn and
-// listens in the same hold; a quick tap only stops. And the pointer becomes a hand over the
+// One hotkey hold interrupts and talks: a press while she thinks or speaks stops that turn and
+// listens in the same hold; a quick tap only stops. The mouse on the pill only clicks: it
+// stops her and ends the thread, and never records. And the pointer becomes a hand over the
 // pill and over the card's close X, and nowhere else.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,9 +14,25 @@ const source = (name) => readFileSync(resolve(ROOT, 'ui/src/native', name), 'utf
 const posts = (out) => out.flatMap((r) => r.posts);
 /** What leko-voice sends back for `stop` and then `ptt_start`. */
 const echoes = (t) => [msg(t, { type: 'card_dismiss' }), msg(t + 1, { type: 'reset' }), msg(t + 2, state('idle')), msg(t + 3, state('listening'))];
-const PATHS = [['down', 'up', 'mouse'], ['hotkey_down', 'hotkey_up', 'hotkey']];
+/** Only the hotkey holds to talk; the mouse on the pill clicks (see the mouse tests below). */
+const PATHS = [['hotkey_down', 'hotkey_up', 'hotkey']];
+/** The same busy turns with a card open, the way the voice sends them. */
+const busyOps = (busy) => [msg(0, state(busy, { query: QUERY })), ...(busy === 'speaking' ? [msg(5, REPLY)] : [])];
 
-test('one hold while she thinks or speaks stops her and records the new request in the same press', () => {
+test('a mouse press and release while she thinks or speaks is a click: it stops her, ends the thread and never records', () => {
+  for (const busy of ['thinking', 'speaking']) {
+    const out = replay([...busyOps(busy), { t: 1000, op: 'down' }, { t: 1900, op: 'up' }, msg(2600, state('thinking', { query: 'A new question' })), msg(3400, state('speaking')), msg(6000, state('idle'))]);
+    const [open, press, release] = busy === 'thinking' ? [out[0], out[1], out[2]] : [out[1], out[2], out[3]];
+    assert.equal(open.card.active, true, `${busy}: the card is open before the press`);
+    assert.deepEqual([press.posts, press.hold, press.click_through, press.state], [[], false, false, busy], `${busy}: the press posts nothing and starts no hold`);
+    assert.deepEqual(release.posts, ['card_dismiss', 'stop', 'thread_end'], `${busy}: the release stops her, then ends the thread`);
+    assert.deepEqual([release.state, release.hold, release.card.active], ['stopped', false, false], `${busy}: stopped, no hold, the card closed`);
+    assert.ok(!out.some((r) => r.posts.some((a) => a === 'hush' || a.startsWith('ptt'))), `${busy}: no recording is ever started`);
+    assert.deepEqual([out.at(-1).state, out.at(-1).next_wake], ['idle', null], `${busy}: idle at the end with nothing left to run`);
+  }
+});
+
+test('one hotkey hold while she thinks or speaks stops her and records the new request in the same press', () => {
   for (const busy of ['thinking', 'speaking']) {
     for (const [down, up, name] of PATHS) {
       const what = `${busy}, ${name}`;
@@ -42,7 +59,7 @@ test('one hold while she thinks or speaks stops her and records the new request 
   }
 });
 
-test('a quick tap while she thinks or speaks only stops, up to 200 ms', () => {
+test('a quick hotkey tap while she thinks or speaks only stops, up to 200 ms; a quick mouse tap is the same click as a long one', () => {
   for (const busy of ['thinking', 'speaking']) {
     for (const [down, up, name] of PATHS) {
       const what = `${busy}, ${name}`;
@@ -60,17 +77,34 @@ test('a quick tap while she thinks or speaks only stops, up to 200 ms', () => {
       assert.ok(!posts(out).includes('ptt_end'), `${what}: a tap never starts a turn`);
     }
   }
-  const edge = (ms) => replay([msg(0, state('speaking')), { t: 1000, op: 'down' }, { t: 1000 + ms, op: 'up' }])[2];
+  const edge = (ms) => replay([msg(0, state('speaking')), { t: 1000, op: 'hotkey_down' }, { t: 1000 + ms, op: 'hotkey_up' }])[2];
   assert.deepEqual([edge(200).posts, edge(200).state], [['ptt_cancel'], 'stopped'], '200 ms is still a tap');
   assert.deepEqual([edge(201).posts, edge(201).state], [['ptt_end'], 'listening'], '201 ms is a hold');
+
+  // The mouse has no tap or hold: any press and release is one click, short or long.
+  for (const busy of ['thinking', 'speaking']) {
+    const out = replay([...busyOps(busy), { t: 1000, op: 'down' }, { t: 1150, op: 'up' }, { t: 2300, op: 'query' }, { t: 2400, op: 'query' }]);
+    const at = busy === 'thinking' ? 0 : 1;
+    assert.deepEqual([out[at + 2].posts, out[at + 2].state, out[at + 2].hold], [['card_dismiss', 'stop', 'thread_end'], 'stopped', false], `${busy}: a quick mouse tap stops her and ends the thread`);
+    assert.equal(out[at + 3].state, 'stopped', `${busy}: the stopped look stays for its 1.2 s`);
+    assert.deepEqual([out[at + 4].state, out[at + 4].next_wake], ['idle', null], `${busy}: then idle with nothing left to run`);
+    assert.ok(!out.some((r) => r.posts.some((a) => a.startsWith('ptt'))), `${busy}: a tap never records`);
+  }
+  const click = (ms) => replay([msg(0, state('speaking')), msg(5, REPLY), { t: 1000, op: 'down' }, { t: 1000 + ms, op: 'up' }])[3];
+  assert.deepEqual([click(200).posts, click(200).state], [['card_dismiss', 'stop', 'thread_end'], 'stopped'], '200 ms is a click');
+  assert.deepEqual([click(201).posts, click(201).state], [['card_dismiss', 'stop', 'thread_end'], 'stopped'], 'and 201 ms is the same click, not a hold');
 });
 
-test('the hold that interrupts keeps the reply card, hushes her and ignores late messages from the old turn', () => {
+test('the hotkey hold that interrupts keeps the reply card, hushes her and ignores late messages from the old turn; a mouse press keeps it until the click ends it', () => {
+  // The mouse press on the same open reply card: nothing happens until the release closes it.
+  const click = replay([msg(0, state('thinking', { query: QUERY })), msg(100, state('speaking', { duration_ms: 9000 })), msg(150, REPLY), { t: 1000, op: 'down' }, { t: 1900, op: 'up' }]);
+  assert.deepEqual([click[3].posts, click[3].state, click[3].card.visible, click[3].hold], [[], 'speaking', true, false], 'the mouse press changes nothing: no hush, no recording, the card stays');
+  assert.deepEqual([click[4].posts, click[4].state, click[4].card.visible], [['card_dismiss', 'stop', 'thread_end'], 'stopped', false], 'the release is a click that closes the card, stops her and ends the thread');
   const out = replay([
     msg(0, state('thinking', { query: QUERY })), msg(100, state('speaking', { duration_ms: 9000 })), msg(150, REPLY),
-    { t: 1000, op: 'down' },
+    { t: 1000, op: 'hotkey_down' },
     msg(1040, state('thinking', { query: QUERY })), msg(1080, REPLY), msg(1120, state('speaking')), msg(1160, state('stopped')),
-    { t: 1800, op: 'up' },
+    { t: 1800, op: 'hotkey_up' },
   ]);
   assert.equal(out[2].card.visible, true, 'the reply card is open before the press');
   assert.deepEqual(out[3].posts, ['hush', 'ptt_start']);
@@ -81,16 +115,20 @@ test('the hold that interrupts keeps the reply card, hushes her and ignores late
   assert.deepEqual(out[8].posts, ['ptt_end'], 'the release still ends the new recording');
 });
 
-test('an interrupting hold can never get stuck: lost mouse-up, lost focus and the 5 minute cap all end it', () => {
+test('an interrupting hotkey hold can never get stuck (lost focus, the 5 minute cap); a mouse press holds nothing, so a lost mouse-up cannot strand it', () => {
+  // A mouse press starts no hold, so there is nothing for the watchdog to end.
   const lost = replay([msg(0, state('speaking')), { t: 1000, op: 'down' }, { t: 2000, op: 'lost_up' }, { t: 2500, op: 'query' }, msg(2600, state('idle'))]);
-  assert.deepEqual([lost[2].state, lost[2].hold], ['held', true], 'no mouse-up arrived');
-  assert.deepEqual([lost[3].posts, lost[3].hold], [['ptt_end'], false], 'the button watchdog ends the hold within 500 ms');
+  assert.deepEqual([lost[2].state, lost[2].hold], ['speaking', false], 'no mouse-up arrived, and no hold was started');
+  assert.deepEqual([lost[3].posts, lost[3].hold], [[], false], 'nothing is posted while the release is missing');
   assert.equal(lost[4].state, 'idle');
 
-  const blur = replay([msg(0, state('thinking')), { t: 1000, op: 'down' }, { t: 1600, op: 'blur' }]);
+  const mouseBlur = replay([msg(0, state('thinking')), { t: 1000, op: 'down' }, { t: 1600, op: 'blur' }]);
+  assert.deepEqual([mouseBlur[2].posts, mouseBlur[2].hold, mouseBlur[2].state], [[], false, 'thinking'], 'losing focus with the mouse down changes nothing');
+
+  const blur = replay([msg(0, state('thinking')), { t: 1000, op: 'hotkey_down' }, { t: 1600, op: 'blur' }]);
   assert.deepEqual([blur[2].posts, blur[2].hold], [['ptt_end'], false], 'losing focus ends the hold');
 
-  const capped = replay([msg(0, state('speaking')), { t: 1000, op: 'down' }, { t: 300_900, op: 'query' }, { t: 301_100, op: 'query' }]);
+  const capped = replay([msg(0, state('speaking')), { t: 1000, op: 'hotkey_down' }, { t: 300_900, op: 'query' }, { t: 301_100, op: 'query' }]);
   assert.deepEqual([capped[2].state, capped[2].hold], ['held', true]);
   assert.deepEqual([capped[3].posts, capped[3].hold], [['ptt_end'], false], 'the 5 minute cap ends the hold');
 
@@ -124,7 +162,8 @@ test('the pointer is a hand over the pill and the close X, and an arrow everywhe
         ['the X', corner(s).closePt, true, false],
         ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 14 }, false, false],
         ['the pill again', cap, true, false],
-        ['the clear panel area beside the pill', { x: s.win[0] + 4, y: cap.y }, false, true],
+        // The window holds the pill's slot and the column plus a 16 pt clear margin around the column.
+        ['the clear window margin beside the column', { x: s.card[0] - 8, y: mid(s.card).y }, false, true],
         ['far away', { x: cap.x + 300, y: cap.y + (where === 'top' ? 300 : -300) }, false, true],
       ];
       for (const [name, p, hand, through] of spots) {

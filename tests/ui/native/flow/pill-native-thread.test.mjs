@@ -59,7 +59,7 @@ test('a follow-up turn keeps the earlier bubbles and adds the new ones underneat
     await place(pill, 'bottom');
     const one = await reply(pill, 'First answer is short.', 'First question?');
     assert.equal(one.at(one.card[0] + 5, one.card[1] + one.card[3] / 2)[3], 0, 'no box is drawn behind the thread');
-    const top = one.card[1] + 32;
+    const top = one.card[1] + one.layers.viewport[1];
     // The first turn's bubbles end above the 25 pt of clear space and, once the reply is
     // finished, above its 26 pt thumbs row. The thumbs move to the newest reply, so they are left out.
     const end = one.layers.content_h - 25 - (one.layers.thumbs.length ? 26 : 0);
@@ -70,7 +70,7 @@ test('a follow-up turn keeps the earlier bubbles and adds the new ones underneat
     assert.equal(two.turns, 2, 'the same column now holds two turns');
     assert.ok(two.layers.content_h > one.layers.content_h + 40, 'the new bubbles are added under the old ones');
     assert.ok(Math.abs(two.card[1] + two.card[3] - one.card[1] - one.card[3]) < 0.01, 'the column grows upward on a fixed bottom');
-    const top2 = two.card[1] + 32;
+    const top2 = two.card[1] + two.layers.viewport[1];
     const drifted = before.filter(([dy, v]) => Math.abs(ink(two, two.card[0] + 20, two.card[0] + 330, top2 + dy, 3, CLEAR) - v) > 0.02);
     assert.equal(drifted.length, 0, `every earlier bubble row is where it was (${drifted.length} rows moved)`);
   });
@@ -139,11 +139,11 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
     assert.deepEqual([middle.layers.fade_top, middle.layers.fade_bottom], [true, true], 'in the middle both fade');
     // Pixels: the rows at the edge hold much less ink than the rows past the fade.
     const bg = CLEAR;
-    assert.equal(middle.at(middle.card[0] + 5, middle.card[1] + 32 + middle.layers.view_h / 2)[3], 0, 'the long thread has no box behind it either');
+    assert.equal(middle.at(middle.card[0] + 5, middle.card[1] + middle.layers.viewport[1] + middle.layers.view_h / 2)[3], 0, 'the long thread has no box behind it either');
     let edge = 0; let deep = 0; let edgeB = 0; let deepB = 0; let n = 0;
     for (let v = max / 2 - 30; v <= max / 2 + 30; v += 6) {
       const m = await at(v);
-      const top = m.card[1] + 32; const bottom = top + m.layers.view_h;
+      const top = m.card[1] + m.layers.viewport[1]; const bottom = top + m.layers.view_h;
       const [x0, x1] = [m.card[0] + 16, m.card[0] + 332];
       edge += ink(m, x0, x1, top + 1, 7, bg); deep += ink(m, x0, x1, top + 34, 22, bg);
       edgeB += ink(m, x0, x1, bottom - 8, 7, bg); deepB += ink(m, x0, x1, bottom - 60, 26, bg);
@@ -153,12 +153,12 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
     assert.ok(edgeB < deepB * 0.6, `the bottom edge fades out (${(edgeB / n).toFixed(3)} against ${(deepB / n).toFixed(3)})`);
     // The very top of the thread keeps all its ink: nothing is faded there.
     const first = await at(0);
-    assert.ok(ink(first, first.card[0] + 16, first.card[0] + 332, first.card[1] + 32 + 8, 40, bg) > 0.005, 'text at the very top is fully drawn');
+    assert.ok(ink(first, first.card[0] + 16, first.card[0] + 332, first.card[1] + first.layers.viewport[1] + 8, 40, bg) > 0.005, 'text at the very top is fully drawn');
     // No scrollbar: the right edge holds no track or thumb, at any position.
     for (const v of [0, max / 2, max]) {
       const m = await at(v);
       const x = m.card[0] + m.card[2] - 5;
-      assert.ok(ink(m, x, x + 2, m.card[1] + 40, m.layers.view_h - 20, bg) < 0.01, `no scrollbar track or thumb at ${Math.round(v)}`);
+      assert.ok(ink(m, x, x + 2, m.card[1] + m.layers.viewport[1] + 14, m.layers.view_h - 28, bg) < 0.01, `no scrollbar track or thumb at ${Math.round(v)}`);
     }
   });
   assert.doesNotMatch(src, /NSScroller|NSScrollView|hasVerticalScroller/, 'the card draws its own layers and has no scroll view');
@@ -173,10 +173,14 @@ test('no bubble ever passes under the message bar strip at any scroll position',
     const base = await scrollTo(pill, 0);
     const c = corner(base);
     const bg = base.at(c.cap.x - 8, c.cap.y + 12)[0];
+    // The bar has no clear gap above it: the thread fades into the bar's top line over the last
+    // 26 pt, so faded ink can touch it. In the 3 pt right above, the fade lets through at most
+    // 3/26 of full ink. Measured with the render probe: 27 of 255 in both themes (bound 29), so 36.
+    const FADED = 36;
     const rects = [
-      ['the strip', [c.cap.x, c.cap.y, c.cap.w, c.cap.h]],
-      ['the gap on its left', [c.cap.x - 6, c.cap.y, 6, c.cap.h]],
-      ['the gap above it', [c.cap.x, c.cap.y - 3, c.cap.w, 3]],
+      ['the strip', [c.cap.x, c.cap.y, c.cap.w, c.cap.h], 8],
+      ['the gap on its left', [c.cap.x - 6, c.cap.y, 6, c.cap.h], 8],
+      ['the faded rows right above it', [c.cap.x, c.cap.y - 3, c.cap.w, 3], FADED],
     ];
     const grab = (shot, r) => { const v = []; for (let y = r[1]; y < r[1] + r[3]; y += 1) for (let x = r[0]; x < r[0] + r[2]; x += 1) v.push(shot.at(x, y)[0]); return v; };
     const reference = grab(base, rects[0][1]);
@@ -189,7 +193,7 @@ test('no bubble ever passes under the message bar strip at any scroll position',
       const now = grab(m, rects[0][1]);
       const moved = now.filter((p, i) => Math.abs(p - reference[i]) > 8).length;
       assert.equal(moved, 0, `scroll ${Math.round(v)}: nothing changes inside the strip rectangle`);
-      for (const [name, r] of rects.slice(1)) assert.equal(grab(m, r).filter((p) => Math.abs(p - bg) > 8).length, 0, `scroll ${Math.round(v)}: ${name} stays clear`);
+      for (const [name, r, tolerance] of rects.slice(1)) assert.equal(grab(m, r).filter((p) => Math.abs(p - bg) > tolerance).length, 0, `scroll ${Math.round(v)}: ${name} holds no ink past ${tolerance} of 255`);
     }
   });
 });

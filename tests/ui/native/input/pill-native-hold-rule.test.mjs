@@ -6,7 +6,10 @@ import { actionCount, actionsFrom, click, corner, debug, mid, msg, place, replay
 const LONG = 'one two three four five six seven eight nine ten';
 const acts = (pill, from) => actionsFrom(pill, from).filter((a) => !/^hover_|^card_dismiss$/.test(a));
 const quiet = (posts) => posts.filter((p) => p !== 'card_dismiss');
-const SOURCES = [['the mouse', 'down', 'up'], ['the hotkey', 'hotkey_down', 'hotkey_up']];
+// Only the hotkey holds to talk. The mouse on the pill clicks: the release opens the card, or
+// closes it through stop (when busy) and thread_end. Each test below has a mouse part for that.
+const SOURCES = [['the hotkey', 'hotkey_down', 'hotkey_up']];
+const CLICK_CLOSE = ['card_dismiss', 'stop', 'thread_end'];
 /** One report per op; `at(t)` finds the report for the op sent at time t. */
 const book = (ops) => { const out = replay(ops); return (t) => out[ops.findIndex((o) => o.t === t)]; };
 const finished = (query, text) => [
@@ -14,7 +17,7 @@ const finished = (query, text) => [
   msg(20, { type: 'reply_card', text, query, duration_ms: 300 }), msg(900, state('idle')),
 ];
 
-test('a hold before any reply text cancels and starts a fresh conversation', { timeout: 60_000 }, async () => {
+test('a hotkey hold before any reply text cancels and starts a fresh conversation; a mouse click there closes the thread', { timeout: 60_000 }, async () => {
   for (const [name, down, up] of SOURCES) {
     const at = book([
       msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: down },
@@ -29,9 +32,16 @@ test('a hold before any reply text cancels and starts a fresh conversation', { t
     assert.deepEqual(quiet(at(1000).posts), ['ptt_end'], `${name}: the long hold ends with ptt_end`);
   }
   // A tap right after a cancelled first question: the thread was already cleared, so no thread_end.
-  const tap = book([msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: 'down' }, { t: 600, op: 'up' }]);
+  const tap = book([msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: 'hotkey_down' }, { t: 600, op: 'hotkey_up' }]);
   assert.deepEqual(quiet(tap(600).posts), ['ptt_cancel'], 'a quick tap after the cancel only cancels');
-  // The live pill, with a real mouse press on it.
+  // The mouse on the same first question: a click, with no talking. The press posts nothing; the release stops and ends the thread.
+  const mouse = book([msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: 'down' }, { t: 1000, op: 'up' }]);
+  assert.deepEqual([mouse(500).posts, mouse(500).hold, mouse(500).card.active], [[], false, true], 'the mouse press posts nothing, holds nothing and keeps the card');
+  assert.deepEqual(mouse(1000).posts, CLICK_CLOSE, 'the release closes the card: dismiss, stop, then thread_end');
+  assert.deepEqual([mouse(1000).state, mouse(1000).card.active, mouse(1000).thread.earlier], ['stopped', false, []], 'stopped, with the card and thread gone');
+  const quickClick = book([msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: 'down' }, { t: 600, op: 'up' }]);
+  assert.deepEqual(quickClick(600).posts, CLICK_CLOSE, 'a quick mouse tap is the same click');
+  // The live pill, with a real mouse press on it: a click that closes the card.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     pill.send(state('thinking', { query: 'Old question?' }));
@@ -40,21 +50,27 @@ test('a hold before any reply text cancels and starts a fresh conversation', { t
     assert.ok(open.card, 'the first question is thinking in a card');
     const sent = actionCount(pill);
     await click(pill, mid(open.capsule), 400);
-    assert.deepEqual(acts(pill, sent), ['stop', 'ptt_start', 'ptt_end'], 'the press sends stop then ptt_start, the release ptt_end');
-    pill.send(state('thinking', { query: 'New question?' }));
     await sleep(300);
-    const fresh = await snapshot(pill);
-    assert.equal(fresh.turns, 1, 'the new request is one user bubble in a new thread');
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'the click sends stop then thread_end, and never ptt');
+    assert.equal((await snapshot(pill)).card, null, 'and the card is closed');
   });
 });
 
-test('a hold once reply text is visible silences the voice and continues the thread', { timeout: 60_000 }, async () => {
+test('a hotkey hold once reply text is visible silences the voice and continues the thread; a mouse click ends it', { timeout: 60_000 }, async () => {
   const variants = [
-    ['mid speech', [msg(0, state('thinking', { query: 'First?' })), msg(10, state('speaking', { duration_ms: 9000 })), msg(20, { type: 'reply_card', text: LONG, query: 'First?', duration_ms: 9000 })], 2000],
-    ['finished', finished('First?', LONG), 3000],
-    ['muted', [{ t: -5, op: 'mute_setting', on: true }, msg(0, state('thinking', { query: 'First?' })), msg(20, { type: 'reply_card', text: LONG, query: 'First?', duration_ms: 9000 }), msg(30, state('idle'))], 2000],
+    ['mid speech', [msg(0, state('thinking', { query: 'First?' })), msg(10, state('speaking', { duration_ms: 9000 })), msg(20, { type: 'reply_card', text: LONG, query: 'First?', duration_ms: 9000 })], 2000, CLICK_CLOSE],
+    ['finished', finished('First?', LONG), 3000, ['thread_end']],
+    ['muted', [{ t: -5, op: 'mute_setting', on: true }, msg(0, state('thinking', { query: 'First?' })), msg(20, { type: 'reply_card', text: LONG, query: 'First?', duration_ms: 9000 }), msg(30, state('idle'))], 2000, ['card_dismiss', 'thread_end']],
   ];
-  for (const [name, setup, t] of variants) {
+  for (const [name, setup, t, release] of variants) {
+    // The mouse on the same open reply: the press does nothing, the release is a click that closes the thread.
+    const ops = [...setup, { t, op: 'down' }, { t: t + 100, op: 'query' }, { t: t + 270, op: 'query' }, { t: t + 500, op: 'up' }, msg(t + 1800, state('thinking', { query: 'Second?' }))];
+    const at = book(ops);
+    assert.deepEqual([at(t).posts, at(t).hold, at(t).card.active, at(t).card.speaking], [[], false, true, name === 'mid speech'], `${name} by the mouse: the press posts nothing, holds nothing, the card stays`);
+    assert.deepEqual(at(t + 500).posts, release, `${name} by the mouse: the release closes the thread, never hush or ptt`);
+    assert.equal(at(t + 500).card.active, false, `${name} by the mouse: the card is closed`);
+    assert.equal(at(t + 1800).card.query, 'Second?', `${name} by the mouse: the next request opens a fresh card`);
+    assert.deepEqual(at(t + 1800).thread.earlier, [], `${name} by the mouse: with nothing of the old thread`);
     for (const [source, down, up] of SOURCES) {
       const ops = [...setup, { t, op: down }, { t: t + 100, op: 'query' }, { t: t + 270, op: 'query' }, { t: t + 500, op: up }, msg(t + 1800, state('thinking', { query: 'Second?' }))];
       const at = book(ops);
@@ -79,14 +95,15 @@ test('a hold once reply text is visible silences the voice and continues the thr
     assert.equal(talking.state, 'speaking');
     const sent = actionCount(pill);
     await click(pill, mid(talking.capsule), 400);
-    const held = await snapshot(pill);
-    assert.deepEqual(acts(pill, sent), ['hush', 'ptt_start', 'ptt_end'], 'the live press sends hush then ptt_start');
-    assert.ok(held.card && held.turns === 1, 'the card and its bubble stay');
-    assert.notEqual(held.state, 'speaking', 'the speaking look is gone');
+    await sleep(300);
+    const after = await snapshot(pill);
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'the live click sends stop then thread_end, never hush or ptt');
+    assert.equal(after.card, null, 'the card is closed');
+    assert.notEqual(after.state, 'speaking', 'the speaking look is gone');
   });
 });
 
-test("a hold during a follow-up's thinking drops only that follow-up", { timeout: 60_000 }, async () => {
+test("a hotkey hold during a follow-up's thinking drops only that follow-up; a mouse click ends the whole thread", { timeout: 60_000 }, async () => {
   for (const [source, down, up] of SOURCES) {
     const ops = [
       ...finished('First?', 'First answer.'),
@@ -121,9 +138,36 @@ test("a hold during a follow-up's thinking drops only that follow-up", { timeout
     ]);
     assert.deepEqual([short(2900).card.query, short(2900).thread.last_reply], ['First?', 'First answer.'], `${source}: a late reply after a short hold never shows`);
   }
+  // The mouse during the same follow-up: nothing is dropped, and the release closes the whole thread.
+  const mouse = book([
+    ...finished('First?', 'First answer.'),
+    msg(2000, state('thinking', { query: 'Second?' })), { t: 2500, op: 'down' }, { t: 2600, op: 'query' },
+    msg(2700, { type: 'reply_card', text: 'A late answer to the second question.', query: 'Second?', duration_ms: 100 }), { t: 2900, op: 'query' },
+    { t: 3000, op: 'up' }, msg(4000, state('thinking', { query: 'Third?' })), { t: 4100, op: 'query' },
+  ]);
+  assert.deepEqual([mouse(2500).posts, mouse(2500).hold], [[], false], 'the mouse press posts nothing and holds nothing');
+  assert.deepEqual([mouse(2600).card.query, mouse(2600).thread.earlier], ['Second?', ['First?']], 'the follow-up bubble stays: a press drops nothing');
+  assert.deepEqual([mouse(2900).card.query, mouse(2900).thread.last_reply], ['Second?', 'A late answer to the second question.'], 'so its late reply shows as usual');
+  assert.deepEqual(mouse(3000).posts, ['card_dismiss', 'thread_end'], 'the release is a click: it ends the thread (the voice is idle, so no stop)');
+  assert.deepEqual([mouse(3000).card.active, mouse(3000).thread.earlier], [false, []], 'the card is closed and the thread is empty');
+  assert.deepEqual([mouse(4100).card.query, mouse(4100).thread.earlier], ['Third?', []], 'the next request starts a fresh thread');
+  const mouseAgain = book([
+    ...finished('First?', 'First answer.'),
+    msg(2000, state('thinking', { query: 'Second?' })), { t: 2500, op: 'down' }, msg(2520, state('listening')),
+    { t: 2800, op: 'up' }, msg(3000, state('thinking', { query: 'Second?' })), { t: 3100, op: 'query' },
+  ]);
+  assert.deepEqual(mouseAgain(2800).posts, ['card_dismiss', 'thread_end'], 'a click after the voice began listening still only closes the thread');
+  assert.deepEqual([mouseAgain(3100).card.query, mouseAgain(3100).card.thinking, mouseAgain(3100).thread.earlier], ['Second?', true, []], 'the repeated question shows again in a fresh thread');
+  const mouseShort = book([
+    ...finished('First?', 'First answer.'),
+    msg(2000, state('thinking', { query: 'Second?' })), { t: 2500, op: 'down' }, { t: 2750, op: 'up' },
+    msg(2800, { type: 'reply_card', text: 'A late answer.', query: 'Second?', duration_ms: 100 }), { t: 2900, op: 'query' },
+  ]);
+  assert.deepEqual(mouseShort(2750).posts, ['card_dismiss', 'stop', 'thread_end'], 'a short click while the follow-up thinks stops her and ends the thread');
+  assert.deepEqual([mouseShort(2900).card.active, mouseShort(2900).card.query, mouseShort(2900).thread.last_reply], [false, '', null], 'and a late reply after it never reopens the card');
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
-    const first = await reply(pill, 'First answer.', 'First?');
+    await reply(pill, 'First answer.', 'First?');
     pill.send(state('thinking', { query: 'Second?' }));
     await sleep(400);
     const thinking = await snapshot(pill);
@@ -132,9 +176,8 @@ test("a hold during a follow-up's thinking drops only that follow-up", { timeout
     await click(pill, mid(thinking.capsule), 400);
     await sleep(300);
     const after = await snapshot(pill);
-    assert.deepEqual(acts(pill, sent), ['hush', 'ptt_start', 'ptt_end'], 'live: hush, ptt_start, then ptt_end, never stop');
-    assert.equal(after.turns, 1, 'live: only the follow-up bubble was removed');
-    assert.ok(after.card && after.card[3] <= first.card[3] + 2, 'live: the card is back to the first turn');
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'live: a click stops her and ends the thread, never hush or ptt');
+    assert.equal(after.card, null, 'live: the whole card is closed');
   });
 });
 
@@ -147,6 +190,12 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     assert.equal(at(2300).card.active, false, `${source}: and the card is closed`);
     assert.deepEqual(at(2300).thread.earlier, [], `${source}: and the thread is empty`);
   }
+  // A mouse click with the thread open is a plain close: thread_end only, with no cancel because nothing recorded.
+  const mouseTap = book(open([{ t: 2000, op: 'down' }, { t: 2150, op: 'up' }, { t: 2300, op: 'query' }]));
+  assert.deepEqual(mouseTap(2000).posts, [], 'the mouse press posts nothing');
+  assert.deepEqual(mouseTap(2150).posts, ['thread_end'], 'the mouse release closes the thread with thread_end only');
+  assert.equal(mouseTap(2300).card.active, false, 'and the card is closed');
+  assert.deepEqual(mouseTap(2300).thread.earlier, [], 'and the thread is empty');
   // The close half, Esc with the menu closed, an outside click, an error and the idle timeout.
   const paths = {
     'the close half': [{ t: 2000, op: 'close' }],
@@ -194,7 +243,7 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     const before = actionCount(pill);
     await click(pill, mid(again.capsule), 60);
     await sleep(400);
-    assert.deepEqual(acts(pill, before), ['hush', 'ptt_start', 'ptt_cancel', 'thread_end'], 'live: a quick tap cancels and ends the thread');
+    assert.deepEqual(acts(pill, before), ['thread_end'], 'live: a quick click ends the thread and starts no recording');
     assert.equal((await snapshot(pill)).card, null, 'live: the card is closed');
     const last = await reply(pill, 'Last answer.', 'Last?');
     const mark = actionCount(pill);

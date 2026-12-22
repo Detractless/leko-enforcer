@@ -25,9 +25,9 @@ test('a drag moves and saves the pill, and never opens the card or talks', () =>
   // A saved spot on an unplugged display is pulled back onto the screen that is left.
   writeFileSync(join(dir, 'pill-position.json'), JSON.stringify([3000, 2000, 12]));
   const back = replay([{ t: 0, op: 'screens', screens: [[0, 0, 1280, 800]] }, { t: 10, op: 'restart' }], env)[1].slot;
-  const c = center(back);
-  const pill = [c.x - 56, c.y - 15, c.x + 56, c.y + 15];
-  assert.ok(pill[0] >= 0 && pill[2] <= 1280 && pill[1] >= 0 && pill[3] <= 800, `the 112x30 pill is on screen: ${pill}`);
+  const robot = [back[0], back[1], back[0] + back[2], back[1] + back[3]];
+  assert.deepEqual([back[2], back[3]], [start[2], start[3]], 'the robot slot keeps its size');
+  assert.ok(robot[0] >= 0 && robot[2] <= 1280 && robot[1] >= 0 && robot[3] <= 800, `the ${back[2]}x${back[3]} robot is on screen: ${robot}`);
 });
 
 test('clicks pass through the clear area and hover is reported once', () => {
@@ -45,7 +45,7 @@ test('clicks pass through the clear area and hover is reported once', () => {
   assert.equal(out[4].click_through, true);
 });
 
-test('press, hold, click and the hotkey send the same push to talk events', () => {
+test('the hotkey holds to talk; a mouse press and release is a click that opens or closes the card and never talks', () => {
   const run = (down, up) => replay([
     { t: 0, op: down }, { t: 150, op: up },
     { t: 1000, op: down }, { t: 1500, op: up }, { t: 2500, op: 'query' },
@@ -55,36 +55,50 @@ test('press, hold, click and the hotkey send the same push to talk events', () =
   const mouse = run('down', 'up');
   const hotkey = run('hotkey_down', 'hotkey_up');
   const posts = (out) => out.map((r) => r.posts);
-  assert.deepEqual(posts(mouse), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], [], ['stop', 'ptt_start'], ['ptt_cancel'], [], ['stop', 'ptt_start'], ['ptt_cancel']]);
-  assert.deepEqual(posts(hotkey), posts(mouse), 'the hotkey path is the mouse path');
-  assert.equal(mouse[1].state, 'idle', 'a short tap starts no turn');
-  assert.equal(mouse[3].state, 'listening', 'a long hold hands off to the turn');
-  assert.deepEqual([mouse[6].state, mouse[7].state], ['held', 'stopped'], 'a click while speaking stops it');
+  assert.deepEqual(posts(hotkey), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], [], ['stop', 'ptt_start'], ['ptt_cancel'], [], ['stop', 'ptt_start'], ['ptt_cancel']]);
+  assert.equal(hotkey[1].state, 'idle', 'a short tap starts no turn');
+  assert.equal(hotkey[3].state, 'listening', 'a long hold hands off to the turn');
+  assert.deepEqual([hotkey[6].state, hotkey[7].state], ['held', 'stopped'], 'a hotkey press while speaking stops it');
+  // The mouse only clicks: a click opens the card, the next click closes it, none talks.
+  assert.deepEqual(posts(mouse), [[], [], [], ['card_dismiss', 'thread_end'], [], [], [], [], [], [], ['card_dismiss', 'stop', 'thread_end']]);
+  assert.ok(mouse.every((r) => !r.hold && r.posts.every((a) => a !== 'hush' && !a.startsWith('ptt'))), 'a mouse press never holds or talks');
+  assert.deepEqual([mouse[1].card.active, mouse[3].card.active], [true, false], 'a click opens the card, the next click closes it');
+  assert.deepEqual([mouse[6].state, mouse[7].state, mouse[7].card.active], ['speaking', 'speaking', true], 'a click while speaking only opens the card');
+  assert.deepEqual([mouse[9].state, mouse[10].state], ['thinking', 'stopped'], 'a click while thinking with the card open stops and ends the thread');
 });
 
-test('a long hold or a lost mouse up never leaves the pill stuck', () => {
+test('a long hotkey hold, a long mouse press or a lost mouse up never leaves the pill stuck', () => {
   const long = replay([
-    { t: 0, op: 'down' }, { t: 149_000, op: 'query' }, { t: 150_000, op: 'up' },
+    { t: 0, op: 'hotkey_down' }, { t: 149_000, op: 'query' }, { t: 150_000, op: 'hotkey_up' },
     msg(152_000, state('thinking')), msg(155_000, state('speaking')), msg(158_000, state('idle')),
   ]);
-  assert.deepEqual([long[1].state, long[1].hold], ['held', true], 'a held button keeps the hold');
+  assert.deepEqual([long[1].state, long[1].hold], ['held', true], 'a held key keeps the hold');
   assert.deepEqual(long[2].posts, ['ptt_end'], 'a 150 s hold ends with ptt_end');
   assert.equal(long[5].state, 'idle', 'and the pill is idle after the reply');
   assert.equal(long[5].next_wake, null);
 
+  // A mouse press is only a click: a 150 s press starts no hold and talks to nobody.
+  const press = replay([
+    { t: 0, op: 'down' }, { t: 149_000, op: 'query' }, { t: 150_000, op: 'up' },
+    msg(152_000, state('thinking')), msg(155_000, state('speaking')), msg(158_000, state('idle')),
+  ]);
+  assert.deepEqual([press[1].state, press[1].hold, press[1].click_through], ['idle', false, false], 'the button down starts no hold; the pill keeps taking the click');
+  assert.deepEqual([press[2].posts, press[2].card.active, press[2].click_through], [[], true, true], 'the release is a click that opens the card and posts nothing');
+  assert.ok(press.every((r) => !r.hold && !r.posts.some((a) => a.startsWith('ptt'))), 'no hold and no recording at any step');
+  assert.deepEqual([press[5].state, press[5].next_wake], ['idle', 188_000], 'the pill is idle after the reply; only the 30 s card timer is left');
+
   const lost = replay([{ t: 0, op: 'down' }, { t: 1000, op: 'lost_up' }, { t: 1500, op: 'query' }, msg(1600, state('idle'))]);
-  assert.equal(lost[1].state, 'held', 'no mouse-up arrived');
-  assert.deepEqual(lost[2].posts, ['ptt_end'], 'the button watchdog ends the hold within 500 ms');
-  assert.equal(lost[2].hold, false);
+  assert.deepEqual([lost[1].state, lost[1].hold], ['idle', false], 'a mouse press holds nothing, so a lost mouse up cannot strand a hold');
+  assert.deepEqual([lost[2].posts, lost[2].hold, lost[2].next_wake], [[], false, null], 'nothing is posted and nothing is left to wake');
   assert.equal(lost[3].state, 'idle', 'idle from voice is obeyed');
 
-  const capped = replay([{ t: 0, op: 'down' }, { t: 299_900, op: 'query' }, { t: 300_100, op: 'query' }]);
+  const capped = replay([{ t: 0, op: 'hotkey_down' }, { t: 299_900, op: 'query' }, { t: 300_100, op: 'query' }]);
   assert.equal(capped[1].state, 'held');
   assert.deepEqual(capped[2].posts, ['ptt_end'], 'the 5 minute cap ends the hold');
   assert.equal(capped[2].hold, false);
 });
 
-test('a click or hold on the pill while thinking or speaking stops at once, card above or below', async () => {
+test('a click on the pill, short or long, while thinking or speaking stops and ends the thread, card above or below', async () => {
   const reply = 'This answer keeps going for a while so the pill is still speaking when it is clicked.';
   await withDebugPill(async (pill) => {
     for (const where of ['bottom', 'top']) {
@@ -106,17 +120,13 @@ test('a click or hold on the pill while thinking or speaking stops at once, card
           assert.equal(down.through, false, `${name}: the pill takes the click, it does not pass through`);
           if (hold) await sleep(hold);
           await debug(pill, { debug: 'mouse', kind: 'up', ...at });
-          const first = busy === 'thinking' ? 'stop' : 'hush';
-          assert.ok(await waitFor(() => outputLines(pill).slice(seen).some((l) => l.action === first), 1000), `${name}: ${first} is sent`);
+          assert.ok(await waitFor(() => outputLines(pill).slice(seen).some((l) => l.action === 'stop'), 1000), `${name}: stop is sent`);
           await sleep(200);
           const sent = outputLines(pill).filter((l) => l.action).slice(seen).map((l) => l.action).filter((a) => ['stop', 'hush', 'thread_end'].includes(a) || a.startsWith('ptt'));
-          const want = hold ? [first, 'ptt_start', 'ptt_end'] : [first, 'ptt_start', 'ptt_cancel', ...(busy === 'speaking' ? ['thread_end'] : [])];
-          assert.deepEqual(sent, want, `${name}: the press sends ${first} first, then the new turn; a click on a reply also ends the thread`);
+          assert.deepEqual(sent, ['stop', 'thread_end'], `${name}: a click, however long the press, stops the voice and ends the thread; it never talks`);
           const after = await snapshot(pill);
-          const stays = Boolean(hold) && busy === 'speaking';
-          assert.equal(after.card !== null, stays, `${name}: the card ${stays ? 'stays for the follow-up' : 'closes'}`);
-          assert.ok(hold ? ['listening', 'thinking'].includes(after.state) : after.state === 'stopped', `${name}: a hold is in the new turn, a click shows stopped (${after.state})`);
-          if (hold) pill.send(state('idle'));
+          assert.equal(after.card, null, `${name}: the card closes`);
+          assert.equal(after.state, 'stopped', `${name}: the pill shows stopped (${after.state})`);
           await debug(pill, { debug: 'mouse', kind: 'moved', x: at.x, y: at.y + 200 });
           assert.ok(await waitFor(async () => (await snapshot(pill)).state === 'idle', 2500), `${name}: back to idle`);
           const rest = await snapshot(pill);

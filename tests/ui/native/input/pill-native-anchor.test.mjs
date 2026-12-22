@@ -1,5 +1,5 @@
 // The pill never leaves its spot: while the reply card opens, grows and closes, and through
-// one hold that stops the reply and listens, the capsule's drawn center stays on the slot center.
+// one click that stops the reply, the robot holder's drawn center stays on the slot center.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,11 +9,14 @@ import { ROOT, centroid, debug, inside, mid, msg, outputLines, place, replay, sl
 const QUERY = 'What is on my list today?';
 const LONG = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1} of a long reply that makes the card grow taller.`).join(' ');
 /**
- * The only animations allowed: the pill's size and colors, the card's own entrance and fade,
- * and a text crossfade inside the card. None of them moves a layer.
+ * The only animations allowed: the antenna cap's glow pulse (an opacity change inside the
+ * robot), the card's own entrance and fade (also on the chat's scroll view, which enters
+ * with the card), and a text crossfade inside the card. The robot holder itself never
+ * animates: it has one fixed slot size.
  */
-const ALLOWED = /^(capsule:(bounds|cornerRadius|backgroundColor|borderColor)|card:(enter-slide|enter-fade|opacity)|card\/\*:contents)$/;
-const MARKS = ['dash', 'label', ...Array(7).fill('bar'), ...Array(3).fill('dot')].sort();
+const ALLOWED = /^(antenna-cap:robot-pulse|(card|NSScrollView):(enter-slide|enter-fade)|card:opacity|card\/\*:contents)$/;
+/** The holder named "capsule" holds the one drawn robot. */
+const MARKS = ['robot'];
 const RISE = 32;
 const near = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
 const same = (a, b) => a.length === b.length && a.every((v, i) => near(v, b[i]));
@@ -71,8 +74,10 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     pill.send(state('listening'));
     const listening = await watch(pill, want, 'listening');
     assert.equal(listening.last.state, 'listening');
-    assert.ok(listening.moving.has('capsule:bounds'), 'the pill still grows smoothly, around its center');
-    assert.ok(near(listening.last.anchor.capsule.live[2], 112) && near(listening.last.anchor.capsule.live[3], 30), 'and lands on 112 x 30');
+    assert.ok(!listening.moving.has('capsule:bounds'), 'the robot does not grow or shrink with the voice state');
+    const slotSize = listening.last.slot.slice(2);
+    assert.ok(near(listening.last.anchor.capsule.live[2], slotSize[0]) && near(listening.last.anchor.capsule.live[3], slotSize[1]), `the robot holder always fills its ${slotSize[0]} x ${slotSize[1]} slot`);
+    assert.ok(near(idle.last.anchor.capsule.live[2], slotSize[0]) && near(idle.last.anchor.capsule.live[3], slotSize[1]), 'the same size at rest');
 
     pill.send(state('thinking', { query: QUERY }));
     const opened = await watch(pill, want, 'card opens');
@@ -96,27 +101,29 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
 
     const sent = outputLines(pill).filter((l) => l.action).length;
     await debug(pill, { debug: 'mouse', kind: 'down', ...want });
-    const closed = await watch(pill, want, 'one hold hushes the reply and listens, the card stays');
-    const actions = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action);
-    assert.deepEqual(actions.filter((a) => a === 'stop' || a === 'hush' || a.startsWith('ptt')).slice(0, 2), ['hush', 'ptt_start'], 'the same press hushes her and starts a new turn');
-    assert.equal(closed.first.state, 'held');
-    assert.ok(closed.first.card, 'the card stays on the press: the thread goes on');
-    for (const s of closed.samples) assert.ok(same(s.anchor.window, grown.last.anchor.window) && s.card, 'the panel keeps its size; the hold does not resize it or close the card');
+    const pressed = await watch(pill, want, 'a press on the pill changes nothing yet');
+    const quiet = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action).filter((a) => a === 'stop' || a === 'hush' || a === 'thread_end' || a.startsWith('ptt'));
+    assert.deepEqual(quiet, [], 'the press alone sends nothing: no hush and no recording');
+    assert.equal(pressed.last.state, 'speaking');
+    assert.ok(pressed.last.card, 'the card stays on the press');
+    for (const s of pressed.samples) assert.ok(same(s.anchor.window, grown.last.anchor.window) && s.card, 'the panel keeps its size while the button is down');
 
-    pill.send(state('listening'));
-    const again = await watch(pill, want, 'listening inside the same hold');
-    assert.equal(again.last.state, 'listening');
     await debug(pill, { debug: 'mouse', kind: 'up', ...want });
+    const closed = await watch(pill, want, 'the release is a click that stops the reply and closes the card');
+    const actions = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action).filter((a) => a === 'stop' || a === 'hush' || a === 'thread_end' || a.startsWith('ptt'));
+    assert.deepEqual(actions, ['stop', 'thread_end'], 'the click stops her and ends the thread; it never hushes or records');
+    assert.equal(closed.last.card, null, 'the card is gone after the click');
+    assert.equal(closed.last.state, 'stopped');
+
     pill.send(state('idle'));
+    await sleep(400);
     const rest = await watch(pill, want, 'idle again');
     assert.equal(rest.last.state, 'idle');
 
-    // The drawn pixels agree: the idle dash sits on the pill's center.
+    // The drawn pixels agree: the robot is painted inside its slot.
     const shot = await snapshot(pill);
-    const fill = shot.at(want.x - 15, want.y);
-    const dash = centroid(shot, [want.x - 20, want.y - 5, 40, 10], (px) => Math.abs(px[0] - fill[0]) > 20);
-    assert.ok(dash.n > 0, 'the idle dash is drawn inside the pill');
-    assert.ok(near(dash.x + 0.25, want.x, 0.5) && near(dash.y + 0.25, want.y, 0.5), `the dash is centered: ${dash.x}, ${dash.y} against ${want.x}, ${want.y}`);
+    const robot = centroid(shot, shot.slot, (px) => px[3] > 8);
+    assert.ok(robot.n > 0, 'the robot is drawn inside its slot');
   });
 });
 
@@ -135,16 +142,23 @@ test('a card below the pill slides in from the pill side and the pill still does
   });
 });
 
-test('late messages from a stopped turn cannot end a new hold or reopen the card', () => {
+test('late messages from a stopped turn cannot end a new hotkey hold or reopen the card; a mouse click ignores them too', () => {
   const card = { type: 'reply_card', text: 'An old reply that was stopped.', query: QUERY };
-  const out = replay([
+  const run = (down, up) => replay([
     msg(0, state('thinking', { query: QUERY })), msg(100, state('speaking')), msg(150, card),
-    { t: 1000, op: 'down' }, { t: 1080, op: 'up' },
-    { t: 1300, op: 'down' },
+    { t: 1000, op: down }, { t: 1080, op: up },
+    { t: 1300, op: down },
     msg(1350, state('thinking', { query: QUERY })), msg(1400, card), msg(1450, state('speaking')),
-    { t: 2100, op: 'up' },
+    { t: 2100, op: up },
     msg(2600, state('thinking', { query: 'A new question' })),
   ]);
+  const mouse = run('down', 'up');
+  assert.deepEqual([mouse[3].state, mouse[3].posts], ['speaking', []], 'a mouse press alone changes nothing');
+  assert.deepEqual([mouse[4].state, mouse[4].posts, mouse[4].card.active], ['stopped', ['card_dismiss', 'stop', 'thread_end'], false], 'the click stops, ends the thread and closes the card');
+  for (const late of mouse.slice(6, 9)) assert.equal(late.state, 'stopped', 'a late message from the old turn does not wake the pill during the flash');
+  assert.deepEqual([mouse[9].posts, mouse[9].card.active], [[], true], 'a second click opens an empty card and posts nothing');
+  assert.deepEqual([mouse[10].state, mouse[10].card.visible], ['thinking', true], 'the new turn then shows its own card');
+  const out = run('hotkey_down', 'hotkey_up');
   assert.deepEqual([out[3].state, out[3].posts, out[3].card.visible], ['held', ['hush', 'ptt_start'], true], 'the press hushes the reply, keeps the card and listens');
   assert.deepEqual([out[4].state, out[4].posts.filter((a) => a !== 'card_dismiss'), out[4].card.active], ['stopped', ['ptt_cancel', 'thread_end'], false], 'a quick release stops, ends the thread and closes the card');
   assert.deepEqual([out[5].state, out[5].posts], ['held', ['ptt_start']], 'a press during the stopped flash starts a new hold');
@@ -167,10 +181,10 @@ test('the window frame, the pill anchor and the card are applied in one step wit
   assert.match(panel, /pub fn end_layout\(&self, moved: bool\) \{\s*CATransaction::commit\(\);\s*if moved \{ CATransaction::flush\(\); \}/);
   assert.match(panel, /pub fn set_frame[^}]*setDisableActions\(true\);[^}]*setFrame_display[^}]*self\.root\.setFrame\(size\);\s*self\.canvas\.setFrame\(size\);/);
   const pill = source('pill_layers.rs');
-  assert.match(pill, /CATransaction::setDisableActions\(true\);\s*self\.capsule\.setPosition\(CGPoint::new\(cx, cy\)\);/, 'the pill center is set with animations off');
-  assert.match(pill, /self\.capsule\.setBounds\(rect\(-w \/ 2\.0, -h \/ 2\.0, w, h\)\)/, 'the pill grows around its center');
-  assert.doesNotMatch(pill, /capsule\.setFrame/, 'the pill position never rides along with a size animation');
-  for (const mark of ['dash', 'label', 'l']) assert.ok(pill.includes(`capsule.addSublayer(&${mark})`), `${mark} is a child of the capsule`);
-  assert.doesNotMatch(pill, /root\.addSublayer\(&(dash|label)\)|setCornerRadius\(radius\); root\.addSublayer/, 'no mark is parented to the canvas');
+  assert.match(pill, /CATransaction::setDisableActions\(true\);\s*self\.robot\.root\(\)\.setBounds\(rect\(0\.0, 0\.0, slot\.2, slot\.3\)\);\s*self\.robot\.root\(\)\.setPosition\(CGPoint::new\(cx, cy\)\);/, 'the robot center is set with animations off');
+  assert.match(pill, /self\.robot\.root\(\)\.setBounds\(rect\(0\.0, 0\.0, slot\.2, slot\.3\)\)/, 'the robot always fills its slot; it does not grow');
+  assert.doesNotMatch(pill, /robot\.root\(\)\.setFrame/, 'the robot position never rides along with a size animation');
+  assert.ok(pill.includes('root.addSublayer(robot.root())'), 'the robot holder is the one child of the canvas');
+  assert.doesNotMatch(pill, /root\.addSublayer\(&(dash|label)\)/, 'no loose mark is parented to the canvas');
   assert.match(source('card_layers.rs'), /if entering \{ slide_in\(&self\.card,/, 'the card entrance is its own explicit animation');
 });

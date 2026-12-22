@@ -9,6 +9,12 @@ import { ROOT, children, debug, footprintBytes, mid, openFiles, place, reply, sl
 import { FADE, PLAIN, RICH, blank, centre, closeCard, hints, move, safe, seen } from './term-probe.mjs';
 
 const MB = 1024 * 1024;
+/** The marks once a new reply has landed and stopped moving: a fresh card grows open first, and the marks of the reply before are still in the report until the new bubble is laid out. */
+async function settled(pill, before) {
+  let t, last = '';
+  await waitFor(async () => { t = await hints(pill); const now = JSON.stringify([t.view, t.marks.map((m) => m.rect)]); const done = t.marks.length > 0 && t.marks.length !== before && now === last; last = now; return done; }, 10000, 150);
+  return t;
+}
 const ALT = ['a', 'an', 'the', 'one', 'some', 'every', 'another', 'two'];
 const wrapText = (k) => Array.from({ length: 16 }, (_, i) => `${ALT[(i * 3 + k) % 8]} policy pack and ${ALT[(i + k * 5) % 8]} custom rule`).join(' then ') + ' end';
 /** CPU time of a process in milliseconds, from ps (10 ms steps). */
@@ -102,27 +108,32 @@ test('memory stays at or under 18 MB idle and 20 MB after thirty term hovers', {
     const missed = [];
     for (let n = 1; n <= 30; n += 1) {
       const query = `Question ${n}?`;
+      const before = (await hints(pill)).marks.length;
       pill.send({ type: 'state', state: 'thinking', query });
       pill.send({ type: 'state', state: 'speaking', duration_ms: 60 });
       pill.send({ type: 'reply_card', text: `${n}. ${RICH}`, query, duration_ms: 60 });
       await sleep(160);
       pill.send({ type: 'state', state: 'idle' });
-      let t, last = ''; // Hover only once the marks stop moving: a fresh card grows open first.
-      await waitFor(async () => { t = await hints(pill); const now = JSON.stringify([t.view, t.marks.map((m) => m.rect)]); const done = t.marks.length > 0 && now === last; last = now; return done; }, 10000, 150);
+      const t = await settled(pill, before); // Hover only once the new reply's marks are there and stop moving.
       const m = seen(t).at(-1) || t.marks.at(-1);
-      await move(pill, centre(m));
-      if ((await hints(pill)).hot === null) missed.push(n);
+      const target = centre(m);
+      await move(pill, target);
+      const after = await hints(pill);
+      if (after.hot === null) {
+        const s = await snapshot(pill); // Facts for the next run: what the report said when the hover did not light.
+        missed.push({ n, marks: t.marks.length, inView: seen(t).length, target, hot: after.hot, hotLayers: after.hot_layers, marksNow: after.marks.length, view: after.view, card: s.card, scroll: s.scroll });
+      }
       await move(pill, blank(t));
       if (n % 6 === 0) await closeCard(pill);
     }
-    assert.deepEqual(missed, [], 'thirty term hovers lit and cleared a term (the list names the replies whose hover did not light)');
+    assert.deepEqual(missed.map((x) => x.n), [], `${JSON.stringify(missed)}\nthirty term hovers lit and cleared a term (the list names the replies whose hover did not light)`);
     await sleep(3000);
     const after = footprintBytes(pid);
     assert.ok(after <= 20 * MB, `footprint after 30 replies and thirty term hovers ${(after / MB).toFixed(2)} MB must be at most 20 MB`);
     // Hover-only phase: one open card, thirty hovers on its term, so a per-hover leak shows on its own.
+    const shownBefore = (await hints(pill)).marks.length;
     pill.send({ type: 'reply_card', text: `31. ${RICH}`, query: 'Question 31?', duration_ms: 60 });
-    let t, last = '';
-    await waitFor(async () => { t = await hints(pill); const now = JSON.stringify([t.view, t.marks.map((m) => m.rect)]); const done = t.marks.length > 0 && now === last; last = now; return done; }, 10000, 150);
+    const t = await settled(pill, shownBefore);
     await sleep(3000);
     const before = footprintBytes(pid);
     const m = seen(t).at(-1) || t.marks.at(-1);

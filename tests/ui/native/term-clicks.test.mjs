@@ -25,8 +25,11 @@ test('hovering_a_term_tints_it_and_opens_no_popup', { timeout: 120_000 }, async 
       assert.ok(m, 'a term is in view');
       assert.equal((await snapshot(pill)).hand, false, 'the arrow cursor at rest');
       const rest = await snapshot(pill);
-      const at = [m.rect[0] + 1, m.rect[1] + 1];
-      const before = rest.at(...at);
+      // The tint is a rounded box (radius 4), so its corners stay clear: sample a grid across the word.
+      const pts = [];
+      for (let i = 0; i < 9; i += 1) for (let j = 0; j < 3; j += 1) pts.push([m.rect[0] + 2 + (m.rect[2] - 4) * i / 8, m.rect[1] + 2 + (m.rect[3] - 4) * (j + 0.5) / 3]);
+      const sample = (shot) => pts.map((p) => shot.at(...p));
+      const before = sample(rest);
       await move(pill, centre(m));
       t = await hints(pill);
       assert.notEqual(t.hot, null, `${theme}: the term under the pointer is hot`);
@@ -34,17 +37,17 @@ test('hovering_a_term_tints_it_and_opens_no_popup', { timeout: 120_000 }, async 
       assert.equal(t.tooltip, undefined, 'no tooltip object exists');
       const on = await snapshot(pill);
       assert.equal(on.hand, true, `${theme}: the pointing hand shows`);
-      const after = on.at(...at);
-      const dark = before[0] < 128;
-      const delta = after[0] - before[0];
-      assert.ok(dark ? delta >= 3 : delta <= -3, `${theme}: the word is tinted ${before} to ${after}`);
+      const after = sample(on);
+      const deltas = after.map((a, i) => (theme === 'dark' ? 1 : -1) * (a[0] - before[i][0]));
+      const strongest = Math.max(...deltas);
+      assert.ok(strongest >= 3, `${theme}: the word is tinted ${theme === 'dark' ? 'brighter' : 'darker'} by at least 3 levels; strongest change ${strongest} of ${deltas.length} points; corner ${before[0]} to ${after[0]}, rect ${m.rect}`);
       assert.deepEqual([on.card, on.content_h, on.layers.bubbles], [rest.card, rest.content_h, rest.layers.bubbles], 'the bubble and card size do not change');
       await move(pill, blank(t));
       t = await hints(pill);
       assert.deepEqual([t.hot, t.hot_layers], [null, 0], `${theme}: leaving clears the tint`);
       const off = await snapshot(pill);
       assert.equal(off.hand, false, `${theme}: the arrow cursor comes back`);
-      assert.deepEqual(off.at(...at), before, `${theme}: the pixels are back to rest`);
+      assert.deepEqual(sample(off), before,`${theme}: the pixels are back to rest`);
     }, { theme });
   }
 });

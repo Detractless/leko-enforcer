@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, click, debug, footprintBytes, outputLines, place, scratch, sleep, snapshot, startDebugPill, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const MB = 1024 * 1024;
-const W = 348;
+const W = 340; // the card column's width in points
 const NODE = 'ask_target_kind';
 const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
 /** The real options of one maeve.toml question, in order. */
@@ -66,11 +66,14 @@ test('the target question shows the real ladder labels', { timeout: 120_000 }, a
 
     const withFooter = await ask(pill, TARGET);
     assert.equal(withFooter.footer.options, 3, 'the footer has the three real target options');
-    assert.deepEqual([LADDER, withFooter.footer.texts[1]], [['Apps', 'Websites', 'Whole Device'], 'Apps 1/3'], 'the ladder labels, the first with its counter');
+    // Three options that fit are plain chips, one per option, with no counter and no chevrons.
+    assert.deepEqual([LADDER, withFooter.footer.texts], [['Apps', 'Websites', 'Whole Device'], ['Apps', 'Websites', 'Whole Device']], 'the ladder labels, as three plain chips');
     await closeCard(pill);
+    // Four website options do not fit: one chip with its counter between two chevrons; the right one steps on.
     const sites = await ask(pill, realOptions('ask_website_kind'));
-    await click(pill, cell(sites, W - 16));
-    const long = (await snapshot(pill)).footer.texts[1];
+    assert.deepEqual(sites.footer.texts.slice(1), ['‹', '›'], 'a long question shows chevrons around one chip');
+    await click(pill, cell(sites, W - 24));
+    const long = (await snapshot(pill)).footer.texts[0];
     assert.ok(long === 'Topic-Detected Websites 2/4' || /^Topic.*… 2\/4$/.test(long), `a long label stays whole or ends in an ellipsis with its counter: ${long}`);
     // Like for like: one question on a fresh card, without and then with a footer.
     await closeCard(pill);
@@ -80,12 +83,13 @@ test('the target question shows the real ladder labels', { timeout: 120_000 }, a
     assert.equal(again.layers.bubbles, first.layers.bubbles, 'a footer adds no bubble and no button layer');
     assert.equal(again.content_h, first.content_h, 'a footer adds nothing to the thread');
 
-    await click(pill, cell(again, W / 2));
+    const APPS_CHIP = 40; // the first plain chip ("Apps") spans x 12 to 68
+    await click(pill, cell(again, APPS_CHIP));
     const line = '{"action":"footer_pick","node":"ask_target_kind","id":"apps"}';
     await waitFor(() => rawLines(pill, 'footer_pick').length > 0, 3000);
     assert.deepEqual(rawLines(pill, 'footer_pick'), [line], 'one footer_pick line with the node and the id');
-    await click(pill, cell(again, W / 2));
-    await click(pill, cell(again, W / 2));
+    await click(pill, cell(again, APPS_CHIP));
+    await click(pill, cell(again, APPS_CHIP));
     await sleep(300);
     assert.equal(rawLines(pill, 'footer_pick').length, 1, 'later clicks send nothing');
 
@@ -113,28 +117,29 @@ test('the panel takes keys only while typing and the front app stays in front', 
 
     // Back from the first option wraps to the last one, a type option. Clicking it opens the input.
     await click(pill, cell(shown, 16));
-    assert.match((await snapshot(pill)).footer.texts[1], /^Something else 4\/4$/);
+    assert.match((await snapshot(pill)).footer.texts[0], /^Something else 4\/4$/);
     await click(pill, cell(shown, W / 2));
     let s = await snapshot(pill);
-    assert.deepEqual([s.footer.typing, s.typing_field, s.can_be_key], [true, true, true], 'type mode opens the input and allows key');
+    assert.deepEqual([s.typing_field, s.can_be_key], [true, true], 'type mode puts the caret in the typing line and allows key');
     assert.equal(await waitFor(async () => (await snapshot(pill)).key_window, 2000), true, 'the panel is key while typing');
     assert.equal(front(), frontBefore, 'the front app is still the same app');
 
     await debug(pill, { debug: 'footer_key', code: 53 });
     s = await snapshot(pill);
-    assert.deepEqual([s.footer.typing, s.typing_field, s.key_window, s.can_be_key], [false, false, false, false], 'Escape gives key up');
+    // The typing line is always there while the card shows; Escape only gives the keys back.
+    assert.deepEqual([s.typing_field, s.key_window, s.can_be_key], [true, false, false], 'Escape gives key up and the typing line stays');
     assert.equal(lines().length, 0, 'Escape sends nothing');
     assert.equal(front(), frontBefore, 'still the same front app');
 
     await click(pill, cell(shown, W / 2));
     await debug(pill, { debug: 'footer_key', code: 36 });
     assert.equal(lines().length, 0, 'an empty box sends nothing');
-    assert.equal((await snapshot(pill)).footer.typing, true, 'an empty box stays open');
+    assert.equal((await snapshot(pill)).typing_field, true, 'an empty box stays open');
     await debug(pill, { debug: 'footer_text', text: 'my own list' });
     await debug(pill, { debug: 'footer_key', code: 36 });
     assert.deepEqual(rawLines(pill, 'footer_text'), ['{"action":"footer_text","node":"ask_target_kind","id":"type","text":"my own list"}'], 'Enter sends one footer_text line');
     s = await snapshot(pill);
-    assert.deepEqual([s.footer.typing, s.key_window, s.can_be_key], [false, false, false], 'a sent answer gives key up');
+    assert.deepEqual([s.key_window, s.can_be_key], [false, false], 'a sent answer gives key up');
 
     // A barge-in closes type mode and gives up key focus.
     await closeCard(pill);
@@ -145,7 +150,7 @@ test('the panel takes keys only while typing and the front app stays in front', 
     pill.send({ type: 'state', state: 'listening' });
     await sleep(500);
     s = await snapshot(pill);
-    assert.deepEqual([s.footer.typing, s.typing_field, s.key_window, s.can_be_key], [false, false, false, false], 'a new spoken turn closes type mode and key focus');
+    assert.deepEqual([s.key_window, s.can_be_key], [false, false], 'a new spoken turn gives key focus up');
     assert.equal(front(), frontBefore, 'the front app never changed');
 
     // The click-through rule still holds: away from the card and the pill, clicks pass through.
@@ -169,13 +174,14 @@ test('the upload picker sends a path and cancel sends nothing', { timeout: 180_0
         await place(pill, 'bottom');
         const s = await ask(pill, UPLOAD);
         assert.equal(s.footer.options, 1, 'one upload option');
-        await click(pill, cell(s, W / 2));
+        const CHIP = 60; // the single "Upload a list" chip spans about x 12 to 122
+        await click(pill, cell(s, CHIP));
         await sleep(500);
         const sent = outputLines(pill).filter((l) => l.action === 'footer_file');
         if (expected) assert.deepEqual(sent, [{ action: 'footer_file', node: NODE, id: 'list', path: expected }], `${what} sends one footer_file line with its path`);
         else assert.deepEqual(sent, [], `${what} sends nothing`);
         if (!expected) {
-          await click(pill, cell(s, W / 2));
+          await click(pill, cell(s, CHIP));
           await sleep(300);
           assert.equal(outputLines(pill).filter((l) => l.action === 'footer_file').length, 0, `${what}: the question can still be answered later`);
         }
@@ -196,10 +202,10 @@ test('the pill stays on its pixel when the footer appears', { timeout: 120_000 }
     const withFooter = await ask(pill, null).then(async () => { await closeCard(pill); return ask(pill, FOUR); });
     assert.equal(where(plain), where(rest), 'a card with no footer leaves the pill where it was');
     assert.equal(where(withFooter), where(rest), 'the footer appearing leaves the pill on its pixel');
-    assert.equal(withFooter.card[3], plain.card[3] + 31, 'the card grew by exactly the footer height');
+    assert.equal(withFooter.card[3], plain.card[3] + 34, 'the card grew by exactly the chip row (CHIPS_H = 34 in ui/src/native/footer/layout.rs; the message bar is there with or without options)');
     await click(pill, cell(withFooter, 16));
     await click(pill, cell(withFooter, W / 2));
-    assert.equal((await snapshot(pill)).footer.typing, true, 'the footer morphed to the type input');
+    assert.equal((await snapshot(pill)).typing_field, true, 'the typing line is open for the type option');
     assert.equal(where(await snapshot(pill)), where(rest), 'the morph leaves the pill on its pixel');
     await debug(pill, { debug: 'footer_key', code: 53 });
     assert.equal(where(await snapshot(pill)), where(rest), 'returning leaves the pill on its pixel');

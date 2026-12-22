@@ -249,6 +249,55 @@ fn a_live_file_from_an_older_build_still_loads_and_gains_new_keys_from_the_defau
     println!("a live file from an older build still loads and gains new keys from the default: ok");
 }
 
+/// "an unedited copy never hides a newer build's words and an edit still wins" (2026-12-22: the
+/// copy made on a first start had frozen every line, so new wording never reached the app).
+#[test]
+fn an_unedited_copy_never_hides_a_newer_builds_words_and_an_edit_still_wins() {
+    let _lock = serial();
+    let countdown = |live: &LiveSpec| spec::say_in(&live.spec(), "seal.sealed_countdown", &[("name", "Block Reddit")]);
+    // An older build's words: one line worded the old way and one key this build no longer has.
+    let old = format!("{}\n[retired]\nold_key = \"gone in this build\"\n", edited(COUNTDOWN, r#"sealed_countdown = "Old words for {name}.""#));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("maeve-dialogue.toml");
+    let base = spec::base_path(&path);
+    std::fs::write(&path, &old).unwrap();
+
+    // No base file (a file from before base files): nothing is guessed, every line still wins.
+    assert_eq!(spec::renew_unedited(&path, DEFAULT_SOURCE, "2026-12-22"), Ok(None));
+    assert!(!base.exists());
+    assert_eq!(countdown(&LiveSpec::open(&path)), "Old words for Block Reddit.");
+
+    // With its base, a line nobody edited takes this build's words and nothing is logged for it.
+    std::fs::write(&base, &old).unwrap();
+    let live = LiveSpec::open(&path);
+    assert_eq!(countdown(&live), DEFAULT_COUNTDOWN);
+    assert!(live.log.is_empty(), "{:?}", live.log);
+
+    // An edited line still wins, the others follow the build, and the edited file is left alone.
+    let mine = old.replacen(CANCEL, r#"cancel = "Fine, nothing changed.""#, 1);
+    std::fs::write(&path, &mine).unwrap();
+    assert_eq!(spec::renew_unedited(&path, DEFAULT_SOURCE, "2026-12-22"), Ok(None));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), mine);
+    let live = LiveSpec::open(&path);
+    assert_eq!(live.spec().texts["general.cancel"], "Fine, nothing changed.");
+    assert_eq!(countdown(&live), DEFAULT_COUNTDOWN);
+
+    // Unedited: a start renews the file and its base, and keeps a dated copy beside a copy
+    // that is already there, which is never written over.
+    std::fs::write(&path, &old).unwrap();
+    let taken = dir.path().join("maeve-dialogue.toml.2026-12-22.bak");
+    std::fs::write(&taken, "an earlier copy").unwrap();
+    let copy = spec::renew_unedited(&path, DEFAULT_SOURCE, "2026-12-22").unwrap().expect("the file is renewed");
+    assert_eq!(copy, dir.path().join("maeve-dialogue.toml.2026-12-22.2.bak"));
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), old);
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "an earlier copy");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_SOURCE);
+    assert_eq!(std::fs::read_to_string(&base).unwrap(), DEFAULT_SOURCE);
+    assert_eq!(spec::renew_unedited(&path, DEFAULT_SOURCE, "2026-12-22"), Ok(None), "the next start has nothing to do");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4, "the file, its base and two copies");
+    println!("an unedited copy never hides a newer build's words and an edit still wins: ok");
+}
+
 /// AC-006: "a live file from before lists still loads and a bad list is ignored"
 #[test]
 fn a_live_file_from_before_lists_still_loads_and_a_bad_list_is_ignored() {

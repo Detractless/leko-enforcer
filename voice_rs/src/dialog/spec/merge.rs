@@ -92,12 +92,34 @@ fn keep<T: Clone>(built: &mut Built, name: &str, line: usize, problem: &str, las
     last.unwrap_or(default).clone()
 }
 
+/// Takes out of `live` every part it holds exactly as `base` does. Such a part was copied from
+/// an older build and never edited, so it must not hide the words of this build.
+fn drop_unedited(live: &mut Parsed, base: &Parsed) {
+    let same: Vec<String> = live
+        .texts
+        .iter()
+        .filter(|(key, text)| base.texts.get(*key) == Some(*text) && base.lists.get(*key) == live.lists.get(*key))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in same {
+        live.texts.remove(&key);
+        live.lists.remove(&key);
+    }
+    live.nodes.retain(|id, node| !matches!((&*node, base.nodes.get(id)), (Ok(mine), Some(Ok(theirs))) if mine == theirs));
+}
+
 /// The words for `live` text over `default`, keeping `prev` where a part is broken. `live` of
 /// None (the file is gone) keeps `prev`.
 pub fn build(default: &Spec, prev: &Spec, live: Option<&str>, name: &str) -> Built {
+    build_over(default, prev, live, None, name)
+}
+
+/// `build`, told the built-in words the live file was copied from. Only a part the file words
+/// differently from `base` is an edit and overrides the default.
+pub fn build_over(default: &Spec, prev: &Spec, live: Option<&str>, base: Option<&Parsed>, name: &str) -> Built {
     let mut built = Built { spec: prev.clone(), log: Vec::new() };
     let Some(src) = live else { return built };
-    let parsed = match parse(src) {
+    let mut parsed = match parse(src) {
         Ok(parsed) => parsed,
         Err((offset, why)) => {
             built.log.push(format!("{name}:{}: {why}, so the last good words stay", line_at(src, offset)));
@@ -107,6 +129,9 @@ pub fn build(default: &Spec, prev: &Spec, live: Option<&str>, name: &str) -> Bui
     if parsed.texts.is_empty() && parsed.nodes.is_empty() {
         built.log.push(format!("{name}:1: the file holds no words yet, so the last good words stay"));
         return built;
+    }
+    if let Some(base) = base {
+        drop_unedited(&mut parsed, base);
     }
     built.spec = Spec::default();
     for (key, base) in &default.texts {

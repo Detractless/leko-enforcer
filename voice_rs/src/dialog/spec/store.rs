@@ -6,12 +6,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::SystemTime;
 
-use super::live_file::{ensure_created, live_path};
-use super::merge::build;
-use super::model::{parse, Spec};
+use super::live_file::{base_path, ensure_created, live_path, renew_unedited};
+use super::merge::build_over;
+use super::model::{parse, Parsed, Spec};
 use super::DEFAULT_SOURCE;
 
 type Stamp = (SystemTime, u64);
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
 
 /// The compiled default, parsed once. A broken default is a build mistake the tests catch, so
 /// it falls back to an empty spec rather than stopping the app.
@@ -40,6 +45,8 @@ pub struct LiveSpec {
     path: PathBuf,
     stamp: Option<Stamp>,
     spec: Arc<Spec>,
+    /// The built-in words the file was copied from, read again only when that file moves.
+    base: Option<(Stamp, Parsed)>,
     /// Every log line the checks produced, oldest first.
     pub log: Vec<String>,
 }
@@ -47,7 +54,7 @@ pub struct LiveSpec {
 impl LiveSpec {
     /// Starts on the default words, then reads the file once if it is there.
     pub fn open(path: &Path) -> LiveSpec {
-        let mut live = LiveSpec { path: path.to_path_buf(), stamp: None, spec: default_spec(), log: Vec::new() };
+        let mut live = LiveSpec { path: path.to_path_buf(), stamp: None, spec: default_spec(), base: None, log: Vec::new() };
         live.refresh();
         live
     }
@@ -56,21 +63,30 @@ impl LiveSpec {
         Arc::clone(&self.spec)
     }
 
-    fn stamp_now(&self) -> Option<Stamp> {
-        let meta = std::fs::metadata(&self.path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
+    /// Reads the base file when it is new or moved. No base file, or one that does not read,
+    /// means every line of the live file counts as an edit, as before base files.
+    fn load_base(&mut self) {
+        let path = base_path(&self.path);
+        let now = stamp_of(&path);
+        if now.is_some() && self.base.as_ref().map(|(stamp, _)| *stamp) == now {
+            return;
+        }
+        let parsed = now.and_then(|_| std::fs::read_to_string(&path).ok()).and_then(|text| parse(&text).ok());
+        self.base = now.zip(parsed);
     }
 
     /// The per turn check: one file-time read. Returns true when the file changed and was read
     /// again. A missing or unreadable file keeps the words in use.
     pub fn refresh(&mut self) -> bool {
-        let now = self.stamp_now();
+        let now = stamp_of(&self.path);
         if now.is_none() || now == self.stamp {
             return false;
         }
         let Ok(text) = std::fs::read_to_string(&self.path) else { return false };
+        self.load_base();
         let name = self.path.display().to_string();
-        let built = build(&default_spec(), &self.spec, Some(&text), &name);
+        let base = self.base.as_ref().map(|(_, parsed)| parsed);
+        let built = build_over(&default_spec(), &self.spec, Some(&text), base, &name);
         for line in &built.log {
             eprintln!("[leko-voice] dialogue {line}");
         }
@@ -107,11 +123,18 @@ pub fn detach() {
     }
 }
 
-/// App start: writes the default to the live path when it is missing, then attaches it.
+/// App start: writes the default to the live path when it is missing, brings a file nobody
+/// edited up to this build, then attaches it.
 pub fn start_live() {
     let path = live_path();
     if let Err(why) = ensure_created(&path, DEFAULT_SOURCE) {
         eprintln!("[leko-voice] dialogue file {}: {why}", path.display());
+    }
+    let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+    match renew_unedited(&path, DEFAULT_SOURCE, &day) {
+        Ok(Some(copy)) => eprintln!("[leko-voice] dialogue file renewed for this build, the words before it are in {}", copy.display()),
+        Ok(None) => {}
+        Err(why) => eprintln!("[leko-voice] dialogue file {}: {why}", path.display()),
     }
     attach(&path);
 }

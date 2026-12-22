@@ -43,6 +43,8 @@ pub struct Panel {
     /// Top-left drawing layer for the pill and card. AppKit keeps the hosted root layer
     /// bottom-up, so everything is drawn in this flipped child instead.
     pub canvas: Retained<CALayer>,
+    /// The screen tick, held only while a list moves.
+    link: std::cell::Cell<Option<Retained<AnyObject>>>,
 }
 
 fn cocoa_rect(rect: Rect, primary_h: f64) -> NSRect {
@@ -76,7 +78,7 @@ impl Panel {
             view.setWantsLayer(true);
         }
         let canvas = super::pill_layers::canvas(&root, rect.2, rect.3);
-        Panel { window, root, canvas }
+        Panel { window, root, canvas, link: Default::default() }
     }
 
     /// Starts a layout step in which no layer animates on its own. The window frame, the
@@ -129,6 +131,57 @@ impl Panel {
     }
 
     pub fn resign(&self) { if self.window.isKeyWindow() { self.window.resignKeyWindow(); } }
+
+    /// Runs the screen's own tick only while a list moves: `on_frame` is then called once just
+    /// before each picture this window's screen shows. Returns whether the tick is on; it
+    /// stays off before macOS 14, where the timer moves the list.
+    pub fn sync_frames(&self, moving: bool, on_frame: fn(f64)) -> bool {
+        let mut link = self.link.take();
+        if moving && link.is_none() { link = self.frame_link(on_frame); }
+        if !moving { if let Some(old) = link.take() { unsafe { let _: () = msg_send![&*old, invalidate]; } } }
+        let on = link.is_some();
+        self.link.set(link);
+        on
+    }
+
+    fn frame_link(&self, on_frame: fn(f64)) -> Option<Retained<AnyObject>> {
+        let view = self.window.contentView()?;
+        let _ = ON_FRAME.set(on_frame);
+        unsafe {
+            let able: bool = msg_send![&*view, respondsToSelector: sel!(displayLinkWithTarget:selector:)];
+            if !able { return None; }
+            let target: Retained<AnyObject> = msg_send![tick_class(), new];
+            let link: Option<Retained<AnyObject>> = msg_send![&*view, displayLinkWithTarget: &*target, selector: sel!(tick:)];
+            let main: Retained<AnyObject> = msg_send![class!(NSRunLoop), mainRunLoop];
+            // The system's own constant: a look-alike string names a mode that never runs.
+            let _: () = msg_send![link.as_deref()?, addToRunLoop: &*main, forMode: kCFRunLoopCommonModes];
+            link
+        }
+    }
+}
+
+#[link(name = "QuartzCore", kind = "framework")]
+#[allow(non_upper_case_globals)]
+extern "C" {
+    fn CACurrentMediaTime() -> f64;
+    static kCFRunLoopCommonModes: &'static NSString;
+}
+
+static ON_FRAME: OnceLock<fn(f64)> = OnceLock::new();
+
+fn tick_class() -> &'static AnyClass {
+    static CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+    CLASS.get_or_init(|| {
+        extern "C-unwind" fn tick(_: &AnyObject, _: Sel, link: &AnyObject) {
+            // How far ahead of now the picture being prepared reaches the screen, in ms.
+            let shown: f64 = unsafe { msg_send![link, targetTimestamp] };
+            let lead = ((shown - unsafe { CACurrentMediaTime() }) * 1000.0).clamp(0.0, 34.0);
+            if let Some(on_frame) = ON_FRAME.get() { on_frame(lead); }
+        }
+        let mut builder = ClassBuilder::new(c"LekoFrameTick", class!(NSObject)).expect("register frame tick");
+        unsafe { builder.add_method(sel!(tick:), tick as extern "C-unwind" fn(_, _, _)); }
+        builder.register()
+    })
 }
 
 /// Every screen in global top-left coordinates, primary first, plus the primary height.

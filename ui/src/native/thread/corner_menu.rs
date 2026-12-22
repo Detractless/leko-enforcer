@@ -16,8 +16,52 @@ pub const LIST_MS: f64 = 200.0;
 /// The frame period while a list opens or folds.
 pub const LIST_FRAME_MS: f64 = 16.0;
 
+/// A screen tick silent for this long is taken as stopped (the screen is locked or asleep), and
+/// the timer moves the list again.
+pub const TICK_QUIET_MS: f64 = 50.0;
+
+/// The time this redraw steps the list to, if it may step it. While the screen's tick runs,
+/// only the tick steps the list, to the moment its picture is shown (`lead` ms ahead), so each
+/// picture on screen is one even step; a mouse move or timer in between steps nothing. With
+/// no tick, or one gone quiet, every redraw steps it to now.
+pub fn step_time(tick_on: bool, in_tick: bool, now: f64, last_tick: f64, lead: f64) -> Option<f64> {
+    if in_tick { return Some(now + lead); }
+    (!tick_on || now - last_tick > TICK_QUIET_MS).then_some(now)
+}
+
+/// What the app keeps about the screen's tick: whether it runs, when it last came and how far
+/// ahead its picture is shown.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ticks {
+    pub on: bool,
+    last: f64,
+    lead: f64,
+    in_tick: bool,
+    /// Test pill only: one row per redraw of a move, as
+    /// [time stepped to, 1 if from the tick, top height, window height, steps so far].
+    pub log: Option<Vec<[f64; 5]>>,
+}
+
+impl Ticks {
+    /// The time this redraw steps the list to, if it may step it.
+    pub fn step_time(&self, now: f64) -> Option<f64> { step_time(self.on, self.in_tick, now, self.last, self.lead) }
+
+    /// A tick came: the redraw that follows steps the list to the picture `lead` ms ahead.
+    pub fn begin(&mut self, now: f64, lead: f64) { (self.last, self.lead, self.in_tick) = (now, lead, true); }
+
+    pub fn end(&mut self) { self.in_tick = false; }
+
+    /// Notes a finished redraw: the time it stepped to, if it stepped, and whether the tick runs now.
+    pub fn note(&mut self, menu: &CornerMenu, on: bool, at: Option<f64>, win_h: f64, now: f64) {
+        let row = [at.unwrap_or(now), f64::from(u8::from(self.in_tick)), menu.top_h(), win_h, f64::from(menu.motion.steps)];
+        if menu.moving() || self.on { if let Some(log) = self.log.as_mut().filter(|l| l.len() < 400) { log.push(row); } }
+        if on && !self.on { self.last = now; }
+        self.on = on;
+    }
+}
+
 /// The drawn height of the list while it eases toward the real one. The app steps it once per
-/// redraw; where nothing steps it, the list is drawn at its real height at once.
+/// screen picture; where nothing steps it, the list is drawn at its real height at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ListMotion {
     from: f64,
@@ -76,6 +120,10 @@ impl CornerMenu {
 
     /// True while the list still opens or folds.
     pub fn moving(&self) -> bool { self.motion.moving }
+
+    /// How much taller than drawn now the list is at the tallest point of the move under way.
+    /// The window keeps this room for the whole move, so it is resized once and not per step.
+    pub fn room_above(&self) -> f64 { if self.motion.moving { self.motion.from.max(self.motion.to) - self.motion.at } else { 0.0 } }
 
     pub fn close(&mut self) { self.lists.fold(); self.hot = Hot::None; }
 
@@ -161,6 +209,50 @@ mod tests {
         assert_eq!((m.top_h(), m.moving()), (28.0, false));
         m.step(3016.0);
         assert!(!m.moving());
+    }
+
+    #[test]
+    fn with_a_screen_tick_only_the_tick_steps_the_list_and_each_picture_is_one_even_step() {
+        let frame = 1000.0 / 60.0;
+        assert_eq!(step_time(false, false, 10.0, 0.0, 0.0), Some(10.0), "no tick: every redraw steps to now");
+        assert_eq!(step_time(true, false, 10.0, 0.0, frame), None, "a mouse move between two ticks steps nothing");
+        assert_eq!(step_time(true, true, 10.0, 0.0, frame), Some(10.0 + frame), "the tick steps to when its picture shows");
+        assert_eq!(step_time(true, false, 51.0, 0.0, frame), Some(51.0), "a tick gone quiet hands back to the timer");
+        // A click at 1000 ms, then ticks 5 ms later and every screen picture after it, with a
+        // mouse move 3 ms after each tick.
+        let mut m = CornerMenu::default();
+        m.lists.toggle(Open::Models);
+        m.step(step_time(false, false, 1000.0, 0.0, 0.0).unwrap());
+        let (mut seen, mut last) = (Vec::new(), 1000.0);
+        for i in 0..14 {
+            let now = 1005.0 + i as f64 * frame;
+            m.step(step_time(true, true, now, last, frame).unwrap());
+            last = now;
+            seen.push((now + frame, m.top_h(), m.motion.steps));
+            if let Some(t) = step_time(true, false, now + 3.0, last, frame) { m.step(t); }
+            assert_eq!((m.top_h(), m.motion.steps), (seen[i].1, seen[i].2), "the mouse move changed nothing");
+            if !m.moving() { break; }
+        }
+        let curve = |t: f64| (28.0 + 99.0 * (1.0 - (1.0 - ((t - 1000.0) / LIST_MS).clamp(0.0, 1.0)).powi(3))).round();
+        assert!(seen.iter().all(|(shown, h, _)| *h == curve(*shown)), "each picture is the curve at its own time: {seen:?}");
+        assert_eq!(seen.len(), 12, "a 200 ms move is 12 pictures at 60 a second");
+        assert_eq!((seen[11].1, m.moving()), (127.0, false));
+    }
+
+    #[test]
+    fn the_window_keeps_the_tallest_room_of_a_move_so_it_is_resized_once() {
+        let mut m = CornerMenu::default();
+        assert_eq!(m.room_above(), 0.0);
+        m.lists.toggle(Open::Models);
+        m.step(0.0);
+        assert_eq!(m.top_h() + m.room_above(), 127.0, "the room is there from the first step");
+        for at in [16.0, 64.0, 150.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 127.0, "and stays: {at}"); }
+        m.step(LIST_MS);
+        assert_eq!((m.top_h(), m.room_above()), (127.0, 0.0));
+        m.close();
+        for at in [1000.0, 1016.0, 1100.0, 1190.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 127.0, "folding keeps it: {at}"); }
+        m.step(1000.0 + LIST_MS);
+        assert_eq!((m.top_h(), m.room_above()), (28.0, 0.0), "the window shrinks once, with the last step");
     }
 
     #[test]

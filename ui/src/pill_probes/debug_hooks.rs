@@ -43,6 +43,8 @@ impl App {
             "footer_key" => { out["used"] = json!(self.footer_code(num("code") as u16, v.get("shift").and_then(Value::as_bool).unwrap_or(false), v.get("letter").and_then(Value::as_str).and_then(|s| s.chars().next())).unwrap_or(false)); self.refresh(); }
             "footer_text" => { self.typer.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
+            // The redraws of the list moves since the last ask, and whether the screen tick runs now.
+            "frames" => { out["frames"] = json!(self.ticks.log.as_mut().map(std::mem::take)); out["tick_on"] = json!(self.ticks.on); }
             "terms" => {
                 if let Some(on) = v.get("enabled").and_then(Value::as_bool) { self.card.set_terms(on); self.refresh(); }
                 out["terms"] = self.card.terms_report((self.win.0, self.win.1));

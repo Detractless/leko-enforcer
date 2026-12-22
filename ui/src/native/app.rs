@@ -70,6 +70,7 @@ pub struct App {
     press: move_mode::PressDrag,
     wake: Option<(f64, u64)>,
     wake_gen: u64,
+    ticks: super::thread::corner_menu::Ticks,
     _monitors: Vec<Retained<AnyObject>>,
     /// Hears button presses in other apps; installed only while the card or menu is open.
     outside: Option<Retained<AnyObject>>,
@@ -94,6 +95,8 @@ impl App {
     /// The robot in global coordinates: the whole slot.
     fn capsule(&self) -> Rect { self.slot }
 
+    /// The screen is about to show a picture `lead` ms from now: the one step of a moving list for it.
+    fn on_frame(&mut self, lead: f64) { self.ticks.begin(now_ms(), lead); self.refresh(); self.ticks.end(); }
 
     fn save(&self) { let _ = move_mode::save(&self.position_path, move_mode::slot_window(self.slot)); }
 
@@ -113,17 +116,19 @@ impl App {
         self.route_posts();
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
-        self.ctrl.thread.menu.step(now);
+        let at = self.ticks.step_time(now);
+        if let Some(t) = at { self.ctrl.thread.menu.step(t); }
         if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.
         let card = visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h));
-        let win = placement::window(move_mode::panel_window(self.slot), card);
         let entering = card.is_some() && self.card_win.is_none();
         self.card_win = card;
         self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));
         // One layout step with implicit animations off: the window frame, the pill anchor and
-        // the card change together, so the pill's screen center never drifts.
+        // the card change together, so the pill's screen center never drifts. While a list moves
+        // the window already has the room of its tallest point, so it is not resized per step.
+        let win = placement::window(move_mode::panel_window(self.slot), visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above())));
         let moved = win != self.win;
         self.panel.begin_layout();
         if moved { self.panel.set_frame(win, self.primary_h); self.win = win; }
@@ -137,6 +142,8 @@ impl App {
         }
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
+        let on = self.panel.sync_frames(self.ctrl.thread.menu.moving(), |lead| with_app(|app| app.on_frame(lead)));
+        self.ticks.note(&self.ctrl.thread.menu, on, at, win.3, now);
         self.sync_footer(visible, entering, now);
         let p = self.mouse();
         // Clicks land only on the pill and inside the column; the rest of the window lets them through.
@@ -320,10 +327,10 @@ pub fn run() {
         mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None, corner: config.thread_corner,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
-        press: Default::default(), wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
+        press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; app.ctrl.thread.menu.lists.follow(config.models.clone()); if app.debug { app.card.trace = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
+    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; app.ctrl.thread.menu.lists.follow(config.models.clone()); if app.debug { app.card.trace = Some(Vec::new()); app.ticks.log = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };

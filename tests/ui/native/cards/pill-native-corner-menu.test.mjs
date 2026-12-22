@@ -174,6 +174,51 @@ test('a list opens and folds softly in steps, lands on its full height and the p
   });
 });
 
+test('a moving list takes one even step per screen picture, a moving pointer adds none, and the window is resized once', { timeout: 60_000 }, async (t) => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const rest = await reply(pill, SHORT, QUERY);
+    /** One click with a hand that keeps moving. Rows: [time stepped to, 1 if from the screen tick, bar height, window height, steps]. */
+    const move = async (pt) => {
+      await debug(pill, { debug: 'mouse', kind: 'moved', ...pt });
+      await sleep(120);
+      await debug(pill, { debug: 'frames' });
+      await debug(pill, { debug: 'mouse', kind: 'down', ...pt });
+      for (let i = 0; i < 20; i += 1) { pill.send({ debug: 'mouse', kind: 'moved', x: pt.x + (i % 2), y: pt.y }); await sleep(9); }
+      await sleep(300);
+      await debug(pill, { debug: 'mouse', kind: 'up', ...pt });
+      return debug(pill, { debug: 'frames' });
+    };
+    const check = (name, got, full, winBefore, winAfter) => {
+      const rows = got.frames;
+      const ticks = rows.filter((r) => r[1] === 1);
+      assert.deepEqual([rows.at(-1)[2], got.tick_on], [full, false], `${name}: it lands on ${full} and the screen tick is off again`);
+      const heights = rows.map((r) => r[3]);
+      assert.ok(heights.slice(0, -1).every((h) => h === winBefore) && heights.at(-1) === winAfter, `${name}: the window keeps one size for the whole move: ${[...new Set(heights)]}`);
+      if (ticks.length === 0) return false;
+      const gaps = ticks.slice(1).map((r, i) => r[0] - ticks[i][0]);
+      const frame = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+      const late = gaps.filter((g) => Math.abs(g - frame) > 1.5);
+      assert.ok(ticks.length >= 8 && frame >= 4 && frame <= 17.5, `${name}: ${ticks.length} pictures, ${frame.toFixed(1)} ms apart`);
+      assert.ok(late.length <= 1, `${name}: the steps are evenly ${frame.toFixed(1)} ms apart, but ${late.length} were not: ${gaps.map((g) => g.toFixed(1))}`);
+      assert.ok(ticks.every((r, i) => i === 0 || r[4] === ticks[i - 1][4] + 1), `${name}: every screen picture is exactly one step`);
+      const first = rows.indexOf(ticks[0]);
+      const between = rows.filter((r, i) => i > first && r[1] === 0);
+      assert.ok(between.length >= 5, `${name}: the pointer moved ${between.length} times during the move`);
+      assert.ok(rows.every((r, i) => i <= first || r[1] === 1 || (r[4] === rows[i - 1][4] && r[2] === rows[i - 1][2])), `${name}: a pointer move steps nothing`);
+      console.log(`# ${name}: ${ticks.length} pictures ${frame.toFixed(2)} ms apart (${Math.min(...gaps).toFixed(2)} to ${Math.max(...gaps).toFixed(2)}), ${between.length} pointer moves in between`);
+      return true;
+    };
+    const up = await move(corner(rest).modelPt);
+    const open = await snapshot(pill);
+    const down = await move(corner(open, 3).modelPt);
+    const shut = await snapshot(pill);
+    assert.deepEqual([open.menu.top_h, shut.menu.top_h, shut.win[3]], [127, 28, rest.win[3]]);
+    const ticked = [check('opening', up, 127, open.win[3], open.win[3]), check('folding', down, 28, open.win[3], rest.win[3])];
+    if (!ticked.every(Boolean)) t.skip('the screen gave no ticks (locked or asleep), so the timer moved the list');
+  });
+});
+
 test('outside click and Esc close only the menu and leave the thread alone', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');

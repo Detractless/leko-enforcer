@@ -20,7 +20,7 @@ pub const WEBSITE_POLICY_TAG: &str = "glide-website-policy-2";
 
 /// Names the pack wording glide uses. Change it when the pack questions change, so verdicts
 /// cached under the old wording stop matching.
-pub const PACK_WORDING_TAG: &str = "glide-policy-packs-2";
+pub const PACK_WORDING_TAG: &str = "glide-policy-packs-3";
 
 /// The env var the glide worker reads to pick its website scoring order.
 const WEBSITE_MODE_ENV: &str = "LEKO_GLIDE_WEBSITE";

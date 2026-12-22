@@ -57,7 +57,7 @@ pub const BLOCK_PACKS: [PackWording; 11] = [
         "social media",
         "Block social media pages: feeds, timelines, and posts on social networks and forums.",
         "Yes: the page itself is a social network or forum feed, timeline, profile, or post thread to scroll, such as Instagram, Facebook, X, TikTok, Threads, LinkedIn, or Reddit.",
-        "No: the page is a news article, a review, a guide, or a wiki about social media, a company help page, an email inbox, or a private direct message.",
+        "No: the page is a news article, a review, a guide, or a wiki about social media, a company help page, a technical question and answer site, developer documentation or a code-help community, an email inbox, or a private direct message.",
     ),
     block(
         "ai_chatbots",

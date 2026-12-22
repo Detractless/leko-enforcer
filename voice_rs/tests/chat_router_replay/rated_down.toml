@@ -286,3 +286,22 @@ earlier = ["I would like to add a rule."]
 said = "What is the target?"
 expect = "A target is what a rule watches"
 open = "resume_setup"
+
+[[row]]
+turn = 443
+rated = "reported 12-21"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "What is schedule?"
+expect = "schedule"
+never = "website"
+open = "resume_setup"
+
+[[row]]
+turn = 443
+rated = "reported 12-21"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "What is seal?"
+expect = "A seal is protection"
+open = "resume_setup"

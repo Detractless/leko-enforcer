@@ -125,6 +125,13 @@ fn live_values_are_filled_on_the_turn_and_an_unfillable_entry_is_skipped() {
     println!("live values are filled on the turn and an unfillable entry is skipped: ok");
 }
 
+/// "a reworded sentence meets the front readers again"
+#[test]
+fn a_reworded_sentence_meets_the_front_readers_again() {
+    hits::a_reworded_sentence_meets_the_front_readers_again();
+    println!("a reworded sentence meets the front readers again: ok");
+}
+
 /// "a bad template line is dropped and the others still rotate"
 #[test]
 fn a_bad_template_line_is_dropped_and_the_others_still_rotate() {

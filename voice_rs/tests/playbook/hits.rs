@@ -112,6 +112,21 @@ pub(crate) fn live_values_are_filled_on_the_turn_and_an_unfillable_entry_is_skip
     assert!(setup.say("which apps do you see").contains("on this Mac"), "the apps are counted when there are some");
     assert_eq!(setup.calls(), before, "now it is a hit");}
 
+/// "a reworded sentence meets the front readers again"
+pub(crate) fn a_reworded_sentence_meets_the_front_readers_again() {
+    let _lock = serial();
+    let mut setup = Setup::open();
+    // The words of the pattern say nothing of usage; only the learned rewording does.
+    setup.write_book("[[entry]]\nid = \"teacher.days\"\nstatus = \"live\"\npatterns = [\"how did the last 5 days go for me\"]\n[entry.route]\nlabel = \"inspect_state\"\nsub_label = \"\"\nsentence = \"Show my usage over the last 5 days.\"\n");
+    let said = setup.say("How did the last 5 days go for me?");
+    assert!(said.contains("last 5 days"), "{said}");
+    assert_eq!(setup.calls(), 0, "the router was not asked");
+    let frame = &setup.thread.ctx.dialog.frame;
+    assert_eq!(frame.open.as_deref(), Some("usage_card"), "the usage card is shown");
+    assert_eq!(frame.payload.as_ref().and_then(|card| card["usage_card"]["days"].as_array().map(Vec::len)), Some(5));
+    assert_eq!(setup.rows().last().unwrap().playbook_id, "teacher.days");
+}
+
 /// "a bad template line is dropped and the others still rotate"
 pub(crate) fn a_bad_template_line_is_dropped_and_the_others_still_rotate() {
     let _lock = serial();

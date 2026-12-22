@@ -117,13 +117,18 @@ pub fn app_named(plain: &str, apps: &[InstalledApp]) -> Option<InstalledApp> {
 /// What Leko knows about an installed app from this Mac alone: it is an app, whether it runs,
 /// whether a rule covers it, that Leko does not know what apps do, and how to make a rule.
 pub fn app_status(app: &InstalledApp, snap: &LiveSetupSnapshot) -> String {
-    let covered = !app.bundle_id.is_empty() && snap.rules.iter().any(|v| v.enabled && v.apps.contains(&app.bundle_id));
+    let holds = |on: bool| !app.bundle_id.is_empty() && snap.rules.iter().any(|v| v.enabled == on && v.apps.contains(&app.bundle_id));
     let name = app.name.as_str();
-    [
+    let mut said = vec![
         spec::say("terms.app_is", &[("app", name)]),
         spec::say(if app.running { "terms.app_running" } else { "terms.app_not_running" }, &[]),
-        spec::say(if covered { "terms.app_covered" } else { "terms.app_not_covered" }, &[]),
-        spec::say("terms.app_make_rule", &[("app", name)]),
-    ]
-    .join(" ")
+    ];
+    if !holds(true) && holds(false) {
+        // A saved rule that is off still exists, so no new rule is offered.
+        said.push(spec::say("terms.app_rule_off", &[]));
+        return said.join(" ");
+    }
+    said.push(spec::say(if holds(true) { "terms.app_covered" } else { "terms.app_not_covered" }, &[]));
+    said.push(spec::say("terms.app_make_rule", &[("app", name)]));
+    said.join(" ")
 }

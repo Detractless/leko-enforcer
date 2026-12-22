@@ -217,14 +217,18 @@ pub fn execute_core_command(
             let count = ps.passes.len() as u64;
             return Some(crate::dialog::spec::spec_wording::counts::say_counted("pass.count", count, &[("count", &count.to_string())]));
         }
-        if active.is_empty() {
+        // The count is every saved rule, on or off; only the names are the ones that are on.
+        if store.rules.is_empty() {
             return Some(spec::say("status.list_none_plain", &[]));
         }
-        let count = if active.len() == 1 {
+        let count = if store.rules.len() == 1 {
             spec::say("status.count_one", &[])
         } else {
-            spec::say("status.count_many", &[("n", &active.len().to_string())])
+            spec::say("status.count_many", &[("n", &store.rules.len().to_string())])
         };
+        if active.is_empty() {
+            return Some(spec::say("status.list_all_off", &[("count", &count)]));
+        }
         return Some(spec::say("status.list_header", &[("count", &count), ("items", &active.join(", "))]));
     }
     None

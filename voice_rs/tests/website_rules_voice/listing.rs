@@ -12,9 +12,16 @@ fn voice_lists_custom_rules_and_active_packs_briefly() {
     let packs = ask("What policy packs are on?", &path);
     for reply in [&custom, &packs] {
         assert_plain(reply);
-        assert!(reply.starts_with("Nothing is on."), "{reply}");
     }
+    assert_eq!(custom, "You have no Custom Website Rules yet.");
+    assert_eq!(packs, "No Topics are on.");
     assert!(!custom.contains("Steam") && !custom.contains("reddit"), "app or site rules listed as custom: {custom}");
+
+    // A custom rule that is saved but off is counted, never called missing.
+    let mut saved_off = custom_rule("custom-off", "knitting", Seal::NoSeal);
+    saved_off.enabled = false;
+    let (_off_dir, off_path) = rules_file(vec![saved_off]);
+    assert_eq!(ask("List my custom rules", &off_path), "Custom Website Rules: 1 set up, none on.");
 
     let mut rules = vec![app, site];
     for (index, topic) in ["sports streaming", "celebrity gossip", "crypto trading tips and tricks", "true crime", "horoscopes", "diet fads", "fan fiction"]
@@ -38,7 +45,7 @@ fn voice_lists_custom_rules_and_active_packs_briefly() {
     assert_plain(&custom);
     assert_eq!(
         custom,
-        "Custom Website Rules on: sports streaming, celebrity gossip, crypto trading tips, true crime, horoscopes and 2 more."
+        "Custom Website Rules: 8 set up. On: sports streaming, celebrity gossip, crypto trading tips, true crime, horoscopes and 2 more."
     );
     assert!(!custom.contains("custom-") && !custom.contains("knitting"), "{custom}");
 

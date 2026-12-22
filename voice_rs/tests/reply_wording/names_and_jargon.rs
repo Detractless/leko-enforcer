@@ -51,7 +51,7 @@ pub fn check_rule_names() {
     assert_eq!(thread.saved()[0].name, "YouTube");
     let listed = thread.say("What rules do I have?");
     // The list is one sentence; the rule itself is named in the rules table payload.
-    assert_eq!(listed, "Here's the one rule you've set up so far.");
+    assert_eq!(listed, "You have 1 rule. You can manage it below, or ask me to make a change.");
     let table = thread.ctx.dialog.frame.payload.as_ref().map(|p| format!("{p:?}")).unwrap_or_default();
     assert!(table.contains("YouTube"), "the table names the rule: {table}");
     assert!(!listed.contains("YouTube blocks YouTube"), "{listed:?}");
@@ -68,7 +68,7 @@ pub fn check_rule_names() {
     // The seal is shown in the rules table payload, not in the one-sentence reply.
     let mut seal_thread = Thread::with(vec![sealed]);
     let listed = seal_thread.say("What rules do I have?");
-    assert_eq!(listed, "Here's the one rule you've set up so far.");
+    assert_eq!(listed, "You have 1 rule. You can manage it below, or ask me to make a change.");
     let table = seal_thread.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
     assert!(table.contains("\"sealed\":true"), "the table marks the seal: {table}");
 }

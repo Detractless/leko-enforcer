@@ -19,12 +19,17 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     // True ladder: rule names are the plain targets, and the results come from the ladder.
     ("rules.name_sites", "Block {sites}", "{sites}"),
     ("rules.name_apps", "Block the {apps} app", "{apps}"),
-    ("custom.list_on", "Custom rules on: {rules}.", "Custom Website Rules on: {rules}."),
+    ("custom.list_on", "Custom rules on: {rules}.", "Custom Website Rules: {n} set up. On: {rules}."),
     ("packs.list_on", "Policy packs on: {packs}.", "Topics on: {packs}."),
+    // Approved 2026-12-22: a list question is answered by what is saved, not only by what is on.
+    ("custom.list_none", "Nothing is on. You have no custom rules turned on.", "You have no Custom Website Rules yet."),
+    ("packs.list_none", "Nothing is on. No policy packs are turned on.", "No Topics are on."),
+    ("status.list_header", "You have {count} on. {items}.", "You have {count}. On: {items}."),
+    ("status.list_none_plain", "You have no rules on right now.", "You have no rules yet."),
+    ("general.all_clear", "Everything looks clear right now.", "I couldn't find an answer to that. Try asking about your rules or your usage."),
     ("node.pick_site", "Which website should I block?", "Which websites should I use?"),
     ("node.rule_applied", "Blocked {targets} {span}.", "{result}"),
     ("node.offer_first_rule", "You have no rules yet. Want me to make one?", "You have no rules yet, want me to make one?"), // AC-007 one sentence
-    ("node.offer_rule_none_on", "You have no rules on right now. Want me to make one?", "You have no rules on right now, want me to make one?"),
     // The term list comes from the term file: the five pillars.
     (
         "terms.menu",
@@ -69,7 +74,7 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     ),
     ("terms.term_list", "target, schedule, seal, pass, policy pack, custom rule and Pomodoro", "rule, target, schedule, penalty, pass and seal"),
     // AC-014 (decision T-D7): canonical words, no "policy pack" and no "seal a block".
-    ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."),
+    ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, list your rules, and show your usage."),
     ("rules.phrase_app", "the {app} app", "the application {app}"), // AC-012
     // Dialog bugfix pass: an app target reads "the application Anki", so "the {target} block" said "the the".
     ("node.confirm_seal_until", "Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.", "Seal the block on {target} until {time}? You won't be able to turn it off or delete it before then."),

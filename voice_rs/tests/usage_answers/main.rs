@@ -51,6 +51,12 @@ fn left_reads_each_limit_from_its_rule_counter() {
 
     let mut none = Thread::with(vec![plain_rule("rule-001", "News")]);
     assert_eq!(none.say("How much time is left on my limits?"), "You have no time or session limits.");
+
+    // A limit rule that is saved but off is not called missing.
+    let mut off = time_limit("rule-001", "Social", 30);
+    off.enabled = false;
+    let mut all_off = Thread::with(vec![off]);
+    assert_eq!(all_off.say("How much time is left on my limits?"), "Your time and session limits are off.");
 }
 
 /// site-limit-sharing follow-up: a separate rule tells each site's own time left.

@@ -27,6 +27,14 @@ fn what_is_an_app_gives_its_local_status_and_an_unknown_word_never_gets_the_menu
     let covered_reply = thread.say_raw("What is Vivaldi?");
     assert!(covered_reply.contains(&spec::say("terms.app_covered", &[])), "{covered_reply}");
 
+    // A rule that holds the app but is off is named as off, and no new rule is offered.
+    let mut off = rule("r1", "Vivaldi", Target::SpecificApps { apps: vec!["com.vivaldi.Vivaldi".into()] });
+    off.enabled = false;
+    leko_core::store::atomic::save(&thread.rules, &leko_core::store::native_json::NativeStore { version: 1, rules: vec![off] }).unwrap();
+    let off_reply = thread.say_raw("What is Vivaldi?");
+    assert!(off_reply.ends_with("A rule covers it, but that rule is off."), "{off_reply}");
+    assert!(!off_reply.contains("No rule covers it") && !off_reply.contains("block Vivaldi for an hour"), "{off_reply}");
+
     let menu = spec::say("terms.menu", &[]);
     for question in ["What is flux?", "What does glimmer do?"] {
         let reply = thread.say_raw(question);

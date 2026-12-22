@@ -1,5 +1,6 @@
 //! Answers "list my custom rules" and "what policy packs are on" from the rules file in one or
-//! two short sentences: at most five names, then "and N more", and "Nothing is on" when empty.
+//! two short sentences: at most five names, then "and N more". Custom rules are counted whether
+//! they are on or off, so rules that are saved but off are never called missing.
 
 use leko_core::models::{pack_id_of, POLICY_PACKS};
 use leko_core::store::native_json::NativeStore;
@@ -53,12 +54,17 @@ pub fn reply(kind: ListKind, store: &NativeStore) -> String {
     let enabled = store.rules.iter().filter(|rule| rule.enabled);
     match kind {
         ListKind::CustomRules => {
+            // The count is every saved custom rule, on or off; the names are the ones that are on.
+            let saved = store.rules.iter().filter(|rule| custom_text(rule).is_some()).count().to_string();
             let names: Vec<String> =
                 enabled.filter_map(|rule| custom_text(rule)).map(|text| short_topic(text, TOPIC_WORDS)).collect();
-            if names.is_empty() {
+            if saved == "0" {
                 return spec::say("custom.list_none", &[]);
             }
-            spec::say("custom.list_on", &[("rules", &joined(&names))])
+            if names.is_empty() {
+                return spec::say("custom.list_all_off", &[("n", &saved)]);
+            }
+            spec::say("custom.list_on", &[("n", &saved), ("rules", &joined(&names))])
         }
         ListKind::Packs => {
             let on: Vec<&str> = enabled.filter_map(|rule| pack_id_of(&rule.target)).collect();

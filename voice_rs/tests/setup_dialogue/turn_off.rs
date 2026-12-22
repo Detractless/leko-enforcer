@@ -94,8 +94,17 @@ fn the_rule_list_reply_names_real_rules_and_their_seals() {
 
     let mut off = youtube(Seal::NoSeal);
     off.enabled = false;
+    // A rule that is saved but off is counted: the question is what exists, and no new rule is offered.
     let mut none_on = Thread::with(vec![off.clone()]);
-    assert_eq!(none_on.say("What rules do I have?"), spec::node_say("offer_rule_none_on", &[]));
+    for asked in ["What rules do I have?", "Do you have any rules set up?", "Do I have any rules?"] {
+        assert_eq!(none_on.say(asked), "You have 1 rule. You can manage it below, or ask me to make a change.", "{asked}");
+        assert_eq!(none_on.ctx.dialog.frame.pending_question, None, "{asked}: nothing is offered");
+        let table = none_on.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
+        assert!(table.contains("\"enabled\":false"), "{asked}: the table shows the off rule: {table}");
+    }
+    // "Turn off YouTube" with a YouTube rule that is already off says so and offers no second rule.
+    assert_eq!(none_on.say("Turn off YouTube."), "Block YouTube covers YouTube, but it is off.");
+    assert_eq!(none_on.saved().len(), 1);
 
     let rules = vec![
         youtube(COUNTDOWN),
@@ -109,7 +118,7 @@ fn the_rule_list_reply_names_real_rules_and_their_seals() {
     rules[5].enabled = false;
     let mut thread = Thread::with(rules);
     let reply = thread.say("What rules do I have?");
-    assert_eq!(reply, "Here are the 6 rules you've set up so far.");
+    assert_eq!(reply, "You have 6 rules. You can manage them below, or ask me to make a change.");
     let table = thread.ctx.dialog.frame.payload.as_ref().map(|p| p.to_string()).unwrap_or_default();
     assert!(table.contains("\"sealed\":true") && table.contains("\"enabled\":false"), "the table carries the seal and the off rule: {table}");
     assert!(!reply.contains("Facebook"), "an off rule is not listed as on");

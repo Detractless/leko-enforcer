@@ -115,7 +115,7 @@ fn word_checks_split_keeps_every_check_and_stays_in_caps() {
             assert!(text.contains(item), "{name} lost `{item}`");
         }
     }
-    assert_eq!(super::approved_sentences::APPROVED.len(), 36, "an approved sentence was lost in the move");
+    assert_eq!(super::approved_sentences::APPROVED.len(), 40,"an approved sentence was lost in the move");
     let main = std::fs::read_to_string(crate_root().join("tests/dialogue_spec/main.rs")).unwrap();
     for call in ["old_sentence_problems()", "reply_problems()", "layout_problems()", "reworded_source()"] {
         assert!(main.contains(&format!("word_checks::{call}")), "main.rs no longer runs {call}");

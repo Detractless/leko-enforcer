@@ -43,11 +43,16 @@ impl LiveCtx<'_> {
 
     fn rules_summary(&self) -> Option<String> {
         let snap = self.snapshot()?;
-        let on: Vec<&str> = snap.rules.iter().filter(|r| r.enabled && r.active_now).map(|r| r.name.as_str()).collect();
-        if on.is_empty() {
+        // The count is every saved rule, so "none on" is never read as "none set up".
+        let saved = snap.rules.len();
+        if saved == 0 {
             return Some(spec::say("playbook.rules_none", &[]));
         }
-        let count = if on.len() == 1 { spec::say("status.count_one", &[]) } else { spec::say("status.count_many", &[("n", &on.len().to_string())]) };
+        let count = if saved == 1 { spec::say("status.count_one", &[]) } else { spec::say("status.count_many", &[("n", &saved.to_string())]) };
+        let on: Vec<&str> = snap.rules.iter().filter(|r| r.enabled && r.active_now).map(|r| r.name.as_str()).collect();
+        if on.is_empty() {
+            return Some(spec::say("playbook.rules_all_off", &[("count", &count)]));
+        }
         Some(spec::say("playbook.rules_some", &[("count", &count), ("items", &on.join(", "))]))
     }
 

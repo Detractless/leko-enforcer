@@ -258,6 +258,25 @@ said = "What does my usage look like for the past 7 days?"
 open = "usage_card"
 days = 7
 
+# Reported by hand on 12-22, not rated: "do I have any rules" is about what is set up, not what
+# is on. The replay setup has one saved rule, so the reply counts it and offers no new rule.
+
+[[row]]
+turn = 474
+rated = "reported 12-22"
+state = "fixed"
+said = "Do you have any rules set up?"
+expect = "You have 1 rule. You can manage it below"
+never = "want me to make one"
+
+[[row]]
+turn = 408
+rated = "reported 12-22"
+state = "fixed"
+said = "Show my rules."
+expect = "You have 1 rule. You can manage it below"
+never = "no rules on"
+
 # Reported by hand on 12-21, not rated: a tap on an underlined word while a setup question is open.
 
 [[row]]

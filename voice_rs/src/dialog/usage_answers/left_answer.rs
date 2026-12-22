@@ -80,7 +80,9 @@ fn line(limit: &Limit) -> String {
 pub fn answer(words: &str, rules_path: &Path, now: &ProofNow) -> String {
     let Some(all) = limits(rules_path, now) else { return spec::say("usage.unreadable", &[]) };
     if all.is_empty() {
-        return spec::say("usage.left_none", &[]);
+        // Limit rules that are saved but off are not called missing.
+        let off = load_rules(rules_path).is_ok_and(|store| store.rules.iter().any(|rule| rule.schedule.usage_based.is_some()));
+        return spec::say(if off { "usage.left_all_off" } else { "usage.left_none" }, &[]);
     }
     let named = |name: &str| {
         let said = normalize(name);

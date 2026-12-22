@@ -92,10 +92,13 @@ pub(crate) fn live_values_are_filled_on_the_turn_and_an_unfillable_entry_is_skip
 
     // Filled on the turn: the rules are read at this moment, not stored with the entry.
     let first = setup.say("which rules are on");
-    assert!(first.contains("Block Reddit"), "{first}");
+    assert_eq!(first, "1 rule set up, on right now: Block Reddit.");
+    // A rule that is saved but off is still counted, so "none on" is never read as "none set up".
+    setup.save_rules(vec![crate::scripted_thread::site_rule("rd", "Block Reddit", &["reddit.com"], false)]);
+    assert_eq!(setup.say("which rules are on"), "1 rule set up, none on right now.");
     setup.save_rules(Vec::new());
     let second = setup.say("which rules are on");
-    assert!(!second.contains("Block Reddit") && !second.is_empty(), "{second}");
+    assert_eq!(second, "no rules set up.");
     assert_eq!(setup.calls(), 0, "both turns were hits");
 
     // A value that cannot be filled skips the entry, and the turn goes on to the router.

@@ -1,6 +1,6 @@
 //! Questions about the setup, answered from the live snapshot: "Is YouTube blocked?" tells a
 //! whole-site block from a section block, an off rule, a schedule that is not active and a pass;
-//! "What rules do I have?" names up to three rules that are on with their seals.
+//! "What rules do I have?" says how many rules are saved and shows them in the table.
 
 use std::path::Path;
 
@@ -56,8 +56,9 @@ pub fn is_blocked(site: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Strin
     spec::say("status.nothing_blocks", &[("site", &said)])
 }
 
-/// "What rules do I have?": one concise sentence, and the rules table in the reply card. The rules
-/// are never listed in the text. With no rules the sentence says so and the table is empty.
+/// "What rules do I have?": a short count line, and the rules table in the reply card. The rules
+/// are never listed in the text. The line counts every saved rule, on or off, because the
+/// question is what exists; the table shows which are on. Only with no rule at all does it offer one.
 pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String {
     if snap.unreadable {
         return spec::say("errors.unreadable", &[]);
@@ -65,11 +66,9 @@ pub fn rule_list(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> String 
     let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
     let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
     frame.payload = Some(payload::rules_table_gated(&rules, &locked));
-    let on = rules.iter().filter(|rule| rule.enabled).count();
-    if on == 0 {
-        // One short sentence that also offers a rule; the table beside it is empty or all off.
+    if rules.is_empty() {
         frame.pending_question = Some(PendingQuestion::OfferStart);
-        return ask(frame, if rules.is_empty() { "offer_first_rule" } else { "offer_rule_none_on" }, &[]);
+        return ask(frame, "offer_first_rule", &[]);
     }
     if rules.len() == 1 {
         return spec::say("status.table_summary_one", &[]);

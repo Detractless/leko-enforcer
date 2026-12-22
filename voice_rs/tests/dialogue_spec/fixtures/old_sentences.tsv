@@ -209,7 +209,7 @@ browser.repair_fixed_and_already	core/.../guard_speech.rs:90	Fixed browser prote
 option_sets.yes_no (yes)	dialog/block_step.rs:6 YES	Yes (hears: yes, yes please, yep, yeah, confirm, go ahead, do it, sounds good, yes confirm)
 option_sets.yes_no (no)	dialog/block_step.rs:7 NO	No (hears: no, nope, no thanks, cancel, cancel that, never mind, forget it, scratch that)
 node.offer_first_rule	dialog/actions/setup_answers.rs:15 NO_RULES	You have no rules yet. Want me to make one?
-node.offer_rule_none_on	dialog/actions/setup_answers.rs:16 NONE_ON	You have no rules on right now. Want me to make one?
+(retired)	dialog/actions/setup_answers.rs:16 NONE_ON node.offer_rule_none_on (rules saved but off are counted, 2026-12-22)	You have no rules on right now. Want me to make one?
 node.confirm_rule	dialog/block_draft.rs:133	Block {sites} for {minutes}? Say yes to confirm.
 node.offer_rule	dialog/actions/turn_off.rs:89	You have no {sites} rule on. Did you want to block {sites}?
 node.clash	dialog/actions/turn_steps.rs:87	The {app} app, the {site} website, or both?

@@ -55,11 +55,11 @@ fn yes_to_a_first_rule_asks_for_the_target_kind_not_a_site() {
     assert_eq!(labels(&none), KIND_OPTIONS);
     assert!(none.saved().is_empty(), "asking saves nothing");
 
-    // Every rule off is the same as no rules.
+    // A rule that is saved but off still counts as a rule, so no first rule is offered.
     let mut off = Thread::with(vec![site_rule("a", "Block YouTube", &["youtube.com"], false)]);
     let reply = off.say("Do I have any rules?");
-    assert!(reply.contains("want me to make one?"), "{reply}");
-    assert_eq!(off.say("Yes"), "What target should I use?");
+    assert_eq!(reply, "You have 1 rule. You can manage it below, or ask me to make a change.");
+    assert!(labels(&off).is_empty(), "no yes or no is offered");
 
     // A bare "block something" asks for the kind too, not for a site.
     let mut bare = Thread::open();

@@ -1,4 +1,5 @@
-//! "Turn off YouTube" from the real setup: with no rule on, an offer to block it; with an
+//! "Turn off YouTube" from the real setup: with no rule for it, an offer to block it; with a
+//! rule that is already off, a sentence that says so; with an
 //! unsealed rule, that rule goes off through the seal gate; with a sealed rule, nothing changes
 //! and the reply names the seal and the exact step to unlock it.
 
@@ -9,7 +10,7 @@ use leko_core::models::Seal;
 
 use super::undo_step::save_noted;
 use super::{DialogueFrame, PendingQuestion};
-use crate::dialog::block_sites::say_sites;
+use crate::dialog::block_sites::{say_site, say_sites};
 use crate::dialog::setup::rule_view::{unlock_step, with_article};
 use crate::dialog::setup::{LiveSetupSnapshot, RuleView};
 use crate::seal_gate::gated_change::{apply, Change};
@@ -88,6 +89,11 @@ pub fn turn_off(frame: &mut DialogueFrame, sites: &[String], snap: &LiveSetupSna
     }
     let on = covering_on(snap, sites);
     if on.is_empty() {
+        // A saved rule that is already off is named, so no second rule is offered for its site.
+        let off = sites.iter().find_map(|site| snap.covering(host_of(site)).first().map(|view| (view.name.clone(), say_site(host_of(site)))));
+        if let Some((rule, site)) = off {
+            return Some(spec::say("status.rule_off", &[("rule", &rule), ("site", &site)]));
+        }
         let said = say_sites(sites);
         frame.pending_question = Some(PendingQuestion::OfferRule { sites: sites.to_vec() });
         return Some(ask(frame, "offer_rule", &[("sites", &said)]));

@@ -275,7 +275,7 @@ fn an_unknown_word_is_not_explained_with_a_made_up_meaning() {
 #[test]
 fn the_capability_reply_names_real_actions_and_a_real_rule() {
     let actions = spec::say("general.capability_actions", &[]);
-    for action in ["block apps, websites or the whole device", "for a set time or on a schedule", "seal a rule", "check or list your rules"] {
+    for action in ["block apps, websites or the whole device", "for a set time or on a schedule", "seal a rule", "list your rules", "show your usage"] {
         assert!(actions.contains(action), "{action}");
     }
     let capability = spec::say("general.capability", &[]);

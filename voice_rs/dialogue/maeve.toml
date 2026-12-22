@@ -71,8 +71,8 @@
 #   setup_answers.rs:84 says "You have 3 rules on. A blocks X, sealed; ..."
 #   CHOSEN: the setup_answers wording, now status.list_header. The
 #   turn_context fallback uses it too, with the rule names as {items}.
-#   Its empty case now says status.list_none_plain, which matches the
-#   offer_rule_none_on node ("You have no rules on right now.").
+#   Its empty case says status.list_none_plain ("You have no rules yet.").
+#   Rules saved but off are counted: status.list_all_off (2026-12-22).
 # FLAG 3: general.ask_anything (ASK_ANYTHING) is defined but no code
 #   calls it today. Kept as you asked. Delete it if you do not want it.
 # FLAG 4: [pomodoro] and [browser] entries marked "core/" live in the
@@ -159,17 +159,17 @@ done = "Done."
 # Said instead of "Done." when a change turn did nothing (new in the dialog bugfix pass).
 unclear_change = "I'm not sure what to change. Do you want to add a rule, change one or remove one?"
 # was: replies.rs:223 (fallback after an inspect turn found nothing)
-all_clear = "Everything looks clear right now."
+all_clear = "I couldn't find an answer to that. Try asking about your rules or your usage."
 # was: dialog/actions/mod.rs:22 TIMED_OUT
 timed_out = "That offer timed out. Tell me again what you want."
 # was: replies.rs:25 CAPABILITY_ACTIONS
-capability_actions = "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, and check or list your rules."
+capability_actions = "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, list your rules, and show your usage."
 # was: replies.rs:27 REPLY_CAPABILITY
 capability = "{capability_actions} Try saying block YouTube for an hour."
 # was: replies.rs:28-29 REPLY_COACHING
 coaching = [
   "Take a breath. Your current rules are still holding, and we can adjust them when you're ready.",
-  "Slow down for a second. Your rules are still on, and we can change them when you're ready.",
+  "Slow down for a second. Your rules are still there, and we can change them when you're ready.",
   "One breath. Your rules are holding, and nothing has to be decided right now.",
   "You're okay. Your rules are still in place, and we can look at them together when you're ready.",
 ]
@@ -360,15 +360,19 @@ routine = "on a routine"
 [status]
 # Answers to "is YouTube blocked" and "what rules do I have".
 # =====================================================================
-# CHOSEN wording for the rule list (see FLAG 2). {count} is "1 rule" or "3 rules".
+# The spoken rule list, with no table. {count} is "1 rule" or "3 rules" and counts every saved
+# rule, on or off; {items} names the ones that are on.
 # was: dialog/actions/setup_answers.rs:84, turn_context.rs:189
-list_header = "You have {count} on. {items}."
-# One concise sentence for "What rules do I have?"; the rules are in the table, never listed aloud,
-# and the table shows which are on, so the sentence never counts them. {n} is a number above 1.
-table_summary = "Here are the {n} rules you've set up so far."
-table_summary_one = "Here's the one rule you've set up so far."
+list_header = "You have {count}. On: {items}."
+# Rules are saved and every one of them is off.
+list_all_off = "You have {count}. Nothing is on."
+# One concise sentence for "What rules do I have?" and "Do I have any rules?". It counts every
+# saved rule, on or off; the table below shows which are on. {n} is a number above 1.
+table_summary = "You have {n} rules. You can manage them below, or ask me to make a change."
+table_summary_one = "You have 1 rule. You can manage it below, or ask me to make a change."
+# No rule is saved at all.
 # was: turn_context.rs:187 "You have no active rules right now." (unified)
-list_none_plain = "You have no rules on right now."
+list_none_plain = "You have no rules yet."
 # was: dialog/actions/setup_answers.rs:78
 count_one = "1 rule"
 # was: dialog/actions/setup_answers.rs:78
@@ -625,10 +629,13 @@ many_match = "{count} custom rules match. Which one: {first} or {second}?"
 # How a custom rule is said in a sentence.
 # was: custom_rules/pack_change.rs:138
 phrase_rule = "the {topic} rule"
+# No custom rule is saved at all.
 # was: custom_rules/list_reply.rs:57
-list_none = "Nothing is on. You have no custom rules turned on."
+list_none = "You have no Custom Website Rules yet."
+# {n} counts every saved custom rule, on or off.
+list_all_off = "Custom Website Rules: {n} set up, none on."
 # was: custom_rules/list_reply.rs:59
-list_on = "Custom Website Rules on: {rules}."
+list_on = "Custom Website Rules: {n} set up. On: {rules}."
 # After five names the rest are counted.
 # was: custom_rules/list_reply.rs:40
 list_and_more = "{names} and {more} more"
@@ -652,7 +659,7 @@ seal_on_other = "The seal on {other} blocks {verb} {name}."
 # was: custom_rules/pack_change.rs:25
 phrase_pack = "the {pack} pack"
 # was: custom_rules/list_reply.rs:66
-list_none = "Nothing is on. No policy packs are turned on."
+list_none = "No Topics are on."
 # was: custom_rules/list_reply.rs:68
 list_on = "Topics on: {packs}."
 
@@ -682,6 +689,8 @@ app_running = "It is running now."
 app_not_running = "It is not running now."
 app_covered = "One of your rules covers it."
 app_not_covered = "No rule covers it."
+# A saved rule holds the app, and that rule is off.
+app_rule_off = "A rule covers it, but that rule is off."
 app_unknown_use = "I do not know what apps do."
 app_make_rule = "To make a rule for it, say block {app} for an hour."
 
@@ -861,6 +870,8 @@ left_time_none = "{rule} has no time left {period}."
 left_opens = "{rule} has {left} of {max} opens left {period}."
 left_opens_none = "{rule} has no opens left {period}."
 left_none = "You have no time or session limits."
+# Limit rules are saved and every one of them is off.
+left_all_off = "Your time and session limits are off."
 unreadable = "I couldn't read your usage."
 card_empty = "No usage yet today."
 card_none = "No usage {period}."
@@ -889,8 +900,10 @@ settle_period = "Showed usage {period}."
 # =====================================================================
 local_time = "{time}"
 local_day = "{day}"
-rules_none = "no rules on right now"
-rules_some = "{count} on: {items}"
+# {count} is "1 rule" or "3 rules" and counts every saved rule; {items} names the ones on now.
+rules_none = "no rules set up"
+rules_all_off = "{count} set up, none on right now"
+rules_some = "{count} set up, on right now: {items}"
 time_left = "{minutes} left"
 apps_seen = "{count} apps on this Mac"
 
@@ -922,13 +935,6 @@ hears = ["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forg
 # was: dialog/actions/setup_answers.rs:15 NO_RULES
 [node.offer_first_rule]
 say = "You have no rules yet, want me to make one?"
-option_set = "yes_no"
-yes_next = "ask_target_kind"
-no_next = "end"
-
-# was: dialog/actions/setup_answers.rs:16 NONE_ON
-[node.offer_rule_none_on]
-say = "You have no rules on right now, want me to make one?"
 option_set = "yes_no"
 yes_next = "ask_target_kind"
 no_next = "end"

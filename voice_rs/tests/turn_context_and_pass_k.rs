@@ -66,7 +66,7 @@ fn live_core_command_execution_pill_config_and_normalization_hold_headless() {
         &pill_cfg_path,
     )
     .expect("inspect rules");
-    assert!(inspect_msg.contains("You have 1 rule on."), "{inspect_msg}");
+    assert_eq!(inspect_msg, "You have 1 rule. On: Reddit.");
 
     let seal_msg = leko_voice::turn_context::execute_core_command(
         "change_state",

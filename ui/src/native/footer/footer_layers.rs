@@ -22,6 +22,12 @@ fn fit_icon(icon: &CAShapeLayer) {
     icon.setAffineTransform(CGAffineTransform { a: s, b: 0.0, c: 0.0, d: s, tx: 0.0, ty: 0.0 });
 }
 
+/// The mic button's disc and line colors. At rest it has no disc and a quiet line; while it
+/// listens it is the same solid ink disc as the armed send button, with no ring.
+pub(super) fn mic_look(dictating: bool, p: &Palette) -> (Gray, Gray) {
+    if dictating { (p.ink, p.fill) } else { (Gray { level: 0.0, alpha: 0.0 }, p.muted) }
+}
+
 fn build_mic_path() -> CFRetained<CGMutablePath> {
     let p = CGMutablePath::new();
     let r = super::super::pill_layers::rounded_path(13.0, 6.0, 6.0, 11.5, [3.0; 4]);
@@ -185,10 +191,12 @@ impl FooterLayers {
 
         self.mic_bg.setHidden(false);
         self.mic_bg.setFrame(rect(lay.mic_rect.0, y + lay.mic_rect.1, lay.mic_rect.2, lay.mic_rect.3));
-        self.mic_bg.setBackgroundColor(Some(&cg(if state.dictating { p.user_bubble } else { Gray { level: 0.0, alpha: 0.0 } })));
-        self.mic_bg.setBorderColor(Some(&cg(if state.dictating { p.listen_border } else { Gray { level: 0.0, alpha: 0.0 } })));
+        // Listening looks like the armed send button: a solid ink disc, the mic in the bar's color.
+        let (mic_fill, mic_ink) = mic_look(state.dictating, p);
+        self.mic_bg.setBackgroundColor(Some(&cg(mic_fill)));
+        self.mic_bg.setBorderColor(Some(&cg(Gray { level: 0.0, alpha: 0.0 })));
         fit_icon(&self.mic_icon);
-        self.mic_icon.setStrokeColor(Some(&cg(if state.dictating { p.ink } else { p.muted })));
+        self.mic_icon.setStrokeColor(Some(&cg(mic_ink)));
 
         self.send_bg.setHidden(false);
         self.send_bg.setFrame(rect(lay.send_rect.0, y + lay.send_rect.1, lay.send_rect.2, lay.send_rect.3));
@@ -212,5 +220,23 @@ impl FooterLayers {
     pub fn report(&self, state: &FooterState, y: f64) -> Value {
         json!({ "options": state.count(), "dictating": state.dictating, "height": state.height(),
             "top": y, "texts": self.shown, "chip_looks": self.looks, "input": self.input })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mic_look;
+    use crate::native::palette::palette;
+
+    #[test]
+    fn a_listening_mic_is_a_solid_ink_disc_like_the_armed_send_button() {
+        for theme in ["dark", "light"] {
+            let p = palette(theme);
+            let (disc, line) = mic_look(true, p);
+            assert_eq!((disc, line), (p.ink, p.fill), "{theme}: ink disc, mic in the bar's color");
+            assert_ne!(disc, p.user_bubble, "{theme}: the gray disc is gone");
+            let (rest_disc, rest_line) = mic_look(false, p);
+            assert_eq!((rest_disc.alpha, rest_line), (0.0, p.muted), "{theme}: no disc at rest");
+        }
     }
 }

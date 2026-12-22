@@ -75,11 +75,10 @@ impl Controller {
         if was_open { self.post("thread_end"); }
     }
 
-    /// The finished idle timer: close unless a hold or a new turn has started since.
-    pub(super) fn idle_close(&mut self, now: f64) {
-        if !std::mem::take(&mut self.card.idle_fired) { return; }
-        if self.hold_active() || matches!(self.state.as_str(), "held" | "listening" | "thinking" | "speaking") { return; }
-        self.close_thread(now);
+    /// The finished idle timer no longer closes anything: an open card stays until the user
+    /// closes it. This only clears the timer's mark so it cannot pile up.
+    pub(super) fn idle_close(&mut self, _now: f64) {
+        self.card.idle_fired = false;
     }
 
     /// The plain text of the newest reply, if there is one to copy.

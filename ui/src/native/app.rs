@@ -152,10 +152,10 @@ impl App {
         self.schedule(now);
     }
 
-    /// The press watcher for other apps exists only while the card or menu is open.
-    /// At rest there is none.
+    /// The press watcher for other apps exists only while a list is open, to fold it.
+    /// At rest, and with the card open and no list, there is none.
     fn sync_outside_watch(&mut self) {
-        let wanted = self.ctrl.card.active || self.ctrl.thread.menu.is_open();
+        let wanted = self.ctrl.thread.menu.is_open();
         if wanted && self.outside.is_none() {
             self.outside = panel::add_outside_click_monitor(|event| with_app(|app| { app.on_event(event, false); }));
         } else if !wanted {

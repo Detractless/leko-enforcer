@@ -33,7 +33,7 @@ pub const DOTS_SIZE: (f64, f64) = (2.0, 10.0);
 pub const X_SIZE: f64 = 9.0;
 /// Inside the model button: side padding, icon, gap, arrow.
 pub const BUTTON_PAD: f64 = 8.0;
-pub const ICON_W: f64 = 10.0;
+pub const ICON_W: f64 = 14.0;
 pub const ICON_GAP: f64 = 6.0;
 pub const ARROW_W: f64 = 8.0;
 /// A name is at most this wide per letter at 13 pt, a hint at 11 pt: a safe over-estimate.

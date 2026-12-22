@@ -176,9 +176,10 @@ impl Controller {
         if self.card.can_dismiss_outside() && !self.card.hovered { self.close_thread(now); }
     }
 
-    /// A click outside the card: the open menu closes first, then the card on the next one.
-    pub fn outside_click(&mut self, now: f64) {
-        if self.thread.menu.is_open() { self.thread.menu.close(); } else { self.close_thread(now); }
+    /// A click outside the card folds an open list and nothing more. The card stays until its
+    /// X, Escape, a click on the robot or a quick hotkey tap closes it.
+    pub fn outside_click(&mut self, _now: f64) {
+        if self.thread.menu.is_open() { self.thread.menu.close(); }
     }
 
     pub fn close_click(&mut self, now: f64) { self.close_thread(now); }
@@ -216,7 +217,7 @@ impl Controller {
         self.footer.voice_state_seen(next);
         match next {
             "force_release" => self.release_hold(true, now),
-            "outside_click" => { if self.card.can_dismiss_outside() { self.dismiss_card(now); } }
+            "outside_click" => self.outside_click(now),
             "reply_card" => self.reply_card(event, now),
             "card_dismiss" => self.dismiss_card(now),
             "thinking" => {

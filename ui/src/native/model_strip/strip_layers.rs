@@ -1,17 +1,20 @@
 //! Draws the message bar's top strip and its open list with Core Animation layers: the model
-//! button, the three dots, the X, the dividers and the rows. Neutral grays only, every fill solid.
+//! button, the three dots, the X, the dividers and the rows. Every fill is solid, and all of it
+//! is neutral gray but the Claude and Gemini marks, which keep their own color.
 
 use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::footer::layout::BODY_FONT_PT;
 use crate::native::palette::Palette;
 use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, set_text, shape, text_layer};
+use crate::native::robot_art::path_data::{bounds, parse_path};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
-use objc2_core_graphics::CGMutablePath;
-use objc2_quartz_core::{kCAAlignmentRight, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_core_foundation::{CFRetained, CGAffineTransform};
+use objc2_core_graphics::{CGColor, CGMutablePath};
+use objc2_quartz_core::{kCAAlignmentRight, kCAFillRuleEvenOdd, kCAFillRuleNonZero, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
 /// How strong the dots and the X are drawn at rest; the pointer on one makes it full.
 pub const REST_OPACITY: f32 = 0.8;
@@ -44,16 +47,64 @@ pub struct StripLayers {
     key: Option<String>,
 }
 
-fn bolt() -> Vec<(f64, f64)> { vec![(6.2, 0.0), (0.5, 6.8), (4.6, 6.8), (3.6, 12.0), (9.5, 5.0), (5.4, 5.0), (6.2, 0.0)] }
+pub(super) const ICONS: [Icon; 4] = [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex];
 
-fn spark() -> Vec<(f64, f64)> {
-    vec![(5.0, 0.0), (6.2, 3.8), (10.0, 5.0), (6.2, 6.2), (5.0, 10.0), (3.8, 6.2), (0.0, 5.0), (3.8, 3.8), (5.0, 0.0)]
+/// The drawing an icon is read from: Instant's bolt and the marks of Claude, Gemini and Codex.
+fn drawing(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Bolt => include_str!("../../../assets/model-icons/instant.svg"),
+        Icon::Claude => include_str!("../../../assets/model-icons/claude.svg"),
+        Icon::Gemini => include_str!("../../../assets/model-icons/gemini.svg"),
+        Icon::Codex => include_str!("../../../assets/model-icons/codex.svg"),
+    }
 }
 
-fn set_icon(layer: &CAShapeLayer, icon: Icon, x: f64, center_y: f64) {
-    let (points, h) = match icon { Icon::Bolt => (bolt(), 12.0), Icon::Spark => (spark(), 10.0) };
-    layer.setFrame(rect(x, center_y - h / 2.0, ICON_W, h));
-    layer.setPath(Some(as_path(&lines(&[&points]))));
+/// The text of attribute `name` in a drawing, such as its path data or its fill.
+fn attr<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
+    let from = svg.find(&format!(" {name}=\""))? + name.len() + 3;
+    svg[from..].find('"').map(|len| &svg[from..from + len])
+}
+
+/// The mark's own color as red, green and blue from 0 to 1; `None` means it takes the ink.
+pub(super) fn tint(icon: Icon) -> Option<[f64; 3]> {
+    let hex = attr(drawing(icon), "fill")?.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let part = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok().map(|v| v as f64 / 255.0);
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+/// True when the drawing's holes are cut with the even-odd rule.
+pub(super) fn even_odd(icon: Icon) -> bool { attr(drawing(icon), "fill-rule") == Some("evenodd") }
+
+/// The outline scaled to fit the square icon box and centered in it. A drawing that cannot be
+/// read gives an empty outline, so the row shows no icon instead of a crash.
+fn fitted(icon: Icon) -> CFRetained<CGMutablePath> {
+    let out = CGMutablePath::new();
+    let Some(src) = attr(drawing(icon), "d").and_then(|d| parse_path(d).ok()) else { return out };
+    let (x, y, w, h) = bounds(as_path(&src));
+    if w <= 0.0 || h <= 0.0 { return out; }
+    let s = (ICON_W / w).min(ICON_W / h);
+    let t = CGAffineTransform { a: s, b: 0.0, c: 0.0, d: s, tx: (ICON_W - w * s) / 2.0 - x * s, ty: (ICON_W - h * s) / 2.0 - y * s };
+    unsafe { CGMutablePath::add_path(Some(&out), &t, Some(as_path(&src))) };
+    out
+}
+
+thread_local! {
+    /// Each drawing is read once per run.
+    static OUTLINES: [CFRetained<CGMutablePath>; 4] = ICONS.map(fitted);
+}
+
+pub(super) fn outline(icon: Icon) -> CFRetained<CGMutablePath> {
+    OUTLINES.with(|all| all[ICONS.iter().position(|i| *i == icon).unwrap_or(0)].clone())
+}
+
+/// Puts `icon` on `layer` with its left edge at `x`, centered on `center_y`: a mark in its own
+/// color, the bolt and the Codex knot in the ink.
+pub(super) fn set_icon(layer: &CAShapeLayer, icon: Icon, p: &Palette, x: f64, center_y: f64) {
+    layer.setFrame(rect(x, center_y - ICON_W / 2.0, ICON_W, ICON_W));
+    layer.setPath(Some(as_path(&outline(icon))));
+    layer.setFillRule(unsafe { if even_odd(icon) { kCAFillRuleEvenOdd } else { kCAFillRuleNonZero } });
+    let color = match tint(icon) { Some([r, g, b]) => CGColor::new_srgb(r, g, b, 1.0), None => cg(p.ink) };
+    layer.setFillColor(Some(&color));
 }
 
 fn text(parent: &CALayer, font: &NSFont, scale: f64, right: bool) -> Retained<CATextLayer> {
@@ -146,8 +197,7 @@ impl StripLayers {
         }
         // The model button is never lit: no fill, and only its arrow turns over while the list is open.
         let b = button_rect(shown.name());
-        set_icon(&self.icon, if shown.is_tool() { Icon::Spark } else { Icon::Bolt }, b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
-        self.icon.setFillColor(Some(&cg(p.ink)));
+        set_icon(&self.icon, shown.icon(), p, b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
         let name_x = b.0 + BUTTON_PAD + ICON_W + ICON_GAP;
         self.name.setFrame(rect(name_x, b.1 + (b.3 - 17.0) / 2.0, name_width(shown.name()), 17.0));
         set_text(&self.name, shown.name());
@@ -175,8 +225,7 @@ impl StripLayers {
             row.group.setOpacity(if item.dim { DIM_OPACITY } else { 1.0 });
             row.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
             row.icon.setHidden(item.icon.is_none());
-            if let Some(icon) = item.icon { set_icon(&row.icon, icon, BUTTON_PAD, ROW_H / 2.0); }
-            row.icon.setFillColor(Some(&cg(p.ink)));
+            if let Some(icon) = item.icon { set_icon(&row.icon, icon, p, BUTTON_PAD, ROW_H / 2.0); }
             // A row without an icon starts its label where the icon would.
             let left = if item.icon.is_some() { BUTTON_PAD + ICON_W + ICON_GAP } else { BUTTON_PAD };
             row.label.setFrame(rect(left, (ROW_H - 17.0) / 2.0, row_rect(i).2 - HINT_W - left - BUTTON_PAD, 17.0));
@@ -198,6 +247,26 @@ mod tests {
     use serde_json::json;
 
     fn alpha(c: Option<objc2::rc::Retained<CGColor>>) -> f64 { CGColor::alpha(c.as_deref()) }
+
+    #[test]
+    fn every_model_icon_fills_its_square_box_and_sits_in_the_middle() {
+        for icon in ICONS {
+            let (x, y, w, h) = bounds(as_path(&outline(icon)));
+            assert!(w > 0.0 && h > 0.0, "{icon:?} has a drawing");
+            assert!((w.max(h) - ICON_W).abs() < 0.01, "{icon:?} fills the box: {w} by {h}");
+            let off = ((x + w / 2.0 - ICON_W / 2.0).abs()).max((y + h / 2.0 - ICON_W / 2.0).abs());
+            assert!(off < 0.01, "{icon:?} is centered, off by {off}");
+        }
+    }
+
+    #[test]
+    fn claude_and_gemini_keep_their_own_color_and_the_bolt_and_codex_take_the_ink() {
+        let rgb = |r: u8, g: u8, b: u8| Some([r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0]);
+        assert_eq!(tint(Icon::Claude), rgb(0xd9, 0x77, 0x57));
+        assert_eq!(tint(Icon::Gemini), rgb(0x47, 0x96, 0xe3));
+        assert_eq!((tint(Icon::Bolt), tint(Icon::Codex)), (None, None), "they follow the theme's ink");
+        assert_eq!(ICONS.map(even_odd), [false, false, false, true], "only the Codex knot cuts holes");
+    }
 
     #[test]
     fn the_dots_and_the_x_rest_at_eighty_percent_and_the_model_button_is_never_lit() {

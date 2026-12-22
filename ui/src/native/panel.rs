@@ -273,8 +273,8 @@ pub fn install_monitors(
     monitors
 }
 
-/// Watches button presses in other apps. It exists only while the card or its menu is open,
-/// so a resting pill has no listener for them.
+/// Watches button presses in other apps. It exists only while a list is open, to fold it,
+/// so a resting pill and an open card have no listener for them.
 pub fn add_outside_click_monitor(handler: impl Fn(&NSEvent) + 'static) -> Option<Retained<AnyObject>> {
     let block = RcBlock::new(move |event: NonNull<NSEvent>| handler(unsafe { event.as_ref() }));
     NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::LeftMouseDown, &block)

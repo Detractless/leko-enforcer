@@ -196,17 +196,19 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
   assert.deepEqual(mouseTap(2150).posts, ['thread_end'], 'the mouse release closes the thread with thread_end only');
   assert.equal(mouseTap(2300).card.active, false, 'and the card is closed');
   assert.deepEqual(mouseTap(2300).thread.earlier, [], 'and the thread is empty');
-  // The close half, Esc with the menu closed, an outside click, an error and the idle timeout.
+  // The close half, Esc with the menu closed and an error close. An outside click and time do not.
   const paths = {
     'the close half': [{ t: 2000, op: 'close' }],
     'Esc': [{ t: 2000, op: 'key', key: 'cancel' }],
-    'an outside click': [{ t: 2000, op: 'outside' }],
   };
   for (const [name, ops] of Object.entries(paths)) {
     const at = book(open([...ops, { t: 2200, op: 'query' }]));
     assert.deepEqual(quiet(at(2000).posts), ['thread_end'], `${name}: an idle card sends thread_end`);
     assert.equal(at(2200).card.active, false, `${name}: the card is closed`);
   }
+  const away = book(open([{ t: 2000, op: 'outside' }, { t: 2200, op: 'query' }]));
+  assert.deepEqual(away(2000).posts, [], 'an outside click sends nothing');
+  assert.equal(away(2200).card.active, true, 'an outside click leaves the card open');
   const busy = book([
     msg(0, state('thinking', { query: 'First?' })), msg(10, state('speaking', { duration_ms: 9000 })),
     msg(20, { type: 'reply_card', text: LONG, query: 'First?', duration_ms: 9000 }), { t: 1000, op: 'close' },
@@ -215,17 +217,18 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
   const failed = book(open([msg(2000, state('error'))]));
   assert.deepEqual(quiet(failed(2000).posts), ['thread_end'], 'an error ends the thread');
   assert.equal(failed(2000).card.active, false, 'and closes the card');
-  // The 30 s idle timeout, and the pointer pausing it.
-  const idle = book(open([{ t: 29_000, op: 'query' }, { t: 29_900, op: 'query' }, { t: 30_900, op: 'query' }]));
+  // No idle timeout: an unused card stays open, and the old 30 s timer leaves nothing running.
+  const idle = book(open([{ t: 29_000, op: 'query' }, { t: 29_900, op: 'query' }, { t: 30_900, op: 'query' }, { t: 40_000, op: 'query' }]));
   assert.equal(idle(29_900).card.active, true, 'the card is still there at 29 s');
-  assert.deepEqual(quiet(idle(30_900).posts), ['thread_end'], 'after 30 s unused the thread ends');
-  assert.equal(idle(30_900).card.active, false);
+  assert.deepEqual(idle(30_900).posts, [], 'after 30 s unused nothing is sent');
+  assert.equal(idle(30_900).card.active, true, 'and the card is still open');
+  assert.equal(idle(40_000).next_wake, null, 'with no timer left');
   const paused = book(open([{ t: 10_000, op: 'card_hover', on: true }, { t: 50_000, op: 'query' }, { t: 60_000, op: 'card_hover', on: false }, { t: 85_000, op: 'query' }, { t: 91_500, op: 'query' }]));
-  assert.equal(paused(50_000).card.active, true, 'a pointer resting on the card pauses the 30 s');
-  assert.equal(paused(85_000).card.active, true, 'and the 30 s start again when it leaves');
-  assert.equal(paused(91_500).card.active, false, 'then the card closes');
+  assert.equal(paused(50_000).card.active, true, 'a pointer resting on the card keeps it open');
+  assert.equal(paused(85_000).card.active, true, 'and so does the pointer leaving');
+  assert.equal(paused(91_500).card.active, true, 'the card never closes by itself');
   assert.equal(paused(91_500).next_wake, null, 'with no timer left');
-  // The live pill: an outside click reaches the app behind and also closes the card.
+  // The live pill: an outside click reaches the app behind and leaves the card open.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const s = await reply(pill, 'First answer.', 'First?');
@@ -234,12 +237,13 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     assert.equal(over.through, true, 'a click away from the card and the pill goes straight to the app behind');
     const sent = actionCount(pill);
     const heard = await debug(pill, { debug: 'outside' });
-    assert.equal(heard.heard, true, 'the outside click is heard');
+    assert.equal(heard.heard, false, 'with no list open the pill does not even listen for outside clicks');
     await sleep(500);
-    assert.equal((await snapshot(pill)).card, null, 'and the card closes');
-    assert.deepEqual(acts(pill, sent), ['thread_end'], 'with thread_end');
+    const still = await snapshot(pill);
+    assert.ok(still.card, 'and the card stays open');
+    assert.deepEqual(acts(pill, sent), [], 'with nothing sent to the voice');
     // A quick tap on the live pill with a thread open.
-    const again = await reply(pill, 'Another answer.', 'Another?');
+    const again = still;
     const before = actionCount(pill);
     await click(pill, mid(again.capsule), 60);
     await sleep(400);

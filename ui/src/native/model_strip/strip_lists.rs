@@ -26,6 +26,11 @@ impl Model {
     }
 
     pub fn is_tool(self) -> bool { self != Model::Instant }
+
+    /// Instant has its bolt and each tool its own mark.
+    pub fn icon(self) -> Icon {
+        match self { Model::Instant => Icon::Bolt, Model::Claude => Icon::Claude, Model::Gemini => Icon::Gemini, Model::Codex => Icon::Codex }
+    }
 }
 
 /// What `pill-config.json` says: the chosen model and the tools that are set up.
@@ -54,7 +59,7 @@ impl ModelChoice {
 pub enum Open { #[default] Folded, Models, Menu }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Icon { Bolt, Spark }
+pub enum Icon { Bolt, Claude, Gemini, Codex }
 
 /// One row of an open list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +106,7 @@ impl StripLists {
         ALL.into_iter().filter(|m| *m != shown).map(|m| {
             let ready = self.config.is_set_up(m);
             let hint = if !m.is_tool() { "on this Mac".to_string() } else if ready { format!("sends your message to {}", m.name()) } else { "not set up".to_string() };
-            ListRow { label: m.name(), hint, icon: Some(if m.is_tool() { Icon::Spark } else { Icon::Bolt }), dim: !ready, model: Some(m) }
+            ListRow { label: m.name(), hint, icon: Some(m.icon()), dim: !ready, model: Some(m) }
         }).collect()
     }
 
@@ -154,8 +159,8 @@ mod tests {
         assert_eq!(names(&lists), ["Instant", "Gemini", "Codex"], "the order does not change with the choice");
         let rows = lists.model_rows();
         assert_eq!((rows[0].hint.as_str(), rows[0].icon), ("on this Mac", Some(Icon::Bolt)));
-        assert_eq!(rows[1].icon, Some(Icon::Spark));
-        assert_eq!(rows[2].icon, Some(Icon::Spark), "the three tools share one plain spark");
+        assert_eq!((rows[1].icon, rows[2].icon), (Some(Icon::Gemini), Some(Icon::Codex)));
+        assert_eq!(ALL.map(Model::icon), [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex], "every model has its own icon");
         for m in ALL {
             let mut l = StripLists::default();
             l.follow(choice(m.name(), &["claude", "gemini", "codex"]));
@@ -240,6 +245,8 @@ mod tests {
             }
             assert!(!c.thread.menu.lists.is_open() && c.card.active, "fold {fold}: the list folds and the column stays");
         }
+        c.outside_click(25.0);
+        assert!(c.card.active && c.take_posts().is_empty(), "an outside tap with no list open leaves the column open");
         c.escape(30.0);
         assert!(!c.card.active, "Esc with no list open closes the column as today");
         // A reply or a new turn does not fold a list; only a tap, Esc or closing does.

@@ -36,35 +36,36 @@ test('the reply card reveals, lays out tables and closes like the web card', () 
   assert.equal(empty[0].card.active, false);
   assert.equal(empty[1].card.active, false);
 
-  // The X closes the card and stops speech; Escape and an outside click close it at once.
+  // The X closes the card and stops speech; Escape closes it at once. An outside click does not.
   const closeX = replay([msg(0, state('speaking')), msg(10, card('Speaking now.')), { t: 100, op: 'close' }]);
   assert.equal(closeX[2].card.active, false);
   assert.deepEqual(closeX[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['stop', 'thread_end'], `X posts ${closeX[2].posts}`);
   const escape = replay([msg(0, card('Done talking.')), { t: 1000, op: 'key', key: 'cancel' }]);
   assert.equal(escape[1].card.active, false, 'Escape closes the card');
   const outside = replay([msg(0, state('speaking')), msg(10, card('Still talking.')), { t: 100, op: 'outside' }]);
-  assert.equal(outside[2].card.active, false, 'an outside click closes the card even while she speaks');
-  assert.deepEqual(outside[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['stop', 'thread_end']);
+  assert.equal(outside[2].card.active, true, 'an outside click leaves the card open');
+  assert.deepEqual(outside[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), [], 'and sends nothing to the voice');
 
-  // One 30 s idle close after the reply ended. A pointer on the card pauses it. Nothing else collapses it.
-  const silent = replay([msg(0, card('Short note.')), { t: 29_900, op: 'query' }, { t: 30_700, op: 'query' }]);
+  // No idle close: an unused card stays open, with or without speech or a pointer on it.
+  const silent = replay([msg(0, card('Short note.')), { t: 29_900, op: 'query' }, { t: 30_700, op: 'query' }, { t: 600_000, op: 'query' }]);
   assert.equal(silent[1].card.active, true, 'a silent card stays until 30 s');
-  assert.equal(silent[2].card.active, false, 'then closes');
-  assert.deepEqual(silent[2].posts.filter((a) => a === 'stop' || a === 'thread_end'), ['thread_end'], 'an idle close ends the thread quietly');
+  assert.equal(silent[2].card.active, true, 'and after 30 s');
+  assert.deepEqual([silent[3].card.active, silent[3].next_wake], [true, null], 'and ten minutes on, with no timer left running');
+  assert.deepEqual(silent.flatMap((s) => s.posts).filter((a) => a === 'stop' || a === 'thread_end'), [], 'nothing ends the thread');
   const spoken = replay([
     msg(0, state('speaking')), msg(10, card('Spoken reply.')), msg(500, state('idle')),
     { t: 20_000, op: 'query' }, { t: 30_400, op: 'query' }, { t: 30_700, op: 'query' },
   ]);
   assert.equal(spoken[3].card.active, true, 'a spoken card is still there long after speech');
   assert.equal(spoken[4].card.active, true, 'and 29.9 s after the speech ended');
-  assert.equal(spoken[5].card.active, false, 'it closes 30 s after the reply ended');
+  assert.equal(spoken[5].card.active, true, 'and it stays past 30 s after the reply ended');
   const hovered = replay([
     msg(0, state('speaking')), msg(10, card('Hover me.')), { t: 100, op: 'card_hover', on: true }, msg(500, state('idle')),
     { t: 70_000, op: 'query' }, { t: 70_010, op: 'card_hover', on: false }, { t: 99_900, op: 'query' }, { t: 100_300, op: 'query' },
   ]);
   assert.equal(hovered[4].card.active, true, 'hover keeps the card open');
   assert.equal(hovered[6].card.active, true, 'just under 30 s after the hover ends');
-  assert.equal(hovered[7].card.active, false, 'it closes');
+  assert.equal(hovered[7].card.active, true, 'and past 30 s after it: the card stays');
   const quiet = replay([msg(0, card('Done.')), { t: 100, op: 'close' }, { t: 5000, op: 'query' }]);
   assert.equal(quiet[2].next_wake, null, 'a closed card leaves nothing to wake for');
 });

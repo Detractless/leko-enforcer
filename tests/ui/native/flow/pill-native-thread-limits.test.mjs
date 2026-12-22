@@ -55,8 +55,7 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     assert.equal(rest.outside_monitor, false, 'no outside watcher before any card');
     assert.equal(rest.next_wake, null, 'no timer before any card');
     const open = await reply(pill, answer(1), 'Question?');
-    assert.equal(open.outside_monitor, true, 'the outside watcher exists while the card is open');
-    assert.notEqual(open.next_wake, null, 'the idle close is a timer while the card is open');
+    assert.equal(open.outside_monitor, false, 'an open card with no list open has no outside watcher');
     await click(pill, corner(open).menuPt);
     await sleep(150);
     const menu = await snapshot(pill);
@@ -64,23 +63,28 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(200);
     const menuClosed = await snapshot(pill);
-    assert.deepEqual([menuClosed.menu.open, menuClosed.outside_monitor], [false, true], 'closing only the menu keeps the card, so the watcher stays');
+    assert.deepEqual([menuClosed.menu.open, menuClosed.outside_monitor], [false, false], 'closing the menu keeps the card and removes the watcher');
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(1500);
     const closed = await snapshot(pill);
     assert.equal(closed.card, null, 'the card is closed');
-    assert.equal(closed.outside_monitor, false, 'the outside watcher is removed the moment the card closes');
+    assert.equal(closed.outside_monitor, false, 'no outside watcher after the card closes');
     assert.equal(closed.next_wake, null, 'no timer is left to run');
-    // The glide, the menu and the idle timeout leave nothing running either.
+    // The glide and the menu leave nothing running either. An outside click only folds the menu.
     await reply(pill, answer(2), 'Again?');
     await click(pill, corner(await snapshot(pill)).menuPt);
     await debug(pill, { debug: 'outside' });
     await sleep(200);
-    assert.equal((await snapshot(pill)).menu.open, false, 'the first outside click only closes the menu');
-    await debug(pill, { debug: 'outside' });
+    const folded = await snapshot(pill);
+    assert.deepEqual([folded.menu.open, folded.outside_monitor], [false, false], 'the first outside click only closes the menu, and the watcher goes with it');
+    const second = await debug(pill, { debug: 'outside' });
+    await sleep(300);
+    assert.equal(second.heard, false, 'a second outside click is not even heard');
+    assert.ok((await snapshot(pill)).card, 'and the card stays open');
+    await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(1500);
     const again = await snapshot(pill);
-    assert.deepEqual([again.card, again.menu.open, again.outside_monitor, again.next_wake], [null, false, false, null], 'an outside click ends everything');
+    assert.deepEqual([again.card, again.menu.open, again.outside_monitor, again.next_wake], [null, false, false, null], 'Esc ends everything');
     const pid = pill.child.pid;
     await sleep(2000);
     const before = cpuMs(pid);

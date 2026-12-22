@@ -18,6 +18,27 @@ use crate::turn_context::TurnContext;
 
 const LADDER_FILE: &str = include_str!("../../../docs/vocab/leko-ladder.json");
 
+/// The one list of what Maeve can do, with a model sentence for each that a real turn acts on.
+const ABILITY_FILE: &str = include_str!("../../dialogue/abilities.toml");
+
+/// One ability as the Teacher is shown it. The other fields of a row are for the replay test.
+#[derive(serde::Deserialize)]
+pub struct Ability {
+    pub does: String,
+    pub label: String,
+    pub say: String,
+}
+
+#[derive(serde::Deserialize)]
+struct AbilityList {
+    ability: Vec<Ability>,
+}
+
+/// The abilities in file order; none when the compiled-in file does not read.
+pub fn abilities() -> Vec<Ability> {
+    toml::from_str::<AbilityList>(ABILITY_FILE).map(|list| list.ability).unwrap_or_default()
+}
+
 /// The labels a route may name: the ones the real dispatch can act on.
 pub const ROUTE_LABELS: [&str; 6] =
     ["change_state", "inspect_state", "ask_capability", "explain_term", "coaching_or_venting", "conversation_or_help"];
@@ -100,6 +121,10 @@ fn knowledge() -> String {
         out.push_str(&format!("{}: {}\n", part.name, part_text(part.name).replace('\n', ", ")));
     }
     out.push_str(&gate_text());
+    out.push_str("\nAbilities, each with a route sentence that works. A route uses one of these sentences, changed only in its names, days and times:\n");
+    for ability in abilities() {
+        out.push_str(&format!("{} Route: {} \"{}\"\n", ability.does, ability.label, ability.say));
+    }
     out.push_str("\nLadder:\n");
     out.push_str(LADDER_FILE);
     out.push_str("\nTerms:\n");
@@ -117,4 +142,19 @@ pub fn build(settings: &Settings, payload: &Payload) -> Built {
     let text = format!("{}\n{}\nRequest:\n{}\n", settings.prompt.trim_end(), knowledge(), request_json(payload));
     let hash = hash_text(&text);
     Built { text, hash }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_teacher_is_shown_every_ability_with_a_label_it_may_use() {
+        let (list, shown) = (abilities(), knowledge());
+        assert!(list.len() >= 10, "the abilities file reads: {} rows", list.len());
+        for ability in &list {
+            assert!(ROUTE_LABELS.contains(&ability.label.as_str()), "{} is not a route label", ability.label);
+            assert!(shown.contains(&format!("{} Route: {} \"{}\"", ability.does, ability.label, ability.say)), "{}", ability.say);
+        }
+    }
 }

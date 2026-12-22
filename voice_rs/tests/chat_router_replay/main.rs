@@ -73,6 +73,59 @@ struct StatusList {
     row: Vec<Row>,
 }
 
+/// One row of `abilities.toml`, the list of what Maeve can do that the Teacher is shown.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ability {
+    does: String,
+    label: String,
+    say: String,
+    expect: String,
+    #[serde(default)]
+    open: String,
+    #[serde(default)]
+    days: usize,
+}
+
+#[derive(serde::Deserialize)]
+struct Abilities {
+    ability: Vec<Ability>,
+}
+
+/// Says the sentences in order on a fresh thread with one rule. Gives the last reply, the open
+/// question afterwards and the days of a usage card.
+fn replay(scorer: &GlideEngine, sentences: &[&String]) -> (String, String, usize) {
+    let mut thread = Thread::with(vec![site_rule("012", "Rule 012", &["example.com"], true)]);
+    thread.install(&[("FluidVoice", "org.example.fluidvoice")], &[]);
+    let empty = Path::new("");
+    let mut reply = String::new();
+    for text in sentences {
+        reply = handle_text_turn(scorer, &Silent, &mut thread.ctx, text, &thread.rules, empty, empty, None).unwrap().speech.unwrap_or_default();
+    }
+    let frame = &thread.ctx.dialog.frame;
+    let days = frame.payload.as_ref().and_then(|card| card["usage_card"]["days"].as_array().map(Vec::len)).unwrap_or(0);
+    (reply, frame.open.clone().unwrap_or_default(), days)
+}
+
+/// Says every model sentence of the abilities list in a real turn. A sentence the Teacher is told
+/// works must work, so each one that fails is a problem.
+fn replay_abilities(scorer: &GlideEngine) -> Vec<String> {
+    let list: Abilities = toml::from_str(include_str!("../../dialogue/abilities.toml")).expect("abilities.toml reads");
+    let mut problems = Vec::new();
+    for row in &list.ability {
+        let (reply, open, days) = replay(scorer, &[&row.say]);
+        let known = leko_voice::teacher::prompt::ROUTE_LABELS.contains(&row.label.as_str()) && !row.does.is_empty();
+        let passes = known && !reply.is_empty() && reply != "Done." && reply.to_lowercase().contains(&row.expect.to_lowercase())
+            && (row.open.is_empty() || row.open == open) && (row.days == 0 || row.days == days);
+        println!("ABILITY {}", serde_json::json!({"label":row.label, "say":row.say, "reply":reply, "open":open, "days":days, "pass":passes}));
+        if !passes {
+            problems.push(format!("{:?} does not work: {reply:?} (open {open:?}, {days} days)", row.say));
+        }
+    }
+    println!("ABILITIES {} sentences, {} work", list.ability.len(), list.ability.len() - problems.len());
+    problems
+}
+
 /// Replays the status list. A "fixed" row that fails and an "open" row that passes are both
 /// problems, so the list always says what the current build does.
 fn replay_status_list(scorer: &GlideEngine) -> Vec<String> {
@@ -92,16 +145,8 @@ fn replay_status_list(scorer: &GlideEngine) -> Vec<String> {
             }
             continue;
         }
-        let mut thread = Thread::with(vec![site_rule("012", "Rule 012", &["example.com"], true)]);
-        thread.install(&[("FluidVoice", "org.example.fluidvoice")], &[]);
-        let empty = Path::new("");
-        let mut reply = String::new();
-        for text in row.earlier.iter().chain([&row.said]) {
-            reply = handle_text_turn(scorer, &Silent, &mut thread.ctx, text, &thread.rules, empty, empty, None).unwrap().speech.unwrap_or_default();
-        }
-        let frame = &thread.ctx.dialog.frame;
-        let open = frame.open.clone().unwrap_or_default();
-        let days = frame.payload.as_ref().and_then(|card| card["usage_card"]["days"].as_array().map(Vec::len)).unwrap_or(0);
+        let sentences: Vec<&String> = row.earlier.iter().chain([&row.said]).collect();
+        let (reply, open, days) = replay(scorer, &sentences);
         let lower = reply.to_lowercase();
         let passes = !reply.is_empty() && reply != "Done." && lower.contains(&row.expect.to_lowercase())
             && (row.never.is_empty() || !lower.contains(&row.never.to_lowercase()))
@@ -196,6 +241,8 @@ fn historical_turns_on_q8() {
     assert!(failures.is_empty(), "Failed historical cases: {failures:?}");
     let problems = replay_status_list(scorer.as_ref());
     assert!(problems.is_empty(), "The status list is out of date: {problems:#?}");
+    let problems = replay_abilities(scorer.as_ref());
+    assert!(problems.is_empty(), "The abilities list names sentences that do not work: {problems:#?}");
 
     for (answer, expected) in [
         ("10 minute countdown", leko_core::models::Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None }),

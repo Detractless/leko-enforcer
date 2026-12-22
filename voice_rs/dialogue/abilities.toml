@@ -1,0 +1,77 @@
+# The one list of what Maeve can do. The Teacher is shown `does`, `label` and `say` for every
+# row, so a rewording it sends back is a sentence the app acts on. The replay test says every
+# `say` in a real turn: the reply must hold `expect`, the open question afterwards must be
+# `open`, and a usage card must cover `days` days. The test setup has one rule, "Rule 012",
+# that blocks example.com.
+
+[[ability]]
+does = "Shows the usage card: time on apps and websites today, yesterday, this week or over the last N days."
+label = "inspect_state"
+say = "Show my usage over the last 5 days."
+expect = "last 5 days"
+open = "usage_card"
+days = 5
+
+[[ability]]
+does = "Shows the usage card for today."
+label = "inspect_state"
+say = "Show my usage for today."
+expect = "today"
+open = "usage_card"
+
+[[ability]]
+does = "Says how much time went to one app or website."
+label = "inspect_state"
+say = "How much time did I spend on example.com today?"
+expect = "usage for Example Com today"
+
+[[ability]]
+does = "Says what was used most."
+label = "inspect_state"
+say = "What did I use most this week?"
+expect = "this week"
+
+[[ability]]
+does = "Lists the rules that are set up."
+label = "inspect_state"
+say = "What are my rules?"
+expect = "rule"
+
+[[ability]]
+does = "Starts a new rule and asks what target it should use."
+label = "change_state"
+say = "Add a rule."
+expect = "target"
+open = "ask_target_kind"
+
+[[ability]]
+does = "Starts a rule that blocks a named website and asks for its schedule."
+label = "change_state"
+say = "Block example.org."
+expect = "example.org"
+open = "ask_schedule"
+
+[[ability]]
+does = "Turns a rule off."
+label = "change_state"
+say = "Turn off Rule 012."
+expect = "Rule 012"
+
+[[ability]]
+does = "Deletes a rule after a yes."
+label = "change_state"
+say = "Delete Rule 012."
+expect = "Delete the rule for example.com?"
+open = "confirm_delete"
+
+[[ability]]
+does = "Explains a Leko word: rule, target, schedule, seal, pass, penalty or usage."
+label = "explain_term"
+say = "What is a seal?"
+expect = "seal"
+
+[[ability]]
+does = "Says what Maeve can do."
+label = "ask_capability"
+say = "What can you do?"
+expect = "rule"

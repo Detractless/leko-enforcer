@@ -277,14 +277,14 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   assert.match(src('native/reveal/tokens.rs'), /"word_timings_ms"/);
   assert.match(src('native/controller.rs'), /"force_release" => self\.release_hold\(true, now\)/);
   assert.match(src('native/controller.rs'), /"cancel" && self\.card\.active/);
-  assert.match(src('native/app.rs'), /CardHit::Close => self\.ctrl\.close_click/);
+  assert.match(src('native/controller/thread_actions.rs'), /Open::Menu if row == 1 => return self\.close_click\(now\)/);
   assert.match(flow, /pub fn can_dismiss_outside/);
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs + src('corner_column/mod.rs'), /CARD_W: f64 = crate::corner_column::COLUMN_W;[^]*COLUMN_W: f64 = 340\.0/);
   assert.match(src('native/thread/corner_menu.rs'), /TOP_MARGIN: f64 = 6\.0/);
   assert.match(src('native/app.rs'), /placement::column_rect\(self\.corner, self\.slot, screen, self\.card\.card_h\)/, 'the thread is a column in its screen corner');
   assert.match(src('native/thread/bubble_layers.rs'), /user_bubble/);
-  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Close/);
+  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Row\(i\)/);
   const palette = src('native/palette.rs');
   assert.match(palette, /close_hover_bg: tint\(1\.0, 0\.14\)/);
   assert.match(palette, /close_hover_ink: hex\(0xFF\)/);

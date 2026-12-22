@@ -197,6 +197,6 @@ test('the hand cursor code cannot stop the pill from starting and only touches t
   const app = source('app.rs');
   // native-pill-flush-footer: the footer's buttons show the hand too.
   assert.match(app, /CardHit::Footer\(x, y\) => self\.footer_hand\(x, y\), h => h\.points\(\)/);
-  assert.match(source('card_layers.rs'), /CardHit::Menu \| CardHit::Model \| CardHit::Close \| CardHit::Row\(_\)/, 'the model button shows the hand too');
+  assert.match(source('card_layers.rs'), /CardHit::Model \| CardHit::Row\(_\)/, 'the model button shows the hand too');
   assert.ok(app.indexOf('panel::point_hand(') > app.indexOf('fn refresh'), 'the hand is decided in the one refresh step, with click-through');
 });

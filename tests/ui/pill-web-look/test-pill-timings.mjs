@@ -87,10 +87,10 @@ test('card_cursor_updates_close_button_and_card_hover_without_window_focus', () 
   assert.equal(out[3].card.hovered, false);
   // The app hit-tests the capsule halves from the global cursor, so the panel never needs focus.
   const app = src('native/app.rs');
-  assert.match(app, /self\.ctrl\.thread\.menu\.hot = match hit \{ CardHit::Menu => Hot::Menu, CardHit::Close => Hot::Close/);
+  assert.match(app, /self\.ctrl\.thread\.menu\.hot = if let CardHit::Row\(i\) = hit \{ Hot::Row\(i\) \} else \{ Hot::None \}/);
   assert.match(app, /self\.ctrl\.set_card_hover\(hit != CardHit::Outside, now\)/);
   assert.match(src('native/panel.rs'), /KEY_FOCUS: AtomicBool = AtomicBool::new\(false\)/);
-  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Close/);
+  assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Row\(i\)/);
 });
 
 test('card_close_click_stops_active_speaking_but_only_dismisses_when_idle', () => {
@@ -153,7 +153,7 @@ test('the_push_to_talk_hotkey_still_holds_and_releases_without_move_mode', () =>
   const out = replayOps([{ t: 0, op: 'hotkey_down' }, { t: 200, op: 'hotkey_up' }]);
   assert.deepEqual(out[0].posts, ['ptt_start']);
   assert.ok(out[1].posts.length > 0, 'the release ends the hold');
-  assert.ok(!src('native/app.rs').match(/HOTKEY_MOVE|RightMouseDown|move_key_/), 'move mode and right click are gone');
+  assert.ok(!src('native/app.rs').match(/HOTKEY_MOVE|move_key_/), 'move mode is gone; right click only opens the bar menu');
 });
 
 // native-pill-flush-footer AC-014: the pill rests the moment speech ends, while the card stays open.

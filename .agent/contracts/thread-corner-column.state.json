@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "dropped",
   "created": "2026-12-22",
   "opened": "2026-12-22",
-  "authorizedBy": "/contract open thread-corner-column"
+  "authorizedBy": "/contract open thread-corner-column",
+  "dropped": "2026-12-22",
+  "reason": "capsule replaced by the bar strip"
 }

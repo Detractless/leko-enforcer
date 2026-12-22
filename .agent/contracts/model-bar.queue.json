@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "queue": "model-bar",
+  "state": "active",
+  "created": "2026-12-22",
+  "minFreeMb": null,
+  "contracts": [
+    "pill-probes-png",
+    "model-strip",
+    "model-choice"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "/contract queue open model-bar",
+    "date": "2026-12-22",
+    "branch": "feat/model-bar"
+  },
+  "snapshots": {
+    "pill-probes-png": {
+      "goal": "The picture writer of `leko-pill --render-probe` lives in its own small file, `ui/src/pill_probes/png_writer.rs`, with its own tests. The review pictures of the new message bar then come from a tested writer, and `render_check.rs` gets room for the new scene keys.",
+      "domains": "data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "The writer is in `ui/src/pill_probes/png_writer.rs`, and a picture it writes opens as a PNG of exactly the drawn size (twice the point size) that holds exactly the pixels that were drawn, with no new package.",
+        "AC-002": "A picture is written under a name ending in `.png.part` first and renamed when it is complete, so the final name never holds half a picture, an older picture of the same name stays whole until the rename, and no `.part` file is left after a good write.",
+        "AC-003": "A path that cannot be written (a folder that does not exist), a picture with no pixels (width or height 0), or a pixel list whose length is not width x height x 4 gives an error text and writes nothing.",
+        "AC-004": "A scene line with a `png` key writes the picture through the moved writer and reports the file name back under `png`; when the write fails the scene reports `png_error` and the probe goes on to the next scene."
+      },
+      "evidence": {
+        "AC-001": "ui/src/pill_probes/png_writer.rs \"a_written_png_has_the_drawn_size_and_holds_the_same_pixels\"",
+        "AC-002": "ui/src/pill_probes/png_writer.rs \"a_picture_is_written_to_a_part_file_first_and_then_renamed\"",
+        "AC-003": "ui/src/pill_probes/png_writer.rs \"a_path_or_a_picture_that_cannot_be_written_gives_an_error_and_writes_nothing\"",
+        "AC-004": "ui/src/pill_probes/render_check.rs \"a_scene_with_a_png_key_writes_the_picture_and_a_failed_write_is_reported\""
+      },
+      "breakers": {
+        "AC-001": "The file does not open as a picture, or its rows are shifted or its colors swapped.",
+        "AC-002": "The writer writes straight to the final name, or leaves a `.part` file behind after it succeeds.",
+        "AC-003": "A wrong size panics the probe, or an empty file is left under the final name.",
+        "AC-004": "The probe still carries its own copy of the writer, or one failed picture stops every later scene."
+      },
+      "checklist": {
+        "DATA-1": "AC-002",
+        "DATA-2 (the writer reads no file; the case that applies is a place it cannot write to, which is reported with nothing overwritten)": "AC-003",
+        "DATA-3": "out-of-scope: the writer never reads stored data back; the pictures are only made for review and are not part of the app's saved data"
+      },
+      "edges": {
+        "The folder named in the `png` key does not exist": "AC-003",
+        "A picture with width 0 or height 0, or a pixel list of the wrong length": "AC-003",
+        "A picture of the same name already exists": "AC-002",
+        "The tallest column (340 x 640 pt, so 680 x 1280 pixels, about 3.5 MB with no compression)": "AC-001",
+        "The disk fills up halfway through a write": "out-of-scope: a full disk cannot be forced in a fast test; writing the part file first means the final name never holds half a picture"
+      },
+      "outOfScope": [
+        "Compressing the pictures. They stay stored with no compression.",
+        "Any change to what the probe draws, and any new scene key. Those come in `model-strip`.",
+        "Running the on-screen suites under `tests/ui/native/`."
+      ],
+      "decisions": [
+        "The writer and its test are moved as they are from `ui/src/pill_probes/render_check.rs:175` and `:283`, not rewritten | the code already works and was checked in the earlier build; only its place was wrong | REVERSIBLE",
+        "This piece pays the one unpaid point (AC-025) of the dropped contract `thread-corner-column`, whose evidence line already named `png_writer.rs` | the user chose to carry it here | REVERSIBLE",
+        "`render_check.rs` keeps one call to the writer and nothing else about pictures | it is at 322 of 349 lines and `model-strip` adds scene keys to it | REVERSIBLE",
+        "The scene handling gets one small function that takes one scene line, so AC-004 can be tested with no window and no stdin | today `run()` reads stdin directly, which a fast test cannot drive | REVERSIBLE",
+        "Proof is `CARGO_TARGET_DIR=target/ladder cargo test --locked -p leko-pill --lib pill_probes`, with a limit of 1800 seconds | a first build of the pill crate in the side folder is slow; the tests themselves take under a second | REVERSIBLE"
+      ]
+    },
+    "model-strip": {
+      "goal": "The message bar of the chat column gets a thin top strip: the name of the model in use on the left, three dots and an X on the right. A tap on the name grows the bar upward like a sandwich (strip, divider, the other models, divider, typing line), the three dots open the menu the same way, and the small capsule that floated at the top of the column is gone.",
+      "domains": "ui, data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "With no list open the message bar is one solid rounded box, 68 pt tall, between x = 12 and x = 328 of the column, with 20 pt corners: a 28 pt strip on top whose last point is a 1 pt divider, and under it the 40 pt typing line with the microphone and send buttons as today; the bar's bottom edge is the column's bottom edge.",
+        "AC-002": "The strip holds, from the left, the model button (icon, name and a small down arrow in a 22 pt tall round-ended button that starts 5 pt inside the bar) and, at the right, the three dots (2 x 10 pt) and the X (9 x 9 pt), each in its own 22 x 24 pt click area, the X area ending 4 pt inside the bar's right edge; the areas never overlap, and each of the four names (Instant, Claude, Gemini, Codex) fits with none of it cut off.",
+        "AC-003": "The dots and the X are drawn at 80 percent opacity and at full opacity while the pointer is over their own click area; the model button is never drawn lit, also while its list is open, and only its arrow flips to point up.",
+        "AC-004": "Typed lines still grow the bar: each typed line past the first adds one line height to the typing line up to 5 lines and then the text scrolls inside, while the strip stays 28 pt and stays on top.",
+        "AC-005": "A tap on the model button opens the model list inside the bar: the bar grows upward by exactly 30 pt for each row plus 9 pt (4 pt above the rows, 4 pt below them and a 1 pt divider over the typing line), in the order strip, divider, rows, divider, typing line; the typing line and the column's bottom edge do not move by a single point.",
+        "AC-006": "The model list holds only the other models, never the one in use, in the fixed order Instant, Claude, Gemini, Codex, so it has exactly 3 rows and no name shows twice in the bar; each row shows an icon, the name and a short hint at its right: \"on this Mac\" for Instant, \"sends your message to Claude\" (or Gemini, or Codex) for a tool that is set up, and \"not set up\" for one that is not.",
+        "AC-007": "A tap on a row that can be picked puts that model in the strip at once, folds the list so the bar is 68 pt again, and sends exactly one line to the voice service: `model_instant`, `model_claude`, `model_gemini` or `model_codex`.",
+        "AC-008": "A row whose tool is not set up is drawn at 45 percent opacity, and a tap on it does nothing: no line is sent, the model in use stays, and the list stays open.",
+        "AC-009": "A tap on the three dots opens the menu inside the bar the same way, with its one row \"Mute voice\" showing its on or off state; a tap on that row flips the mute choice as today (`mute_on` or `mute_off`) and leaves the menu open.",
+        "AC-010": "Only one list is open at a time: opening one folds the other; a second tap on the same button, a tap on the thread above the bar, a tap on the empty part of the strip, or Esc folds the open list; Esc with no list open closes the column as today.",
+        "AC-011": "A tap on the X closes the column exactly as the capsule's close button did, with a list open or not, and the next column opens with every list folded.",
+        "AC-012": "Nothing is drawn or clickable at the top right of the column where the capsule was, and the 32 pt band that was kept free for it is now 6 pt, so the thread, the thumbs and the rule cards start 26 pt higher and still lie between x = 12 and x = 328.",
+        "AC-013": "With any list open, and with 5 typed lines too, the column is never taller than 640 pt nor than the room it has on a small screen: the thread gives up height first and scrolls inside, and the bar with its open list is drawn whole.",
+        "AC-014": "The bar, the strip and every row are drawn on a fully solid backing (alpha 1.0), the dividers use the bar's border gray, and every color is a neutral gray taken from `palette.rs`, in dark and in light.",
+        "AC-015": "The bar reads `chosenModel` (`instant`, `claude`, `gemini` or `codex`) and `modelTools` (a list of the tools that are set up) from `pill-config.json`; a config with no such keys, a missing, empty or corrupt config, or a value that is not one of the four means Instant with every outside tool shown as \"not set up\"; a chosen tool that is not in `modelTools` shows as Instant; reading never overwrites the file.",
+        "AC-016": "A change of `chosenModel` or `modelTools` in the file while the app runs is picked up without a restart: the strip shows the new model and a row changes between its hint and \"not set up\".",
+        "AC-017": "`leko-pill --render-probe` takes two more scene keys, `model` (one of the four) and `list` (`models`, `menu` or none), so the four states of the design (closed on Instant, open on Instant, closed on Claude, open on Claude) can each be written as a picture drawn by the app's own code.",
+        "AC-018": "Every code file this piece adds or changes has at most 349 lines, no folder it touches holds more than 8 code files, no em dash or en dash appears in them, no file is deleted, `Cargo.lock` gains no package, `ui/Cargo.toml` and `ui/src/native/card_flow.rs` are the same as in the main version, and nothing under the protected paths is changed."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/model_strip/strip_sizes.rs \"the_closed_bar_is_a_28_point_strip_over_the_40_point_typing_line\"",
+        "AC-002": "ui/src/native/model_strip/strip_sizes.rs \"the_model_button_the_dots_and_the_x_fit_the_strip_at_their_real_sizes\"",
+        "AC-003": "ui/src/native/model_strip/strip_layers.rs \"the_dots_and_the_x_rest_at_eighty_percent_and_the_model_button_is_never_lit\"",
+        "AC-004": "ui/src/native/model_strip/strip_sizes.rs \"typed_lines_still_grow_the_typing_line_up_to_five_under_the_strip\"",
+        "AC-005": "ui/src/native/model_strip/strip_sizes.rs \"an_open_list_adds_thirty_points_a_row_plus_nine_and_the_typing_line_stays_put\"",
+        "AC-006": "ui/src/native/model_strip/strip_lists.rs \"the_model_list_holds_only_the_other_models_in_a_fixed_order_with_their_hints\"",
+        "AC-007": "ui/src/native/model_strip/strip_lists.rs \"a_tap_on_a_model_row_swaps_it_into_the_strip_folds_the_list_and_sends_one_word\"",
+        "AC-008": "ui/src/native/model_strip/strip_lists.rs \"a_row_that_is_not_set_up_is_dimmed_and_a_tap_on_it_does_nothing\"",
+        "AC-009": "ui/src/native/model_strip/strip_lists.rs \"the_three_dots_open_the_mute_row_inside_the_bar\"",
+        "AC-010": "ui/src/native/model_strip/strip_lists.rs \"only_one_list_is_open_at_a_time_and_esc_or_an_outside_tap_folds_it\"",
+        "AC-011": "ui/src/native/model_strip/strip_lists.rs \"the_x_closes_the_column_and_the_next_column_opens_with_the_lists_folded\"",
+        "AC-012": "ui/src/native/thread/corner_menu.rs \"the_column_has_no_capsule_and_keeps_a_six_point_top_margin\"",
+        "AC-013": "ui/src/native/model_strip/strip_sizes.rs \"the_column_stays_inside_its_room_with_a_list_open_and_the_thread_gives_up_height_first\"",
+        "AC-014": "ui/src/native/model_strip/strip_layers.rs \"the_strip_and_rows_draw_solid_gray_parts_in_dark_and_light\"",
+        "AC-015": "ui/src/timer_poll.rs \"a_config_without_a_chosen_model_or_with_a_broken_one_means_instant\"",
+        "AC-016": "ui/src/daily_driver/settings_refresh.rs \"a_chosen_model_change_is_picked_up_without_a_restart\"",
+        "AC-017": "ui/src/pill_probes/render_check.rs \"scene_keys_model_and_list_draw_the_four_states_of_the_bar\"",
+        "AC-018": "voice_rs/tests/model_bar_guard/main.rs \"the_model_strip_keeps_every_size_folder_dash_and_protected_path_rule\""
+      },
+      "breakers": {
+        "AC-001": "The strip is drawn as a second floating piece above the bar, the bar keeps its 40 pt height and the strip covers the typing line, or the divider is missing.",
+        "AC-002": "The dots and the X are drawn larger than the app's real icons, a click on the dots lands on the X, or a name runs under the dots.",
+        "AC-003": "The model button looks hovered while its list is open, or the dots stay dim under the pointer.",
+        "AC-004": "The second typed line is hidden because the bar no longer grows, or the strip grows with the text.",
+        "AC-005": "The list opens above the strip or as a floating panel, the strip moves into the middle, or the typing line jumps when the list opens.",
+        "AC-006": "The model in use is listed again under its own button, the order changes with the choice, or a hint is cut off at the row's edge.",
+        "AC-007": "The strip keeps the old name until the next restart, the list stays open, or the word is sent twice or not at all.",
+        "AC-008": "A tool that is missing on this Mac can be picked and every later message fails.",
+        "AC-009": "The menu still drops down as a floating panel over the thread, or the mute row is lost.",
+        "AC-010": "Both lists show at once and the bar is two lists tall, or Esc closes the whole column while a list is open.",
+        "AC-011": "The X only folds the list, or the column reopens with a stale list open.",
+        "AC-012": "An empty capsule-sized hole still takes clicks, or the thumbs and cards are placed 26 pt away from their click areas.",
+        "AC-013": "Opening the list pushes the top of the column under the menu bar, or the list is cut off at the top.",
+        "AC-014": "The rows are see-through over a bright window, the light theme gets dark rows, or a tinted color slips in.",
+        "AC-015": "An old config makes the pill fail to start, or a hand-typed value such as `gpt` shows an empty strip.",
+        "AC-016": "The strip shows the old model until the pill is quit and started again.",
+        "AC-017": "The review pictures can only show the closed bar, so the open list is never seen before it ships.",
+        "AC-018": "`footer/layout.rs` or `footer/mode.rs` grows past the limit, a ninth file lands in a full folder, or `card_flow.rs` is edited."
+      },
+      "checklist": {
+        "UI-1 (empty: no outside tool is set up, so the list is Instant's 3 dimmed rows; loading: while Maeve is thinking the strip and both lists work and a pick applies from the next message; error: an unreadable config means Instant)": "AC-015",
+        "UI-2 (Esc folds an open list and then closes the column; typing and Return work as today; opening a list and picking a row need a pointer, as the capsule menu did, and the choice can also be typed with the settings command that `model-choice` adds)": "AC-010",
+        "UI-3 (smallest: the closed 68 pt bar and a short column on a small screen; largest: 5 typed lines with a list open inside the 640 pt column; names and hints are never cut off)": "AC-013",
+        "DATA-1": "out-of-scope: this piece only reads `pill-config.json`; saving the choice is in `model-choice`",
+        "DATA-2": "AC-015",
+        "DATA-3": "AC-015"
+      },
+      "edges": {
+        "The config has no `chosenModel` and no `modelTools` (every install before this build)": "AC-015",
+        "`chosenModel` is typed by hand as `gpt`, or `modelTools` is a text and not a list": "AC-015",
+        "The chosen tool is removed from the Mac while the app runs": "AC-016",
+        "The model list is open and the three dots are tapped": "AC-010",
+        "A list is open and the user starts typing a second and third line": "AC-013",
+        "A list is open when a reply arrives or a new turn starts (the list stays as it is; only a tap, Esc or closing the column folds it)": "AC-010",
+        "Chips are showing above the bar when a list opens (they ride up on the bar's top edge and are not covered)": "AC-005",
+        "A row is tapped twice quickly": "AC-007",
+        "The column is closed with a list open and opened again": "AC-011",
+        "The room for the column is smaller than the open bar itself": "out-of-scope: the tallest bar is about 235 pt (an estimate: 68 + 99 for the list + 4 more typed lines) and the smallest room on a 600 pt screen is larger than that; this is not measured on a real small screen",
+        "VoiceOver or another screen reader reads the strip": "out-of-scope: the column has no screen reader support today and this piece does not add it"
+      },
+      "outOfScope": [
+        "Who answers a message, saving the choice, and finding out which tools are set up. This piece draws the bar and sends the pick; `model-choice` does the rest.",
+        "Brand logos for Claude, Gemini and Codex. All three use the same plain four-point spark.",
+        "Picking a row with the keyboard, and a search box in the list.",
+        "More menu rows than \"Mute voice\".",
+        "Any change to the pill, the bubbles, the tables, the thumbs data or the rule cards other than their 26 pt move up.",
+        "Running the on-screen suites under `tests/ui/native/`. The 5 suite files that name the capsule are reworked in this piece and run once at the end of the queue, only with the user's yes.",
+        "Installing the build over the live app."
+      ],
+      "decisions": [
+        "Design version B is built: strip on top, a divider under it, only the other models in the list, a divider, the typing line | the user picked B from the side by side mock-up (`divider-compare.html`) | REVERSIBLE",
+        "The capsule is removed, not kept beside the strip | the user said there were too many floating things; its three jobs (model, menu, close) move into the strip | REVERSIBLE",
+        "The three-dots menu opens inside the bar like the model list, one list at a time | approved decision 2: nothing floats and there is no pop-up on a pop-up | REVERSIBLE",
+        "Four models are listed (Instant, Claude, Gemini, Codex), so the list always has 3 rows | approved decision 3; a fixed row count keeps the open bar one known height | REVERSIBLE",
+        "The hint for an outside tool is \"sends your message to Claude\" | approved decision 5: the row says plainly that the message leaves the Mac | REVERSIBLE",
+        "The names Instant, Claude, Gemini and Codex and the keys `chosenModel` and `modelTools` are added to `docs/vocab/USER_VOCABULARY.md` and `docs/vocab/leko-ladder.json` before first use, and `core/tests/banned_words.rs` is run after | every name the user sees follows the one vocabulary; a search found none of these words banned | REVERSIBLE",
+        "The pick travels as a plain action word (`model_claude`), the way `mute_on` does today (`ui/src/native/controller/thread_actions.rs:115`) | no new channel between the pill and the voice service | REVERSIBLE",
+        "The strip shows a pick at once and then follows `pill-config.json` | the tap feels instant, and if the voice service refuses the pick the strip falls back on the next settings read | REVERSIBLE",
+        "New code goes in a new folder `ui/src/native/model_strip/` with `strip_sizes.rs` (sizes and click areas, no drawing), `strip_lists.rs` (which list is open and its rows) and `strip_layers.rs` (drawing) | `native/` and `footer/` are full or one file from full, and sizes with no drawing test in milliseconds | REVERSIBLE",
+        "`ui/src/native/thread/corner_capsule.rs` is renamed to `model_strip/strip_layers.rs` and rewritten there, and `corner_menu.rs` stays for the menu state and the top margin | no file is deleted, and the strip's drawing replaces the capsule's | REVERSIBLE",
+        "The tests inside `footer/layout.rs` (343 lines) and `footer/mode.rs` (345 lines) move to test files before any line is added | both are within 6 lines of the 349 line limit | REVERSIBLE",
+        "The list opens with the ease the bar already uses when typed lines grow, with no new timer and no tracking area | the resting pill stays as quiet as today | REVERSIBLE",
+        "The guard test lives in a new test folder `voice_rs/tests/model_bar_guard/` | `voice_rs/tests/guardrails.rs` is at 286 lines and `voice_rs/tests/` already holds 8 loose files | REVERSIBLE",
+        "This piece replaces the capsule and bar points of the dropped contract `thread-corner-column` (its AC-013, AC-016 and AC-017, and the capsule part of AC-002 and AC-008); every other point of it stays as built and its tests keep running | closed and dropped contracts are not edited | REVERSIBLE",
+        "Proof is `cargo test --locked -p leko-pill --lib` and `cargo test --locked -p leko-voice --test model_bar_guard`, both into `target/ladder`, with a limit of 1800 seconds | fast tests with no screen; the on-screen suites run once at the end with the user's yes | REVERSIBLE"
+      ]
+    },
+    "model-choice": {
+      "goal": "The model picked in the bar is the one that decides what to do with each message: Instant (the on-device model, the default, needs no outside tool) or Claude, Gemini or Codex through the command-line tool already on this Mac. The choice is remembered, a missing tool cannot be picked, a slow or failing tool hands the turn to Instant, and no model can get around a sealed rule.",
+      "domains": "data, cli",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "With Claude, Gemini or Codex picked and set up, every new typed or spoken message is handed to that tool first, also when Instant would have been sure, and a confident pick of one of the 6 action labels (`voice_rs/src/teacher/prompt.rs:43`) is carried out by the app's own real handler.",
+        "AC-002": "A picked tool cannot get around a sealed rule: when its pick is to turn off or change a sealed rule, the rule file is the same byte for byte afterwards and the reply says the rule is sealed, exactly as with Instant.",
+        "AC-003": "Only an action label and its sentence are taken from the tool: when it sends a free-text answer, no pick, an unsure pick or a label that is not one of the 6, Instant decides the turn as it does today, and no words written by the tool are spoken or shown.",
+        "AC-004": "With Instant picked, this feature starts no tool at all, and the Teacher step works exactly as today (it is asked only when Instant gives up, within its own daily limit).",
+        "AC-005": "An answer to a question Maeve is waiting on (a typed or spoken answer, or a tapped chip) and an empty message never start the picked tool; Instant handles them as today.",
+        "AC-006": "A tool that has not answered at the live time limit (`live_timeout_ms`, 8000 in `docs/spec/teacher_policy.toml:24`) is stopped together with its child processes, Instant decides the turn, and the reply starts with one short line that names the picked model and says Instant answered.",
+        "AC-007": "A tool that cannot be started, is signed out, ends with an error or sends a reply that cannot be read is handled the same way: Instant decides the turn and the reply starts with one short line saying so.",
+        "AC-008": "A new turn, or Esc, while the tool is still working stops the tool and its child processes; the stopped turn gets no reply and no \"Instant answered\" line.",
+        "AC-009": "A turn decided by a picked tool, or handed back from one, writes nothing to the Teacher's own files: its daily count, its learned answers, its review queue and its health record are the same byte for byte before and after.",
+        "AC-010": "The words `model_instant`, `model_claude`, `model_gemini` and `model_codex` from the bar set the choice at once and save it as `chosenModel` in `pill-config.json` with a temp file and a rename that keeps every other key, unknown keys included; the choice is still there after a restart, and any other `model_` word is ignored.",
+        "AC-011": "A config with no `chosenModel` (every install before this build, and a new install), a missing, empty or corrupt config, or a value that is not one of the four means Instant, and reading never overwrites the file.",
+        "AC-012": "The settings command takes `chosenModel` with exactly `instant`, `claude`, `gemini` or `codex`; any other value is refused with a message that names the 4 allowed values and writes nothing, the default is `instant`, and setting the same value twice changes nothing.",
+        "AC-013": "The voice service looks for the three tools with the finder it already has (`voice_rs/src/teacher/cli_finder.rs`) when it starts and each time a pick arrives, and saves the ones it found as the list `modelTools` in `pill-config.json`, again keeping every other key.",
+        "AC-014": "A pick of a tool that is not found is refused and the choice stays as it was; a saved choice whose tool is no longer found when the voice service starts is set back to `instant`.",
+        "AC-015": "The decision log line of every turn names who decided it in `engine` (`claude`, `gemini` or `codex` when the tool's pick was carried out, `glide` when Instant decided, as today), and a turn handed back from a picked tool also carries `model_fallback` with the reason (`timeout`, `failed` or `no_pick`).",
+        "AC-016": "Every code file this piece adds or changes has at most 349 lines, no folder it touches holds more than 8 code files, no em dash or en dash appears in them, no file is deleted, `Cargo.lock` gains no package, and nothing under the protected paths is changed."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_picked_tool_is_asked_first_even_when_instant_is_sure\"",
+        "AC-002": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_picked_tool_cannot_change_a_sealed_rule\"",
+        "AC-003": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_reply_that_is_not_a_confident_pick_goes_to_instant_and_its_words_are_never_shown\"",
+        "AC-004": "voice_rs/tests/model_choice/model_turn_tests.rs \"instant_starts_no_tool_for_a_turn_it_can_decide\"",
+        "AC-005": "voice_rs/tests/model_choice/model_turn_tests.rs \"an_answer_to_an_open_question_never_starts_the_tool\"",
+        "AC-006": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_slow_tool_is_cut_off_at_the_time_limit_and_instant_answers_and_says_so\"",
+        "AC-007": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_tool_that_fails_hands_the_turn_to_instant_and_the_reply_says_so\"",
+        "AC-008": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_cancelled_turn_stops_the_tool_and_says_nothing\"",
+        "AC-009": "voice_rs/tests/model_choice/model_turn_tests.rs \"a_picked_turn_leaves_every_teacher_file_as_it_was\"",
+        "AC-010": "voice_rs/src/model_choice/chosen_model.rs \"a_pick_is_saved_with_every_other_key_kept_and_survives_a_restart\"",
+        "AC-011": "voice_rs/src/model_choice/chosen_model.rs \"a_config_without_a_choice_or_a_broken_config_means_instant\"",
+        "AC-012": "cli/src/daily_driver/pill_config.rs \"chosen_model_defaults_to_instant_and_only_four_values_are_saved\"",
+        "AC-013": "voice_rs/src/model_choice/model_tools.rs \"the_found_tools_are_saved_as_a_list_and_a_missing_tool_is_left_out\"",
+        "AC-014": "voice_rs/src/model_choice/model_tools.rs \"a_pick_of_a_missing_tool_is_refused_and_a_saved_one_goes_back_to_instant\"",
+        "AC-015": "voice_rs/tests/model_choice/model_turn_tests.rs \"the_decision_log_names_who_decided_and_why_a_turn_was_handed_back\"",
+        "AC-016": "voice_rs/tests/model_bar_guard/main.rs \"the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule\""
+      },
+      "breakers": {
+        "AC-001": "The picked tool is only asked when Instant gives up, so picking Claude changes nothing the user can see.",
+        "AC-002": "A path for picked turns writes the rule file without passing the rule check `allow_edit`.",
+        "AC-003": "The tool's own text is read out as Maeve's reply, or an invented label reaches the handlers.",
+        "AC-004": "Every message leaves the Mac even though the user never picked an outside model.",
+        "AC-005": "\"Yes\" to \"Turn off News?\" is sent to the tool as a new request and the open question is lost.",
+        "AC-006": "The turn hangs until the tool returns, the tool keeps running after the cut, or the user is not told who answered.",
+        "AC-007": "A signed-out tool makes every turn end in silence or an error card.",
+        "AC-008": "A cancelled turn still speaks seconds later over the new one.",
+        "AC-009": "Ten Claude turns use up the Teacher's daily limit, or a picked turn saves a learned answer that Instant later replays.",
+        "AC-010": "Saving the choice drops the theme or the mute choice, or the app is back on Instant after every restart.",
+        "AC-011": "An old config stops the voice service from starting, or a corrupt config is replaced with defaults.",
+        "AC-012": "A typo such as `cluade` is saved and the strip shows an empty name.",
+        "AC-013": "A tool installed after the app started never becomes pickable, or a missing tool is listed as set up.",
+        "AC-014": "The app starts on a tool that was removed and every message waits and then falls back.",
+        "AC-015": "A wrong answer cannot be traced to the model that made it.",
+        "AC-016": "`replies.rs` or `main.rs` (both at 348 lines) grows past the limit, or a package is added to call a tool."
+      },
+      "checklist": {
+        "DATA-1": "AC-010",
+        "DATA-2": "AC-011",
+        "DATA-3": "AC-011",
+        "CLI-1": "AC-012",
+        "CLI-2": "out-of-scope: the settings command's own output and exit codes are not changed here; `chosenModel` is one more key it checks, and its refusal message is covered by AC-012",
+        "CLI-3": "AC-012"
+      },
+      "edges": {
+        "The tool is slow and answers after the time limit": "AC-006",
+        "The tool is installed but signed out": "AC-007",
+        "The tool is removed while the app runs, between the pick and the next message": "AC-007",
+        "The tool sends text that is not the expected reply, or an empty reply": "AC-007",
+        "The tool sends a long free-text answer in place of a pick": "AC-003",
+        "The user answers \"yes\" to a waiting question while Claude is picked": "AC-005",
+        "A second message is sent while the tool is still working on the first": "AC-008",
+        "The config file is half written by another program when the voice service reads it": "AC-011",
+        "Two picks arrive one right after the other": "AC-010",
+        "The tool tries to turn off a sealed rule": "AC-002",
+        "The Teacher is switched off in `teacher.toml`, or names a different tool there (a picked model still works; the Teacher's own switch and tool are left as they are)": "AC-001",
+        "The picked tool itself has no network": "AC-006",
+        "The user's own plan for the tool runs out": "AC-007"
+      },
+      "outOfScope": [
+        "Free chat with an outside model. A picked tool only picks one of the app's own actions.",
+        "Letting a tool read or write files, run commands or see the screen.",
+        "Showing which model answered inside each reply bubble, other than the one line after a slow or failed tool.",
+        "A \"custom\" tool, a model picker inside one tool (which Claude model), and API keys. The app uses the tool as it is signed in on this Mac.",
+        "Checking ahead of time whether a tool is signed in. The app knows a tool is found; a signed-out tool shows up as a failed turn.",
+        "Any change to the Teacher: when it is asked, its daily limit, its learned answers and its review queue stay as they are.",
+        "A first-time consent screen. The row's hint says the message is sent to the tool.",
+        "Joining the work into the main version and installing it over the live app. Each needs its own yes."
+      ],
+      "decisions": [
+        "Picked turns reuse the Teacher's tool call (`voice_rs/src/teacher/cli_call.rs`), prompt and reply reader, with no new package | the app already starts `claude`, `codex` and `agy` (the Gemini tool) with a time limit and a process-group stop | REVERSIBLE",
+        "The switch sits at one place, right before Instant's own decision step (`voice_rs/src/replies.rs:201`), which typed and spoken turns both pass | one seam to test; a block of `replies.rs` moves out first because the file is at 348 of 349 lines | REVERSIBLE",
+        "A tool may pick from the Teacher's 6 action labels, not from every label Instant knows | those 6 are the ones the real handlers can act on from a tool's reply; anything else goes to Instant | REVERSIBLE",
+        "When the tool answers properly but gives no usable pick, Instant decides with no extra line; the line \"Instant answered\" is only for a slow or failed tool | approved decision 6 names slow and failing; a line on every no-pick turn would be noise | REVERSIBLE",
+        "Planned words of the line: \"Claude took too long, so Instant answered.\" and \"Claude did not answer, so Instant answered.\" (with Gemini or Codex in place of Claude), added to the reply wording spec and checked by the wording tests | short, names both models, no blame on the user | REVERSIBLE",
+        "The line is spoken and shown like the rest of the reply, and follows the mute choice | it is part of the reply, not a new alert | REVERSIBLE",
+        "An answer to a waiting question is always handled by Instant | the question flow needs short answers such as \"yes\" or \"the second one\" that a tool has no context for | REVERSIBLE",
+        "Picked turns use the time limit and the tool commands of `docs/spec/teacher_policy.toml`, and ignore the Teacher's on or off switch and its `cli_backend` | the pick in the bar is its own choice and must work when the Teacher is off | REVERSIBLE",
+        "Picked turns do not count against the Teacher's daily limit, save no learned answers, add nothing to its queue and do not change its health record | approved decision 8; only the 8 second limit applies | REVERSIBLE",
+        "The choice and the list of found tools are saved in `pill-config.json` as `chosenModel` and `modelTools`, written the way `voice_rs/src/conversation/mute_setting.rs` writes `muteVoice` | the bar already watches that file, so no new channel is needed | REVERSIBLE",
+        "What leaves the Mac for a picked turn is what the Teacher's request already holds (`voice_rs/src/teacher/prompt.rs:48-60`): the message, a short summary of active rules, the local time and weekday, and the names of running and mentioned apps | no new field is added to the request | REVERSIBLE",
+        "New code goes in a new folder `voice_rs/src/model_choice/` with `chosen_model.rs` (read and save the choice), `model_turn.rs` (ask the picked tool, fall back to Instant) and `model_tools.rs` (which tools are found) | `teacher/` is one file from full, and each file name carries a word of the feature name | REVERSIBLE",
+        "The `mute_on` and `mute_off` branch of `voice_rs/src/main.rs:249` becomes one call that handles the mute words and the model words | `main.rs` is at 348 of 349 lines, so the model words cannot get a branch of their own | REVERSIBLE",
+        "The tests use the fake tool of `voice_rs/tests/live_teacher/harness.rs` from a new test folder `voice_rs/tests/model_choice/` | `live_teacher/` already holds 8 files, and a fake tool keeps the tests fast and offline | REVERSIBLE",
+        "Proof is `cargo test --locked -p leko-voice --test model_choice --test model_bar_guard`, `cargo test --locked -p leko-voice --lib model_choice` and `cargo test --locked -p leko-cli pill_config`, all into `target/ladder`, with a limit of 1800 seconds | headless and offline; no real tool is started and nothing is sent anywhere by the tests | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "pill-probes-png": {
+      "command": "CARGO_TARGET_DIR=target/ladder /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib pill_probes",
+      "time": "2026-12-22T12:36:11.200Z",
+      "criteria": 4
+    }
+  },
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

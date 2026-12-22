@@ -4,6 +4,8 @@
 
 pub mod controller_replay;
 #[cfg(target_os = "macos")]
+pub mod png_writer;
+#[cfg(target_os = "macos")]
 pub mod render_check;
 
 use crate::native_input::{CursorPoint, InputEvent, NativeInput, TestCursor};

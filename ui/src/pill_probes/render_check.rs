@@ -3,6 +3,7 @@
 //! most common opaque gray levels. Also the anchor probe behind the debug snapshot: where
 //! the window, capsule and card really are on screen, and which layers are animating.
 
+use super::png_writer::{straight_alpha, write_png};
 use crate::card::{COMPACT_W, SLOT_H};
 use crate::corner_column::{placement, Corner};
 use crate::move_mode::panel_window;
@@ -114,68 +115,12 @@ fn tinted_in(buf: &[u8], pw: usize, scale: f64, r: (f64, f64, f64, f64)) -> u64 
     rows.flat_map(|row| row[x0 * 4..x1 * 4].chunks_exact(4)).filter(|p| p[3] != 0 && (p[0] != p[1] || p[1] != p[2])).count() as u64
 }
 
-/// Turns the drawn bytes (color already scaled by alpha) into plain RGBA, as a PNG holds it.
-pub fn straight_alpha(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
-        let a = px[3] as u32;
-        if a == 0 || a == 255 { continue; }
-        for c in &mut px[..3] { *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8; }
-    }
-}
-
-fn crc32(parts: &[&[u8]]) -> u32 {
-    let mut c = !0u32;
-    for b in parts.iter().flat_map(|p| p.iter()) {
-        c ^= *b as u32;
-        for _ in 0..8 { c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 }; }
-    }
-    !c
-}
-
-fn adler32(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for piece in data.chunks(5552) {
-        for &x in piece { a += x as u32; b += a; }
-        (a, b) = (a % 65521, b % 65521);
-    }
-    (b << 16) | a
-}
-
-/// A PNG file for `width` x `height` RGBA pixels, row 0 on top. The pixels are stored as
-/// they are, not packed, so no package is needed and the file holds exactly these bytes.
-pub fn encode(rgba: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
-    if width == 0 || height == 0 || width > 1 << 20 || height > 1 << 20 || rgba.len() != width * height * 4 {
-        return Err(format!("{} bytes are not a {width} x {height} picture", rgba.len()));
-    }
-    // Every row starts with a 0, which says the row is stored plain.
-    let mut raw = Vec::with_capacity((width * 4 + 1) * height);
-    for row in rgba.chunks_exact(width * 4) { raw.push(0); raw.extend_from_slice(row); }
-    let mut packed = vec![0x78, 0x01];
-    let mut pieces = raw.chunks(65535).peekable();
-    while let Some(piece) = pieces.next() {
-        packed.push(pieces.peek().is_none() as u8);
-        packed.extend_from_slice(&(piece.len() as u16).to_le_bytes());
-        packed.extend_from_slice(&(!(piece.len() as u16)).to_le_bytes());
-        packed.extend_from_slice(piece);
-    }
-    packed.extend_from_slice(&adler32(&raw).to_be_bytes());
-    let mut head = [(width as u32).to_be_bytes(), (height as u32).to_be_bytes()].concat();
-    head.extend_from_slice(&[8, 6, 0, 0, 0]);
-    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    for (kind, body) in [(b"IHDR", &head[..]), (b"IDAT", &packed[..]), (b"IEND", &[][..])] {
-        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
-        out.extend_from_slice(kind);
-        out.extend_from_slice(body);
-        out.extend_from_slice(&crc32(&[kind, body]).to_be_bytes());
-    }
-    Ok(out)
-}
-
-/// Writes the picture beside its final name first, so a half-written file is never left there.
-pub fn write_png(path: &std::path::Path, rgba: &[u8], width: usize, height: usize) -> Result<(), String> {
-    let bytes = encode(rgba, width, height)?;
-    let part = path.with_extension("png.part");
-    std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, path)).map_err(|e| format!("{}: {e}", path.display()))
+/// When the scene line has a `png` key, writes the drawn picture there and reports the name
+/// under `png`, or the reason under `png_error`. A failed write never stops the probe.
+fn report_png(v: &Value, s: &mut Value, buf: &mut [u8], pw: usize, ph: usize) {
+    let Some(file) = v.get("png").and_then(Value::as_str) else { return };
+    straight_alpha(buf);
+    match write_png(std::path::Path::new(file), buf, pw, ph) { Ok(()) => s["png"] = json!(file), Err(e) => s["png_error"] = json!(e) }
 }
 
 /// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "menu", "hot", "max_h",
@@ -231,10 +176,7 @@ pub fn run() {
                     let mut s = summarize(&buf);
                     (s["width"], s["height"]) = (json!(pw), json!(ph));
                     if let Some(c) = at { s["column_non_gray"] = json!(tinted_in(&buf, pw, pw as f64 / w, (c.0 - win.0, c.1 - win.1, c.2, c.3))); }
-                    if let Some(file) = v.get("png").and_then(Value::as_str) {
-                        straight_alpha(&mut buf);
-                        match write_png(std::path::Path::new(file), &buf, pw, ph) { Ok(()) => s["png"] = json!(file), Err(e) => s["png_error"] = json!(e) }
-                    }
+                    report_png(&v, &mut s, &mut buf, pw, ph);
                     s
                 }
                 None => json!({ "error": "no bitmap" }),
@@ -248,75 +190,41 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::pill_layers::cg;
-
-    /// Reads a PNG made of plain stored pieces back by hand: (width, height, RGBA bytes).
-    fn decode(png: &[u8]) -> (usize, usize, Vec<u8>) {
-        assert_eq!(png[..8], [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
-        let word = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
-        let (mut at, mut size, mut packed, mut kinds) = (8, (0, 0), Vec::new(), Vec::new());
-        while at < png.len() {
-            let len = word(at) as usize;
-            let (kind, body) = (&png[at + 4..at + 8], &png[at + 8..at + 8 + len]);
-            assert_eq!(word(at + 8 + len), crc32(&[kind, body]), "a chunk's check sum is wrong");
-            if kind == b"IHDR" { size = (word(at + 8) as usize, word(at + 12) as usize); assert_eq!(body[8..], [8, 6, 0, 0, 0], "8 bit RGBA"); }
-            if kind == b"IDAT" { packed.extend_from_slice(body); }
-            kinds.push(String::from_utf8_lossy(kind).to_string());
-            at += 12 + len;
-        }
-        assert_eq!(kinds, ["IHDR", "IDAT", "IEND"]);
-        let (mut raw, mut i) = (Vec::new(), 2);
-        loop {
-            let n = u16::from_le_bytes([packed[i + 1], packed[i + 2]]);
-            assert_eq!(!n, u16::from_le_bytes([packed[i + 3], packed[i + 4]]));
-            raw.extend_from_slice(&packed[i + 5..i + 5 + n as usize]);
-            let last = packed[i] == 1;
-            i += 5 + n as usize;
-            if last { break; }
-        }
-        assert_eq!(packed[i..], adler32(&raw).to_be_bytes());
-        let rows = raw.chunks_exact(size.0 * 4 + 1);
-        (size.0, size.1, rows.flat_map(|row| { assert_eq!(row[0], 0); row[1..].to_vec() }).collect())
-    }
 
     #[test]
-    fn a_written_png_has_the_drawn_size_and_holds_the_same_pixels() {
-        // The two check sums against their published values.
-        assert_eq!((crc32(&[b"IEND"]), adler32(b"Wikipedia")), (0xAE42_6082, 0x11E6_0398));
-        // A small odd-sized picture with every kind of byte.
-        let tiny: Vec<u8> = (0..7 * 5 * 4).map(|i| (i * 37 % 256) as u8).collect();
-        assert_eq!(decode(&encode(&tiny, 7, 5).unwrap()), (7, 5, tiny.clone()));
-        for (w, h) in [(0, 5), (7, 0), (6, 5), (7, 6)] { assert!(encode(&tiny, w, h).is_err(), "{w} x {h} is not this picture"); }
-        let mut half = [128, 64, 0, 128, 9, 9, 9, 255, 0, 0, 0, 0];
-        straight_alpha(&mut half);
-        assert_eq!(half, [255, 128, 0, 128, 9, 9, 9, 255, 0, 0, 0, 0]);
-        // A real drawing, 340 x 100 pt: a solid gray box and a see-through one on a clear ground.
-        let (mut buf, pw, ph) = autoreleasepool(|_| {
-            let root = CALayer::new();
-            root.setBounds(rect(0.0, 0.0, 340.0, 100.0));
-            root.setPosition(CGPoint::new(170.0, 50.0));
-            for (x, alpha) in [(12.0, 1.0), (180.0, 0.5)] {
-                let part = CALayer::new();
-                part.setFrame(rect(x, 20.0, 140.0, 60.0));
-                part.setBackgroundColor(Some(&cg(crate::native::palette::Gray { level: 0.6, alpha })));
-                root.addSublayer(&part);
-            }
-            draw(&root, 340.0, 100.0).expect("a bitmap")
-        });
-        assert_eq!((pw, ph, buf.len()), (680, 200, 680 * 200 * 4), "twice the point size");
-        straight_alpha(&mut buf);
-        assert!(buf.chunks_exact(4).any(|px| px[3] == 255) && buf.chunks_exact(4).any(|px| px[3] == 0) && buf.chunks_exact(4).any(|px| px[3] > 0 && px[3] < 255));
-        let file = std::env::temp_dir().join(format!("leko-render-probe-{}.png", std::process::id()));
-        write_png(&file, &buf, pw, ph).unwrap();
-        let (w, h, pixels) = decode(&std::fs::read(&file).unwrap());
-        assert_eq!((w, h), (680, 200));
-        assert!(pixels == buf, "the file holds other pixels than the ones drawn");
-        assert!(!file.with_extension("png.part").exists(), "no half-written file is left");
-        // macOS reads the file as a picture of that size.
-        let seen = std::process::Command::new("/usr/bin/sips").args(["-g", "pixelWidth", "-g", "pixelHeight"]).arg(&file).output().unwrap();
-        let seen = String::from_utf8_lossy(&seen.stdout).to_string();
-        assert!(seen.contains("pixelWidth: 680") && seen.contains("pixelHeight: 200"), "{seen}");
-        std::fs::remove_file(&file).unwrap();
-        assert!(write_png(std::path::Path::new("/no-such-folder-here/x.png"), &buf, pw, ph).is_err());
+    fn a_scene_with_a_png_key_writes_the_picture_and_a_failed_write_is_reported() {
+        let dir = std::env::temp_dir().join(format!("leko-scene-png-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (24.0, 10.0);
+        let scene = |png: Option<&std::path::Path>| {
+            let v = png.map_or(json!({ "t": 0.0 }), |p| json!({ "png": p.to_str().unwrap() }));
+            let (mut buf, pw, ph) = autoreleasepool(|_| {
+                let root = CALayer::new();
+                root.setBounds(rect(0.0, 0.0, w, h));
+                root.setPosition(CGPoint::new(w / 2.0, h / 2.0));
+                draw(&root, w, h).expect("a bitmap")
+            });
+            let mut s = summarize(&buf);
+            report_png(&v, &mut s, &mut buf, pw, ph);
+            s
+        };
+        let good = dir.join("scene.png");
+        let first = scene(Some(&good));
+        assert_eq!(first["png"], json!(good.to_str().unwrap()));
+        assert!(first.get("png_error").is_none());
+        let bytes = std::fs::read(&good).unwrap();
+        assert_eq!(bytes[..8], [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        // A folder that is not there: the scene reports the error and the next scene still runs.
+        let bad = dir.join("no-such-folder").join("scene.png");
+        let failed = scene(Some(&bad));
+        assert!(failed.get("png").is_none() && failed["png_error"].as_str().is_some_and(|e| !e.is_empty()), "{failed}");
+        assert!(!bad.exists());
+        let later = scene(Some(&good));
+        assert_eq!(later["png"], json!(good.to_str().unwrap()));
+        // No png key: nothing is written or reported.
+        let plain = scene(None);
+        assert!(plain.get("png").is_none() && plain.get("png_error").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

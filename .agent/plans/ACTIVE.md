@@ -5325,3 +5325,11 @@ Criterion: site-limit-sharing AC-002
 - `glide/src/msi/q8_cpu/wi_gptq/mod.rs` — Packed upper-triangle `Wi` Gram capture (`GLIDGR01`), validation, and macOS Accelerate/portable `ssyrk` observer. Criterion: AC-002
 - `glide/src/msi/q8_cpu/wi_gptq/solver.rs` — Deterministic batched `Wi` GPTQ solver (`B=128`, `damp=0.01`) with `i2 = min(i1 + B, K)` tail clamping, rank-deficient damping fallback, and `gemm_q8::layout::pack_panel` packing. Criterion: AC-002
 - `glide/src/msi/q8_cpu/wi_gptq/tests.rs` — Unit tests for tail clamping, zero/rank-deficient Gram fallback, invalid Gram rejection, and `colsums` / RTN default parity. Criterion: AC-006
+
+### ui/src/pill_probes/png_writer.rs
+**Purpose:** Writes the render probe's picture as a PNG with no compression and no new package, through a part file that is renamed when complete.
+**Split justification:** The picture writer and its tests are a separate job from the scene drawing, and render_check.rs needs room for new scene keys.
+**Feature:** pill-probes-png
+**Existing code checked:** `rg -n -e "fn write_png" -e "fn encode" ui/src` shows the writer inside ui/src/pill_probes/render_check.rs only.
+**Failure paths:** A missing folder, a width or height of 0, or a pixel list of the wrong length returns an error text and writes nothing.
+**Criterion:** AC-001

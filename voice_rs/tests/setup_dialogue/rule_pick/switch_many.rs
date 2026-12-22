@@ -18,6 +18,31 @@ fn shown_rules_then_turn_them_both_off_and_one_undo_brings_both_back() {
     assert_eq!(on(&thread), [true, true], "one undo brings both back");
 }
 
+/// The setup behind the thumbs down: a site rule that is on and a topic rule that is off.
+#[test]
+fn a_site_rule_and_a_topic_rule_are_both_picked_and_a_rule_that_is_off_stays_named() {
+    let rule = |id: &str, name: &str, enabled: bool, target: &str| -> leko_core::models::TechnologyManagementRule {
+        let text = format!(
+            r#"{{"id":"{id}","name":"{name}","enabled":{enabled},"target":{target},
+            "schedule":{{"time_based":{{"kind":"always_on_schedule"}},"usage_based":{{"kind":"time_limit","minutes":240,"period":"daily"}}}},
+            "penalty":"force_close_penalty","pass":{{"kind":"no_pass"}},"seal":{{"kind":"no_seal"}},
+            "created_at":"2026-12-19T08:22:41+00:00","updated_at":"2026-12-19T08:22:41+00:00"}}"#
+        );
+        serde_json::from_str(&text).expect("the rule reads")
+    };
+    let mut thread = crate::Thread::with(vec![
+        rule("rule-013", "Rule 013", true, r#"{"kind":"specific_websites","sites":["spotify.com"]}"#),
+        rule("pack-streaming", "Streaming", false, r#"{"kind":"topic_detected_websites","topics":[],"policy_packs":["streaming"]}"#),
+    ]);
+    thread.say("What rules do I have?");
+    let reply = thread.say("Can you turn them both off?");
+    assert_eq!(reply, "Rule 013 is now off. Streaming is already off.");
+    assert_eq!(on(&thread), [false, false]);
+    assert_eq!(thread.say("Turn them both on"), "Both rules are on now. Say undo to turn them back off.");
+    assert_eq!(thread.say("Turn off Streaming"), "Streaming is now off.");
+    assert_eq!(on(&thread), [true, false]);
+}
+
 #[test]
 fn all_rules_go_off_and_on_and_a_repeat_says_they_already_are() {
     let mut thread = four();

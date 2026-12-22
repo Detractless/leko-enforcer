@@ -24,6 +24,12 @@ pub fn catalog_question(text: &str) -> bool {
         && words.iter().any(|word| matches!(*word, "terms" | "else" | "words"))
 }
 
+/// True for a plain question about one Leko word ("What is target?"). It is explained even when
+/// a setup question is open, so a tapped word never counts as the answer to that question.
+pub fn asks_term(text: &str) -> bool {
+    matches!(explain::asked(&plain(text)), Some(Asked::Term(_)))
+}
+
 /// A reply before routing when the sentence clearly asks about a Leko word, what Maeve can do,
 /// focus help, or is a craving for a site. None leaves the sentence to the router.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
@@ -67,6 +73,12 @@ pub fn label_reply(label: &str, frame: &mut DialogueFrame, input: &TurnIn) -> St
                 None => crate::dialog::spec::dialogue_flow::ask(frame, "ask_term", &[]),
             },
         },
+        // "I might want to limit my usage for something" asks for a rule, not for sites to
+        // block: the offer would name sites the user never said.
+        "practical_focus_help" if !focus_offer::asks(&said) && said.split(' ').any(|w| matches!(w, "limit" | "block" | "restrict" | "rule")) => {
+            frame.draft = Some(Default::default());
+            crate::dialog::spec::dialogue_flow::ask(frame, "ask_target_kind", &[])
+        }
         "practical_focus_help" => focus_offer::offer(frame, &snap),
         _ => spec::say("general.coaching", &[]),
     }

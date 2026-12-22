@@ -26,6 +26,9 @@ pub enum Ask {
 /// Words that mean the user is talking about a rule or a change, not about usage.
 const RULE_TALK: &[&str] = &["block", "seal", "pass", "delete", "create", "add ", "change", "turn", "schedule", "unlock", "allow"];
 
+/// Words that make a sentence with "usage" in it a rule request or a term question.
+const NOT_THE_CARD: &[&str] = &["limit", "rule", "mean", "explain", "define", "based", "what is usage", "whats usage"];
+
 const PERIOD_PHRASES: &[&str] = &[
     "so far this week", "this week", "last 7 days", "past 7 days", "last seven days", "past seven days", "past week", "this month", "yesterday", "today", "7 days", "seven days",
 ];
@@ -77,17 +80,14 @@ pub fn read(text: &str) -> Option<Ask> {
     if (has(text, &["most"]) && has(text, &using)) || has(text, &["top apps", "top sites", "top websites", "top app", "top site"]) {
         return Some(Ask::Top { period });
     }
-    let asks_for_summary = starts(text, &["what does ", "what did "]) && text.ends_with("look like");
-    if text.split_whitespace().any(|word| word == "usage")
-        && (asks_for_summary || starts(text, &["show", "open", "see", "pull up", "display", "how is", "how are", "hows", "whats", "what is", "check", "give me"]))
-    {
-        return Some(Ask::Card { period });
-    }
     let how_much = has(text, &["how much time", "how long", "how many hours", "how many minutes", "how much did i"]);
     if how_much && has(text, &["spend", "spent", "use", "used", " on ", "was i", "am i", "have i", "did i"]) {
         return Some(Ask::Spent { target: target_of(text), period });
     }
-    None
+    // Any other talk of usage shows the card, however the sentence opens or ends. A limit, a
+    // rule or the meaning of the word is a rule request or a term question instead.
+    let about_usage = text.split_whitespace().any(|word| word == "usage") || text.contains("screen time");
+    (about_usage && !has(text, NOT_THE_CARD)).then_some(Ask::Card { period })
 }
 
 /// A follow-up while the usage card is held: "what about the last 10 days" asks for the same card
@@ -108,6 +108,23 @@ mod tests {
         assert_eq!(follow_up("how about the past 10 days"), Some(Ask::Card { period: Period::LastDays(10) }));
         assert_eq!(follow_up("what about yesterday"), Some(Ask::Card { period: Period::Yesterday }));
         assert_eq!((follow_up("what about my rules today"), follow_up("what about lunch"), follow_up("block it for the last 10 days")), (None, None, None));
+    }
+
+    #[test]
+    fn any_talk_of_usage_shows_the_card_and_a_limit_or_a_rule_does_not() {
+        let card = |period| Some(Ask::Card { period });
+        assert_eq!(read("last 10 days of usage"), card(Period::LastDays(10)));
+        assert_eq!(read("can you show what my usage looks like"), card(Period::Today));
+        assert_eq!(read("how has my usage been so far like when i go to websites or apps what does that usage look like"), card(Period::Today));
+        assert_eq!(read("what does my usage look like for the last 5 days"), card(Period::LastDays(5)));
+        assert_eq!(read("what does my usage look like for the past 7 days"), card(Period::Last7));
+        assert_eq!(read("my screen time yesterday"), card(Period::Yesterday));
+        for other in [
+            "i think i might want to limit my usage for something can you help with that", "block usage of youtube",
+            "what is a usage limit", "what does usage mean", "what is usage", "add a usage rule", "what is a usage based schedule",
+        ] {
+            assert_eq!(read(other), None, "{other}");
+        }
     }
 
     fn name(s: &str) -> Target {

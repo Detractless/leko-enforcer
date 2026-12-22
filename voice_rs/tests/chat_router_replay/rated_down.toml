@@ -1,0 +1,288 @@
+# The status list of every reply that got a thumbs down, plus bugs reported by hand.
+# The replay test reads this file on every run. The saved ratings file is never edited.
+#
+# state: "fixed"             replayed on every run; the test fails when it stops working
+#        "open"              still wrong; the test fails when it starts working, so the row is flipped
+#        "not_understanding" a wording or screen note, not replayed
+# turn: the turn number of the rating, 0 when the rating has none.
+# case: the id of the case in main.rs that proves the row. Without one the row is replayed here:
+#       `earlier` is said first, then `said`. The reply must hold `expect` and never `never`,
+#       the open question afterwards must be `open`, and a usage card must cover `days` days.
+
+[[row]]
+turn = 0
+rated = "12-12"
+state = "fixed"
+said = "Hello, is anyone there?"
+never = "can't do that"
+
+[[row]]
+turn = 0
+rated = "12-12"
+state = "fixed"
+said = "Hey, is anyone there currently?"
+never = "can't do that"
+
+[[row]]
+turn = 0
+rated = "12-12"
+state = "fixed"
+said = "What is a rule?"
+expect = "A rule tells Leko"
+
+[[row]]
+turn = 0
+rated = "12-12"
+state = "fixed"
+said = "I think I might want to limit my usage for something. Can you help with that?"
+expect = "target"
+never = "YouTube"
+
+[[row]]
+turn = 0
+rated = "12-12"
+state = "fixed"
+said = "Hey there, I think I might want to block something. Can you do that?"
+expect = "target"
+never = "Which app did you mean"
+
+[[row]]
+turn = 1
+rated = "12-13"
+state = "not_understanding"
+said = "I would like to remove a rule. What rules do I have?"
+
+[[row]]
+turn = 3
+rated = "12-13"
+state = "fixed"
+case = "app_kind"
+said = "An app."
+
+[[row]]
+turn = 6
+rated = "12-13"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "What targets do I have?"
+expect = "Whole Device"
+open = "ask_target_kind"
+
+[[row]]
+turn = 8
+rated = "12-13"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "app"
+expect = "app rule"
+open = "ask_app_kind"
+
+[[row]]
+turn = 16
+rated = "12-13"
+state = "not_understanding"
+said = "What is a penalty?"
+
+[[row]]
+turn = 17
+rated = "12-13"
+state = "not_understanding"
+said = "What terms can you explain?"
+
+[[row]]
+turn = 18
+rated = "12-13"
+state = "not_understanding"
+said = "(a note about a button that does nothing)"
+
+[[row]]
+turn = 20
+rated = "12-13"
+state = "fixed"
+said = "What is FluidVoice?"
+expect = "is an app"
+
+[[row]]
+turn = 25
+rated = "12-13"
+state = "not_understanding"
+said = "Specific Apps"
+
+[[row]]
+turn = 35
+rated = "12-13"
+state = "fixed"
+case = "delete_all"
+said = "Delete all rules."
+
+[[row]]
+turn = 43
+rated = "12-13"
+state = "fixed"
+case = "add_seal"
+said = "Add Seal"
+
+[[row]]
+turn = 47
+rated = "12-13"
+state = "fixed"
+case = "term_menu"
+said = "What else can you explain?"
+
+[[row]]
+turn = 54
+rated = "12-13"
+state = "fixed"
+case = "seal_types"
+said = "What types of seals are there?"
+
+[[row]]
+turn = 55
+rated = "12-13"
+state = "fixed"
+case = "target_types"
+said = "What types of targets are there?"
+
+[[row]]
+turn = 56
+rated = "12-13"
+state = "fixed"
+case = "pass_types"
+said = "What types of passes are there?"
+
+[[row]]
+turn = 57
+rated = "12-13"
+state = "fixed"
+case = "cancel"
+said = "None, never mind."
+
+[[row]]
+turn = 58
+rated = "12-13"
+state = "fixed"
+case = "app_info"
+said = "What is FluidVoice?"
+
+[[row]]
+turn = 62
+rated = "12-13"
+state = "fixed"
+case = "add_target"
+said = "I would like to add a target."
+
+[[row]]
+turn = 63
+rated = "12-13"
+state = "fixed"
+case = "add_target"
+said = "I would like to add a target."
+
+[[row]]
+turn = 67
+rated = "12-13"
+state = "fixed"
+case = "set_up_target"
+said = "I would like to set up a target."
+
+[[row]]
+turn = 77
+rated = "12-14"
+state = "fixed"
+case = "capability"
+said = "Hey there, I think I might want to block something. Can you help with that?"
+
+[[row]]
+turn = 123
+rated = "12-15"
+state = "fixed"
+case = "zero_limit"
+said = "0 minutes"
+
+[[row]]
+turn = 181
+rated = "12-16"
+state = "fixed"
+case = "list_rules"
+said = "what are my rules"
+
+[[row]]
+turn = 229
+rated = "12-18"
+state = "fixed"
+case = "usage"
+said = "What does my usage look like?"
+
+[[row]]
+turn = 245
+rated = "12-18"
+state = "fixed"
+case = "multi_slot"
+said = "Add a rule for chatgpt.com, I want it limited to five minutes of usability per day with no seal."
+
+[[row]]
+turn = 371
+rated = "12-21"
+state = "fixed"
+said = "last 10 days of usage"
+open = "usage_card"
+days = 10
+
+[[row]]
+turn = 375
+rated = "12-21"
+state = "fixed"
+said = "Can you show what my usage looks like?"
+open = "usage_card"
+
+[[row]]
+turn = 410
+rated = "12-21"
+state = "fixed"
+said = "How has my usage been so far? Like, when I go to websites or apps, what does that usage look like?"
+open = "usage_card"
+
+[[row]]
+turn = 416
+rated = "12-21"
+state = "fixed"
+said = "What does my usage look like for the last 5 days?"
+open = "usage_card"
+days = 5
+
+[[row]]
+turn = 437
+rated = "12-21"
+state = "fixed"
+said = "What does my usage look like for the past 7 days?"
+open = "usage_card"
+days = 7
+
+# Reported by hand on 12-21, not rated: a tap on an underlined word while a setup question is open.
+
+[[row]]
+turn = 440
+rated = "reported 12-21"
+state = "fixed"
+earlier = ["I would like to add a target."]
+said = "What is target?"
+expect = "A target is what a rule watches"
+open = "resume_setup"
+
+[[row]]
+turn = 443
+rated = "reported 12-21"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "What is target?"
+expect = "A target is what a rule watches"
+open = "resume_setup"
+
+[[row]]
+turn = 443
+rated = "reported 12-21"
+state = "fixed"
+earlier = ["I would like to add a rule."]
+said = "What is the target?"
+expect = "A target is what a rule watches"
+open = "resume_setup"

@@ -55,13 +55,15 @@ pub fn draft_targets(draft: &RuleDraft) -> String {
 }
 
 /// The next question for a draft that is not complete: the schedule when a target is known,
-/// else the website question.
+/// else the target question that is already open, else the website question. A sentence that
+/// named no target never moves an open target question on to the next step.
 pub fn ask_missing(frame: &mut DialogueFrame, draft: &RuleDraft) -> String {
+    const TARGET_NODES: &[&str] = &["ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_app", "pick_topic"];
     if draft.has_target() {
-        ask(frame, "ask_schedule", &[("target", &draft_targets(draft))])
-    } else {
-        ask(frame, "pick_site", &[])
+        return ask(frame, "ask_schedule", &[("target", &draft_targets(draft))]);
     }
+    let node = frame.open.clone().filter(|open| TARGET_NODES.contains(&open.as_str()));
+    ask(frame, node.as_deref().unwrap_or("pick_site"), &[])
 }
 
 /// The schedule a draft asks for: Pomodoro, else its length starting at `now`.

@@ -46,6 +46,83 @@ const CASES: &[Case] = &[
     Case { id: "add_seal", waiting: Some("rule_applied"), text: "Add Seal", expected: "seal" },
 ];
 
+/// One row of `rated_down.toml`, the status list of every thumbs down.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    turn: u64,
+    rated: String,
+    state: String,
+    said: String,
+    #[serde(default)]
+    case: String,
+    #[serde(default)]
+    earlier: Vec<String>,
+    #[serde(default)]
+    expect: String,
+    #[serde(default)]
+    never: String,
+    #[serde(default)]
+    open: String,
+    #[serde(default)]
+    days: usize,
+}
+
+#[derive(serde::Deserialize)]
+struct StatusList {
+    row: Vec<Row>,
+}
+
+/// Replays the status list. A "fixed" row that fails and an "open" row that passes are both
+/// problems, so the list always says what the current build does.
+fn replay_status_list(scorer: &GlideEngine) -> Vec<String> {
+    let list: StatusList = toml::from_str(include_str!("rated_down.toml")).expect("rated_down.toml reads");
+    let mut problems = Vec::new();
+    let count = |state: &str| list.row.iter().filter(|row| row.state == state).count();
+    for row in &list.row {
+        if !["fixed", "open", "not_understanding"].contains(&row.state.as_str()) {
+            problems.push(format!("turn {}: unknown state {:?}", row.turn, row.state));
+        }
+        if row.state == "not_understanding" {
+            continue;
+        }
+        if !row.case.is_empty() {
+            if !CASES.iter().any(|case| case.id == row.case) {
+                problems.push(format!("turn {}: no case {:?}", row.turn, row.case));
+            }
+            continue;
+        }
+        let mut thread = Thread::with(vec![site_rule("012", "Rule 012", &["example.com"], true)]);
+        thread.install(&[("FluidVoice", "org.example.fluidvoice")], &[]);
+        let empty = Path::new("");
+        let mut reply = String::new();
+        for text in row.earlier.iter().chain([&row.said]) {
+            reply = handle_text_turn(scorer, &Silent, &mut thread.ctx, text, &thread.rules, empty, empty, None).unwrap().speech.unwrap_or_default();
+        }
+        let frame = &thread.ctx.dialog.frame;
+        let open = frame.open.clone().unwrap_or_default();
+        let days = frame.payload.as_ref().and_then(|card| card["usage_card"]["days"].as_array().map(Vec::len)).unwrap_or(0);
+        let lower = reply.to_lowercase();
+        let passes = !reply.is_empty() && reply != "Done." && lower.contains(&row.expect.to_lowercase())
+            && (row.never.is_empty() || !lower.contains(&row.never.to_lowercase()))
+            && (row.open.is_empty() || row.open == open) && (row.days == 0 || row.days == days);
+        println!("RATED {}", serde_json::json!({"turn":row.turn, "rated":row.rated, "state":row.state, "user":row.said,
+                 "reply":reply, "open":open, "days":days, "pass":passes}));
+        if passes != (row.state == "fixed") {
+            problems.push(format!("turn {} {:?} is marked {} but {}", row.turn, row.said, row.state, if passes { "passes" } else { "fails" }));
+        }
+    }
+    println!("STATUS LIST {} rows: {} fixed, {} open, {} not understanding", list.row.len(), count("fixed"), count("open"), count("not_understanding"));
+    // With the saved ratings file named, a thumbs down that has no row yet is listed.
+    if let Some(text) = std::env::var_os("LEKO_RATINGS_FILE").and_then(|path| std::fs::read_to_string(path).ok()) {
+        let rated: Vec<serde_json::Value> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+        let down = rated.iter().filter(|r| r["rating"] == "down").filter_map(|r| r["turn_id"].as_u64());
+        let missing: std::collections::BTreeSet<u64> = down.filter(|turn| !list.row.iter().any(|row| row.turn == *turn)).collect();
+        println!("NOT IN THE LIST YET {missing:?}");
+    }
+    problems
+}
+
 #[test]
 fn historical_turns_on_q8() {
     let Some(model) = std::env::var_os("LEKO_TRACK_A_Q8_DIR") else {
@@ -117,6 +194,8 @@ fn historical_turns_on_q8() {
         }
     }
     assert!(failures.is_empty(), "Failed historical cases: {failures:?}");
+    let problems = replay_status_list(scorer.as_ref());
+    assert!(problems.is_empty(), "The status list is out of date: {problems:#?}");
 
     for (answer, expected) in [
         ("10 minute countdown", leko_core::models::Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None }),

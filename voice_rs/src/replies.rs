@@ -225,8 +225,11 @@ fn turn_body(
         return Ok(VoiceTurnResult { predicted: out.predicted, speech: Some(reply), draft_preserved: ctx.dialog.frame.is_open() });
     }
     let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
+    // A rewording from the Teacher or a learned entry meets the front readers again, as if typed.
+    let front = (active_text != normalized).then(|| turn_steps::before_route(&mut ctx.dialog.frame, &input)
+        .or_else(|| crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &active_text, rules_path, &input.now))).flatten();
     // Help about Leko itself is answered from the setup; the router still saw the same prompts.
-    let help = (out.predicted != "follow_up").then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten();
+    let help = front.or_else(|| (out.predicted != "follow_up" || term_help::asks_term(&active_text)).then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten());
     // Stage 0 follow ups edit the open block; a new topic runs against an empty one instead.
     if out.predicted == "follow_up" {
         out.predicted = "change_state".to_string();

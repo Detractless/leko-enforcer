@@ -82,6 +82,14 @@ fn a_thumbs_down_rejects_the_entry_before_the_next_turn() {
     println!("a thumbs down rejects the entry before the next turn: ok");
 }
 
+/// "a rated down lesson is never saved again as it was"
+#[test]
+fn a_rated_down_lesson_is_never_saved_again_as_it_was() {
+    let _lock = serial();
+    rating_tests::rated_down_lesson_is_never_saved_again_as_it_was();
+    println!("a rated down lesson is never saved again as it was: ok");
+}
+
 /// "a thumbs down on a local reply is queued for the grader"
 #[test]
 fn a_thumbs_down_on_a_local_reply_is_queued_for_the_grader() {

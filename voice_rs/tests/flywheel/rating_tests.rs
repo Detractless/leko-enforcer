@@ -4,7 +4,7 @@
 use std::io::Write;
 
 use leko_voice::playbook::entry::Status;
-use leko_voice::teacher::flywheel::learn;
+use leko_voice::teacher::flywheel::{enqueue, grader, learn};
 use leko_voice::teacher::turn_guard;
 use serde_json::{json, Value};
 
@@ -68,6 +68,36 @@ pub fn thumbs_down_on_a_learned_reply_still_rejects_it_at_once() {
     assert_eq!(lab.calls(), 1, "the grader was not needed");
     let queue = lab.queue();
     assert_eq!((queue[0]["kind"].as_str(), queue[0]["entry_id"].as_str(), queue[0]["note"].as_str()), (Some("regrade"), Some(id.as_str()), Some("wrong answer")));
+}
+
+/// A thumbs down cannot loop: the same lesson is never saved again, live or by the grader.
+pub fn rated_down_lesson_is_never_saved_again_as_it_was() {
+    let mut lab = Lab::new();
+    let id = learn::id_for(UNSUPPORTED);
+    let state = |lab: &Lab| learn::entry(lab.dir(), &id).map(|e| (e.status, e.templates)).unwrap();
+    lab.say(UNSUPPORTED);
+    let served = lab.say(UNSUPPORTED);
+    rate(&lab, &json!({"rating": "down", "turn_id": last_turn(&lab), "reply": served}));
+    drop(turn_guard(&lab.log).expect("a guard for the support folder"));
+    let rejected = (Status::Rejected, vec!["It's {local_time}.".to_string()]);
+    assert_eq!(state(&lab), rejected);
+
+    // The live Teacher gives the same answer again: it is spoken once more, but not saved.
+    assert!(!lab.say(UNSUPPORTED).is_empty());
+    assert_eq!(lab.calls(), 2, "the Teacher was asked");
+    assert_eq!(state(&lab), rejected, "the same answer does not go live again");
+    assert_eq!(lab.log_rows().last().unwrap()["playbook_id"], "", "no learned entry answered");
+
+    // The grader gives the same answer for the queued thumbs down: still rejected.
+    grader::drain(lab.dir());
+    assert_eq!(lab.calls(), 3, "the grader asked once");
+    assert_eq!(state(&lab), rejected, "the grader cannot bring the same answer back");
+
+    // A different answer takes its place and goes live.
+    enqueue(lab.dir(), "regrade", "thumbs_down", UNSUPPORTED, 9, &[("entry_id", json!(id))]);
+    lab.reply(&json!({"kind": "answer", "text": "It's {local_day}.", "confidence": 0.9}));
+    grader::drain(lab.dir());
+    assert_eq!(state(&lab), (Status::Live, vec!["It's {local_day}.".to_string()]));
 }
 
 pub fn thumbs_down_on_a_local_reply_is_queued_for_the_grader() {

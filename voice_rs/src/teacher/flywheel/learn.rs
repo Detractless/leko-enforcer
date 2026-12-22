@@ -18,6 +18,9 @@ use crate::playbook::turn_hit::normalize;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
+/// Why `put` refuses a lesson that is the same as the one a thumbs down rejected.
+pub const SAME_AS_REJECTED: &str = "the same lesson got a thumbs down, so it is not saved again";
+
 /// What an entry holds.
 #[derive(Clone, Debug)]
 pub enum Body {
@@ -96,6 +99,11 @@ pub fn put(dir: &Path, learned: &Learned) -> Result<String, String> {
         lines: Vec::new(),
     };
     let slot = book.items.iter_mut().find(|item| matches!(item, Item::Entry(e) if e.id == id));
+    // A lesson that got a thumbs down is never saved again as it was, by the live Teacher or by
+    // the grader: only a different answer or a different route takes its place.
+    if matches!(&slot, Some(Item::Entry(old)) if old.status == Status::Rejected && old.route == fresh.route && old.templates == fresh.templates) {
+        return Err(format!("{SAME_AS_REJECTED}: {id}"));
+    }
     match slot {
         Some(item) => *item = Item::Entry(fresh),
         None => book.items.push(Item::Entry(fresh)),

@@ -8,10 +8,19 @@ use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, named, rect, set_text, shape, text_layer};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
-use objc2_core_foundation::CFRetained;
+use objc2_core_foundation::{CFRetained, CGAffineTransform, CGPoint};
+use crate::native::thread::column_parts::part_backing::{backing, Part, BAR_RADIUS};
 use objc2_core_graphics::CGMutablePath;
 use objc2_quartz_core::{kCAAlignmentCenter, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer};
 use serde_json::{json, Value};
+
+/// The icon paths are drawn on a 32 point grid: centre that grid on the button and scale it to fit.
+fn fit_icon(icon: &CAShapeLayer) {
+    let s = BTN_SIZE / 32.0;
+    icon.setBounds(rect(0.0, 0.0, 32.0, 32.0));
+    icon.setPosition(CGPoint { x: BTN_SIZE / 2.0, y: BTN_SIZE / 2.0 });
+    icon.setAffineTransform(CGAffineTransform { a: s, b: 0.0, c: 0.0, d: s, tx: 0.0, ty: 0.0 });
+}
 
 fn build_mic_path() -> CFRetained<CGMutablePath> {
     let p = CGMutablePath::new();
@@ -75,7 +84,7 @@ impl FooterLayers {
             t
         });
         let composer_box = CALayer::new();
-        composer_box.setCornerRadius(14.0);
+        composer_box.setCornerRadius(BAR_RADIUS);
         composer_box.setBorderWidth(1.0);
         named(&composer_box, "composer-box");
         card.addSublayer(&composer_box);
@@ -152,19 +161,19 @@ impl FooterLayers {
             self.chip_bgs[i].setHidden(false);
             self.chip_bgs[i].setFrame(rect(r.0, y + r.1, r.2, r.3));
             // A primary option is a filled ink chip with fill-colored text.
-            self.chip_bgs[i].setBackgroundColor(Some(&cg(if primary { p.ink } else { p.bot_bubble })));
+            self.chip_bgs[i].setBackgroundColor(Some(&cg(if primary { p.ink } else { backing(Part::Chip, p) })));
             self.chip_bgs[i].setBorderColor(Some(&cg(if primary { p.ink } else { p.close_border })));
             self.chip_texts[i].setHidden(false);
             set_text(&self.chip_texts[i], &text);
             self.chip_texts[i].setForegroundColor(Some(&cg(if primary { p.fill } else { p.ink })));
             self.chip_texts[i].setFrame(rect(r.0 + 6.0, y + r.1 + 4.5, (r.2 - 12.0).max(1.0), 15.0));
             self.shown.push(text);
-            let (fill, ink) = if primary { (p.ink, p.fill) } else { (p.bot_bubble, p.ink) };
+            let (fill, ink) = if primary { (p.ink, p.fill) } else { (backing(Part::Chip, p), p.ink) };
             self.looks.push(((fill.level * 255.0).round() as u8, (ink.level * 255.0).round() as u8));
         }
 
-        let box_fill = if p.fill.level < 0.5 { Gray { level: 0x16 as f64 / 255.0, alpha: 1.0 } } else { p.hover };
-        let box_border = if state.dictating { p.listen_border } else { p.border };
+        let box_fill = backing(Part::MessageBar, p);
+        let box_border = if state.dictating { p.listen_border } else { p.speak_border };
         self.composer_box.setHidden(false);
         self.composer_box.setFrame(rect(lay.box_rect.0, y + lay.box_rect.1, lay.box_rect.2, lay.box_rect.3));
         self.composer_box.setBackgroundColor(Some(&cg(box_fill)));
@@ -178,13 +187,13 @@ impl FooterLayers {
         self.mic_bg.setFrame(rect(lay.mic_rect.0, y + lay.mic_rect.1, lay.mic_rect.2, lay.mic_rect.3));
         self.mic_bg.setBackgroundColor(Some(&cg(if state.dictating { p.user_bubble } else { Gray { level: 0.0, alpha: 0.0 } })));
         self.mic_bg.setBorderColor(Some(&cg(if state.dictating { p.listen_border } else { Gray { level: 0.0, alpha: 0.0 } })));
-        self.mic_icon.setFrame(rect(0.0, 0.0, BTN_SIZE, BTN_SIZE));
+        fit_icon(&self.mic_icon);
         self.mic_icon.setStrokeColor(Some(&cg(if state.dictating { p.ink } else { p.muted })));
 
         self.send_bg.setHidden(false);
         self.send_bg.setFrame(rect(lay.send_rect.0, y + lay.send_rect.1, lay.send_rect.2, lay.send_rect.3));
         self.send_bg.setBackgroundColor(Some(&cg(if has_text { p.ink } else { p.user_bubble })));
-        self.send_icon.setFrame(rect(0.0, 0.0, BTN_SIZE, BTN_SIZE));
+        fit_icon(&self.send_icon);
         self.send_icon.setStrokeColor(Some(&cg(if has_text { p.fill } else { p.muted })));
 
         for (i, bar) in self.wave_bars.iter().enumerate() {

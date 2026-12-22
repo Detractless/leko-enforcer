@@ -101,29 +101,9 @@ pub fn restore_displays(path: &Path, fallback: Rect, screens: &[Rect]) -> Rect {
     (rect.0 + visible.0 - slot.0, rect.1 + visible.1 - slot.1, rect.2, rect.3)
 }
 
-/// The panel around a closed pill: the saved compact window.
+/// The panel around a closed pill: the saved compact window. Where the open chat column
+/// goes, and the larger window that holds both, is in `corner_column::placement`.
 pub fn panel_window(slot: Rect) -> Rect { slot_window(slot) }
-
-/// Clear space (above, below) the slot inside `visible`, a top-left screen visibleFrame.
-pub fn card_space(slot: Rect, visible: Rect) -> (f64, f64) {
-    (slot.1 - visible.1, visible.1 + visible.3 - (slot.1 + slot.3))
-}
-
-/// Where an open card goes, in global top-left coordinates. It opens above the pill and
-/// flips below only when it does not fit above and there is more room below. The card is
-/// kept inside `visible` and the slot never moves. Returns (panel, card, side).
-pub fn card_placement(slot: Rect, card: (f64, f64), visible: Rect, gap: f64) -> (Rect, Rect, &'static str) {
-    let (above, below) = card_space(slot, visible);
-    let flip = above < card.1 + gap && below > above;
-    let y = if flip { slot.1 + slot.3 + gap } else { slot.1 - gap - card.1 };
-    let y = y.clamp(visible.1, (visible.1 + visible.3 - card.1).max(visible.1));
-    let x = (slot.0 + slot.2 / 2.0 - card.0 / 2.0).clamp(visible.0, (visible.0 + visible.2 - card.0).max(visible.0));
-    let rect = (x, y, card.0, card.1);
-    let pad = panel_window(slot);
-    let (l, t) = (pad.0.min(x - 16.0), pad.1.min(y - 8.0));
-    let (r, b) = ((pad.0 + pad.2).max(x + card.0 + 16.0), (pad.1 + pad.3).max(y + card.1 + 8.0));
-    ((l, t, r - l, b - t), rect, if flip { "below" } else { "above" })
-}
 
 pub fn save(path: &Path, rect: Rect) -> std::io::Result<()> {
     let body = serde_json::to_vec(&(rect.0, rect.1, crate::card::CAPSULE_INSET))?;
@@ -145,14 +125,16 @@ pub fn clear_saved_position(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::corner_column::{placement::{column_rect, window}, Corner};
     #[test]
     fn movement_clamps_and_anchors_card() {
         use crate::card::{CAPSULE_INSET, COMPACT_H, COMPACT_W, SLOT_H};
         let compact = clamp((-100.0, 850.0, COMPACT_W, COMPACT_H), (0.0, 0.0, 1000.0, 900.0));
         assert_eq!(compact, (0.0, 900.0 - COMPACT_H, COMPACT_W, COMPACT_H));
         let slot = (compact.0, compact.1 + CAPSULE_INSET, COMPACT_W, SLOT_H);
-        let (panel, card, side) = card_placement(slot, (348.0, 260.0), (0.0, 25.0, 1000.0, 875.0), 8.0);
-        assert_eq!((side, card.0, card.1 + card.3), ("above", 0.0, slot.1 - 8.0), "near the bottom it opens above");
+        let card = column_rect(Corner::BottomLeft, slot, (0.0, 25.0, 1000.0, 875.0), 260.0);
+        let panel = window(panel_window(slot), Some(card));
+        assert_eq!((card.0, card.1 + card.3), (16.0, slot.1 - 8.0), "a pill in the column's corner lifts the column above it");
         assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= slot.1 + slot.3 + CAPSULE_INSET, "the panel holds card and pill");
     }
     #[test]
@@ -184,15 +166,16 @@ mod tests {
 
     #[test]
     fn card_opens_above_by_default_and_below_only_near_the_top() {
+        // The column stands in the bottom-right corner. A pill in its span and in the lower half
+        // lifts it, so it opens above the pill; near the top the column stays below the pill.
         let visible = (0.0, 25.0, 1000.0, 875.0);
-        for y in [700.0, 450.0, 340.0] {
-            let slot = (420.0, y, 74.0, 97.0);
-            let (_, card, side) = card_placement(slot, (348.0, 292.0), visible, 8.0);
-            assert_eq!((side, card.1 + card.3), ("above", y - 8.0));
-            assert_eq!(card.0 + card.2 / 2.0, slot.0 + slot.2 / 2.0);
+        for y in [700.0, 600.0, 500.0] {
+            let card = column_rect(Corner::BottomRight, (800.0, y, 74.0, 97.0), visible, 292.0);
+            assert_eq!((card.0 + card.2, card.1 + card.3, card.3), (984.0, y - 8.0, 292.0));
         }
-        let (_, card, side) = card_placement((420.0, 60.0, 74.0, 97.0), (348.0, 292.0), visible, 8.0);
-        assert_eq!((side, card.1), ("below", 165.0));
+        let card = column_rect(Corner::BottomRight, (800.0, 60.0, 74.0, 97.0), visible, 292.0);
+        assert_eq!((card.1, card.1 + card.3), (884.0 - 292.0, 884.0));
+        assert!(card.1 >= 60.0 + 97.0 + 8.0, "below the pill");
     }
     #[test]
     fn legacy_position_preserves_pill_location() {
@@ -241,11 +224,17 @@ mod tests {
     #[test]
     fn card_stays_inside_the_visible_frame() {
         let visible = (0.0, 25.0, 1000.0, 875.0);
-        let (_, card, side) = card_placement((-20.0, 200.0, 74.0, 97.0), (348.0, 400.0), visible, 8.0);
-        assert_eq!((side, card.0), ("below", 0.0));
-        assert!(card.1 >= 25.0 && card.1 + card.3 <= 900.0);
-        let (_, card, _) = card_placement((900.0, 860.0, 74.0, 97.0), (348.0, 900.0), visible, 8.0);
-        assert_eq!((card.0 + card.2, card.1), (1000.0, 25.0));
+        for corner in [Corner::BottomRight, Corner::BottomLeft] {
+            for pill in [(-20.0, 200.0, 74.0, 97.0), (900.0, 860.0, 74.0, 97.0), (420.0, 60.0, 74.0, 97.0)] {
+                for wanted in [400.0, 900.0] {
+                    let card = column_rect(corner, pill, visible, wanted);
+                    assert!(card.0 >= 0.0 && card.0 + card.2 <= 1000.0 && card.1 >= 25.0 && card.1 + card.3 <= 900.0, "{corner:?} {pill:?} {card:?}");
+                }
+            }
+        }
+        // Too tall for its room: it stops at 640 pt and still ends 8 pt above the pill.
+        let card = column_rect(Corner::BottomRight, (900.0, 860.0, 74.0, 97.0), visible, 900.0);
+        assert_eq!((card.0 + card.2, card.1 + card.3, card.3), (984.0, 852.0, 640.0));
     }
     #[test]
     fn saved_position_restores_on_available_display() {

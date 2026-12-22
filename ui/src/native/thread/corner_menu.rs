@@ -1,8 +1,8 @@
 //! The corner capsule and its menu as plain state and geometry, in card coordinates (the
 //! card's top-left is 0, 0). The capsule is 53 x 24 pt, 6 pt from the top and right edges.
 
-/// The card's width; a test below pins it to the one the layers use.
-const CARD_W: f64 = 600.0;
+/// The column's width; a test below pins it to the one the layers use.
+const CARD_W: f64 = crate::corner_column::COLUMN_W;
 
 pub const CAP_W: f64 = 53.0;
 pub const CAP_H: f64 = 24.0;
@@ -18,6 +18,8 @@ pub const MENU_Y: f64 = STRIP_H;
 pub const MENU_H: f64 = ROW_H + MENU_PAD * 2.0;
 /// The card is never shorter than this while the menu is open, so the row fits.
 pub const MENU_CARD_MIN_H: f64 = 120.0;
+/// How strong the capsule is drawn while the pointer is away from the column.
+pub const REST_OPACITY: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hot { #[default] None, Menu, Close, Row(usize) }
@@ -27,6 +29,14 @@ pub struct CornerMenu {
     pub open: bool,
     pub muted: bool,
     pub hot: Hot,
+    /// The pointer is somewhere inside the column, as the last redraw saw it.
+    pub pointer_in: bool,
+}
+
+/// The capsule rests dimmed and is at full strength while the pointer is anywhere inside
+/// the column or its menu is open. The redraw that already runs sets it: no timer.
+pub fn capsule_opacity(pointer_in: bool, menu_open: bool) -> f32 {
+    if pointer_in || menu_open { 1.0 } else { REST_OPACITY }
 }
 
 /// Which capsule half a card point is over: the dots on the left, the cross on the right.
@@ -78,6 +88,29 @@ mod tests {
         assert_eq!(row_at(MENU_X + 5.0, MENU_Y + MENU_PAD + ROW_H - 1.0), Some(0));
         assert_eq!(row_at(MENU_X + 5.0, MENU_Y + MENU_PAD + ROW_H + 1.0), None);
         assert_eq!(row_at(MENU_X - 1.0, MENU_Y + 10.0), None);
+    }
+
+    #[test]
+    fn the_capsule_and_its_menu_fit_the_340_point_column() {
+        assert_eq!(CARD_W, 340.0);
+        // The capsule keeps its size, 6 pt from the column's top and right edges.
+        assert_eq!((CAP_W, CAP_H), (53.0, 24.0));
+        assert_eq!((CARD_W - (CAP_X + CAP_W), CAP_Y), (6.0, 6.0));
+        assert!(CAP_X >= 0.0);
+        // The menu opens fully inside the column, on one that is only 120 pt tall too.
+        assert!(MENU_X >= 0.0 && MENU_X + MENU_W <= CARD_W, "menu spans {MENU_X}..{}", MENU_X + MENU_W);
+        assert!(MENU_Y >= CAP_Y + CAP_H && MENU_Y + MENU_H <= MENU_CARD_MIN_H);
+        // Its one row is whole: inside the menu on every side, and every corner of it is hit.
+        let (left, top) = (MENU_X + MENU_PAD, MENU_Y + MENU_PAD);
+        let (right, bottom) = (MENU_X + MENU_W - MENU_PAD, top + ROW_H);
+        assert!(left >= MENU_X && right <= MENU_X + MENU_W && bottom <= MENU_Y + MENU_H);
+        // The click area is the whole menu width, so it reaches past the lit row on both sides.
+        for (x, y) in [(left, top), (right - 0.5, top), (left, bottom - 0.5), (right - 0.5, bottom - 0.5)] {
+            assert_eq!(row_at(x, y), Some(0), "the row is cut at {x}, {y}");
+            assert!(in_menu(x, y) && x < CARD_W && y < MENU_CARD_MIN_H);
+        }
+        // The label inside the row has room for the longest text at 12 pt.
+        assert!(MENU_W - 2.0 * MENU_PAD - 20.0 >= 100.0);
     }
 
     #[test]

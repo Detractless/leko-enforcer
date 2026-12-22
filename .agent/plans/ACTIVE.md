@@ -5034,6 +5034,54 @@ Feature has an open contract and whose Criterion names one of that contract's ac
 **Existing code checked:** `rg -n -e reqwest -e TcpStream cli/src --glob "*.rs"` finds no HTTP client in cli.
 **Failure paths:** Daemon down, slow, or sending bad JSON gives no site within 300 ms.
 **Criterion:** AC-008: no domain or an unreachable daemon within 300 ms adds app time only.
+### ui/src/corner_column/mod.rs
+**Purpose:** The one source of the chat column's sizes (340 wide, 12 side, 316 content, 640 tallest, 16 screen edge, 8 pill gap) and the corner it opens in.
+**Split justification:** Sizes and the corner choice are shared by drawing, placement and the cards, so they live apart from all three.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n -e "CARD_W" -e "CONTENT_W" ui/src --glob "*.rs"` shows 600 and 540 written out in 6 places and no corner type.
+**Failure paths:** An unknown or missing corner value reads as bottom-right.
+**Criterion:** AC-001, AC-002, AC-023.
+
+### ui/src/corner_column/placement.rs
+**Purpose:** Works out where the column sits on the pill's screen, how tall it may be, the window that holds pill and column, and which points take clicks.
+**Split justification:** Placement math with no drawing, kept apart from the sizes so its six evidence tests fit one file.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n -e "fn card_placement" -e "fn card_space" ui/src/move_mode.rs` shows the card centred on the pill, with no corner rule.
+**Failure paths:** A screen too small for the column shortens it to the room left; a pill in the column's corner moves the column, never the pill.
+**Criterion:** AC-001, AC-002, AC-003, AC-004, AC-005, AC-006.
+
+### ui/src/native/thread/column_parts/mod.rs
+**Purpose:** The column's look with no box: what the root draws, the fade edges, the bubble and table spans, the bar parts and where thumbs show.
+**Split justification:** `ui/src/native/thread/` already holds 8 code files, and these look rules are separate from the bubble drawing.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n -e "setBorderWidth" -e "set_fade" -e "fn blocks" ui/src/native/card_layers.rs` shows the box, the fades and thumbs on every finished turn.
+**Failure paths:** A thread shorter than its view draws no fade; a turn still being answered shows no thumbs.
+**Criterion:** AC-007, AC-010, AC-011, AC-012, AC-014, AC-015.
+
+### ui/src/native/thread/column_parts/part_backing.rs
+**Purpose:** The solid backing of each part of the column (bubbles, table, thumbs row, chips, message bar, capsule) with its colour and corner radius.
+**Split justification:** One list of backings so a test can check every part is fully solid, apart from the layout rules beside it.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n -e "user_bubble" -e "bot_bubble" ui/src/native --glob "*.rs"` shows see-through grays drawn over the card fill and no per-part backing.
+**Failure paths:** A part with no backing colour fails the solid check instead of drawing see-through.
+**Criterion:** AC-008.
+
+### ui/src/native/thread/column_parts/drawn_column.rs
+**Purpose:** Test-only fixture: builds the real column the app draws for one thread and reads back its layer frames, text layers and drawn pixels.
+**Split justification:** The six column tests share one fixture; kept apart so the rules file and its tests stay under the 349 line cap.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n "fn build" ui/src/native/thread/reply_thumbs/thumb_row.rs` shows a thumbs-only fixture with no pixel reading and no table or footer support.
+**Failure paths:** A column that cannot be drawn to a bitmap fails the test with "a bitmap" instead of passing on empty pixels.
+**Criterion:** AC-007, AC-010, AC-011, AC-012, AC-014, AC-015.
+
+### ui/src/pill_probes/png_writer.rs
+**Purpose:** Writes the render probe's pixels to a PNG file with stored (uncompressed) data, so real pictures can be shown without a new package.
+**Split justification:** File writing is separate from drawing the picture in `render_check.rs`.
+**Feature:** thread-corner-column
+**Existing code checked:** `rg -n -e png -e PNG ui/src --glob "*.rs"` finds no picture writer; `render_check.rs` returns raw pixels only.
+**Failure paths:** A pixel count that does not match the size, or a path that cannot be written, returns an error and writes nothing partial.
+**Criterion:** AC-025.
+
 
 ### cli/src/services/usage_clock/screen_lock.rs
 **Purpose:** Tell whether the screen is locked through CGSessionCopyCurrentDictionary.

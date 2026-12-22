@@ -1,5 +1,5 @@
-//! The usage card's body: the wide Websites or Apps switch over the list on the left, the ring
-//! with its caption on the right, a bar per day under a hairline when the period is more than one
+//! The usage card's body: the wide Websites or Apps switch over the list, the ring with its
+//! caption under the list, a bar per day under a hairline when the period is more than one
 //! day, and the active limits under another. The list keeps the height of the longest one, so a
 //! pick never moves what is below. Plain pieces only, so the geometry is tested headless.
 
@@ -8,8 +8,8 @@ use super::Usage;
 use crate::native::inline_rules::card_shell::shell_layout::{Measure, Paint, Scene, BODY_PT, CARD_W, PAD_B, PAD_L, PAD_R, PAD_T, SMALL_PT};
 
 const GAP: f64 = 12.0;
-/// The ring's centre line: the middle of what the list leaves on the right.
-const RING_X: f64 = (PAD_L + LIST_W + CARD_W - PAD_R) / 2.0;
+/// The ring's centre line: the middle of the card, under the list.
+const RING_X: f64 = CARD_W / 2.0;
 
 /// The body under the hairline for `u`.
 pub fn body(m: Measure, u: &Usage) -> Scene {
@@ -28,11 +28,11 @@ pub fn body(m: Measure, u: &Usage) -> Scene {
     }
     for (i, r) in rows.iter().enumerate() { row(m, &mut out, y + ROW_H * i as f64, i, r); }
     let mut block = y - top + ROW_H * u.most_rows() as f64;
-    // A period with no use at all has nothing to put in a ring.
+    // A period with no use at all has nothing to put in a ring. The ring sits under the list.
     if u.all.rows.iter().any(|list| !list.is_empty()) {
         let ring_h = 2.0 * RING.1 + 8.0 + m("0", SMALL_PT, 1.0e4).1;
-        block = block.max(ring_h);
-        ring(m, &mut out, (RING_X, top + (block - ring_h) / 2.0 + RING.1), rows, &span.captions[u.sites as usize]);
+        ring(m, &mut out, (RING_X, top + block + GAP + RING.1), rows, &span.captions[u.sites as usize]);
+        block += GAP + ring_h;
     }
     y = top + block;
     if !u.days.is_empty() {
@@ -83,7 +83,7 @@ mod tests {
     fn usage_card_uses_the_unified_shell_and_grey_only() {
         let scene = compose(30.0, body(&fake, &card("week", "apps")));
         match &scene.pieces[0] {
-            Piece::Box { r, name, fill, stroke, .. } => assert_eq!((r.2, *name, *fill, *stroke), (540.0, "rule-card", Paint::BotBubble, Paint::BotBorder)),
+            Piece::Box { r, name, fill, stroke, .. } => assert_eq!((r.2, *name, *fill, *stroke), (316.0, "rule-card", Paint::BotBubble, Paint::BotBorder)),
             other => panic!("the container comes first, not {other:?}"),
         }
         assert!(matches!(&scene.pieces[1], Piece::Line { paint: Paint::Hairline, .. }));
@@ -194,8 +194,40 @@ mod tests {
         let week = whole.days.clone();
         let long = body(&fake, &Usage { days: (0..30).map(|i| week[i % 7].clone()).collect(), ..whole });
         let dates: Vec<&Piece> = long.pieces.iter().filter(|p| matches!(p, Piece::Text { text, .. } if text.starts_with("Dec "))).collect();
-        assert_eq!((dates.len(), fills(&long, "usage-day-bar").len() + 4), (10, 30));
-        assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 526.0 + 0.01)), "dates stay inside the padding");
+        assert_eq!((dates.len(), fills(&long, "usage-day-bar").len() + 4), (8, 30));
+        assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 302.0 + 0.01)), "dates stay inside the padding");
+    }
+
+    /// AC-020: the card is 316 wide, the ring sits under the list, and the bars, limits and
+    /// tooltip areas lie inside it.
+    #[test]
+    fn the_usage_card_fits_316_points_with_the_ring_under_the_list() {
+        use crate::corner_column::CONTENT_W;
+        use crate::native::inline_rules::card_shell::shell_layout::{Area, R};
+        let scene = compose(30.0, body(&fake, &card("week", "apps")));
+        let inside = |r: R| r.0 >= -0.01 && r.0 + r.2 <= CONTENT_W + 0.01;
+        for piece in &scene.pieces {
+            match piece {
+                Piece::Box { r, .. } | Piece::Line { r, .. } | Piece::Text { r, .. } | Piece::Icon { r, .. } | Piece::Mono { r, .. } => assert!(inside(*r), "{r:?} leaves the card"),
+                Piece::Slice { c, radii, .. } => assert!(c.0 - radii.1 >= 0.0 && c.0 + radii.1 <= CONTENT_W, "the ring stays inside"),
+            }
+        }
+        assert!(scene.hits.iter().all(|(r, _)| inside(*r)), "every hit lies inside the card");
+        for z in &scene.zones {
+            match z.area {
+                Area::Rect(r) => assert!(inside(r)),
+                Area::Ring { c, radii, .. } => assert!(c.0 - radii.1 >= 0.0 && c.0 + radii.1 <= CONTENT_W),
+            }
+        }
+        // The ring is centred on the card, not at 418, and starts below the last list row.
+        let centres: Vec<(f64, f64)> = scene.pieces.iter().filter_map(|p| if let Piece::Slice { c, name: "usage-slice", .. } = p { Some(*c) } else { None }).collect();
+        assert!(!centres.is_empty() && centres.iter().all(|c| c.0 == CONTENT_W / 2.0), "{centres:?}");
+        let dots: Vec<f64> = scene.pieces.iter().filter_map(|p| if let Piece::Box { r, name: "usage-row-glow", .. } = p { Some(r.1 + r.3) } else { None }).collect();
+        let list_bottom = dots.iter().cloned().fold(0.0, f64::max);
+        assert!(centres[0].1 - RING.1 > list_bottom, "the ring starts under the list: {} vs {list_bottom}", centres[0].1 - RING.1);
+        // Seven bars and the two limit rows, all inside.
+        assert_eq!(boxes(&scene, "usage-day-bar").len() + scene.pieces.iter().filter(|p| matches!(p, Piece::Line { r, paint: Paint::Step(24) } if r.3 == 1.0)).count(), 7);
+        assert_eq!(boxes(&scene, "limit-track").len(), 2);
     }
 
     /// AC-009: one bar per limit rule, none when there are no limits.

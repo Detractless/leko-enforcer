@@ -9,7 +9,6 @@ use super::shell_layout::{paint, slice_points, Paint, Piece, Scene, Zone, CARD_W
 use crate::native::inline_rules::{Hit, RuleViews};
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
-use crate::native::thread::bubble_layers::PAD_LEFT;
 use crate::native::Rect;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -204,7 +203,7 @@ impl InlineLayers {
     /// height; the prompt itself is drawn by the caller in `self.prompt`.
     pub fn draw(&mut self, parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, views: &RuleViews, p: &Palette, top: f64, prompt_h: f64, scale: f64) -> f64 {
         let Some(scene) = views.scene(&measure_pt, prompt_h) else { return top };
-        self.draw_scene(parent, keep, &scene, p, (PAD_LEFT, top), views.list_offset, scale)
+        self.draw_scene(parent, keep, &scene, p, (crate::corner_column::SIDE, top), views.list_offset, scale)
     }
 
     fn draw_scene(&mut self, parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, scene: &Scene, p: &Palette, (ox, oy): (f64, f64), offset: f64, scale: f64) -> f64 {
@@ -267,7 +266,7 @@ impl InlineLayers {
             let ((nw, nh), (mw, mh)) = (measure(&z.tip[0], &bold, 1.0e4), measure(&z.tip[1], &plain, 1.0e4));
             let (nw, mw) = (nw.ceil() + 2.0, mw.ceil() + 2.0);
             let (w, h) = (nw.max(mw) + 20.0, nh + mh + 14.0);
-            let (tx, ty) = ((x + 14.0).min(self.origin.0 + CARD_W - w - 4.0), (y + 14.0).min(self.bottom - h - 4.0));
+            let (tx, ty) = (((x + 14.0).min(self.origin.0 + CARD_W - w - 4.0)).max(self.origin.0 + 4.0),(y + 14.0).min(self.bottom - h - 4.0));
             bg.setPath(Some(as_path(&rounded_path(tx, ty, w, h, [8.0; 4]))));
             set_text(name, &z.tip[0]);
             set_text(more, &z.tip[1]);

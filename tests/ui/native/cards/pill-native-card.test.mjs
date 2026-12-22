@@ -90,8 +90,9 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
   assert.ok(small.card_h <= 300, `the card fits a small screen: ${small.card_h}`);
   assert.ok(small.content_h > small.card_h, 'the rest of the text is reachable by scrolling');
   assert.equal(out[6].layout.scroll, small.content_h - small.card_h + 32, 'scrolling reaches the last line');
-  assert.ok(out[7].layout.card_h <= 1300, 'the card fits a large screen too');
-  for (const r of out) assert.equal(r.render.non_gray, 0);
+  assert.ok(out[7].layout.card_h <= 640, `the column is never taller than 640 pt, however large the screen: ${out[7].layout.card_h}`);
+  // The robot is colored on purpose; the column itself paints only neutral grays.
+  for (const r of out) assert.equal(r.render.column_non_gray, 0);
 });
 
 // Live pixel checks on the real window: what the user sees, not what the layout says.
@@ -115,19 +116,24 @@ function tableLines(s) {
   return out;
 }
 
-test('the card reads top to bottom with the corner capsule at the top right, above or below the pill', async () => {
+const apart = (a, b) => a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+
+test('the thread is a clear column in the bottom right corner, read top to bottom with the capsule at its top right', async () => {
   await withDebugPill(async (pill) => {
     for (const where of ['bottom', 'top']) {
       const slot = await place(pill, where);
       const s = await openCard(pill, TABLE, 'What is my plan this week?');
-      const c = s.card;
-      assert.equal(s.side, where === 'bottom' ? 'above' : 'below', `pill near the ${where}`);
+      const [c, v] = [s.card, s.visible];
       assert.deepEqual(s.slot, slot, 'the pill stays where it was saved');
-      assert.ok(inside(c, s.visible), `card ${c} stays inside the screen ${s.visible}`);
-      const cap = s.capsule;
-      if (s.side === 'above') assert.ok(c[1] + c[3] < cap[1], 'card ends above the pill');
-      else assert.ok(c[1] > cap[1] + cap[3], 'card starts below the pill');
-      assert.equal(s.at(mid(c).x, mid(c).y)[3], 255, 'the card is drawn where it is reported');
+      assert.ok(inside(c, v), `column ${c} stays inside the screen ${v}`);
+      // The pill sits mid screen here, so the column keeps its corner wherever the pill is.
+      const edges = [c[2], v[0] + v[2] - (c[0] + c[2]), v[1] + v[3] - (c[1] + c[3])];
+      assert.ok(edges.every((e, i) => Math.abs(e - [340, 16, 16][i]) < 0.01), `pill near the ${where}: a 340 pt column 16 pt from the right and bottom edges (${edges})`);
+      assert.ok(c[3] <= 640, `the column is at most 640 pt tall (${c[3]})`);
+      assert.ok(apart(c, s.capsule), 'the column never covers the pill');
+      for (const [x, y] of [[c[0] + 5, mid(c).y], [c[0] + c[2] - 5, mid(c).y], [c[0] + 30, c[1] + 12]]) {
+        assert.equal(s.at(x, y)[3], 0, `no box is drawn behind the thread: ${x - c[0]}, ${y - c[1]} is clear`);
+      }
 
       const user = centroid(s, c, gray(34, 38));
       const bot = centroid(s, c, gray(25, 28));
@@ -144,6 +150,11 @@ test('the card reads top to bottom with the corner capsule at the top right, abo
       assert.ok(count(s, header, gray(0x80, 0x9C)) > 15, 'it holds the muted header text');
       assert.ok(count(s, firstRow, gray(0xD0, 0xFF)) > 15, 'the band below it holds row text');
 
+      // A pointer anywhere in the column brings the dimmed capsule to full strength; start
+      // from there, so the only change left is the close half lighting up.
+      const inColumn = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + 5, y: mid(c).y });
+      assert.equal(inColumn.through, false, 'the gaps of the column take the mouse too');
+      await sleep(150);
       const plain = await snapshot(pill);
       const hover = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + c[2] - 19.5, y: c[1] + 18 });
       assert.equal(hover.through, false, 'the close half takes the mouse');

@@ -3,6 +3,7 @@
 //! controller through this library.
 
 pub mod card;
+pub mod corner_column;
 pub mod daily_driver;
 pub mod move_mode;
 pub mod native;

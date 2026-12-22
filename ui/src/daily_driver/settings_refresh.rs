@@ -1,3 +1,4 @@
+use crate::corner_column::Corner;
 use crate::timer_poll::PillSettings;
 
 const ANCHORS: [&str; 6] = [
@@ -13,6 +14,8 @@ pub struct SettingsUpdate {
     pub anchor: Option<String>,
     /// The new mute choice, when the voice service changed it.
     pub mute: Option<bool>,
+    /// The new chat column corner, only when it changed.
+    pub corner: Option<Corner>,
 }
 
 pub fn valid_anchor(value: &str) -> bool {
@@ -55,6 +58,9 @@ pub fn detect_changes(previous: &PillSettings, current: &PillSettings) -> Settin
     }
     if previous.mute_voice != current.mute_voice {
         update.mute = Some(current.mute_voice);
+    }
+    if previous.thread_corner != current.thread_corner {
+        update.corner = Some(current.thread_corner);
     }
     if current.anchor != previous.anchor && valid_anchor(&current.anchor) {
         update.anchor_script = Some(anchor_script(&current.anchor));
@@ -106,6 +112,36 @@ mod tests {
         assert_eq!(update.anchor_script.as_deref(), Some("document.body.dataset.anchor='top-left';"));
         assert_eq!(update.anchor.as_deref(), Some("top-left"));
         assert_eq!(update.theme_script, None);
+    }
+
+    #[test]
+    fn a_thread_corner_change_is_picked_up_without_a_restart() {
+        let dir = std::env::temp_dir().join(format!("leko-corner-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pill-config.json");
+        let read = || crate::timer_poll::read_config(&dir);
+
+        std::fs::write(&path, r#"{"theme":"dark"}"#).unwrap();
+        let before = read();
+        assert_eq!(before.thread_corner, Corner::BottomRight);
+        std::fs::write(&path, r#"{"theme":"dark","threadCorner":"bottom-left"}"#).unwrap();
+        let after = read();
+        assert_eq!(detect_changes(&before, &after).corner, Some(Corner::BottomLeft));
+        assert_eq!(detect_changes(&after, &read()).corner, None);
+
+        std::fs::write(&path, r#"{"theme":"dark","threadCorner":"top-right"}"#).unwrap();
+        let typo = read();
+        assert_eq!(typo.thread_corner, Corner::BottomRight);
+        assert_eq!(detect_changes(&after, &typo).corner, Some(Corner::BottomRight));
+        assert_eq!(detect_changes(&before, &typo).corner, None);
+
+        let pill = (500.0, 20.0, 200.0, 40.0);
+        let usable = (0.0, 0.0, 1200.0, 800.0);
+        let right = crate::corner_column::placement::column_rect(Corner::BottomRight, pill, usable, 300.0);
+        let left = crate::corner_column::placement::column_rect(Corner::BottomLeft, pill, usable, 300.0);
+        assert_ne!(right, left, "an open column moves when the corner changes");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

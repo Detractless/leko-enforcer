@@ -1,14 +1,15 @@
 //! The twin capsule in the card's top-right corner and the one-row menu under it. Both
 //! sit above the scrolling area, so they never move with it. Neutral grays only.
 
-use super::corner_menu::{CornerMenu, Hot, CAP_H, CAP_W, CAP_X, CAP_Y, MENU_H, MENU_PAD, MENU_W, MENU_X, MENU_Y, ROW_H};
+use super::column_parts::part_backing::{backing, lit_backing, Part};
+use super::corner_menu::{capsule_opacity, CornerMenu, Hot, CAP_H, CAP_W, CAP_X, CAP_Y, MENU_H, MENU_PAD, MENU_W, MENU_X, MENU_Y, ROW_H};
 use crate::native::palette::Palette;
 use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, set_text, shape, text_layer};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_quartz_core::{kCALineCapRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
-type Key = (usize, Hot, bool, [(&'static str, bool); 1]);
+type Key = (usize, Hot, bool, bool, [(&'static str, bool); 1]);
 
 pub struct CornerCapsule {
     group: Retained<CALayer>,
@@ -94,17 +95,19 @@ impl CornerCapsule {
     /// Draws the capsule halves and the menu for the current state.
     pub fn render(&mut self, menu: &CornerMenu, p: &'static Palette) {
         let rows = menu.rows();
-        let key: Key = (p as *const Palette as usize, menu.hot, menu.open, rows);
+        let key: Key = (p as *const Palette as usize, menu.hot, menu.open, menu.pointer_in, rows);
         if self.key == Some(key) { return; }
         self.key = Some(key);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.group.setBackgroundColor(None);
+        // Dimmed at rest so it stays out of the way; the menu under it is never dimmed.
+        self.group.setOpacity(capsule_opacity(menu.pointer_in, menu.open));
         self.border.setStrokeColor(Some(&cg(p.close_border)));
         self.divider.setBackgroundColor(Some(&cg(p.close_border)));
         for (layer, hot, ink_of) in [(&self.left, Hot::Menu, &self.dots), (&self.right, Hot::Close, &self.cross)] {
             let on = menu.hot == hot;
-            layer.setFillColor(Some(&cg(if on { p.close_hover_bg } else { p.fill })));
+            layer.setFillColor(Some(&cg(if on { lit_backing(Part::Capsule, p) } else { backing(Part::Capsule, p) })));
             ink_of.setStrokeColor(Some(&cg(if on { p.close_hover_ink } else { p.muted })));
         }
         self.dots.setStrokeColor(Some(&cg(if menu.hot == Hot::Menu || menu.open { p.close_hover_ink } else { p.muted })));
@@ -120,5 +123,43 @@ impl CornerCapsule {
             self.labels[i].setOpacity(if *dim { 0.5 } else { 1.0 });
         }
         CATransaction::commit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::palette::{DARK, LIGHT};
+    use crate::native::thread::corner_menu::REST_OPACITY;
+
+    #[test]
+    fn the_capsule_rests_dimmed_and_is_full_while_the_pointer_is_in_the_column_or_the_menu_is_open() {
+        assert_eq!(REST_OPACITY, 0.6);
+        let cases = [(false, false, 0.6f32), (true, false, 1.0), (false, true, 1.0), (true, true, 1.0)];
+        for (pointer_in, open, want) in cases { assert_eq!(capsule_opacity(pointer_in, open), want); }
+        // The drawn capsule follows the rule in both themes, and going back to rest dims it again.
+        objc2::rc::autoreleasepool(|_| {
+            let card = CALayer::new();
+            let mut capsule = CornerCapsule::new(&card, 2.0);
+            let mut menu = CornerMenu::default();
+            for p in [&DARK, &LIGHT] {
+                for (pointer_in, open, want) in cases.into_iter().chain([(false, false, 0.6)]) {
+                    (menu.pointer_in, menu.open) = (pointer_in, open);
+                    capsule.render(&menu, p);
+                    assert_eq!(capsule.group.opacity(), want, "pointer in {pointer_in}, menu open {open}");
+                    assert_eq!(capsule.menu.opacity(), 1.0, "the menu is never dimmed");
+                    assert_eq!(capsule.menu.isHidden(), !open);
+                }
+            }
+        });
+        // The flag comes from the redraw that already reads the pointer: nothing here or in the
+        // window code starts a timer or a tracking area for it.
+        let app = include_str!("../app.rs");
+        assert!(app.contains("menu.pointer_in = "), "the redraw sets the flag");
+        for source in [app, include_str!("../panel.rs"), include_str!("../card_layers.rs"), include_str!("corner_menu.rs")] {
+            for word in [["NS", "Timer"].concat(), ["Tracking", "Area"].concat(), ["RunLoop", "Timer"].concat()] {
+                assert!(!source.contains(&word), "{word} was added");
+            }
+        }
     }
 }

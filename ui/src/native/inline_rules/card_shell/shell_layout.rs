@@ -1,4 +1,4 @@
-//! The unified Wave 1.5 card as plain rectangles. One 540 wide container holds Maeve's prompt, a
+//! The unified Wave 1.5 card as plain rectangles. One column wide container holds Maeve's prompt, a
 //! hairline and a body. Every card kind builds a `Scene` of pieces (boxes, lines, text, icons) and
 //! hit rects; `compose` wraps it in the container. Nothing here touches Core Animation, so the
 //! geometry runs in fast headless tests. Coordinates are card-local: (0, 0) is the container's
@@ -12,7 +12,7 @@ pub type R = (f64, f64, f64, f64);
 /// Text size: (text, point size, max width) to (width, height).
 pub type Measure<'a> = &'a dyn Fn(&str, f64, f64) -> (f64, f64);
 
-pub const CARD_W: f64 = 540.0;
+pub const CARD_W: f64 = crate::corner_column::CONTENT_W;
 pub const CARD_RADII: [f64; 4] = [10.5, 10.5, 10.5, 2.5];
 pub const PAD_T: f64 = 11.0;
 pub const PAD_R: f64 = 14.0;
@@ -229,24 +229,24 @@ mod tests {
     use super::*;
     use crate::native::palette::{DARK, LIGHT};
 
-    /// AC-001: one 540 container with the prompt, a hairline and a padded body.
+    /// AC-001: one column wide container with the prompt, a hairline and a padded body.
     #[test]
-    fn card_is_540_wide_with_prompt_hairline_and_body() {
+    fn card_is_316_wide_with_prompt_hairline_and_body() {
         let mut body = Scene { h: 100.0, ..Scene::default() };
         body.text((14.0, 12.0, 100.0, 14.0), "body", 12.0, Paint::Ink, 1.0, false, false);
         let scene = compose(30.0, body);
         assert_eq!(scene.h, 11.0 + 30.0 + 11.0 + 1.0 + 100.0);
-        assert_eq!(scene.prompt, (14.0, 11.0, 512.0, 30.0));
+        assert_eq!(scene.prompt, (14.0, 11.0, 288.0, 30.0));
         match &scene.pieces[0] {
             Piece::Box { r, radii, fill, stroke, .. } => {
-                assert_eq!((r.0, r.2, r.3), (0.0, 540.0, scene.h));
+                assert_eq!((r.0, r.2, r.3), (0.0, 316.0, scene.h));
                 assert_eq!(*radii, [10.5, 10.5, 10.5, 2.5]);
                 assert_eq!((*fill, *stroke), (Paint::BotBubble, Paint::BotBorder));
             }
             other => panic!("the container comes first, not {other:?}"),
         }
         match &scene.pieces[1] {
-            Piece::Line { r, paint } => assert_eq!((*r, *paint), ((0.0, 52.0, 540.0, 1.0), Paint::Hairline)),
+            Piece::Line { r, paint } => assert_eq!((*r, *paint), ((0.0, 52.0, 316.0, 1.0), Paint::Hairline)),
             other => panic!("the hairline comes second, not {other:?}"),
         }
         match &scene.pieces[2] {
@@ -259,7 +259,36 @@ mod tests {
         let mut bar_scene = Scene::default();
         let btns = [Btn { label: "Cancel".into(), primary: false, opacity: 1.0, hit: Hit::Bar(0) }, Btn { label: "Save".into(), primary: true, opacity: 1.0, hit: Hit::Bar(1) }];
         assert_eq!(bar(&fake, 0.0, "", &btns, &mut bar_scene), 11.0 + 26.0 + 12.0);
-        assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 540.0 - 14.0 + 0.01), "buttons stay inside the right padding");
+        assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 316.0 - 14.0 + 0.01), "buttons stay inside the right padding");
+    }
+
+    /// AC-018: the edit card and the setup card are 316 wide, and every box, text, icon and hit
+    /// rect of their bodies lies inside it, even with long values and many choices.
+    #[test]
+    fn the_card_is_316_wide_and_its_rows_stay_inside_it() {
+        use crate::native::inline_rules::edit_cards::{edit_layout, Choice, Edit, EditField};
+        use crate::native::inline_rules::rule_setup::{setup_layout, Setup, Step};
+        assert_eq!(CARD_W, 316.0);
+        let long = "Websites: youtube.com, reddit.com, twitch.tv, x.com, instagram.com, tiktok.com";
+        let choices = ["Force Close", "Force Minimize", "Warn First", "Lock Screen"].iter().map(|l| Choice { id: format!("set:p:{l}"), choice: l.to_string(), label: l.to_string() }).collect();
+        let fields = vec![EditField { field: "penalty".into(), label: "PENALTY".into(), value: long.into(), locked: false, choices }, EditField { field: "seal".into(), label: "SEAL".into(), value: long.into(), locked: true, choices: vec![] }];
+        let edit = Edit { fields, staged: 1, staged_picks: vec![], expanded: Some(0) };
+        let step = |v: &str, chosen| Step { field: "target".into(), label: "TARGET".into(), value: v.into(), chosen };
+        let setup = Setup { steps: vec![step(long, true), step("", false)], review: true };
+        for body in [edit_layout::body(&fake, &edit), setup_layout::body(&fake, &setup)] {
+            let scene = compose(30.0, body);
+            let rects: Vec<R> = scene.pieces.iter().filter_map(|p| match p {
+                Piece::Box { r, .. } | Piece::Line { r, .. } | Piece::Text { r, .. } | Piece::Icon { r, .. } => Some(*r),
+                _ => None,
+            }).chain(scene.hits.iter().map(|(r, _)| *r)).collect();
+            assert!(!rects.is_empty());
+            for r in rects { assert!(r.0 >= -0.01 && r.0 + r.2 <= 316.0 + 0.01, "{r:?} leaves the 316 wide card"); }
+            assert!(scene.hits.iter().any(|(_, h)| matches!(h, Hit::Bar(1))), "the primary button is there");
+            match &scene.pieces[0] {
+                Piece::Box { r, .. } => assert_eq!((r.0, r.2), (0.0, 316.0)),
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     /// A ring slice stays between its radii, leaves a gap to its neighbour and answers the pointer.

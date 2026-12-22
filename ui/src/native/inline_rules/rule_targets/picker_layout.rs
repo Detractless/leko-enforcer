@@ -1,4 +1,4 @@
-//! The target picker body: a 30 px search, a two column checklist of 28 px rows (a 14x14 r=4
+//! The target picker body: a 30 px search, a one column checklist of 28 px rows (a 14x14 r=4
 //! checkbox, the name, a faint tag) that scrolls inside at most 164 px, and a bottom bar with the
 //! chosen names and a primary "Use N Apps/Websites" button.
 
@@ -10,16 +10,16 @@ use crate::native::inline_rules::Hit;
 
 pub const ROW_H: f64 = 28.0;
 pub const LIST_MAX_H: f64 = 164.0;
-const COL_W: f64 = 252.0;
-const GAP: f64 = 8.0;
+/// The one column: as wide as the card inside its side padding.
+const COL_W: f64 = CARD_W - PAD_L - PAD_R;
 
 fn list(m: Measure, picker: &Picker, shown: &[usize]) -> ListSpec {
-    let rows = shown.len().div_ceil(2);
-    let mut spec = ListSpec { view: (PAD_L, 0.0, CARD_W - PAD_L - PAD_R, (rows as f64 * ROW_H).min(LIST_MAX_H)), content_h: rows as f64 * ROW_H, ..ListSpec::default() };
+    let rows = shown.len();
+    let mut spec = ListSpec { view: (PAD_L, 0.0, COL_W, (rows as f64 * ROW_H).min(LIST_MAX_H)), content_h: rows as f64 * ROW_H, ..ListSpec::default() };
     for (k, &i) in shown.iter().enumerate() {
         let item = &picker.items[i];
         let checked = picker.is_checked(&item.id);
-        let r = ((k % 2) as f64 * (COL_W + GAP), (k / 2) as f64 * ROW_H, COL_W, ROW_H);
+        let r = (0.0, k as f64 * ROW_H, COL_W, ROW_H);
         if checked { spec.pieces.push(Piece::Box { r, radii: [7.0; 4], fill: Paint::UserBubble, stroke: Paint::ListenBorder, opacity: 1.0, name: "pick-checked" }); }
         let cb = (r.0 + 8.0, r.1 + 7.0, 14.0, 14.0);
         let (fill, stroke) = if checked { (Paint::Ink, Paint::Ink) } else { (Paint::Clear, Paint::CloseBorder) };
@@ -60,7 +60,7 @@ pub fn body(m: Measure, picker: &Picker, query: &str, searching: bool) -> Scene 
     if shown.is_empty() {
         if custom.is_none() {
             let th = m("No matches", BODY_PT, 1.0e4).1;
-            out.text((PAD_L + 8.0, top + 4.0, 300.0, th), "No matches", BODY_PT, Paint::Muted, 1.0, false, false);
+            out.text((PAD_L + 8.0, top + 4.0, COL_W - 8.0, th), "No matches", BODY_PT, Paint::Muted, 1.0, false, false);
             y += th + 8.0;
         }
     } else {
@@ -87,17 +87,44 @@ mod tests {
     }
 
     #[test]
-    fn two_columns_of_28px_rows_with_a_capped_scrolling_list() {
+    fn one_column_of_28px_rows_with_a_capped_scrolling_list() {
         let scene = body(&fake, &picker(40, &["app:/A1"]), "", false);
         let list = scene.list.as_ref().unwrap();
-        assert_eq!((list.view.3, list.content_h), (164.0, 560.0));
-        let rows: Vec<_> = list.hits.iter().map(|(r, _)| (r.0, r.3)).collect();
-        assert_eq!((rows[0], rows[1]), ((0.0, 28.0), (260.0, 28.0)), "two columns of 252 with a gap");
+        assert_eq!((list.view.3, list.content_h), (164.0, 1120.0));
+        let rows: Vec<_> = list.hits.iter().map(|(r, _)| (r.0, r.1, r.3)).collect();
+        assert_eq!((rows[0], rows[1]), ((0.0, 0.0, 28.0), (0.0, 28.0, 28.0)), "one row under the other");
         let boxes = list.pieces.iter().filter(|p| matches!(p, Piece::Box { r, radii, name: "checkbox", .. } if r.2 == 14.0 && r.3 == 14.0 && radii[0] == 4.0)).count();
         assert_eq!(boxes, 40);
         assert_eq!(list.pieces.iter().filter(|p| matches!(p, Piece::Box { fill: Paint::UserBubble, stroke: Paint::ListenBorder, .. })).count(), 1);
         let small = body(&fake, &picker(3, &[]), "", false);
-        assert_eq!(small.list.as_ref().unwrap().view.3, 56.0, "a short list is as tall as its rows");
+        assert_eq!(small.list.as_ref().unwrap().view.3, 84.0, "a short list is as tall as its rows");
+    }
+
+    /// AC-019: one column inside the 316 wide card; the search box, the typed-site row, every
+    /// list row, the tag and the bar all lie within 0..CONTENT_W.
+    #[test]
+    fn the_picker_shows_one_column_that_fits_the_316_point_card() {
+        use crate::corner_column::CONTENT_W;
+        let p = Picker { apps: false, items: (0..9).map(|i| Item { id: format!("site{i}.com"), name: format!("site{i}.com"), tag: if i == 0 { "Running".into() } else { String::new() } }).collect(), checked: vec!["site1.com".into()], node: "pick_site".into() };
+        let scene = body(&fake, &p, "", false);
+        let typed = body(&fake, &p, "zzz.com", true);
+        assert!(typed.hits.iter().any(|(_, h)| *h == Hit::Custom), "the typed-site row is there");
+        assert!(typed.hits.iter().all(|(r, _)| r.0 >= 0.0 && r.0 + r.2 <= CONTENT_W + 0.01), "the typed-site row is inside");
+        let list = scene.list.as_ref().unwrap();
+        let inside = |r: (f64, f64, f64, f64)| r.0 >= -0.01 && r.0 + r.2 <= CONTENT_W + 0.01;
+        assert!(inside(list.view) && list.view.2 == CONTENT_W - PAD_L - PAD_R, "the list view is the card inside its padding");
+        assert_eq!(list.hits.len(), 9);
+        assert!(list.hits.iter().all(|(r, _)| r.0 == 0.0 && r.2 == list.view.2), "every row is the one column wide");
+        let ys: Vec<f64> = list.hits.iter().map(|(r, _)| r.1).collect();
+        assert!(ys.windows(2).all(|w| w[1] - w[0] == ROW_H), "rows stack one per line: {ys:?}");
+        for piece in &list.pieces {
+            if let Piece::Box { r, .. } | Piece::Icon { r, .. } | Piece::Text { r, .. } = piece { assert!(inside((r.0 + list.view.0, r.1, r.2, r.3)), "{r:?} leaves the card"); }
+        }
+        for piece in &scene.pieces {
+            if let Piece::Box { r, .. } | Piece::Icon { r, .. } | Piece::Text { r, .. } = piece { assert!(inside(*r), "{r:?} leaves the card"); }
+        }
+        assert!(scene.hits.iter().all(|(r, _)| inside(*r)), "the search row and the buttons stay inside");
+        assert!(scene.hits.iter().any(|(_, h)| *h == Hit::Bar(0)));
     }
 
     #[test]

@@ -5,9 +5,11 @@
 
 use crate::native::palette::{Gray, Palette};
 use crate::native::term_hints::TermHints;
+use super::column_parts::part_backing::{backing, set_box, solid_shape, Part, TABLE_RADIUS};
+use super::column_parts::{user_left, REPLY_SHARE, USER_SHARE};
 use super::settle_bubble::{draw_icon, GAP, ICON};
 use crate::native::inline_rules::card_shell::shell_layers::{measure_rich, rich, set_rich};
-use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
+use crate::native::pill_layers::{as_path, cg, lines, measure, rect, rounded_path, set_text, shape, text_layer};
 use super::reply_thumbs::{reply_ratings::Rating, thumb_row::ThumbRows};
 use objc2::rc::Retained;
 use objc2_foundation::NSMutableAttributedString;
@@ -16,8 +18,8 @@ use objc2_app_kit::NSFont;
 use objc2_core_graphics::CGMutablePath;
 use objc2_quartz_core::{kCAAlignmentRight, kCALineCapRound, CALayer, CATextLayer};
 
-pub const PAD_LEFT: f64 = 20.0;
-pub const CONTENT_W: f64 = 540.0;
+/// The column's side margin and content width, from the one size source.
+pub use crate::corner_column::{CONTENT_W, SIDE as PAD_LEFT};
 const BUBBLE_PAD: (f64, f64) = (6.0, 10.0);
 /// The user bubble keeps room under its text for the Show more tab.
 const QUERY_PAD_BOTTOM: f64 = 30.0;
@@ -109,7 +111,7 @@ impl BubbleLayers {
         for (i, b) in blocks.iter().enumerate() {
             if !b.query.is_empty() { y = self.user_bubble(b, p, y, &small, scale, &mut built); }
             y = self.reply(b, p, y, &small, scale);
-            if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, b.tag, p.ink, scale); }
+            if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, b.tag, p, scale); }
             y += TURN_GAP;
         }
         built.content_h = y - TURN_GAP + PAD_BOTTOM;
@@ -119,19 +121,14 @@ impl BubbleLayers {
 
     fn user_bubble(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64, built: &mut Built) -> f64 {
         let tab = b.live && b.long;
-        let (tw, th) = measure(&b.query, small, CONTENT_W * 0.9 - 2.0 * BUBBLE_PAD.1 - 2.0);
+        let (tw, th) = measure(&b.query, small, CONTENT_W * USER_SHARE - 2.0 * BUBBLE_PAD.1 - 2.0);
         let label = if b.expanded { "Show less" } else { "Show more" };
         let lw = measure(label, &NSFont::systemFontOfSize_weight(11.0, 0.0), 1.0e4).0;
         let tab_w = 12.0 + lw + 5.0 + 10.0 + 11.0;
         let bw = (tw + 2.0 * BUBBLE_PAD.1 + 2.0).max(if tab { tab_w + 8.0 } else { 0.0 });
         let bh = th + BUBBLE_PAD.0 + if tab { QUERY_PAD_BOTTOM } else { BUBBLE_PAD.0 } + 2.0;
-        let x = PAD_LEFT + CONTENT_W - bw;
-        let bg = shape(&self.content);
-        bg.setPath(Some(as_path(&rounded_path(x + 0.5, y + 0.5, bw - 1.0, bh - 1.0, [10.5, 10.5, 2.5, 10.5]))));
-        bg.setFillColor(Some(&cg(p.user_bubble)));
-        bg.setStrokeColor(Some(&cg(p.user_border)));
-        named(&bg, "user-bubble");
-        self.keep(&bg);
+        let x = user_left(bw);
+        self.keep(&solid_shape(&self.content, (x, y, bw, bh), [10.5, 10.5, 2.5, 10.5], backing(Part::UserBubble, p), Some(p.user_border), "user-bubble"));
         let text = text_layer(&self.content, small, scale);
         set_text(&text, &b.query);
         text.setFrame(rect(x + 1.0 + BUBBLE_PAD.1, y + 1.0 + BUBBLE_PAD.0, tw, th));
@@ -145,7 +142,7 @@ impl BubbleLayers {
     fn tab(&mut self, p: &Palette, label: &str, (x, y, w, lw): (f64, f64, f64, f64), scale: f64) -> (f64, f64, f64, f64) {
         let bg = shape(&self.content);
         bg.setPath(Some(as_path(&rounded_path(x + 1.0, y, w - 1.0, TAB_H - 1.0, [0.0, 12.0, 0.0, 10.0]))));
-        bg.setFillColor(Some(&cg(p.user_bubble)));
+        bg.setFillColor(Some(&cg(backing(Part::UserBubble, p))));
         self.keep(&bg);
         let edge = CGMutablePath::new();
         unsafe {
@@ -156,7 +153,7 @@ impl BubbleLayers {
         let line = shape(&self.content);
         line.setFillColor(None);
         line.setPath(Some(as_path(&edge)));
-        line.setStrokeColor(Some(&cg(Gray { level: p.user_bubble.level, alpha: 0.2 })));
+        line.setStrokeColor(Some(&cg(Gray { level: p.user_border.level, alpha: 0.2 })));
         self.keep(&line);
         let text = text_layer(&self.content, &NSFont::systemFontOfSize_weight(11.0, 0.0), scale);
         set_text(&text, label);
@@ -210,33 +207,27 @@ impl BubbleLayers {
 
     fn reply(&mut self, b: &Block, p: &Palette, y: f64, small: &NSFont, scale: f64) -> f64 {
         if let Some(v) = b.inline.as_ref().filter(|v| !v.is_empty()) { return self.card_reply(b, v, p, y, scale); }
-        let bubble = !b.query.is_empty() || b.icon.is_some();
-        let font = if bubble { small.retain() } else { NSFont::systemFontOfSize_weight(12.5, 0.0) };
+        // With no box behind the thread, every reply sits on its own bubble, a status line too.
+        let font = small.retain();
         let lead = if b.icon.is_some() { ICON + GAP } else { 0.0 };
-        let max_w = if bubble { CONTENT_W * 0.88 - 2.0 * BUBBLE_PAD.1 - 2.0 - lead } else { CONTENT_W };
-        let (tw, th) = measure(&b.reply, &font, max_w);
-        let inset = if bubble { (BUBBLE_PAD.0 + 1.0, BUBBLE_PAD.1 + 1.0) } else { (0.0, 0.0) };
+        let (tw, th) = measure(&b.reply, &font, CONTENT_W * REPLY_SHARE - 2.0 * BUBBLE_PAD.1 - 2.0 - lead);
+        let inset = (BUBBLE_PAD.0 + 1.0, BUBBLE_PAD.1 + 1.0);
         let (bw, bh) = (tw + lead + 2.0 * inset.1, th.max(if lead > 0.0 { ICON } else { 0.0 }) + 2.0 * inset.0);
-        self.drawn.push(serde_json::json!({ "card": false, "live": b.live, "icon": b.icon, "text": b.reply, "bubble": bubble && !b.reply.is_empty() }));
-        if bubble && !b.reply.is_empty() {
-            let bg = shape(&self.content);
-            bg.setPath(Some(as_path(&rounded_path(PAD_LEFT + 0.5, y + 0.5, bw - 1.0, bh - 1.0, [10.5, 10.5, 10.5, 2.5]))));
-            bg.setFillColor(Some(&cg(p.bot_bubble)));
-            bg.setStrokeColor(Some(&cg(p.bot_border)));
-            named(&bg, "reply-bubble");
-            self.keep(&bg);
+        self.drawn.push(serde_json::json!({ "card": false, "live": b.live, "icon": b.icon, "text": b.reply, "bubble": !b.reply.is_empty() }));
+        if !b.reply.is_empty() {
+            self.keep(&solid_shape(&self.content, (PAD_LEFT, y, bw, bh), [10.5, 10.5, 10.5, 2.5], backing(Part::ReplyBubble, p), Some(p.bot_border), "reply-bubble"));
         }
         let text = text_layer(&self.content, &font, scale);
-        let body_w = if bubble { tw } else { CONTENT_W };
+        let body_w = tw;
         text.setFrame(rect(PAD_LEFT + inset.1 + lead, y + inset.0, body_w, th));
-        if let Some(icon) = b.icon.as_deref().filter(|_| bubble) {
+        if let Some(icon) = b.icon.as_deref() {
             if let Some(l) = draw_icon(&self.content, icon, (PAD_LEFT + inset.1, y + inset.0 + (th.min(15.0) - ICON) / 2.0 + 1.0), p) { self.keep(&l); }
         }
         text.setForegroundColor(Some(&cg(if b.label { p.muted } else { p.ink })));
         // Term hints only in Maeve's finished reply bubbles, never on status labels.
         let frame = (PAD_LEFT + inset.1 + lead, y + inset.0, body_w, th);
-        if bubble && !b.label && b.live { self.live_hint = Some((b.reply.clone(), frame, scale)); }
-        if bubble && !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, p.ink, scale); }
+        if !b.label && b.live { self.live_hint = Some((b.reply.clone(), frame, scale)); }
+        if !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, p.ink, scale); }
         if b.live {
             self.live_at = (y + inset.0, body_w, inset.0);
             self.live_font = Some(font);
@@ -295,6 +286,9 @@ impl BubbleLayers {
             for w in widths[..n - 1].iter_mut() { *w *= (CONTENT_W - fixed) / rest.max(1.0); }
             widths[n - 1] = if n == 1 { CONTENT_W } else { fixed };
         }
+        // One rounded solid backing under every cell; it takes its height once the rows are laid.
+        let bg = solid_shape(&self.content, (PAD_LEFT, top, CONTENT_W, 0.0), [TABLE_RADIUS; 4], backing(Part::Table, p), Some(p.bot_border), "table-backing");
+        self.keep(&bg);
         let mut y = top;
         for (i, (row, cells)) in rows.iter().enumerate() {
             let (mut x, mut row_h) = (PAD_LEFT, 0.0f64);
@@ -319,6 +313,7 @@ impl BubbleLayers {
             self.content.addSublayer(&line);
             self.layers.push(line);
         }
+        set_box(&bg, (PAD_LEFT, top, CONTENT_W, y - top), [TABLE_RADIUS; 4], true);
         y
     }
 

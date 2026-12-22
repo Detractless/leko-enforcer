@@ -23,14 +23,16 @@ pub fn body(m: Measure, edit: &Edit) -> Scene {
     let mut y = PAD_T - 3.0;
     for (i, field) in edit.fields.iter().enumerate() {
         let (_, lh) = m(&field.label, SMALL_PT, LABEL_W);
-        let (_, vh) = m(&field.value, BODY_PT, 1.0e4);
-        out.text((LABEL_X, y + (ROW_H - lh) / 2.0, LABEL_W, lh), &field.label, SMALL_PT, Paint::Muted, 1.0, false, false);
-        out.text((VALUE_X, y + (ROW_H - vh) / 2.0, value_w, vh), &field.value, BODY_PT, Paint::Ink, 1.0, false, false);
+        // A long value wraps inside its room and makes the row taller.
+        let (_, vh) = m(&field.value, BODY_PT, value_w);
+        let row_h = ROW_H.max(vh + 12.0);
+        out.text((LABEL_X, y + (row_h - lh) / 2.0, LABEL_W, lh), &field.label, SMALL_PT, Paint::Muted, 1.0, false, true);
+        out.text((VALUE_X, y + (row_h - vh) / 2.0, value_w, vh), &field.value, BODY_PT, Paint::Ink, 1.0, false, true);
         if field.locked {
-            out.icon(IconKind::Padlock, (CARD_W - PAD_R - 11.0, y + (ROW_H - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
+            out.icon(IconKind::Padlock, (CARD_W - PAD_R - 11.0, y + (row_h - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
         }
-        out.hits.push(((0.0, y, CARD_W, ROW_H), Hit::FieldRow(i)));
-        y += ROW_H;
+        out.hits.push(((0.0, y, CARD_W, row_h), Hit::FieldRow(i)));
+        y += row_h;
         if edit.expanded == Some(i) && !field.locked && !field.choices.is_empty() {
             let mut x = VALUE_X;
             for (k, choice) in field.choices.iter().enumerate() {

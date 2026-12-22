@@ -4,12 +4,13 @@
 
 use super::card_flow::CardFlow;
 use super::footer::footer_layers::FooterLayers;
-use super::footer::layout::view_height;
+use super::footer::layout::{card_height, view_height};
 use super::footer::mode::FooterState;
 use super::inline_rules::Hit;
-use super::palette::{think_pulse, Gray, Palette};
+use super::palette::{Gray, Palette};
 use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
+use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
 use super::thread::corner_capsule::CornerCapsule;
 use super::thread::corner_menu::{capsule_half, row_at, Hot, MENU_CARD_MIN_H, STRIP_H};
 use super::thread::glide_scroll::Glide;
@@ -25,16 +26,10 @@ use objc2_quartz_core::{CAGradientLayer, CALayer, CATransaction};
 #[path = "inline_rules/card_hooks.rs"]
 mod inline_hooks;
 
-pub const CARD_W: f64 = 600.0;
-pub const CARD_H: f64 = 560.0;
-/// Gap between the pill slot and the card.
-pub const CARD_GAP: f64 = 8.0;
+/// The chat column's width. It has no height of its own: it is as tall as its parts.
+pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 /// How far from its resting place a new card starts, on the pill's side.
 pub const ENTER_RISE: f64 = 32.0;
-/// The fades: 22 pt at the top after a 4 pt clear lead-in, 26 pt at the bottom.
-const FADE_TOP: f64 = 22.0;
-const FADE_LEAD: f64 = 4.0;
-const FADE_BOTTOM: f64 = 26.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CardHit { Outside, Card, Close, Menu, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
@@ -72,9 +67,8 @@ pub struct CardLayers {
 
 impl CardLayers {
     pub fn new(root: &CALayer) -> CardLayers {
+        // The column root draws nothing itself: no fill, no border, no shadow. Its parts do.
         let card = CALayer::new();
-        card.setCornerRadius(14.0);
-        card.setBorderWidth(1.0);
         card.setMasksToBounds(true);
         card.setHidden(true);
         named(&card, "card");
@@ -125,21 +119,26 @@ impl CardLayers {
 
     /// Every turn to draw: the earlier ones from the thread, then the one on the card.
     fn blocks(flow: &CardFlow, thread: &Thread) -> Vec<Block> {
-        let mut out: Vec<Block> = thread.turns.iter()
-            .map(|t| Block { query: cut(&t.query), reply: t.shown().to_string(), icon: t.icon().map(str::to_string), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: (t.has_reply() && t.settle.is_none()).then_some(t.rated.rating), tag: tag(&t.rated, thread.note.as_ref()), ..Block::default() })
-            .collect();
         let finished = shows_thumbs(flow.text_done, flow.thinking, flow.label.is_some(), flow.has_reply());
+        let reply = Self::full_body(flow);
+        // Thumbs go under the thread's last reply only; a newest turn that draws nothing is skipped.
+        let blank = !flow.has_query && !flow.thinking && reply.is_empty() && flow.rows.is_empty() && thread.rules.is_empty();
+        let earlier: Vec<bool> = thread.turns.iter().map(|t| t.has_reply() && t.settle.is_none()).collect();
+        let owner = thumbs_owner(&earlier, finished, blank);
+        let mut out: Vec<Block> = thread.turns.iter().enumerate()
+            .map(|(i, t)| Block { query: cut(&t.query), reply: t.shown().to_string(), icon: t.icon().map(str::to_string), columns: t.columns.clone(), rows: t.rows.clone(), thumbs: (owner == Some(i)).then_some(t.rated.rating), tag: tag(&t.rated, thread.note.as_ref()), ..Block::default() })
+            .collect();
         out.push(Block {
             query: if flow.has_query { flow.query_display() } else { String::new() },
             expanded: flow.query_expanded,
             long: flow.has_query && flow.query_long(),
-            reply: Self::full_body(flow),
+            reply,
             label: flow.label.is_some(),
             columns: flow.columns.clone(),
             rows: flow.rows.clone(),
             live: true,
             icon: thread.rules.outcome.clone(),
-            thumbs: finished.then_some(thread.live.rating),
+            thumbs: (owner == Some(earlier.len())).then_some(thread.live.rating),
             tag: tag(&thread.live, thread.note.as_ref()),
             inline: (!thread.rules.is_empty()).then(|| thread.rules.clone()),
         });
@@ -148,7 +147,7 @@ impl CardLayers {
 
     fn fit(&mut self, max_h: f64, menu_open: bool) -> f64 {
         let floor = if menu_open { MENU_CARD_MIN_H } else { 60.0 };
-        self.card_h = CARD_H.min(max_h).max(floor + self.footer_h);
+        self.card_h = card_height(STRIP_H, self.content_h, self.footer_h, max_h, floor);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.card_h
     }
@@ -172,23 +171,19 @@ impl CardLayers {
     }
 
     /// Fades the content under the top edge unless scrolled to the top, and under the bottom
-    /// edge unless scrolled to the end. Both are part of the viewport's mask.
+    /// edge unless scrolled to the end. Both are part of the viewport's mask, and the mask
+    /// ends fully clear, so the screen behind shows through the fade.
     fn set_fade(&mut self, top: bool, bottom: bool, h: f64) {
         let key = (top, bottom, h.round() as i64);
         if self.fade_key == Some(key) { return; }
         self.fade_key = Some(key);
-        let (solid, clear) = (cg(Gray { level: 0.0, alpha: 1.0 }), cg(Gray { level: 0.0, alpha: 0.0 }));
-        let (a, b) = if top { (&clear, &clear) } else { (&solid, &solid) };
-        let d = if bottom { &clear } else { &solid };
-        let colors = [a, b, &solid, &solid, d];
+        let stops = fade_stops(top, bottom, h);
+        let colors = stops.map(|(_, strength)| cg(Gray { level: 0.0, alpha: strength }));
         let objects: Vec<&AnyObject> = colors.iter().map(|c| unsafe { &*(CFRetained::as_ptr(c).as_ptr() as *const AnyObject) }).collect();
-        let h = h.max(1.0);
-        let end = (FADE_TOP + FADE_LEAD) / h;
-        let (end, start) = (end.min(0.5), (1.0 - FADE_BOTTOM / h).max(0.5));
-        let stops = [0.0, (FADE_LEAD / h).min(end), end, start, 1.0].map(NSNumber::new_f64);
+        let places = stops.map(|(place, _)| NSNumber::new_f64(place));
         unsafe {
             self.fade.setColors(Some(&NSArray::from_slice(&objects)));
-            self.fade.setLocations(Some(&NSArray::from_retained_slice(&stops)));
+            self.fade.setLocations(Some(&NSArray::from_retained_slice(&places)));
         }
     }
 
@@ -201,15 +196,12 @@ impl CardLayers {
         let entering = self.card.isHidden();
         self.card.setHidden(false);
         self.card.setFrame(rect(card_x, card_y, CARD_W, self.card_h));
-        self.card.setBackgroundColor(Some(&cg(p.fill)));
-        self.card.setBorderColor(Some(&cg(if flow.thinking { p.think_border } else { p.speak_border })));
         let view_h = self.view_h();
         self.viewport.setFrame(rect(0.0, STRIP_H, CARD_W, view_h));
         self.fade.setFrame(rect(0.0, 0.0, CARD_W, view_h));
         let body = flow.body();
         let ink = if flow.label.is_some() { p.muted } else { p.ink };
-        let opacity = if flow.thinking { think_pulse(now) as f32 } else { 1.0 };
-        if let Some(bottom) = self.bubbles.show_body(&body, ink, opacity) { self.live_bottom = bottom; }
+        if let Some(bottom) = self.bubbles.show_body(&body, ink, body_opacity(flow.thinking, now)) { self.live_bottom = bottom; }
         if thread.serial != self.seen_serial { self.seen_serial = thread.serial;
             self.glide.follow(); }
         let max = self.max_scroll();
@@ -324,6 +316,6 @@ impl CardLayers {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({ "bubbles": self.bubbles.count, "scroll": self.scroll, "content_h": self.content_h, "view_h": self.view_h(),
             "following": self.glide.following, "fade_top": self.scroll > 0.5, "fade_bottom": self.scroll < self.max_scroll() - 0.5,
-            "viewport": [0.0, STRIP_H, CARD_W, self.view_h()] })
+            "viewport": [0.0, STRIP_H, CARD_W, self.view_h()], "thumbs": self.bubbles.thumbs.rows.iter().map(|r| r.0).collect::<Vec<_>>() })
     }
 }

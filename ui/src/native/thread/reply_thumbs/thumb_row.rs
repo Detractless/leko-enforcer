@@ -14,7 +14,7 @@ pub const THUMB_H: f64 = 22.0;
 pub const ROW_H: f64 = ROW_GAP + THUMB_H;
 /// The drawn icon, centered in its click area, so its left edge meets the reply's.
 pub const ICON: f64 = 14.0;
-const LEFT: f64 = 20.0 - (THUMB_W - ICON) / 2.0;
+const LEFT: f64 = crate::corner_column::SIDE + 8.0 - (THUMB_W - ICON) / 2.0;
 /// Opacity of a thumb that is neither chosen nor hovered.
 pub const FAINT: f32 = 0.45;
 
@@ -78,7 +78,7 @@ pub use layers::ThumbRows;
 #[cfg(target_os = "macos")]
 mod layers {
     use super::*;
-    use crate::native::palette::Gray;
+    use crate::native::{palette::{Gray, Palette}, thread::column_parts::part_backing::{backing, set_box, solid_shape, Part, THUMBS_RADIUS}};
     use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, set_text, shape, text_layer};
     use objc2::rc::Retained;
     use objc2_app_kit::NSFont;
@@ -101,11 +101,11 @@ mod layers {
             self.hot = None;
         }
 
-        /// The faint note tag beside the thumbs, one line, cut with "…" when too long.
-        fn add_tag(&mut self, content: &CALayer, bottom: f64, text: &str, ink: Gray, scale: f64) {
+        /// The faint note tag beside the thumbs, one line, cut with "…" when too long. Returns its width.
+        fn add_tag(&mut self, content: &CALayer, bottom: f64, text: &str, ink: Gray, scale: f64) -> f64 {
             let font = NSFont::systemFontOfSize_weight(11.0, 0.0);
             let (x, y, w, h) = tag_area(bottom);
-            let th = measure(text, &font, 1.0e4).1;
+            let (tw, th) = measure(text, &font, 1.0e4);
             let layer = text_layer(content, &font, scale);
             layer.setWrapped(false);
             layer.setTruncationMode(unsafe { kCATruncationEnd });
@@ -115,14 +115,17 @@ mod layers {
             layer.setFrame(rect(x, y + (h - th) / 2.0, w, th));
             named(&layer, "note-tag");
             self.tags.push(layer);
+            tw.min(w)
         }
 
-        /// Draws the row under block `block`, whose reply ends at `bottom`, with its note tag.
-        /// Returns the row's bottom.
+        /// Draws the row under block `block`, whose reply ends at `bottom`, with its note tag, on
+        /// the row's own solid backing (drawn first, widened to hold a tag). Returns the row's bottom.
         #[allow(clippy::too_many_arguments)]
-        pub fn add(&mut self, content: &CALayer, block: usize, bottom: f64, rating: Rating, tag: Option<&str>, ink: Gray, scale: f64) -> f64 {
-            if let Some(text) = tag { self.add_tag(content, bottom, text, ink, scale); }
-            let pair = areas(bottom);
+        pub fn add(&mut self, content: &CALayer, block: usize, bottom: f64, rating: Rating, tag: Option<&str>, p: &Palette, scale: f64) -> f64 {
+            let (pair, side, ink) = (areas(bottom), crate::corner_column::SIDE, p.ink);
+            let bg = solid_shape(content, (side, pair[0].1, 58.0, THUMB_H), [THUMBS_RADIUS; 4], backing(Part::ThumbsRow, p), None, "thumbs-backing");
+            if let Some(text) = tag { let tw = self.add_tag(content, bottom, text, ink, scale); set_box(&bg, (side, pair[0].1, tag_area(bottom).0 + tw + 8.0 - side, THUMB_H), [THUMBS_RADIUS; 4], false); }
+            self.layers.push((block, true, true, bg));
             for (&(x, y, w, h), up) in pair.iter().zip([true, false]) {
                 let chosen = rating == if up { Rating::Up } else { Rating::Down };
                 let [cuff, hand] = icon_runs(x + (w - ICON) / 2.0, y + (h - ICON) / 2.0, up);

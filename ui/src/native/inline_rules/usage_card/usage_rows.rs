@@ -7,11 +7,10 @@ use crate::native::inline_rules::Hit;
 
 pub const ROW_H: f64 = 24.0;
 /// The width of the switch and of the list under it.
-pub const LIST_W: f64 = 296.0;
+pub const LIST_W: f64 = CARD_W - PAD_L - PAD_R;
 /// The ring's hole and outer radius.
 pub const RING: (f64, f64) = (44.0, 62.0);
-pub const NAME_W: f64 = 150.0;
-pub const TIME_W: f64 = 120.0;
+pub const TIME_W: f64 = 96.0;
 const SWITCH_H: f64 = 24.0;
 const ROW_TIME_W: f64 = 64.0;
 const DOT: f64 = 9.0;
@@ -91,7 +90,7 @@ pub fn day_bars(m: Measure, out: &mut Scene, y: f64, u: &Usage) -> f64 {
     let top = y + th + 10.0;
     let slot = inner / u.days.len().max(1) as f64;
     let most = u.days.iter().map(|d| d.seconds).max().unwrap_or(0).max(1) as f64;
-    let (base, wide, every) = (top + DAY_BAR_MAX, (slot * 0.62).clamp(3.0, 40.0).round(), (44.0 / slot).ceil().max(1.0) as usize);
+    let (base, wide, every) = (top + DAY_BAR_MAX, (slot * 0.62).clamp(3.0, 40.0).round(), (38.0 / slot).ceil().max(1.0) as usize);
     let (_, lh) = m("Dec 30", SMALL_PT, 1.0e4);
     for (i, day) in u.days.iter().enumerate() {
         let x = PAD_L + slot * i as f64;
@@ -125,7 +124,7 @@ fn bar(out: &mut Scene, (x, y, w): (f64, f64, f64), share: f64, fill: Paint, (tr
 /// A limit: the rule name, the used and allowed text on the right and a progress bar.
 pub fn limit(m: Measure, out: &mut Scene, y: f64, held: &Limit) -> f64 {
     let (_, th) = m(&held.name, BODY_PT, 1.0e4);
-    out.text((PAD_L, y, NAME_W + 100.0, th), &held.name, BODY_PT, Paint::Ink, 1.0, false, false);
+    out.text((PAD_L, y, LIST_W - TIME_W - 8.0, th), &held.name, BODY_PT, Paint::Ink, 1.0, false, false);
     let (_, sh) = m(&held.text, SMALL_PT, 1.0e4);
     out.pieces.push(Piece::Mono { r: (CARD_W - PAD_R - TIME_W, y + (th - sh) / 2.0, TIME_W, sh), text: held.text.clone(), pt: SMALL_PT, paint: Paint::Muted });
     let share = if held.max == 0 { 0.0 } else { held.used as f64 / held.max as f64 };

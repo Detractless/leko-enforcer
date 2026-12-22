@@ -2,6 +2,7 @@
 //! are macOS only. The newest turn lives in the card flow, the earlier
 //! turns here, and the menu state sits beside them so one reset clears both.
 
+pub mod column_parts;
 pub mod corner_menu;
 pub mod glide_scroll;
 pub mod hold_rule;

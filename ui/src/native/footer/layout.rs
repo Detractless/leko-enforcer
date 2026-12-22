@@ -92,13 +92,19 @@ pub fn card_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor:
 /// The thread viewport's height: what the card leaves after the strip and the footer.
 pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - strip - footer_h).max(0.0) }
 
-pub const COMPOSER_H: f64 = 96.0;
+/// The one-line message bar's height.
+pub const COMPOSER_H: f64 = 40.0;
 pub const CHIPS_H: f64 = 34.0;
-pub const BTN_SIZE: f64 = 32.0;
+pub const BTN_SIZE: f64 = 28.0;
+/// Gap from the bar's bottom and right edges to the buttons, and between the two buttons.
+const BTN_GAP: f64 = 6.0;
+/// Gap from the bar's left edge to the text, and from the text to the mic.
+const TEXT_LEFT: f64 = 15.0;
+const TEXT_RIGHT: f64 = 8.0;
 /// How far the text moves right while dictating, to make room for the waves at the line's start.
 pub const WAVE_INDENT: f64 = 30.0;
 /// The text row's height with one line; each further line adds one line height.
-pub const ROW_H: f64 = 30.0;
+pub const ROW_H: f64 = 40.0;
 /// The box grows up to this many lines; past it the text scrolls inside the box.
 pub const MAX_LINES: usize = 5;
 
@@ -187,7 +193,8 @@ pub fn composer_layout(width: f64, labels: &[&str], grow: f64) -> ComposerLayout
 pub fn composer_layout_for(width: f64, labels: &[&str], grow: f64, current: usize) -> ComposerLayout {
     let chips_h = if labels.is_empty() { 0.0 } else { CHIPS_H };
     let mut chips = Vec::new();
-    let mut cx = 16.0;
+    let side = crate::corner_column::SIDE;
+    let mut cx = side;
     let mut arrows = None;
     if super::app_discovery::chevron_row::wanted(labels, width) {
         let row = super::app_discovery::chevron_row::row(width, current.min(labels.len() - 1));
@@ -195,15 +202,16 @@ pub fn composer_layout_for(width: f64, labels: &[&str], grow: f64, current: usiz
         arrows = Some((row.prev, row.next));
     } else { for (i, label) in labels.iter().enumerate() {
         let w = super::app_discovery::chevron_row::chip_w(label);
-        if cx + w > width - 16.0 { break; }
+        if cx + w > width - side { break; }
         chips.push((i, (cx, 2.0, w, 24.0)));
         cx += w + 6.0;
     } }
-    let box_rect = (14.0, chips_h, (width - 28.0).max(40.0), COMPOSER_H - 14.0 + grow);
-    let input_rect = (26.0, chips_h + 8.0, (width - 52.0).max(20.0), ROW_H + grow);
-    let bar_y = chips_h + box_rect.3 - 8.0 - BTN_SIZE;
-    let send_x = box_rect.0 + box_rect.2 - 10.0 - BTN_SIZE;
-    let mic_x = send_x - 8.0 - BTN_SIZE;
+    let box_rect = (side, chips_h, (width - 2.0 * side).max(40.0), COMPOSER_H + grow);
+    let bar_y = chips_h + box_rect.3 - BTN_GAP - BTN_SIZE;
+    let send_x = box_rect.0 + box_rect.2 - BTN_GAP - BTN_SIZE;
+    let mic_x = send_x - BTN_GAP - BTN_SIZE;
+    let text_x = box_rect.0 + TEXT_LEFT;
+    let input_rect = (text_x, chips_h, (mic_x - TEXT_RIGHT - text_x).max(20.0), ROW_H + grow);
     let send_rect = (send_x, bar_y, BTN_SIZE, BTN_SIZE);
     let mic_rect = (mic_x, bar_y, BTN_SIZE, BTN_SIZE);
     // The dictation waves sit at the start of the text line, top left, where "Listening..." shows.
@@ -288,7 +296,7 @@ mod tests {
         assert_eq!(l.field_rect(false), l.input_rect, "at rest the field fills its row");
         let (w, f) = (l.wave_rect, l.field_rect(true));
         assert!(w.1 >= l.input_rect.1 && w.1 + w.3 <= l.input_rect.1 + l.input_rect.3, "the waves are on the text line");
-        assert!(w.1 + w.3 < l.mic_rect.1, "nothing listens down in the button row");
+        assert!(w.0 + w.2 <= l.mic_rect.0, "the waves stay left of the buttons");
         assert!(w.0 + w.2 <= f.0 && f.0 + f.2 == l.input_rect.0 + l.input_rect.2, "the field starts past the waves");
     }
 

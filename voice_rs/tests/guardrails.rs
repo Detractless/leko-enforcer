@@ -185,7 +185,7 @@ fn code_layout_and_protected_paths_hold() {
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()) {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file) || usage.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
+        assert!(home || hooks.contains(&file) || usage.contains(&file) || CORNER_COLUMN_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
@@ -214,4 +214,73 @@ fn code_layout_and_protected_paths_hold() {
         assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{} has an em or en dash", file.display());
     }
     println!("code layout and protected paths hold: ok");
+}
+
+/// Every code file the corner column feature adds or changes.
+const CORNER_COLUMN_FILES: [&str; 39] = [
+    "ui/src/lib.rs", "ui/src/move_mode.rs", "ui/src/timer_poll.rs", "ui/src/corner_column/mod.rs", "ui/src/corner_column/placement.rs",
+    "ui/src/daily_driver/settings_refresh.rs", "ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/palette.rs",
+    "ui/src/native/footer/footer_layers.rs", "ui/src/native/footer/footer_window.rs", "ui/src/native/footer/layout.rs", "ui/src/native/footer/mode.rs",
+    "ui/src/native/footer/app_discovery/chevron_row.rs", "ui/src/native/inline_rules/card_shell/shell_layers.rs", "ui/src/native/inline_rules/card_shell/shell_layout.rs",
+    "ui/src/native/inline_rules/edit_cards/edit_layout.rs", "ui/src/native/inline_rules/rule_targets/picker_layout.rs",
+    "ui/src/native/inline_rules/rules_viewer/viewer_layout.rs", "ui/src/native/inline_rules/usage_card/usage_layout.rs", "ui/src/native/inline_rules/usage_card/usage_rows.rs",
+    "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/corner_capsule.rs", "ui/src/native/thread/corner_menu.rs", "ui/src/native/thread/mod.rs",
+    "ui/src/native/thread/column_parts/drawn_column.rs", "ui/src/native/thread/column_parts/mod.rs", "ui/src/native/thread/column_parts/part_backing.rs",
+    "ui/src/native/thread/reply_thumbs/thumb_row.rs", "ui/src/pill_probes/render_check.rs", "ui/src/pill_probes/png_writer.rs",
+    "cli/src/daily_driver/commands.rs", "cli/src/daily_driver/pill_config.rs", "voice_rs/tests/guardrails.rs",
+    "tests/ui/native/pill-probe.mjs", "tests/ui/native/cards/pill-native-card.test.mjs", "tests/ui/native/cards/pill-native-corner-menu.test.mjs",
+    "tests/ui/native/flow/pill-native-thread.test.mjs", "tests/ui/pill-web-look/test-pill-states.mjs",
+];
+
+/// AC-026 of `thread-corner-column`.
+#[test]
+fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
+    let root = repo_root();
+    // Cargo.lock gains no package and nothing under src/blocker-extension differs from main.
+    assert_protected_paths_and_lock_unchanged(&root);
+    let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
+    assert!(!lock.lines().any(|l| l.starts_with("+name = ")), "Cargo.lock gained a package: {lock}");
+    // The other protected files are the same as in the main version, and none was added beside them.
+    let protected = [
+        "ui/Cargo.toml", "ui/src/native/card_flow.rs", "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs",
+        "glide/src/msi", "glide/src/prompt.rs", "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs",
+        "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs", "glide/src/bin/glide_cpu_bench/manifest.rs",
+    ];
+    let changed = git(&root, &[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
+    let added = git(&root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
+    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    for file in ["ui/Cargo.toml", "ui/src/native/card_flow.rs"] {
+        assert_eq!(fs::read_to_string(root.join(file)).unwrap(), git(&root, &["show", &format!("main:{file}")]), "{file} differs from main");
+    }
+
+    // The list above is the whole feature: every pill or settings code file that differs from
+    // main, or is new, is on it. So a file cannot be changed and skip the checks below.
+    let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
+    let scope = ["ui/src", "cli/src"];
+    let differs = git(&root, &[&["diff", "--name-only", "main", "--"][..], &scope[..]].concat());
+    let fresh = git(&root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &scope[..]].concat());
+    // Three files differ from main only through the usage card work this branch stands on.
+    let earlier = ["ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/usage_card/mod.rs", "ui/src/native/inline_rules/usage_card/usage_fixtures.rs"];
+    for file in differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f))) {
+        assert!(CORNER_COLUMN_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
+    }
+
+    // At most 349 lines a file, no long dash, and at most 8 code files in every folder touched.
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for file in CORNER_COLUMN_FILES {
+        let path = root.join(file);
+        // The PNG writer moves into its own file only once its contract is open.
+        if file.ends_with("png_writer.rs") && !path.exists() { continue; }
+        let text = fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} is missing"));
+        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
+        let folder = path.parent().unwrap().to_path_buf();
+        if !folders.contains(&folder) { folders.push(folder); }
+    }
+    assert!(folders.len() >= 20, "only {} folders were scanned", folders.len());
+    for folder in &folders {
+        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| code(&e.path())).count();
+        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
+    }
+    println!("the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule: {} files, {} folders ok", CORNER_COLUMN_FILES.len(), folders.len());
 }

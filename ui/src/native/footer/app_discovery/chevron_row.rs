@@ -8,7 +8,7 @@ type Rect = (f64, f64, f64, f64);
 
 /// Width of one chevron cell.
 pub const ARROW_W: f64 = 28.0;
-const SIDE: f64 = 16.0;
+use crate::corner_column::SIDE;
 const GAP: f64 = 6.0;
 
 /// Width of the separate chip for `label`.

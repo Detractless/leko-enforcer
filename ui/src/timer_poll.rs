@@ -2,6 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::corner_column::Corner;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TimerUpdate {
     Start(String),
@@ -16,6 +18,8 @@ pub struct PillSettings {
     pub threshold_minutes: u64,
     /// The voice service saves this; the pill only reads it.
     pub mute_voice: bool,
+    /// Which bottom corner the chat column opens in; anything unknown means bottom-right.
+    pub thread_corner: Corner,
 }
 
 impl Default for PillSettings {
@@ -26,6 +30,7 @@ impl Default for PillSettings {
             quiet: false,
             threshold_minutes: 15,
             mute_voice: false,
+            thread_corner: Corner::default(),
         }
     }
 }
@@ -39,6 +44,7 @@ impl PillSettings {
             quiet: value.get("quietTimer").and_then(|v| v.as_bool()).unwrap_or(defaults.quiet),
             threshold_minutes: value.get("timerThresholdMinutes").and_then(|v| v.as_u64()).unwrap_or(defaults.threshold_minutes),
             mute_voice: value.get("muteVoice").and_then(|v| v.as_bool()).unwrap_or(defaults.mute_voice),
+            thread_corner: Corner::parse(value.get("threadCorner").and_then(|v| v.as_str())),
         }
     }
 }
@@ -229,6 +235,38 @@ mod tests {
         assert!(!active);
         assert_eq!(poll_step(settings.quiet, &mut active, &dir, now + 2.0), None);
 
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_without_thread_corner_or_a_broken_config_means_bottom_right() {
+        let dir = std::env::temp_dir().join(format!("leko-timer-corner-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pill-config.json");
+
+        assert_eq!(read_config(&dir).thread_corner, Corner::BottomRight);
+        assert!(!path.exists(), "reading a missing file must not create it");
+
+        let old = br#"{"theme":"light","anchor":"top-left","muteVoice":true}"#;
+        fs::write(&path, old).unwrap();
+        let settings = read_config(&dir);
+        assert_eq!(settings.thread_corner, Corner::BottomRight);
+        assert_eq!(settings.theme, "light");
+        assert_eq!(settings.anchor, "top-left");
+        assert!(settings.mute_voice);
+        assert_eq!(fs::read(&path).unwrap(), old);
+
+        let left = br#"{"threadCorner":"bottom-left"}"#;
+        fs::write(&path, left).unwrap();
+        assert_eq!(read_config(&dir).thread_corner, Corner::BottomLeft);
+        assert_eq!(fs::read(&path).unwrap(), left);
+
+        for bytes in [&b""[..], &b"{not json"[..], &br#"{"threadCorner":"top-right"}"#[..]] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(read_config(&dir).thread_corner, Corner::BottomRight);
+            assert_eq!(fs::read(&path).unwrap(), bytes, "reading never overwrites the file");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

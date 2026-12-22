@@ -9,7 +9,7 @@ use crate::daily_driver::pill_config;
 use crate::daily_driver::{binaries, launch_agents, Paths};
 
 pub const AGENT_USAGE: &str = "Usage: leko agent install [--write] [--bin-dir DIR] [--json] | uninstall [--write] [--json] | status [--json]";
-pub const SETTINGS_USAGE: &str = "Usage: leko settings theme <light|dark> | anchor <bottom-center|bottom-left|bottom-right|top-center|top-left|top-right> | quiet-timer <on|off> | timer-threshold <MINUTES> | show [--json]";
+pub const SETTINGS_USAGE: &str = "Usage: leko settings theme <light|dark> | anchor <bottom-center|bottom-left|bottom-right|top-center|top-left|top-right> | thread-corner <bottom-right|bottom-left> | quiet-timer <on|off> | timer-threshold <MINUTES> | show [--json]";
 
 type CommandResult = Result<(), (String, i32)>;
 
@@ -113,7 +113,7 @@ pub fn agent(args: &CliArgs, out: &mut dyn Write, err: &mut dyn Write, paths: &P
 
 pub fn settings(args: &CliArgs, out: &mut dyn Write, paths: &Paths) -> CommandResult {
     let setting = args.subcommand.as_deref().unwrap_or("");
-    let keys = ["theme", "anchor", "quiet-timer", "timer-threshold", "show"];
+    let keys = ["theme", "anchor", "thread-corner", "quiet-timer", "timer-threshold", "show"];
     if !keys.contains(&setting) {
         return Err((SETTINGS_USAGE.to_string(), EXIT_USAGE));
     }
@@ -126,14 +126,15 @@ pub fn settings(args: &CliArgs, out: &mut dyn Write, paths: &Paths) -> CommandRe
         return emit(
             args, out,
             json!({"command":"settings","setting":"show","config":value,"corrupt":corrupt,"path":path.display().to_string()}),
-            &format!("Theme: {}; anchor: {}; quiet timer: {}; threshold: {} minute(s).",
-                value["theme"], value["anchor"], value["quietTimer"], value["timerThresholdMinutes"]),
+            &format!("Theme: {}; anchor: {}; thread corner: {}; quiet timer: {}; threshold: {} minute(s).",
+                value["theme"], value["anchor"], value["threadCorner"], value["quietTimer"], value["timerThresholdMinutes"]),
         );
     }
     if args.positional.len() != 1 {
         return Err((SETTINGS_USAGE.to_string(), EXIT_USAGE));
     }
     let key = match setting {
+        "thread-corner" => "threadCorner",
         "quiet-timer" => "quietTimer",
         "timer-threshold" => "timerThresholdMinutes",
         other => other,

@@ -11,6 +11,8 @@ pub const ANCHORS: [&str; 6] = [
     "top-center", "top-left", "top-right",
 ];
 
+pub const THREAD_CORNERS: [&str; 2] = ["bottom-right", "bottom-left"];
+
 #[derive(Clone, Debug)]
 pub struct Update {
     pub value: Value,
@@ -25,6 +27,7 @@ pub fn defaults() -> Value {
         "anchor": "bottom-center",
         "quietTimer": false,
         "timerThresholdMinutes": 15,
+        "threadCorner": "bottom-right",
     })
 }
 
@@ -34,6 +37,8 @@ pub fn validate(key: &str, raw: &str) -> Result<Value, String> {
         "theme" => Err(format!("Invalid theme {}. Use light or dark.", raw)),
         "anchor" if ANCHORS.contains(&raw) => Ok(Value::String(raw.to_string())),
         "anchor" => Err(format!("Invalid anchor {}.", raw)),
+        "threadCorner" if THREAD_CORNERS.contains(&raw) => Ok(Value::String(raw.to_string())),
+        "threadCorner" => Err(format!("Invalid thread corner {}. Use bottom-right or bottom-left.", raw)),
         "quietTimer" => match raw {
             "on" => Ok(Value::Bool(true)),
             "off" => Ok(Value::Bool(false)),
@@ -123,6 +128,33 @@ mod tests {
         assert!(update(&path, "theme", "blue").is_err());
         assert!(update(&path, "timerThresholdMinutes", "0").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "not json");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn thread_corner_defaults_to_bottom_right_and_only_two_values_are_saved() {
+        let dir = root("corner");
+        let path = dir.join("pill-config.json");
+        assert_eq!(defaults()["threadCorner"], "bottom-right");
+        let old = r#"{"theme":"light","muteVoice":true,"custom":"keep"}"#;
+        fs::write(&path, old).unwrap();
+        assert_eq!(read(&path).0["threadCorner"], "bottom-right");
+        for bad in ["top-right", "Bottom-Left", "", "left"] {
+            let err = update(&path, "threadCorner", bad).unwrap_err();
+            assert!(err.contains("bottom-right") && err.contains("bottom-left"), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        }
+        let saved = update(&path, "threadCorner", "bottom-left").unwrap();
+        assert!(saved.changed);
+        let disk: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(disk["threadCorner"], "bottom-left");
+        assert_eq!(disk["theme"], "light");
+        assert_eq!(disk["muteVoice"], true);
+        assert_eq!(disk["custom"], "keep");
+        assert!(!update(&path, "threadCorner", "bottom-left").unwrap().changed);
+        let back = update(&path, "threadCorner", "bottom-right").unwrap();
+        assert_eq!(back.value["threadCorner"], "bottom-right");
+        assert_eq!(back.value["custom"], "keep");
         fs::remove_dir_all(dir).unwrap();
     }
 

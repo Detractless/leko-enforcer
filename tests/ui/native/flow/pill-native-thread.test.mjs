@@ -1,10 +1,13 @@
-// The card's thread: earlier bubbles stay, the view glides and fades, nothing slides under the capsule.
+// The column's thread: earlier bubbles stay, the view glides and fades, nothing slides under the capsule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { corner, debug, msg, place, replay, reply, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
 
 const words = (n, tag) => Array.from({ length: n }, (_, i) => `${tag}${i}`).join(' ');
-const CARD_BG = (s) => s.at(s.card[0] + 20, s.card[1] + s.card[3] - 3)[0];
+// The column has no box: where no part is drawn the picture is clear and reads 0, so every
+// solid bubble, table or row counts as ink against it.
+const CLEAR = 0;
 /** Mean distance from `bg` (0 to 1) over x samples in rows [y, y + h) of global points. */
 function ink(s, x0, x1, y, h, bg) {
   let sum = 0; let all = 0;
@@ -55,14 +58,20 @@ test('a follow-up turn keeps the earlier bubbles and adds the new ones underneat
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const one = await reply(pill, 'First answer is short.', 'First question?');
+    assert.equal(one.at(one.card[0] + 5, one.card[1] + one.card[3] / 2)[3], 0, 'no box is drawn behind the thread');
     const top = one.card[1] + 32;
+    // The first turn's bubbles end above the 25 pt of clear space and, once the reply is
+    // finished, above its 26 pt thumbs row. The thumbs move to the newest reply, so they are left out.
+    const end = one.layers.content_h - 25 - (one.layers.thumbs.length ? 26 : 0);
     const before = [];
-    for (let y = top; y < top + one.layers.content_h - 14; y += 3) before.push([y - top, ink(one, one.card[0] + 20, one.card[0] + 330, y - top + top, 3, CARD_BG(one))]);
+    for (let dy = 0; dy < end; dy += 3) before.push([dy, ink(one, one.card[0] + 20, one.card[0] + 330, top + dy, 3, CLEAR)]);
+    assert.ok(before.some(([, v]) => v > 0.02), 'the first turn draws solid bubbles');
     const two = await reply(pill, 'Second answer is short.', 'Second question?');
-    assert.equal(two.turns, 2, 'the same card now holds two turns');
+    assert.equal(two.turns, 2, 'the same column now holds two turns');
     assert.ok(two.layers.content_h > one.layers.content_h + 40, 'the new bubbles are added under the old ones');
+    assert.ok(Math.abs(two.card[1] + two.card[3] - one.card[1] - one.card[3]) < 0.01, 'the column grows upward on a fixed bottom');
     const top2 = two.card[1] + 32;
-    const drifted = before.filter(([dy, v]) => Math.abs(ink(two, two.card[0] + 20, two.card[0] + 330, top2 + dy, 3, CARD_BG(two)) - v) > 0.02);
+    const drifted = before.filter(([dy, v]) => Math.abs(ink(two, two.card[0] + 20, two.card[0] + 330, top2 + dy, 3, CLEAR) - v) > 0.02);
     assert.equal(drifted.length, 0, `every earlier bubble row is where it was (${drifted.length} rows moved)`);
   });
 });
@@ -113,9 +122,10 @@ test('the thread glides to the newest message and follows the reply as it appear
 });
 
 test('an overflowing thread fades at the top and bottom and never shows a scrollbar', { timeout: 90_000 }, async () => {
-  const src = (await import('node:fs')).readFileSync(new URL('../../../../ui/src/native/card_layers.rs', import.meta.url), 'utf8');
-  assert.match(src, /22\.0/, 'the top fade is 22 pt');
-  assert.match(src, /26\.0/, 'the bottom fade is 26 pt');
+  const read = (file) => readFileSync(new URL(`../../../../ui/src/native/${file}`, import.meta.url), 'utf8');
+  const [src, parts] = [read('card_layers.rs'), read('thread/column_parts/mod.rs')];
+  assert.match(parts, /FADE_TOP: f64 = 22\.0/, 'the top fade is 22 pt');
+  assert.match(parts, /FADE_BOTTOM: f64 = 26\.0/, 'the bottom fade is 26 pt');
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const s = await longThread(pill);
@@ -128,7 +138,8 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
     assert.deepEqual([bottomEnd.layers.fade_top, bottomEnd.layers.fade_bottom], [true, false], 'at the very bottom only the top fades');
     assert.deepEqual([middle.layers.fade_top, middle.layers.fade_bottom], [true, true], 'in the middle both fade');
     // Pixels: the rows at the edge hold much less ink than the rows past the fade.
-    const bg = CARD_BG(middle);
+    const bg = CLEAR;
+    assert.equal(middle.at(middle.card[0] + 5, middle.card[1] + 32 + middle.layers.view_h / 2)[3], 0, 'the long thread has no box behind it either');
     let edge = 0; let deep = 0; let edgeB = 0; let deepB = 0; let n = 0;
     for (let v = max / 2 - 30; v <= max / 2 + 30; v += 6) {
       const m = await at(v);

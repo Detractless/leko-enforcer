@@ -29,26 +29,35 @@ test('the corner shows one twin capsule with a hairline divider and no header te
     await place(pill, 'bottom');
     // Two turns, so a "Turn 2" style label would have a reason to show.
     await reply(pill, 'First answer is short.', 'First question?');
-    const s = await reply(pill, 'Second answer is short too.', 'Second question?');
-    assert.ok(s.card, 'the card is open');
-    const { cap } = corner(s);
-    const bg = s.at(cap.x - 8, cap.y + 12)[0];
+    const rest = await reply(pill, 'Second answer is short too.', 'Second question?');
+    assert.ok(rest.card, 'the card is open');
+    const { cap } = corner(rest);
+    // The capsule rests dimmed to 60%; a pointer anywhere in the column brings it to full strength.
+    const dim = rest.at(cap.x + 8, cap.y + 4)[3];
+    assert.ok(dim > 138 && dim < 168, `the capsule rests at about 60% strength (alpha ${dim} of 255)`);
+    await debug(pill, { debug: 'mouse', kind: 'moved', x: rest.card[0] + 5, y: rest.card[1] + rest.card[3] / 2 });
+    await sleep(150);
+    const s = await snapshot(pill);
+    const [clear, fill] = [s.at(cap.x - 8, cap.y + 12), s.at(cap.x + 8, cap.y + 4)];
+    assert.equal(clear[3], 0, 'nothing is drawn beside the capsule: the column has no box');
+    assert.equal(fill[3], 255, 'the capsule sits on its own solid backing');
+    const bg = clear[0];
     const found = box(s, [cap.x - 10, cap.y - 1.5, cap.w + 10.5, cap.h + 3], bg);
     assert.ok(Math.abs(found[0] - cap.x) <= 1.5 && Math.abs(found[1] - cap.y) <= 1.5, `capsule corner ${found.slice(0, 2)} is 6 pt from the top and right edges (${cap.x}, ${cap.y})`);
     assert.ok(Math.abs(found[2] - 53) <= 2 && Math.abs(found[3] - 24) <= 2, `capsule is 53 x 24 pt, found ${found[2]} x ${found[3]}`);
     // The hairline: one thin column between the halves that differs from both sides.
     const mid = cap.x + 26;
     const rows = [cap.y + 7, cap.y + 10, cap.y + 12, cap.y + 15, cap.y + 17];
-        const columns = [];
-    for (let x = cap.x + 20; x <= cap.x + 33; x += 0.5) if (rows.every((y) => Math.abs(s.at(x, y)[0] - bg) > 6)) columns.push(x);
+    const columns = [];
+    for (let x = cap.x + 20; x <= cap.x + 33; x += 0.5) if (rows.every((y) => Math.abs(s.at(x, y)[0] - fill[0]) > 6)) columns.push(x);
     assert.ok(columns.length >= 1 && columns.at(-1) - columns[0] <= 1.5, `one hairline about 1 pt wide near the middle (${columns})`);
     assert.ok(Math.abs(columns[0] - mid) <= 2, `the hairline sits in the middle (${columns[0]} against ${mid})`);
     // Dots on the left, a cross on the right: ink in both halves, none in the old round button spot.
     assert.ok(differing(s, [cap.x + 3, cap.y + 3, 20, 18], s.at(cap.x + 4, cap.y + 12)[0]) > 4, 'the dots are drawn in the left half');
     assert.ok(differing(s, [cap.x + 30, cap.y + 3, 20, 18], s.at(cap.x + 31, cap.y + 4)[0]) > 4, 'the cross is drawn in the right half');
     const top = [cap.x + 29, cap.y + 3, 15, 0.5];
-    assert.equal(differing(s, top, bg, 4), 0, 'the right half is flat above the cross: no round button edge');
-    // No header text: the strip left of the capsule holds only card background.
+    assert.equal(differing(s, top, fill[0], 4), 0, 'the right half is flat above the cross: no round button edge');
+    // No header text: the strip left of the capsule is clear.
     const strip = [s.card[0] + 20, s.card[1] + 3, cap.x - s.card[0] - 30, 26];
     assert.equal(differing(s, strip, bg, 6), 0, 'no header text or label in the strip beside the capsule');
     assert.equal(s.turns, 2, 'both turns are on the card');
@@ -97,7 +106,7 @@ test('each half lights up alone and shows the hand, in dark and in light', { tim
     }
   }
   const out = render(scenes);
-  out.forEach((o, i) => assert.equal(o.render.non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit paints only neutral grays (${o.render.non_gray} tinted pixels)`));
+  out.forEach((o, i) => assert.equal(o.render.column_non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit: the column paints only neutral grays (${o.render.column_non_gray} tinted pixels)`));
 });
 
 test('the menu opens inside the card with exactly one row and the pill does not move', { timeout: 60_000 }, async () => {

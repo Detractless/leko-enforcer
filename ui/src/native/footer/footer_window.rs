@@ -22,7 +22,7 @@ impl App {
     /// The composer's layout for the current options and box height.
     fn composer(&self) -> ComposerLayout {
         let labels: Vec<&str> = self.ctrl.footer.options().iter().map(|o| o.label.as_str()).collect();
-        composer_layout_for(CARD_W, &labels, self.ctrl.footer.grow, self.ctrl.footer.index)
+        composer_layout_for(crate::corner_column::COLUMN_W, &labels, self.ctrl.footer.grow, self.ctrl.footer.index)
     }
 
     /// Grows or shrinks the box to its typed lines and lays the card out again right away when

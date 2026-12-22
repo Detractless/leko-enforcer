@@ -15,6 +15,15 @@ const fn tint(level: f64, alpha: f64) -> Gray {
     Gray { level, alpha }
 }
 
+/// A see-through gray laid over a solid one, as the one solid gray the eye sees.
+pub const fn laid_over(top: Gray, under: Gray) -> Gray {
+    Gray { level: top.level * top.alpha + under.level * (1.0 - top.alpha), alpha: 1.0 }
+}
+
+/// The see-through bubble grays the card used over its fill: (user, reply), dark then light.
+/// With no box behind the bubbles, the palettes hold them laid over the fill as flat colors.
+pub const OLD_BUBBLE_TINTS: [(Gray, Gray); 2] = [(tint(1.0, 0.08), tint(1.0, 0.04)), (tint(0.0, 0.06), tint(0.0, 0.035))];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub fill: Gray,
@@ -58,9 +67,9 @@ pub const DARK: Palette = Palette {
     close_hover_bg: tint(1.0, 0.14),
     close_hover_border: tint(1.0, 0.34),
     close_hover_ink: hex(0xFF),
-    user_bubble: tint(1.0, 0.08),
+    user_bubble: laid_over(OLD_BUBBLE_TINTS[0].0, hex(0x11)),
     user_border: tint(1.0, 0.10),
-    bot_bubble: tint(1.0, 0.04),
+    bot_bubble: laid_over(OLD_BUBBLE_TINTS[0].1, hex(0x11)),
     bot_border: tint(1.0, 0.09),
 };
 
@@ -82,9 +91,9 @@ pub const LIGHT: Palette = Palette {
     close_hover_bg: tint(0.0, 0.10),
     close_hover_border: tint(0.0, 0.32),
     close_hover_ink: hex(0x0A),
-    user_bubble: tint(0.0, 0.06),
+    user_bubble: laid_over(OLD_BUBBLE_TINTS[1].0, hex(0xF0)),
     user_border: tint(0.0, 0.09),
-    bot_bubble: tint(0.0, 0.035),
+    bot_bubble: laid_over(OLD_BUBBLE_TINTS[1].1, hex(0xF0)),
     bot_border: tint(0.0, 0.08),
 };
 
@@ -190,6 +199,29 @@ mod tests {
         assert_eq!(to(DARK.speak), 0xB4);
         assert_eq!(to(DARK.stop), 0x74);
         assert_eq!(to(DARK.border), 0x44);
+    }
+
+    #[test]
+    fn flat_part_colors_equal_the_old_see_through_grays_laid_over_the_card_fill() {
+        // What the old card showed: the see-through bubble gray over the card fill, as 0 to 255.
+        let seen = |top: Gray, fill: Gray| 255.0 * (top.alpha * top.level + (1.0 - top.alpha) * fill.level);
+        let steps = |g: Gray| g.level * 255.0;
+        for (p, (user, reply), pins) in [(&DARK, OLD_BUBBLE_TINTS[0], (36.0, 27.0)), (&LIGHT, OLD_BUBBLE_TINTS[1], (226.0, 232.0))] {
+            for (flat, old, pin) in [(p.user_bubble, user, pins.0), (p.bot_bubble, reply, pins.1)] {
+                assert_eq!(flat.alpha, 1.0, "the backing is fully solid");
+                assert!((steps(flat) - seen(old, p.fill)).abs() <= 1.0, "{flat:?} against {old:?} over the fill");
+                assert!((steps(flat) - pin).abs() <= 1.0, "{flat:?} is not the gray the old card showed ({pin})");
+                assert!(old.alpha < 0.1, "the old gray was see-through");
+            }
+            // Dark bubbles stay dark and light ones light, and the user bubble stands out more.
+            let dark = p.fill.level < 0.5;
+            assert_eq!(p.user_bubble.level < 0.5, dark);
+            assert_eq!(p.bot_bubble.level < 0.5, dark);
+            assert!((p.user_bubble.level - p.fill.level).abs() > (p.bot_bubble.level - p.fill.level).abs());
+        }
+        // A Gray has one level for red, green and blue, so every one of these is a neutral gray.
+        let Gray { level, alpha } = laid_over(Gray { level: 1.0, alpha: 0.5 }, Gray { level: 0.0, alpha: 1.0 });
+        assert_eq!((level, alpha), (0.5, 1.0));
     }
 
     #[test]

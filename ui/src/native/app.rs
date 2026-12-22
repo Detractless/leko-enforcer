@@ -3,7 +3,8 @@
 //! thread. Nothing is scheduled at idle: frames run only while something animates,
 //! and the button watchdog runs only while a hold is active.
 
-use super::card_layers::{CardHit, CardLayers, CARD_GAP, CARD_W};
+use super::card_layers::{CardHit, CardLayers};
+use crate::corner_column::{placement, Corner};
 use super::thread::corner_menu::Hot;
 use super::controller::{key_word, Controller, Source};
 use super::palette::{palette, Palette};
@@ -59,6 +60,8 @@ pub struct App {
     visible: Vec<Rect>,
     primary_h: f64,
     card_win: Option<Rect>,
+    /// The screen corner the chat column stands in, from the saved settings.
+    corner: Corner,
     /// Test hook (LEKO_PILL_DEBUG=1 only): debug commands on stdin and a pointer override.
     debug: bool,
     pointer: Option<(f64, f64)>,
@@ -91,7 +94,6 @@ impl App {
     /// The robot in global coordinates: the whole slot.
     fn capsule(&self) -> Rect { self.slot }
 
-    fn card_rect(&self) -> Rect { self.card_win.unwrap_or((0.0, 0.0, 0.0, 0.0)) }
 
     fn save(&self) { let _ = move_mode::save(&self.position_path, move_mode::slot_window(self.slot)); }
 
@@ -111,12 +113,14 @@ impl App {
         self.route_posts();
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
-        let (above, below) = move_mode::card_space(self.slot, screen);
-        if self.ctrl.card.active { self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, (above.max(below) - CARD_GAP - 8.0).max(120.0)); }
-        let placed = visible.then(|| move_mode::card_placement(self.slot, (CARD_W, self.card.card_h), screen, CARD_GAP));
-        let (win, card) = placed.map_or((move_mode::panel_window(self.slot), None), |(win, card, _)| (win, Some(card)));
+        if self.ctrl.card.active { self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
+        // The column stands in its screen corner, as tall as its parts; the window is the
+        // smallest one that holds the pill and the column.
+        let card = visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h));
+        let win = placement::window(move_mode::panel_window(self.slot), card);
         let entering = card.is_some() && self.card_win.is_none();
         self.card_win = card;
+        self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));
         // One layout step with implicit animations off: the window frame, the pill anchor and
         // the card change together, so the pill's screen center never drifts.
         let moved = win != self.win;
@@ -134,8 +138,8 @@ impl App {
         self.panel.end_layout(moved);
         self.sync_footer(visible, entering, now);
         let p = self.mouse();
-        let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(),
-            visible && inside(self.card_rect(), p));
+        // Clicks land only on the pill and inside the column; the rest of the window lets them through.
+        let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, self.ctrl.thread.menu.open) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
@@ -275,6 +279,7 @@ impl App {
                 eprintln!("[leko-pill] theme {}", config.theme);
                 self.ctrl.quiet = config.quiet;
                 if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; }
+                if let Some(corner) = update.corner { self.corner = corner; }
                 if let Some(anchor) = update.anchor {
                     self.anchor = anchor;
                     self.reload_screens();
@@ -311,7 +316,7 @@ pub fn run() {
     };
     let app = App {
         mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
-        anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
+        anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None, corner: config.thread_corner,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         press: Default::default(), wake: None, wake_gen: 0, _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };

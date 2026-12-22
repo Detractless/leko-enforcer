@@ -295,6 +295,15 @@ impl CardLayers {
         thumb_hit(&self.bubbles.thumbs.rows, cx, cy, STRIP_H, self.scroll).map_or(CardHit::Card, |(i, up)| CardHit::Thumb(i, up))
     }
 
+    /// The pointer moved to `(x, y)`: the rule card under it lights what the pointer is on and
+    /// shows its tip. Outside the thread's viewport, or with the menu open, nothing is lit.
+    pub fn hover_inline(&mut self, x: f64, y: f64, menu_open: bool) {
+        let (cx, cy) = (x - self.card_x, y - self.card_y);
+        let over = !menu_open && cx >= 0.0 && cx < CARD_W && cy >= STRIP_H && cy < self.card_h - self.footer_h;
+        let at = if over { (cx, cy - STRIP_H + self.scroll) } else { (-1.0e6, -1.0e6) };
+        self.bubbles.inline.hover(at.0, at.1);
+    }
+
     /// What each reply drew (card or bubble, its icon and words), for the debug probe.
     pub fn drawn(&self) -> serde_json::Value { serde_json::json!(self.bubbles.drawn) }
 

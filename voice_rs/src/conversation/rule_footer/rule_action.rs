@@ -28,7 +28,7 @@ pub enum Action {
     /// Stage one change on the edit card: the field and the choice.
     Set(String, String),
     /// A pick on the usage card: the field it sets and the value.
-    Usage(&'static str, &'static str),
+    Usage(&'static str, String),
 }
 
 /// True for the nodes a card sends its actions on.

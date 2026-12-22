@@ -116,10 +116,16 @@ impl RuleViews {
         Some(compose(prompt_h, body))
     }
 
-    /// The prompt text: a usage card speaks the takeaway of the view on screen, so a pill that
+    /// The prompt text: a usage card shows the sentence of what is on screen, so a pick that
     /// brings no new speech still changes it; every other card keeps the reply's text.
     pub fn prompt_text<'a>(&'a self, reply: &'a str) -> &'a str {
         match &self.view { View::Usage(u) => u.takeaway(), _ => reply }
+    }
+
+    /// A usage card's sentence as its lead, its time (drawn bold) and its tail; None for every
+    /// other card and for usage that could not be read.
+    pub fn prompt_parts(&self) -> Option<&[String; 3]> {
+        match &self.view { View::Usage(u) => u.parts(), _ => None }
     }
 
     /// The text the search box shows when empty.

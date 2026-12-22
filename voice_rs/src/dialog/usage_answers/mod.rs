@@ -25,12 +25,14 @@ pub fn answer(frame: &mut DialogueFrame, text: &str, rules_path: &Path, now: &Pr
     if rules_path.as_os_str().is_empty() || frame.is_open() {
         return None;
     }
-    let reply = match ask_reader::read(&normalize(text))? {
+    let text = normalize(text);
+    let held = frame.usage.is_some();
+    let reply = match ask_reader::read(&text).or_else(|| held.then(|| ask_reader::follow_up(&text)).flatten())? {
         Ask::Spent { target, period } => spent_top_answers::spent(&target, period, rules_path, now),
         Ask::Top { period } => spent_top_answers::top(period, rules_path, now),
         Ask::Left { words } => left_answer::answer(&words, rules_path, now),
-        Ask::Card { week } => {
-            let payload = card_payload::build(rules_path, now, week);
+        Ask::Card { period } => {
+            let payload = card_payload::build(rules_path, now, period);
             let line = card_payload::opening_line(&payload);
             frame.usage = Some(payload.clone());
             frame.payload = Some(payload);

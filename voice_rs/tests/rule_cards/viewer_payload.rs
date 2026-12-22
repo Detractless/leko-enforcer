@@ -74,7 +74,7 @@ fn a_landed_toggle_sends_the_list_back_without_a_bubble() {
     let in_place = |id: &str| quiet_pick(&line("rules_table", id));
     assert!(in_place("toggle:rule-001"));
     assert!(!in_place("edit:rule-001") && !in_place("delete:rule-001"), "other row picks stop the speech and keep their bubble");
-    assert!(quiet_pick(&line("usage_card", "view:week")) && !quiet_pick("not a footer line"));
+    assert!(quiet_pick(&line("usage_card", "scope:apps")) && !quiet_pick("not a footer line"));
 
     let mut t = Thread::with(vec![site_rule("rule-001", "News", &["news.com"], Seal::NoSeal), site_rule("rule-002", "Video", &["youtube.com"], sealed())]);
     t.say("What rules do I have?");

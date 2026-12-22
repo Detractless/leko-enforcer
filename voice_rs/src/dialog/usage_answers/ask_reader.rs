@@ -19,8 +19,8 @@ pub enum Ask {
     Top { period: Period },
     /// A left question; the words are kept to find a named rule.
     Left { words: String },
-    /// The usage card: the 7 Days view when `week`.
-    Card { week: bool },
+    /// The usage card over the days the question names.
+    Card { period: Period },
 }
 
 /// Words that mean the user is talking about a rule or a change, not about usage.
@@ -43,6 +43,9 @@ fn starts(text: &str, words: &[&str]) -> bool {
 /// The target named after a marker word, with the period and filler words taken off.
 fn target_of(text: &str) -> Target {
     let mut rest = format!(" {text} ");
+    if let Some((phrase, _)) = period_words::last_days(text) {
+        rest = rest.replace(&format!(" {phrase} "), " ");
+    }
     for phrase in PERIOD_PHRASES {
         rest = rest.replace(&format!(" {phrase} "), " ");
     }
@@ -53,7 +56,7 @@ fn target_of(text: &str) -> Target {
     while words.first().is_some_and(|w| matches!(*w, "the" | "my" | "any")) && words.len() > 1 {
         words.remove(0);
     }
-    while words.last().is_some_and(|w| matches!(*w, "app" | "site" | "website" | "page")) && words.len() > 1 {
+    while words.last().is_some_and(|w| matches!(*w, "app" | "site" | "website" | "page" | "the" | "over" | "in" | "for" | "during")) && words.len() > 1 {
         words.pop();
     }
     let name = words.join(" ");
@@ -78,7 +81,7 @@ pub fn read(text: &str) -> Option<Ask> {
     if text.split_whitespace().any(|word| word == "usage")
         && (asks_for_summary || starts(text, &["show", "open", "see", "pull up", "display", "how is", "how are", "hows", "whats", "what is", "check", "give me"]))
     {
-        return Some(Ask::Card { week: matches!(period, Period::ThisWeek | Period::Last7) });
+        return Some(Ask::Card { period });
     }
     let how_much = has(text, &["how much time", "how long", "how many hours", "how many minutes", "how much did i"]);
     if how_much && has(text, &["spend", "spent", "use", "used", " on ", "was i", "am i", "have i", "did i"]) {
@@ -87,9 +90,25 @@ pub fn read(text: &str) -> Option<Ask> {
     None
 }
 
+/// A follow-up while the usage card is held: "what about the last 10 days" asks for the same card
+/// over those days. Only words that open so and name a period count, and never talk of a rule.
+pub fn follow_up(text: &str) -> Option<Ask> {
+    let named = period_words::last_days(text).is_some() || has(text, PERIOD_PHRASES);
+    let opens = starts(text, &["what about", "how about"]);
+    (opens && named && !has(text, RULE_TALK) && !has(text, &["rule"])).then(|| Ask::Card { period: period_words::read(text) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_up_needs_an_opening_and_a_period() {
+        assert_eq!(follow_up("what about like for the last seven days or last 10 days"), Some(Ask::Card { period: Period::Last7 }));
+        assert_eq!(follow_up("how about the past 10 days"), Some(Ask::Card { period: Period::LastDays(10) }));
+        assert_eq!(follow_up("what about yesterday"), Some(Ask::Card { period: Period::Yesterday }));
+        assert_eq!((follow_up("what about my rules today"), follow_up("what about lunch"), follow_up("block it for the last 10 days")), (None, None, None));
+    }
 
     fn name(s: &str) -> Target {
         Target::Name(s.to_string())
@@ -103,8 +122,10 @@ mod tests {
         assert_eq!(read("how much time did i spend on my mac today"), Some(Ask::Spent { target: Target::Mac, period: Period::Today }));
         assert_eq!(read("what did i use most this week"), Some(Ask::Top { period: Period::ThisWeek }));
         assert!(matches!(read("how much time is left on my limits"), Some(Ask::Left { .. })));
-        assert_eq!(read("show my usage"), Some(Ask::Card { week: false }));
-        assert_eq!(read("how is my usage this week"), Some(Ask::Card { week: true }));
+        assert_eq!(read("show my usage"), Some(Ask::Card { period: Period::Today }));
+        assert_eq!(read("how is my usage this week"), Some(Ask::Card { period: Period::ThisWeek }));
+        assert_eq!(read("show my usage for the last 10 days"), Some(Ask::Card { period: Period::LastDays(10) }));
+        assert_eq!(read("show my usage for the last seven days"), Some(Ask::Card { period: Period::Last7 }));
         assert_eq!(read("how long does the seal last"), None);
         assert_eq!(read("block youtube"), None);
     }

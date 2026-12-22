@@ -1,37 +1,46 @@
-//! The usage card's body: two pill groups on top (Today or 7 Days on the left, Websites or Apps
-//! on the right), then the top five rows with their bars, the seven day strip on the week view,
-//! and the active limits under a hairline. Plain rectangles only, so the geometry is tested
-//! headless.
+//! The usage card's body: the wide Websites or Apps switch over the list on the left, the ring
+//! with its caption on the right, a bar per day under a hairline when the period is more than one
+//! day, and the active limits under another. The list keeps the height of the longest one, so a
+//! pick never moves what is below. Plain pieces only, so the geometry is tested headless.
 
-use super::usage_rows::{limit, pills, pills_width, row, strip, ROW_H};
+use super::usage_rows::{day_bars, limit, ring, row, switch, LIST_W, RING, ROW_H};
 use super::Usage;
 use crate::native::inline_rules::card_shell::shell_layout::{Measure, Paint, Scene, BODY_PT, CARD_W, PAD_B, PAD_L, PAD_R, PAD_T, SMALL_PT};
 
 const GAP: f64 = 12.0;
-const PILL_ROW: f64 = 24.0;
+/// The ring's centre line: the middle of what the list leaves on the right.
+const RING_X: f64 = (PAD_L + LIST_W + CARD_W - PAD_R) / 2.0;
 
 /// The body under the hairline for `u`.
 pub fn body(m: Measure, u: &Usage) -> Scene {
     let mut out = Scene::default();
-    let mut y = PAD_T;
-    let right = ["Websites", "Apps"];
-    pills(m, &mut out, (PAD_L, y), &["Today", "7 Days"], u.week as usize, 0);
-    let rx = CARD_W - PAD_R - pills_width(m, &right);
-    pills(m, &mut out, (rx, y), &right, if u.sites { 0 } else { 1 }, 2);
-    y += PILL_ROW + GAP;
+    let top = PAD_T;
+    let mut y = top + switch(m, &mut out, top, &u.scopes, if u.sites { 0 } else { 1 });
     if !u.readable {
-        out.h = y - GAP + PAD_B;
+        out.h = y + PAD_B;
         return out;
     }
-    if u.week { y += strip(m, &mut out, y, &u.days) + 4.0; }
-    let rows = u.shown();
+    y += 8.0;
+    let (rows, span) = (u.shown(), u.span());
     if rows.is_empty() {
-        let (_, th) = m(&u.empty_row, BODY_PT, 1.0e4);
-        out.text((PAD_L, y + (ROW_H - th) / 2.0, CARD_W - PAD_L - PAD_R, th), &u.empty_row, BODY_PT, Paint::Muted, 1.0, false, false);
-        y += ROW_H;
+        let (_, th) = m(&span.empty, BODY_PT, 1.0e4);
+        out.text((PAD_L + 8.0, y + (ROW_H - th) / 2.0, LIST_W - 16.0, th), &span.empty, BODY_PT, Paint::Muted, 1.0, false, false);
     }
-    let most = rows.first().map_or(0, |r| r.seconds);
-    for r in rows.iter().take(5) { y += row(m, &mut out, y, r, most); }
+    for (i, r) in rows.iter().enumerate() { row(m, &mut out, y + ROW_H * i as f64, i, r); }
+    let mut block = y - top + ROW_H * u.most_rows() as f64;
+    // A period with no use at all has nothing to put in a ring.
+    if u.all.rows.iter().any(|list| !list.is_empty()) {
+        let ring_h = 2.0 * RING.1 + 8.0 + m("0", SMALL_PT, 1.0e4).1;
+        block = block.max(ring_h);
+        ring(m, &mut out, (RING_X, top + (block - ring_h) / 2.0 + RING.1), rows, &span.captions[u.sites as usize]);
+    }
+    y = top + block;
+    if !u.days.is_empty() {
+        y += GAP;
+        out.line((0.0, y, CARD_W, 1.0), Paint::Hairline);
+        y += 1.0 + GAP;
+        y += day_bars(m, &mut out, y, u);
+    }
     if !u.limits.is_empty() {
         y += GAP - 2.0;
         out.line((0.0, y, CARD_W, 1.0), Paint::Hairline);
@@ -57,14 +66,22 @@ mod tests {
     use crate::native::thread::turns::Turn;
     use crate::native::thread::Thread;
 
-    fn card(view: &str, scope: &str) -> Usage { parse(&event(view, scope)).expect("a usage card") }
+    fn card(period: &str, scope: &str) -> Usage { parse(&event(period, scope)).expect("a usage card") }
 
     fn boxes<'a>(scene: &'a Scene, name: &str) -> Vec<&'a Piece> { scene.pieces.iter().filter(|p| matches!(p, Piece::Box { name: n, .. } if *n == name)).collect() }
+
+    fn fills(scene: &Scene, name: &str) -> Vec<Paint> { boxes(scene, name).iter().filter_map(|p| if let Piece::Box { fill, .. } = p { Some(*fill) } else { None }).collect() }
+
+    fn texts(scene: &Scene) -> Vec<(&str, Paint)> { scene.pieces.iter().filter_map(|p| if let Piece::Text { text, paint, .. } = p { Some((text.as_str(), *paint)) } else { None }).collect() }
+
+    fn slices(scene: &Scene) -> Vec<((f64, f64), Paint)> { scene.pieces.iter().filter_map(|p| if let Piece::Slice { turn, paint, name: "usage-slice", .. } = p { Some((*turn, *paint)) } else { None }).collect() }
+
+    fn pills(scene: &Scene) -> Vec<usize> { scene.hits.iter().filter_map(|(_, h)| if let Hit::Pill(i) = h { Some(*i) } else { None }).collect() }
 
     /// AC-005: the unified container and nothing but grays.
     #[test]
     fn usage_card_uses_the_unified_shell_and_grey_only() {
-        let scene = compose(30.0, body(&fake, &card("today", "apps")));
+        let scene = compose(30.0, body(&fake, &card("week", "apps")));
         match &scene.pieces[0] {
             Piece::Box { r, name, fill, stroke, .. } => assert_eq!((r.2, *name, *fill, *stroke), (540.0, "rule-card", Paint::BotBubble, Paint::BotBorder)),
             other => panic!("the container comes first, not {other:?}"),
@@ -74,7 +91,7 @@ mod tests {
             for piece in &scene.pieces {
                 let used: Vec<Paint> = match piece {
                     Piece::Box { fill, stroke, .. } => vec![*fill, *stroke],
-                    Piece::Line { paint, .. } | Piece::Text { paint, .. } | Piece::Icon { paint, .. } | Piece::Mono { paint, .. } => vec![*paint],
+                    Piece::Line { paint, .. } | Piece::Text { paint, .. } | Piece::Icon { paint, .. } | Piece::Mono { paint, .. } | Piece::Slice { paint, .. } => vec![*paint],
                 };
                 for p in used {
                     let g = crate::native::inline_rules::card_shell::shell_layout::paint(palette, p);
@@ -84,63 +101,101 @@ mod tests {
         }
         let (dark, light) = (crate::native::inline_rules::card_shell::shell_layout::paint(&DARK, Paint::Track), crate::native::inline_rules::card_shell::shell_layout::paint(&LIGHT, Paint::Track));
         assert_eq!(((dark.level * 255.0).round(), (light.level * 255.0).round()), (21.0, 250.0), "the bar track is #151515 and #FAFAFA");
-        let pills: Vec<usize> = scene.hits.iter().filter_map(|(_, h)| if let Hit::Pill(i) = h { Some(*i) } else { None }).collect();
-        assert_eq!(pills, [0, 1, 2, 3], "Today, 7 Days, Websites, Apps");
+        // One flat switch: a trough and a thumb with no outline, and no chip for the days.
+        assert_eq!((fills(&scene, "usage-switch"), fills(&scene, "usage-switch-on")), (vec![Paint::Step(8)], vec![Paint::Knob]));
+        assert!(scene.pieces.iter().all(|p| !matches!(p, Piece::Box { name, stroke, .. } if name.starts_with("usage-") && *stroke != Paint::Clear)), "nothing on the card is outlined");
+        let shell = crate::native::inline_rules::card_shell::shell_layout::paint;
+        assert_eq!((shell(&LIGHT, Paint::Knob), shell(&DARK, Paint::Knob).alpha), (LIGHT.fill, 0.18));
+        assert_eq!(pills(&body(&fake, &card("today", "apps"))), [0, 1], "Websites and Apps: the days come from the question");
     }
 
-    /// AC-006: a pill sends a pick and the answer swaps the view with no new turn.
+    /// AC-006: a pick sends one line and the answer swaps the card with no new turn.
     #[test]
     fn toggles_switch_in_place_without_a_new_turn() {
         let mut views = RuleViews::default();
-        views.from_reply(&event("today", "apps"));
+        views.from_reply(&event("week", "apps"));
         assert!(matches!(views.view, View::Usage(_)));
-        for (pill, id) in [(0, "view:today"), (1, "view:week"), (2, "scope:sites"), (3, "scope:apps")] {
+        for (pill, id) in [(0, "scope:sites"), (1, "scope:apps"), (2, "day:all"), (3, "day:0"), (9, "day:6")] {
             assert_eq!(views.click(Hit::Pill(pill)), Act::Send(pick_line("usage_card", id)));
         }
+        assert_eq!(views.click(Hit::Pill(10)), Act::None, "there is no eighth day");
         let rev = views.rev;
-        assert!(!views.in_place(&event("week", "apps")), "no in_place flag means a new turn");
-        let mut flipped = event("week", "apps");
-        flipped["in_place"] = serde_json::json!(true);
-        assert!(views.in_place(&flipped));
+        assert!(!views.in_place(&event("week", "sites")), "no in_place flag means a new turn");
+        let mut picked = event("week", "sites");
+        picked["in_place"] = serde_json::json!(true);
+        picked["usage_card"]["day"] = serde_json::json!(5);
+        assert!(views.in_place(&picked));
         assert_eq!(views.rev, rev + 1, "the card redraws once");
         let View::Usage(now) = &views.view else { panic!("still a usage card") };
-        assert!(now.week && !now.sites);
+        assert_eq!((now.sites, now.day), (true, Some(5)));
+        assert_eq!(views.click(Hit::Pill(8)), Act::Send(pick_line("usage_card", "day:all")), "the picked bar again shows every day");
         assert_eq!(views.settle.as_ref().map(|s| s.text.as_str()), Some("Showed 7-day usage."));
-        assert_eq!(views.prompt_text(""), "You've used your Mac for 10 hours over the last 7 days.", "the prompt follows the view");
+        assert_eq!(views.prompt_text(""), "You've used your Mac for 6 hours & 5 minutes on December 9.", "the sentence follows the pick");
+        assert_eq!(views.prompt_parts().map(|parts| parts[1].as_str()), Some("6 hours & 5 minutes"), "the time is set apart, to be drawn bold");
+        // Every pick of one card is the same height, so nothing under it jumps.
+        let whole = card("week", "apps");
+        let tall = body(&fake, &whole).h;
+        for (sites, day) in [(true, None), (false, Some(2)), (true, Some(2)), (false, Some(5)), (true, Some(6))] {
+            assert_eq!(body(&fake, &Usage { sites, day, ..whole.clone() }).h, tall, "sites {sites}, day {day:?}");
+        }
     }
 
-    /// AC-007: five rows, bars against the longest and right aligned monospaced times.
+    /// AC-007: the top five rows and the row of the rest, with right aligned monospaced times.
     #[test]
     fn today_view_draws_top_five_rows_with_monospaced_times() {
         let scene = body(&fake, &card("today", "apps"));
-        assert_eq!(boxes(&scene, "usage-track").len(), 5, "six apps, only the top five");
-        let times: Vec<&Piece> = scene.pieces.iter().filter(|p| matches!(p, Piece::Mono { .. })).collect();
-        assert_eq!(times.len(), 5 + 2, "five times and the two limits");
-        let widths: Vec<f64> = boxes(&scene, "usage-bar").iter().filter_map(|p| if let Piece::Box { r, .. } = p { Some(r.2) } else { None }).collect();
-        let track = boxes(&scene, "usage-track").iter().find_map(|p| if let Piece::Box { r, .. } = p { Some(r.2) } else { None }).unwrap();
-        assert_eq!(widths[0], track, "the longest row fills its track");
-        assert!(widths.windows(2).all(|w| w[0] >= w[1]), "bars follow the order of the rows: {widths:?}");
-        let names: Vec<&str> = scene.pieces.iter().filter_map(|p| match p { Piece::Text { text, wrap: false, r, .. } if r.2 == 150.0 => Some(text.as_str()), _ => None }).collect();
-        assert_eq!(names, ["Vivaldi", "Xcode", "Slack", "Notes", "Mail"]);
+        let steps = [Paint::Step(92), Paint::Step(78), Paint::Step(65), Paint::Step(55), Paint::Step(46), Paint::Step(24)];
+        assert_eq!(fills(&scene, "usage-dot"), steps, "five apps darkest first, then the palest for the rest");
+        let times: Vec<&str> = scene.pieces.iter().filter_map(|p| if let Piece::Mono { text, .. } = p { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(times, ["4h 0m", "3h 26m", "2h 53m", "2h 20m", "1h 46m", "1h 13m", "18/30m", "3/5 opens"], "short times, then the two limits");
+        let names: Vec<&str> = texts(&scene).iter().map(|t| t.0).filter(|t| ["Vivaldi", "Xcode", "Slack", "Notes", "Mail", "2 other apps"].contains(t)).collect();
+        assert_eq!(names, ["Vivaldi", "Xcode", "Slack", "Notes", "Mail", "2 other apps"]);
+        // The ring: one slice per row in the row's gray, all the way round.
+        let ring = slices(&scene);
+        assert_eq!(ring.iter().map(|s| s.1).collect::<Vec<_>>(), steps);
+        assert!(ring[0].0 .0 == 0.0 && (ring[5].0 .1 - 1.0).abs() < 1.0e-9 && ring.windows(2).all(|w| w[0].0 .1 == w[1].0 .0), "{ring:?}");
+        assert!(texts(&scene).contains(&("10h 0m in apps", Paint::Muted)), "the caption sits under the ring");
+        // The pointer: a row and its slice share a key, a hidden box lights the row and the tip
+        // tells the name, the time with its share and how often it came up.
+        assert_eq!((scene.zones.len(), scene.marks.iter().filter(|m| m.glow).count(), scene.marks.iter().filter(|m| !m.glow).count()), (12, 6, 6));
+        assert!(scene.marks.iter().all(|m| matches!(&scene.pieces[m.piece], Piece::Box { name: "usage-row-glow", opacity, .. } if *opacity == 0.0) == m.glow));
+        assert!(scene.marks.iter().all(|m| m.glow || matches!(&scene.pieces[m.piece], Piece::Slice { .. })));
+        assert_eq!(scene.zones.iter().filter(|z| z.key == 0).map(|z| z.tip.clone()).collect::<Vec<_>>(), vec![["Vivaldi".to_string(), "4h 0m · 25%\nswitched to 3 times".to_string()]; 2]);
+        assert!(boxes(&scene, "usage-day-bar").is_empty() && !texts(&scene).iter().any(|t| t.0 == "Screen time by day"), "one day has no day bars");
         let sites = body(&fake, &card("today", "sites"));
-        assert_eq!(boxes(&sites, "usage-track").len(), 2);
+        assert_eq!((boxes(&sites, "usage-dot").len(), slices(&sites).len()), (2, 2));
+        assert!(texts(&sites).contains(&("6h 50m on websites", Paint::Muted)));
     }
 
-    /// AC-008: seven bars, today in ink, the rest muted.
+    /// AC-008: a bar per day with its date, today's date in ink and a picked day's bar in ink.
     #[test]
     fn seven_day_view_draws_seven_bars_with_today_in_ink() {
-        let scene = body(&fake, &card("week", "apps"));
-        let bars = boxes(&scene, "usage-day-bar");
-        assert_eq!(bars.len(), 6, "six days with use draw a bar");
-        let ink: Vec<Paint> = bars.iter().filter_map(|p| if let Piece::Box { fill, .. } = p { Some(*fill) } else { None }).collect();
-        assert_eq!(ink.iter().filter(|p| **p == Paint::Ink).count(), 1, "only today is ink");
-        assert_eq!(ink.last(), Some(&Paint::Ink), "today is the last day");
-        assert_eq!(ink.iter().filter(|p| **p == Paint::Muted).count(), 5);
-        let flat = scene.pieces.iter().filter(|p| matches!(p, Piece::Line { r, paint: Paint::Muted } if r.3 == 1.0)).count();
+        let whole = card("week", "apps");
+        let scene = body(&fake, &whole);
+        assert_eq!(fills(&scene, "usage-day-bar"), [Paint::Step(24); 6], "six days with use draw a pale bar");
+        let flat = scene.pieces.iter().filter(|p| matches!(p, Piece::Line { r, paint: Paint::Step(24) } if r.3 == 1.0)).count();
         assert_eq!(flat, 1, "the empty day is one pixel line");
-        let labels = scene.pieces.iter().filter(|p| matches!(p, Piece::Text { text, .. } if ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].contains(&text.as_str()))).count();
-        assert_eq!(labels, 7, "every day has its name");
-        assert_eq!(boxes(&scene, "usage-track").len(), 5, "the top five rows sit under the bars");
+        let dates: Vec<(&str, Paint)> = texts(&scene).into_iter().filter(|t| t.0.starts_with("Dec ")).collect();
+        assert_eq!(dates.len(), 7, "every day has its date");
+        assert_eq!(dates.iter().filter(|t| t.1 == Paint::Ink).collect::<Vec<_>>(), [&("Dec 10", Paint::Ink)], "only today's date is ink");
+        assert!(texts(&scene).contains(&("Screen time by day", Paint::Muted)) && !texts(&scene).iter().any(|t| t.0 == "Show all 7 days"));
+        assert_eq!(pills(&scene), [0, 1, 3, 4, 5, 6, 7, 8, 9], "the switch, then one pick per day");
+        assert_eq!(scene.zones.last().map(|z| (z.tip.clone(), scene.marks.iter().any(|m| m.key == z.key))), Some((["Dec 10".to_string(), "7h 5m".to_string()], false)), "a day tells its time and dims nothing");
+        // A picked day: its bar goes dark, its rows and sentence show, and a link leads back.
+        let picked = Usage { day: Some(5), ..whole.clone() };
+        let scene = body(&fake, &picked);
+        assert_eq!(fills(&scene, "usage-day-bar"), [Paint::Step(24), Paint::Step(24), Paint::Step(24), Paint::Step(24), Paint::Ink, Paint::Step(24)]);
+        assert!(texts(&scene).contains(&("Show all 7 days", Paint::Ink)) && pills(&scene).contains(&2));
+        assert_eq!((boxes(&scene, "usage-dot").len(), picked.takeaway()), (2, "You've used your Mac for 6 hours & 5 minutes on December 9."));
+        let gone = body(&fake, &Usage { day: Some(2), ..whole.clone() });
+        assert!(texts(&gone).contains(&("No usage on December 6.", Paint::Muted)) && boxes(&gone, "usage-dot").is_empty() && slices(&gone).is_empty());
+        assert!(gone.pieces.iter().any(|p| matches!(p, Piece::Slice { name: "usage-ring-empty", .. })), "a day with no use keeps a pale ring");
+        // Many days: the dates thin out and the last day keeps its own.
+        let week = whole.days.clone();
+        let long = body(&fake, &Usage { days: (0..30).map(|i| week[i % 7].clone()).collect(), ..whole });
+        let dates: Vec<&Piece> = long.pieces.iter().filter(|p| matches!(p, Piece::Text { text, .. } if text.starts_with("Dec "))).collect();
+        assert_eq!((dates.len(), fills(&long, "usage-day-bar").len() + 4), (10, 30));
+        assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 526.0 + 0.01)), "dates stay inside the padding");
     }
 
     /// AC-009: one bar per limit rule, none when there are no limits.
@@ -154,9 +209,9 @@ mod tests {
         let none = body(&fake, &parse(&empty()).unwrap());
         assert!(boxes(&none, "limit-track").is_empty() && !none.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "Active Limits")));
         assert!(none.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "No usage yet today.")), "the empty state is one muted row");
-        assert!(boxes(&none, "usage-track").is_empty());
+        assert!(boxes(&none, "usage-dot").is_empty() && !none.pieces.iter().any(|p| matches!(p, Piece::Slice { .. })), "no use at all draws no ring");
         let broken = body(&fake, &parse(&unreadable()).unwrap());
-        assert!(boxes(&broken, "usage-track").is_empty() && boxes(&broken, "limit-track").is_empty(), "an unreadable card draws only the pills");
+        assert!(broken.pieces.iter().all(|p| matches!(p, Piece::Text { .. } | Piece::Box { name: "usage-switch" | "usage-switch-on", .. })), "an unreadable card draws only the switch");
     }
 
     /// AC-011: an archived usage turn is a chart icon and the period text.

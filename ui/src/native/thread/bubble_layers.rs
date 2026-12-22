@@ -6,9 +6,11 @@
 use crate::native::palette::{Gray, Palette};
 use crate::native::term_hints::TermHints;
 use super::settle_bubble::{draw_icon, GAP, ICON};
+use crate::native::inline_rules::card_shell::shell_layers::{measure_rich, rich, set_rich};
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
 use super::reply_thumbs::{reply_ratings::Rating, thumb_row::ThumbRows};
 use objc2::rc::Retained;
+use objc2_foundation::NSMutableAttributedString;
 use objc2::Message;
 use objc2_app_kit::NSFont;
 use objc2_core_graphics::CGMutablePath;
@@ -47,6 +49,11 @@ pub struct Block {
     pub icon: Option<String>,
 }
 
+/// A usage card's sentence with its time in bold: the lead, the time and the tail in one line.
+fn headline(parts: &[String; 3], ink: Gray) -> Retained<NSMutableAttributedString> {
+    rich(&[(&parts[0], 0.0), (&parts[1], 0.4), (&parts[2], 0.0)], 12.0, ink)
+}
+
 /// What a build learned: the content height, the Show more tab and where the live text sits.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Built {
@@ -63,6 +70,9 @@ pub struct BubbleLayers {
     last_body: String,
     /// The newest reply bubble's full text, frame and scale, underlined once fully revealed.
     live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
+    /// A live usage card's own sentence in its three parts, and how many words the reply says.
+    /// The card's line follows these, so a pick that changes the sentence shows at once.
+    live_parts: Option<([String; 3], usize)>,
     pub hints: TermHints,
     pub thumbs: ThumbRows,
     pub inline: crate::native::inline_rules::card_shell::shell_layers::InlineLayers,
@@ -73,7 +83,7 @@ pub struct BubbleLayers {
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0, drawn: Vec::new() }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, live_parts: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0, drawn: Vec::new() }
     }
 
     /// Frees every bubble layer and its text.
@@ -81,7 +91,7 @@ impl BubbleLayers {
         for l in self.layers.drain(..) { l.removeFromSuperlayer(); }
         self.thumbs.clear();
         self.inline.reset();
-        (self.live, self.live_font, self.live_hint, self.count) = (None, None, None, 0);
+        (self.live, self.live_font, self.live_hint, self.live_parts, self.count) = (None, None, None, None, 0);
         self.last_body.clear();
         self.hints.clear_marks();
         self.drawn.clear();
@@ -169,8 +179,8 @@ impl BubbleLayers {
     /// A reply that carries a rule card: no separate bubble, the card's own prompt holds the words.
     fn card_reply(&mut self, b: &Block, v: &crate::native::inline_rules::RuleViews, p: &Palette, y: f64, scale: f64) -> f64 {
         let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
-        let said = v.prompt_text(&b.reply);
-        let th = measure(said, &font, CONTENT_W - 28.0).1;
+        let (said, parts) = (v.prompt_text(&b.reply), v.prompt_parts());
+        let th = parts.map_or_else(|| measure(said, &font, CONTENT_W - 28.0).1, |parts| measure_rich(&headline(parts, p.ink), CONTENT_W - 28.0).1);
         let bottom = self.inline.draw(&self.content, &mut self.layers, v, p, y, th, scale);
         self.drawn.push(serde_json::json!({ "card": true, "live": b.live, "text": said }));
         let at = self.inline.prompt;
@@ -178,10 +188,14 @@ impl BubbleLayers {
         text.setFrame(rect(at.0, at.1, at.2, th));
         text.setForegroundColor(Some(&cg(p.ink)));
         if b.live {
-            self.live_hint = Some((said.to_string(), (at.0, at.1, at.2, th), scale));
+            // A usage sentence has no terms to ask about, and its words are the card's, not the reply's.
+            self.live_parts = parts.map(|parts| (parts.clone(), b.reply.split_whitespace().count()));
+            if parts.is_none() { self.live_hint = Some((said.to_string(), (at.0, at.1, at.2, th), scale)); }
             self.live_at = (at.1, at.2, 0.0);
             self.live_font = Some(font);
             self.live = Some(text.clone());
+        } else if let Some(parts) = parts {
+            set_rich(&text, &headline(parts, p.ink));
         } else {
             set_text(&text, said);
         }
@@ -241,7 +255,10 @@ impl BubbleLayers {
     pub fn show_body(&mut self, body: &str, ink: Gray, opacity: f32) -> Option<f64> {
         let (layer, font) = (self.live.as_ref()?, self.live_font.as_ref()?);
         if body != self.last_body {
-            set_text(layer, body);
+            match &self.live_parts {
+                Some((parts, spoken)) => set_rich(layer, &headline(&crate::native::inline_rules::usage_card::headline(parts, body, *spoken), ink)),
+                None => set_text(layer, body),
+            }
             self.last_body = body.to_string();
             if self.live_hint.as_ref().is_some_and(|(full, ..)| full == body) {
                 let (full, frame, scale) = self.live_hint.take().unwrap_or_default();

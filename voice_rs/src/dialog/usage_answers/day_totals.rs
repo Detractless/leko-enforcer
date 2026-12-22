@@ -41,6 +41,24 @@ fn read_day(store: &DayStore, date: NaiveDate) -> Option<DayFile> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// The name an app row shows. The day file stores only the last part of the app's id ("app",
+/// "mac"), so the app list's name for the id wins; an id no list has seen falls back to the part
+/// before a tail that names no app, and a stored name in small letters gets a capital.
+fn shown_name(id: &str, stored: &str) -> String {
+    if let Some(name) = crate::app_catalog::app_list::name_of(id) {
+        return name;
+    }
+    let mut parts = id.rsplit('.');
+    let tail = parts.next().unwrap_or(id);
+    let plain = matches!(tail.to_lowercase().as_str(), "app" | "mac" | "macos" | "desktop" | "client");
+    let name = if stored == tail && plain { parts.next().unwrap_or(stored) } else { stored };
+    let mut letters = name.chars();
+    match letters.next() {
+        Some(first) if name == name.to_lowercase() => first.to_uppercase().collect::<String>() + letters.as_str(),
+        _ => name.to_string(),
+    }
+}
+
 fn ranked(rows: BTreeMap<String, Row>) -> Vec<Row> {
     let mut list: Vec<Row> = rows.into_values().filter(|row| row.seconds > 0).collect();
     list.sort_by(|a, b| b.seconds.cmp(&a.seconds).then_with(|| a.name.cmp(&b.name)));
@@ -58,8 +76,9 @@ pub fn totals(rules_path: &Path, dates: &[NaiveDate]) -> Totals {
         out.mac += mac;
         out.per_day.push(mac);
         for (id, app) in day.apps {
-            let row = apps.entry(id).or_insert_with(|| Row { name: app.name.clone(), seconds: 0, opens: 0 });
-            (row.name, row.seconds, row.opens) = (app.name, row.seconds + app.seconds, row.opens + app.opens);
+            let name = shown_name(&id, &app.name);
+            let row = apps.entry(id).or_insert_with(|| Row { name: name.clone(), seconds: 0, opens: 0 });
+            (row.name, row.seconds, row.opens) = (name, row.seconds + app.seconds, row.opens + app.opens);
         }
         for (domain, site) in day.sites {
             let row = sites.entry(domain.clone()).or_insert_with(|| Row { name: domain, seconds: 0, opens: 0 });
@@ -68,4 +87,19 @@ pub fn totals(rules_path: &Path, dates: &[NaiveDate]) -> Totals {
     }
     (out.apps, out.sites) = (ranked(apps), ranked(sites));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_name;
+
+    #[test]
+    fn an_app_row_never_shows_a_bare_id_tail() {
+        // Ids no app list holds, so only the fallback answers.
+        assert_eq!(shown_name("zz.FluidApp.app", "app"), "FluidApp");
+        assert_eq!(shown_name("zz.loyal.mac", "mac"), "Loyal");
+        assert_eq!(shown_name("zz.apple.finder", "finder"), "Finder");
+        assert_eq!(shown_name("zz.vivaldi.Vivaldi", "Vivaldi"), "Vivaldi");
+        assert_eq!(shown_name("zz.t3tools.t3code", "T3 Code"), "T3 Code");
+    }
 }

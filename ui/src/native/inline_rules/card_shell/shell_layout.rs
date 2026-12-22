@@ -23,9 +23,10 @@ pub const BODY_PT: f64 = 12.0;
 pub const SMALL_PT: f64 = 11.0;
 pub const BTN_H: f64 = 26.0;
 
-/// A palette token. Every one resolves to a gray, so the cards stay monochrome.
+/// A palette token. Every one resolves to a gray, so the cards stay monochrome. `Step(n)` is the
+/// ink at n percent over the card; `Knob` is the thumb of a flat switch.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear, Track }
+pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear, Track, Step(u8), Knob }
 
 /// The gray of `paint` in palette `p`.
 pub fn paint(p: &Palette, paint: Paint) -> Gray {
@@ -46,8 +47,58 @@ pub fn paint(p: &Palette, paint: Paint) -> Gray {
         Paint::Clear => Gray { level: 0.0, alpha: 0.0 },
         // The bar track: #151515 in dark and #FAFAFA in light.
         Paint::Track => Gray { level: if dark { 21.0 / 255.0 } else { 250.0 / 255.0 }, alpha: 1.0 },
+        Paint::Step(pct) => Gray { level: p.ink.level, alpha: f64::from(pct.min(100)) / 100.0 },
+        Paint::Knob => if dark { Gray { level: p.ink.level, alpha: 0.18 } } else { p.fill },
     }
 }
+
+/// The outline of a ring slice from `from` to `to` (shares of a full turn, clockwise from the
+/// top) between the radii `(hole, outer)`. Each straight side moves in by half of `gap`, so two
+/// neighbours leave an even gap; a whole ring has none.
+pub fn slice_points(c: (f64, f64), (hole, outer): (f64, f64), (from, to): (f64, f64), gap: f64) -> Vec<(f64, f64)> {
+    let tau = std::f64::consts::TAU;
+    let arc = |rad: f64| -> Vec<(f64, f64)> {
+        let inset = if to - from >= 0.999 { 0.0 } else { (gap / 2.0 / rad).min(1.0).asin() / tau };
+        let (a, b) = if to - from > 2.0 * inset { (from + inset, to - inset) } else { (from, to) };
+        let steps = ((b - a) * 90.0).ceil().max(1.0) as usize;
+        (0..=steps).map(|i| (a + (b - a) * i as f64 / steps as f64) * tau).map(|t| (c.0 + rad * t.sin(), c.1 - rad * t.cos())).collect()
+    };
+    arc(outer).into_iter().chain(arc(hole).into_iter().rev()).collect()
+}
+
+/// Where the pointer counts as over something: a rect or a ring slice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Area { Rect(R), Ring { c: (f64, f64), radii: (f64, f64), turn: (f64, f64) } }
+
+impl Area {
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        match self {
+            Area::Rect(r) => x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3,
+            Area::Ring { c, radii, turn } => {
+                let (dx, dy) = (x - c.0, y - c.1);
+                let (far, at) = (dx.hypot(dy), dx.atan2(-dy).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU);
+                far >= radii.0 && far <= radii.1 && at >= turn.0 && at < turn.1
+            }
+        }
+    }
+
+    fn shifted(&self, dx: f64, dy: f64) -> Area {
+        match self {
+            Area::Rect(r) => Area::Rect((r.0 + dx, r.1 + dy, r.2, r.3)),
+            Area::Ring { c, radii, turn } => Area::Ring { c: (c.0 + dx, c.1 + dy), radii: *radii, turn: *turn },
+        }
+    }
+}
+
+/// A place that answers the pointer: it lights the pieces marked with `key` and shows `tip`
+/// (a name and the lines under it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zone { pub area: Area, pub key: usize, pub tip: [String; 2] }
+
+/// How piece number `piece` answers a hovered key: a `glow` piece shows only for its own key,
+/// any other marked piece dims while another key is hovered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark { pub piece: usize, pub key: usize, pub glow: bool }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus, Chart }
@@ -60,6 +111,8 @@ pub enum Piece {
     Icon { kind: IconKind, r: R, paint: Paint, opacity: f32 },
     /// Right aligned monospaced digits on one line, for a column of times.
     Mono { r: R, text: String, pt: f64, paint: Paint },
+    /// A filled ring slice around `c`: `radii` is (hole, outer), `turn` the shares of a full turn.
+    Slice { c: (f64, f64), radii: (f64, f64), turn: (f64, f64), paint: Paint, name: &'static str },
 }
 
 impl Piece {
@@ -72,6 +125,7 @@ impl Piece {
             Piece::Text { r, text, pt, paint, opacity, right, wrap } => Piece::Text { r: mv(r), text: text.clone(), pt: *pt, paint: *paint, opacity: *opacity, right: *right, wrap: *wrap },
             Piece::Icon { kind, r, paint, opacity } => Piece::Icon { kind: *kind, r: mv(r), paint: *paint, opacity: *opacity },
             Piece::Mono { r, text, pt, paint } => Piece::Mono { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
+            Piece::Slice { c, radii, turn, paint, name } => Piece::Slice { c: (c.0 + dx, c.1 + dy), radii: *radii, turn: *turn, paint: *paint, name },
         }
     }
 }
@@ -85,6 +139,9 @@ pub struct Scene {
     pub list: Option<ListSpec>,
     /// The prompt's text rect, set by `compose`.
     pub prompt: R,
+    /// What answers the pointer without a click, and the pieces that light or dim for it.
+    pub zones: Vec<Zone>,
+    pub marks: Vec<Mark>,
 }
 
 impl Scene {
@@ -113,6 +170,9 @@ pub fn compose(prompt_h: f64, body: Scene) -> Scene {
     out.pieces.extend(body.pieces.iter().map(|piece| piece.shifted(0.0, dy)));
     out.hits = body.hits.iter().map(|(r, hit)| ((r.0, r.1 + dy, r.2, r.3), *hit)).collect();
     out.list = body.list.map(|list| list.shifted(0.0, dy));
+    out.zones = body.zones.iter().map(|z| Zone { area: z.area.shifted(0.0, dy), ..z.clone() }).collect();
+    // The container and the hairline come first, so every body piece sits two places later.
+    out.marks = body.marks.iter().map(|m| Mark { piece: m.piece + 2, ..*m }).collect();
     out
 }
 
@@ -200,5 +260,26 @@ mod tests {
         let btns = [Btn { label: "Cancel".into(), primary: false, opacity: 1.0, hit: Hit::Bar(0) }, Btn { label: "Save".into(), primary: true, opacity: 1.0, hit: Hit::Bar(1) }];
         assert_eq!(bar(&fake, 0.0, "", &btns, &mut bar_scene), 11.0 + 26.0 + 12.0);
         assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 540.0 - 14.0 + 0.01), "buttons stay inside the right padding");
+    }
+
+    /// A ring slice stays between its radii, leaves a gap to its neighbour and answers the pointer.
+    #[test]
+    fn a_ring_slice_keeps_its_radii_its_gap_and_its_pointer_area() {
+        let (c, radii) = ((100.0, 100.0), (44.0, 62.0));
+        let quarter = slice_points(c, radii, (0.0, 0.25), 2.0);
+        let far = |p: &(f64, f64)| (p.0 - c.0).hypot(p.1 - c.1);
+        assert!(quarter.iter().all(|p| far(p) > 43.99 && far(p) < 62.01), "every point is on a radius");
+        assert!(quarter.iter().all(|p| p.0 >= 100.99 && p.1 <= 99.01), "one pixel is kept clear on each side: {quarter:?}");
+        let whole = slice_points(c, radii, (0.0, 1.0), 2.0);
+        assert!((whole[0].0 - 100.0).abs() < 1.0e-9 && (whole[0].1 - 38.0).abs() < 1.0e-9, "a whole ring starts at the top with no gap");
+        let area = Area::Ring { c, radii, turn: (0.0, 0.25) };
+        assert!(area.holds(140.0, 60.0) && !area.holds(60.0, 60.0) && !area.holds(110.0, 90.0) && !area.holds(190.0, 10.0));
+        let mut body = Scene { h: 10.0, ..Scene::default() };
+        body.zones.push(Zone { area, key: 3, tip: ["a".into(), "b".into()] });
+        body.marks.push(Mark { piece: 0, key: 3, glow: false });
+        let scene = compose(30.0, body);
+        assert_eq!(scene.marks[0].piece, 2, "marks follow their pieces past the container and hairline");
+        assert!(scene.zones[0].area.holds(140.0, 60.0 + 53.0) && !scene.zones[0].area.holds(140.0, 60.0));
+        assert_eq!((paint(&DARK, Paint::Step(92)).alpha, paint(&DARK, Paint::Step(92)).level), (0.92, DARK.ink.level));
     }
 }

@@ -223,8 +223,9 @@ impl TypeField {
     pub fn put_away(&mut self, window: &NSPanel) -> bool {
         let Some(scroll) = &self.scroll else { return false };
         if self.away.is_some() { return false; }
-        unsafe { let _: () = msg_send![&**scroll, setHidden: Bool::YES]; }
+        // Focus is read before hiding: macOS moves the focus off a view by itself when it is hidden.
         self.away = Some(self.blur(window));
+        unsafe { let _: () = msg_send![&**scroll, setHidden: Bool::YES]; }
         true
     }
 

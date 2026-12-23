@@ -103,7 +103,7 @@ impl Sim {
             "thread": {
                 "earlier": c.thread.turns.iter().map(|t| t.query.clone()).collect::<Vec<_>>(), "serial": c.thread.serial,
                 "menu_open": c.thread.menu.is_open(), "list": format!("{:?}", c.thread.menu.lists.open), "model": c.thread.menu.lists.shown().name(), "muted": c.thread.menu.muted,
-                "rows": c.thread.menu.rows().map(|r| json!({ "label": r.0, "dim": r.1 })),
+                "rows": c.thread.menu.rows().iter().map(|r| json!({ "label": r.0, "dim": r.1 })).collect::<Vec<_>>(),
                 "last_reply": c.last_reply_text(), "cancelled": c.thread.cancelled,
             },
             "card": {

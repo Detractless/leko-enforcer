@@ -162,7 +162,7 @@ test('the panel takes keys only while typing and the front app stays in front', 
   });
 });
 
-test('the settings look takes the keys so Esc can shut it, swallows typing and gives the keys back', { timeout: 60_000 }, async () => {
+test('the Settings page takes the keys so Esc can shut it, the arrows and Return work its rows, typing is swallowed and the keys go back', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const frontBefore = front();
@@ -176,10 +176,11 @@ test('the settings look takes the keys so Esc can shut it, swallows typing and g
     assert.equal((await openMenu(pill, corner(rest).barPt)).menu.open, true, 'a right-click opens the settings look');
     assert.equal(await isKey(true), true, 'the settings look takes the keys');
     assert.equal(front(), frontBefore, 'the front app is still the same app');
-    for (const [name, key] of [['Enter', { code: 36 }], ['a letter', { code: 0, letter: 'a' }]]) {
+    for (const [name, key] of [['Enter with no row lit', { code: 36 }], ['a letter', { code: 0, letter: 'a' }], ['Down', { code: 125 }]]) {
       assert.equal((await debug(pill, { debug: 'footer_key', ...key })).used, true, `${name} is swallowed`);
     }
     assert.equal((await snapshot(pill)).menu.open, true, 'and the settings look stays open');
+    assert.equal(outputLines(pill).slice(sent).filter((l) => l.action).length, 0, 'Down only lit a row: nothing was sent');
     assert.equal((await debug(pill, { debug: 'footer_key', code: 53 })).used, false, 'Esc is not swallowed: it goes on to shut the look');
     await debug(pill, { debug: 'key', name: 'cancel' });
     const shut = await snapshot(pill);

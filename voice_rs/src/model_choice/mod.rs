@@ -7,18 +7,24 @@ pub mod model_tools;
 pub mod model_turn;
 
 use std::path::Path;
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::conversation::Conversation;
+use crate::settings_exit::app_exit::BarSink;
+use crate::ui_bridge::TurnRunner;
 
 /// True for the words `apply` handles.
 pub fn is_word(word: &str) -> bool {
-    matches!(word, "mute_on" | "mute_off") || word.starts_with("model_")
+    matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_")
 }
 
-/// Carries out a mute word or a model word. A model word that is not one of the four is ignored.
-pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_cancel: &AtomicBool) {
-    if let Some(name) = chosen_model::word_choice(word) {
+/// Carries out a mute word, a model word or `app_exit` (which ends the app). A model word that is
+/// not one of the four is ignored.
+pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_cancel: &AtomicBool, exit: (&mut TurnRunner, &BarSink, &mut Option<Child>)) {
+    if word == "app_exit" {
+        crate::settings_exit::app_exit::run(conv, exit.0, speech_cancel, exit.1, exit.2);
+    } else if let Some(name) = chosen_model::word_choice(word) {
         model_tools::pick(pill_config, name);
     } else if matches!(word, "mute_on" | "mute_off") {
         conv.set_muted(word == "mute_on", pill_config);

@@ -4,6 +4,7 @@
 
 use super::Controller;
 use crate::native::model_strip::strip_lists::Open;
+use crate::native::settings_pages::page_rows::{self, Action};
 use crate::native::thread::corner_menu::Hot;
 use crate::native::thread::hold_rule::{self, Phase};
 use crate::native::thread::reply_thumbs::reply_ratings;
@@ -122,8 +123,8 @@ impl Controller {
         reply_ratings::rate(&mut self.thread, live, block, up, reply_ratings::wall_ms())
     }
 
-    /// A press on the card body, on the bar's empty top row, or in the settings look on "Done"
-    /// or anywhere off its rows: it folds the open list and nothing more.
+    /// A press on the card body, on the bar's empty top row, or on the Settings page anywhere
+    /// off its rows: it folds the open list and nothing more.
     pub fn close_menu(&mut self) { self.thread.menu.close(); }
 
     /// Esc: the menu first, then the card.
@@ -132,14 +133,30 @@ impl Controller {
     }
 
     /// A click on row `row` of the open list. In the model list it picks that model and sends its
-    /// word; in the menu, row 0 is mute and the menu stays open, and row 1 closes the column.
+    /// word; on the Settings page the row list says what the row does.
     pub fn menu_row(&mut self, row: usize, now: f64) {
         match self.thread.menu.lists.open {
-            Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } return; }
-            Open::Menu if row == 1 => return self.close_click(now),
-            Open::Menu if row == 0 => {}
-            _ => return,
+            Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } }
+            Open::Menu => match page_rows::action(row) {
+                Some(Action::Mute) => self.mute_tap(now),
+                Some(Action::Exit) => self.exit_tap(now),
+                None => {}
+            },
+            Open::Folded => {}
         }
+    }
+
+    /// "Exit": the card and the page close and the one word `app_exit` goes to the voice service,
+    /// which ends the app. A second tap finds the card closed and sends nothing.
+    fn exit_tap(&mut self, now: f64) {
+        if !self.card.active { return; }
+        self.dismiss_card(now);
+        self.thread.menu.close();
+        self.post("app_exit");
+    }
+
+    /// "Mute voice": the switch flips, one word goes out and the page stays open.
+    fn mute_tap(&mut self, now: f64) {
         self.thread.menu.muted = !self.thread.menu.muted;
         let muted = self.thread.menu.muted;
         self.post(if muted { "mute_on" } else { "mute_off" });

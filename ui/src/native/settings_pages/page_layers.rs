@@ -1,0 +1,155 @@
+//! Draws the Settings page with Core Animation layers: the bold title, the "Mute voice" row with
+//! its switch, a line and the red "Exit" row with its icon. The parts are built when the page
+//! opens and dropped when it shuts, so the resting bar holds none of them. Every color is neutral
+//! gray except the "Exit" word and its icon.
+
+use super::page_rows::{self, Action};
+use super::page_sizes::{line_rects, row_rect, LINE_H};
+use super::state_icons::{set_exit_icon, ICON_BOX, STROKE};
+use crate::native::model_strip::strip_sizes::*;
+use crate::native::palette::{Gray, Palette};
+use crate::native::pill_layers::{as_path, cg, line_text, named, rect, round_stroke, rounded_path, set_text, shape};
+use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part};
+use crate::native::thread::corner_menu::{CornerMenu, Hot};
+use objc2::rc::Retained;
+use objc2_app_kit::NSFont;
+use objc2_core_foundation::CFRetained;
+use objc2_core_graphics::CGColor;
+use objc2_quartz_core::{CALayer, CAShapeLayer, CATextLayer};
+
+/// The one color on the page: "Exit" and its icon, in the dark theme and in the light one.
+pub fn exit_red(p: &Palette) -> CFRetained<CGColor> {
+    let (r, g, b) = if p.ink.level > 0.5 { (0xFF, 0x62, 0x59) } else { (0xC4, 0x26, 0x1D) };
+    CGColor::new_srgb(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, 1.0)
+}
+
+struct Item {
+    group: Retained<CALayer>,
+    bg: Retained<CAShapeLayer>,
+    label: Retained<CATextLayer>,
+    action: Action,
+    switch: Option<Retained<CAShapeLayer>>,
+    icon: Option<Retained<CAShapeLayer>>,
+}
+
+pub struct PageLayers {
+    holder: Retained<CALayer>,
+    title: Retained<CATextLayer>,
+    items: Vec<Item>,
+    lines: Vec<Retained<CALayer>>,
+}
+
+impl PageLayers {
+    /// Builds every part of the page inside `parent`, the strip's group.
+    pub fn new(parent: &CALayer, scale: f64) -> PageLayers {
+        let holder = CALayer::new();
+        named(&holder, "settings-page");
+        parent.addSublayer(&holder);
+        let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
+        (set_text(&title, "Settings"), title.setFrame(rect(TITLE_X, (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
+        let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
+        let items = (0..page_rows::item_count()).filter_map(|i| Some((i, page_rows::action(i)?))).map(|(i, action)| {
+            let (group, r) = (CALayer::new(), row_rect(i));
+            group.setFrame(rect(r.0, r.1, r.2, r.3));
+            holder.addSublayer(&group);
+            let bg = shape(&group);
+            bg.setLineWidth(0.0);
+            bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
+            let switch = (action == Action::Mute).then(|| {
+                let (sw, s) = (shape(&group), switch_rect());
+                (sw.setLineWidth(0.0), sw.setCornerRadius(SWITCH_H / 2.0), sw.setFrame(rect(s.0, s.1, s.2, s.3)));
+                sw
+            });
+            let icon = (action == Action::Exit).then(|| round_stroke(&group, STROKE));
+            let left = if icon.is_some() { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD };
+            let label = line_text(&group, &font, scale, false);
+            label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, r.2 - left - BUTTON_PAD - if switch.is_some() { SWITCH_W + BUTTON_PAD } else { 0.0 }, 18.0));
+            set_text(&label, action.label());
+            Item { group, bg, label, action, switch, icon }
+        }).collect();
+        let lines = line_rects().into_iter().map(|l| {
+            let line = CALayer::new();
+            line.setFrame(rect(l.0, l.1, l.2, l.3));
+            holder.addSublayer(&line);
+            line
+        }).collect();
+        PageLayers { holder, title, items, lines }
+    }
+
+    /// How many layers the page holds, its own holder included.
+    pub fn part_count(&self) -> usize {
+        1 + unsafe { self.holder.sublayers() }.map_or(0, |s| s.len()) + self.items.iter().map(|i| unsafe { i.group.sublayers() }.map_or(0, |s| s.len())).sum::<usize>()
+    }
+
+    /// Takes the whole page off the strip.
+    pub fn remove(&self) { self.holder.removeFromSuperlayer(); }
+
+    /// Draws the page down to `full` points from the bar's top. A page that is folding away
+    /// (`shown` false) keeps its rows, fading as the bar's lower edge covers them, and loses its title.
+    pub fn render(&self, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
+        self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
+        self.title.setHidden(!shown);
+        self.title.setForegroundColor(Some(&cg(p.ink)));
+        let red = exit_red(p);
+        let solid = |level| cg(Gray { level, alpha: 1.0 });
+        for (i, item) in self.items.iter().enumerate() {
+            item.group.setOpacity(((full - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32);
+            let lit = shown && menu.hot == Hot::Row(i);
+            item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
+            let ink = if item.action == Action::Exit { red.clone() } else { cg(p.ink) };
+            item.label.setForegroundColor(Some(&ink));
+            if let Some(icon) = &item.icon { set_exit_icon(icon, &red, BUTTON_PAD, ROW_H / 2.0); }
+            if let Some(switch) = &item.switch {
+                let (track, knob) = switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level);
+                (switch.setBackgroundColor(Some(&solid(track))), switch.setFillColor(Some(&solid(knob))));
+                switch.setPath(Some(as_path(&rounded_path(knob_x(menu.muted), 2.0, KNOB, KNOB, [KNOB / 2.0; 4]))));
+            }
+        }
+        for line in &self.lines {
+            line.setOpacity(((full - line.frame().origin.y) / LINE_H).clamp(0.0, 1.0) as f32);
+            line.setBackgroundColor(Some(&cg(p.close_border)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::model_strip::strip_layers::StripLayers;
+    use crate::native::model_strip::strip_lists::Open;
+    use crate::native::palette::{DARK, LIGHT};
+    use crate::native::thread::corner_menu::LIST_MS;
+
+    #[test]
+    fn the_page_parts_are_built_on_open_and_dropped_on_shut() {
+        objc2::rc::autoreleasepool(|_| {
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            let rest = strip.layer_count();
+            assert_eq!((rest, strip.page_parts()), (8, None), "resting: the button, two lines and three model rows, nothing of the page");
+            for cycle in 0..4 {
+                let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
+                menu.lists.toggle(Open::Menu);
+                strip.render(&menu, p, 50.0);
+                // The holder, the title, two row groups with their parts, and the line.
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 2 + (3 + 3) + 1)), "cycle {cycle}: built on open");
+                menu.close();
+                strip.render(&menu, p, 50.0);
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "cycle {cycle}: dropped on shut, no growth");
+            }
+            // A page folding away keeps its rows until the fold ends, then drops them.
+            menu.lists.toggle(Open::Menu);
+            menu.step(0.0);
+            menu.step(LIST_MS);
+            strip.render(&menu, &DARK, 50.0);
+            menu.close();
+            menu.step(1000.0);
+            menu.step(1016.0);
+            assert!(menu.moving());
+            strip.render(&menu, &DARK, 50.0);
+            assert!(strip.page_parts().is_some(), "kept while it folds");
+            menu.step(1000.0 + LIST_MS);
+            strip.render(&menu, &DARK, 50.0);
+            assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "dropped when the fold ends");
+        });
+    }
+}

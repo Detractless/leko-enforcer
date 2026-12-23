@@ -195,8 +195,8 @@ impl App {
     /// `footer_key` by key code and modifier, so the debug pill can post keys too.
     pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool, letter: Option<char>) -> Option<bool> {
         if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
-        // The settings look takes no typing: Esc goes on to shut it, every other key stops here.
-        if self.ctrl.footer.settings { return (code != 53).then_some(true); }
+        // The Settings page takes the keys (arrows, Return, Space); Esc goes on to shut it.
+        if self.ctrl.footer.settings { let taken = self.ctrl.page_key(code, crate::native::now_ms()); refresh_soon(); return taken; }
         // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
         let searching = self.ctrl.thread.rules.searching;
         if searching && code == 53 { self.search_escape(); refresh_soon(); return Some(true); }

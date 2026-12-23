@@ -11,6 +11,7 @@ pub mod model_choice;
 pub mod playbook;
 pub mod replies;
 pub mod seal_gate;
+pub mod settings_exit;
 pub mod speaker_enrollment;
 pub mod spoken_to_written;
 pub mod teacher;

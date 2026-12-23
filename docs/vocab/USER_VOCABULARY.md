@@ -161,8 +161,8 @@ Apps and Websites is a pair marker: it only appears when a name is both an insta
 
 ## The model strip
 
-The top of the chat column's message bar is the model strip. It holds the model button on the left and the three dots and the X on the right.
+The top of the chat column's message bar is the model strip. It holds the model button on the left and the three dots on the right. Holding the bar opens the Settings page: a bold "Settings" title at the top left, then the rows "Mute voice" (with its switch), a thin line and a red "Exit" row with an icon.
 
 - Models, in fixed order: `Instant` (on this Mac), `Claude`, `Gemini`, `Codex`. A tool shows the hint "sends your message to Claude" (or Gemini, Codex), or "not set up" when it is missing from `modelTools`.
 - Config keys in `pill-config.json`: `chosenModel` (`instant`, `claude`, `gemini` or `codex`) and `modelTools` (the tools that are set up).
-- Actions posted by a pick: `model_instant`, `model_claude`, `model_gemini`, `model_codex`. The three dots list one row, "Mute voice", which posts `mute_on` or `mute_off`.
+- Actions posted by a pick: `model_instant`, `model_claude`, `model_gemini`, `model_codex`. "Mute voice" posts `mute_on` or `mute_off`. "Exit" posts `app_exit`: the voice service stops the turn, the speech and the tool, ends the bar, unloads the pill's launch entry and ends itself.

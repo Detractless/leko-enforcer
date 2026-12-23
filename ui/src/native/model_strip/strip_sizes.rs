@@ -42,16 +42,8 @@ pub const HINT_CHAR_W: f64 = 6.4;
 pub const HINT_PT: f64 = 12.0;
 pub const HINT_W: f64 = 175.0;
 pub const ROW_CORNER: f64 = 8.0;
-/// The settings look: a title row over the two rows and 10 pt of room, with no typing line.
-pub const SETTINGS_H: f64 = STRIP_H + LIST_PAD + 2.0 * ROW_H + SETTINGS_FOOT;
-/// The room under the last row. The rows are never drawn in it, so the bar's lower edge stays whole.
-pub const SETTINGS_FOOT: f64 = 10.0;
-/// What the settings look adds to the closed bar's height.
-pub const SETTINGS_EXTRA: f64 = SETTINGS_H - CLOSED_H;
-/// The title starts this far inside the bar, and the "Done" word ends this far from its right.
+/// The settings page's title starts this far inside the bar (the page itself is sized in `settings_pages`).
 pub const TITLE_X: f64 = 13.0;
-pub const DONE_PT: f64 = 13.0;
-pub const DONE_W: f64 = 40.0;
 /// The mute switch on the first row: a round-ended track with a knob 2 pt inside it.
 pub const SWITCH_W: f64 = 30.0;
 pub const SWITCH_H: f64 = 18.0;
@@ -59,7 +51,7 @@ pub const KNOB: f64 = 14.0;
 
 /// What a point on the strip or in an open list is over.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum StripHit { Model, Row(usize), Done, Empty }
+pub enum StripHit { Model, Row(usize), Empty }
 
 /// The height an open list adds to the bar: its rows, 4 pt above and below them, and a divider.
 pub fn list_extra(rows: usize) -> f64 { if rows == 0 { 0.0 } else { rows as f64 * ROW_H + 2.0 * LIST_PAD + DIVIDER_H } }
@@ -121,9 +113,6 @@ pub fn hit(x: f64, y: f64, open_rows: Option<usize>, name: &str) -> Option<Strip
     Some(if inside(button_rect(name), x, y) { StripHit::Model } else { StripHit::Empty })
 }
 
-/// The click area of the "Done" word, as tall as the model button it stands in for.
-pub fn done_rect() -> Rect { (BAR_W - TITLE_X - DONE_W - BUTTON_PAD, button_y(), DONE_W + 2.0 * BUTTON_PAD, BUTTON_H) }
-
 /// The mute switch inside its row: at the row's right end, in the middle of its height.
 pub fn switch_rect() -> Rect { (row_rect(0).2 - BUTTON_PAD - SWITCH_W, (ROW_H - SWITCH_H) / 2.0, SWITCH_W, SWITCH_H) }
 
@@ -134,14 +123,6 @@ pub fn knob_x(on: bool) -> f64 { if on { SWITCH_W - KNOB - 2.0 } else { 2.0 } }
 /// is the bar's ink with a knob in the bar's own color, like the armed send button.
 pub fn switch_grays(on: bool, ink: f64, fill: f64) -> (f64, f64) {
     if on { (ink, fill) } else if ink > 0.5 { (90.0 / 255.0, 200.0 / 255.0) } else { (196.0 / 255.0, 1.0) }
-}
-
-/// What a point on the bar is over in the settings look, where the whole bar is settings:
-/// a row, the "Done" word or nothing. None when the point is beside or above the bar.
-pub fn settings_hit(x: f64, y: f64) -> Option<StripHit> {
-    if x < 0.0 || x >= BAR_W || y < 0.0 { return None; }
-    if let Some(i) = (0..2).find(|i| inside(row_rect(*i), x, y)) { return Some(StripHit::Row(i)); }
-    Some(if inside(done_rect(), x, y) { StripHit::Done } else { StripHit::Empty })
 }
 
 #[cfg(test)]
@@ -179,7 +160,8 @@ mod tests {
     }
 
     #[test]
-    fn the_model_button_fits_the_strip_and_the_rest_of_the_strip_holds_no_button() {
+    // Cited by the model-strip contract under this name; the dots and the X are gone, so it checks the rest.
+    fn the_model_button_the_dots_and_the_x_fit_the_strip_at_their_real_sizes() {
         for name in NAMES {
             let b = button_rect(name);
             assert_eq!((b.0, b.3), (5.0, 24.0), "{name}: starts 5 pt inside, 24 pt tall");
@@ -208,19 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_look_is_a_title_row_two_rows_and_done_with_no_model_button_and_no_typing_line() {
-        assert_eq!((SETTINGS_H, SETTINGS_EXTRA), (110.0, 34.0), "34 pt taller than the closed bar, 39 shorter than the old menu");
-        assert_eq!((row_rect(1).1 + ROW_H + SETTINGS_FOOT, SETTINGS_FOOT), (SETTINGS_H, 10.0), "10 pt of room under the last row");
-        let mid = |r: Rect| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-        for i in 0..2 { assert_eq!(settings_hit(mid(row_rect(i)).0, mid(row_rect(i)).1), Some(StripHit::Row(i))); }
-        let (d, b) = (done_rect(), button_rect("Instant"));
-        assert_eq!(settings_hit(mid(d).0, mid(d).1), Some(StripHit::Done));
-        assert!(d.0 + d.2 == BAR_W - ROWS_X && d.1 == b.1 && d.3 == b.3, "Done ends where the rows end: {d:?}");
-        // Where the model button, the arrow and the typing line were there is nothing to open.
-        for at in [mid(b), (b.0 + b.2 - 6.0, 15.0), (200.0, 15.0), (100.0, SETTINGS_H - 5.0), (320.0, SETTINGS_H - 1.0)] {
-            assert_eq!(settings_hit(at.0, at.1), Some(StripHit::Empty), "{at:?}");
-        }
-        assert_eq!((settings_hit(-1.0, 50.0), settings_hit(BAR_W, 50.0), settings_hit(50.0, -1.0)), (None, None, None));
+    fn the_mute_switch_sits_at_the_row_end_and_its_grays_show_on_a_lit_row() {
         // The switch sits at the row's right end; its knob is 2 pt inside the track on every side.
         let s = switch_rect();
         assert_eq!((s.0 + s.2, s.1, s.2, s.3), (row_rect(0).2 - 8.0, 7.0, 30.0, 18.0));

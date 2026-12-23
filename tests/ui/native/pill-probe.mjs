@@ -197,18 +197,20 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
  *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open,
- *  or 'settings' for the settings look: one 110 pt bar with a title row, two rows and no typing line. */
+ *  or 'settings' for the Settings page: one 119 pt bar with a title row, Mute voice, a line, Exit and no typing line. */
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
-  const grow = rows === 'settings' ? 34 : rows ? rows * 32 + 9 : 0;
+  const grow = rows === 'settings' ? 43 : rows ? rows * 32 + 9 : 0;
+  const rowTop = (i) => 36 + 41 * i;
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
-    // right-click opens it at once; in the settings look a click there, or on `donePt`, shuts it.
-    cap, modelPt: { x: cap.x + 45, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 }, donePt: { x: cap.x + 315, y: top + 16 },
-    rowPt: (i) => ({ x: cap.x + 174, y: top + 37 + 32 * i + 16 }),
-    rowRect: (i) => [cap.x + 5, top + 37 + 32 * i, 338, 32],
+    // right-click opens it at once; on the Settings page a press there, off its rows, shuts it. Row 0 is
+    // Mute voice and row 1 is Exit (the line between them is no row).
+    cap, modelPt: { x: cap.x + 45, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
+    rowPt: (i) => ({ x: cap.x + 174, y: top + rowTop(i) + 16 }),
+    rowRect: (i) => [cap.x + 5, top + rowTop(i), 338, 32],
   };
 }
 
@@ -220,7 +222,7 @@ export async function openMenu(pill, p) {
   return snapshot(pill);
 }
 
-/** Closes the card the way a user does: the menu, then its Close row. */
+/** Closes the card the way a user does: the menu, then its Exit row. */
 export async function closeByMenu(pill) {
   const open = await openMenu(pill, corner(await snapshot(pill)).barPt);
   await click(pill, corner(open, 'settings').rowPt(1));

@@ -9,6 +9,7 @@ pub mod inline_rules;
 pub mod model_strip;
 pub mod palette;
 pub mod reveal;
+pub mod settings_pages;
 pub mod term_hints;
 pub mod thread;
 

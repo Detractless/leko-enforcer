@@ -108,7 +108,7 @@ fn summarize(buf: &[u8]) -> Value {
 
 /// How many drawn pixels inside `r` (window points, top-left origin) are not a neutral gray.
 /// The robot is colored on purpose, so the column is counted apart from it.
-fn tinted_in(buf: &[u8], pw: usize, scale: f64, r: (f64, f64, f64, f64)) -> u64 {
+pub(super) fn tinted_in(buf: &[u8], pw: usize, scale: f64, r: (f64, f64, f64, f64)) -> u64 {
     let px = |v: f64| (v * scale).round().max(0.0) as usize;
     let (x1, y0, y1) = (px(r.0 + r.2).min(pw), px(r.1), px(r.1 + r.3));
     let x0 = px(r.0).min(x1);
@@ -134,14 +134,14 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
     }
     let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
     ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
-    // "muted": true draws the settings look with its switch on.
+    // "muted": true draws the Settings page with its switch on.
     if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }
     // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.
     for at in v.get("list_ms").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64) { ctrl.thread.menu.step(at); }
 }
 
 /// The probe's layer tree and pill, kept between scenes.
-struct Scene { root: Retained<CALayer>, top: Retained<CALayer>, pill: PillLayers, card: CardLayers, ctrl: Controller }
+pub(super) struct Scene { pub(super) root: Retained<CALayer>, top: Retained<CALayer>, pill: PillLayers, pub(super) card: CardLayers, ctrl: Controller }
 
 /// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "model", "tools", "list", "hot",
 /// "hold_ms", "max_h", "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
@@ -156,7 +156,7 @@ pub fn run() {
 }
 
 impl Scene {
-    fn new() -> Scene {
+    pub(super) fn new() -> Scene {
         // Same tree as the panel: a plain root holding the flipped top-left canvas.
         let root = CALayer::new();
         let top = canvas(&root, 1.0, 1.0);
@@ -168,7 +168,7 @@ impl Scene {
     }
 
     /// Draws one scene and returns its report line.
-    fn play(&mut self, v: &Value) -> Value {
+    pub(super) fn play(&mut self, v: &Value) -> Value {
         let Scene { root, top, pill, card, ctrl } = self;
         autoreleasepool(|_| {
             let t = v.get("t").and_then(Value::as_f64).unwrap_or(0.0);
@@ -249,8 +249,8 @@ mod tests {
             assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
             shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
         }
-        // An open model list makes the column 105 pt taller, the settings look 34 pt; closing it again gives the height back.
-        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 34.0));
+        // An open model list makes the column 105 pt taller, the Settings page 43 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 43.0));
         assert_eq!(shots[0].0, shots[2].0);
         for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));
@@ -265,7 +265,7 @@ mod tests {
         let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 200.0 })), json!([0.0, 76.0]), "a click of a fifth of a second has no width of shade yet");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 525.0 })), json!([174.0, 76.0]), "half way across the closed bar");
-        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 110.0]), "all the way across the settings look");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 119.0]), "all the way across the Settings page");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");
     }

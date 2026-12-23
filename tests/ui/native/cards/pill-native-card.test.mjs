@@ -155,13 +155,11 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       const inColumn = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + 5, y: mid(c).y });
       assert.equal(inColumn.through, false, 'the gaps of the column take the mouse too');
 
-      // The bar has no X: the card is closed from the menu's Close row.
-      const stops = outputLines(pill).filter((l) => l.action === 'stop').length;
-      const ends = outputLines(pill).filter((l) => l.action === 'thread_end').length;
+      // The bar has no X: the card is closed from the menu's Exit row, which sends the one word app_exit.
+      const exits = outputLines(pill).filter((l) => l.action === 'app_exit').length;
       await closeByMenu(pill);
-      assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Close row closes the card');
-      assert.equal(outputLines(pill).filter((l) => l.action === 'stop').length, stops + 1, 'and stops the reply once');
-      assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, ends + 1, 'then ends the thread once');
+      assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Exit row closes the card');
+      assert.equal(outputLines(pill).filter((l) => l.action === 'app_exit').length, exits + 1, 'and sends app_exit once');
       await sleep(1400);
     }
   });

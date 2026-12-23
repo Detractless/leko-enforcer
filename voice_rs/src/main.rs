@@ -251,7 +251,7 @@ fn run_ui_loop() {
                 // The mute words and the model words (`model_instant`, `model_claude`, ...) from the bar:
                 // one call that sets and saves the choice, so this loop gains no logic.
                 word if leko_voice::model_choice::is_word(word) => {
-                    leko_voice::model_choice::apply(word, &mut conv, &pill_config_path, &speech_cancel);
+                    leko_voice::model_choice::apply(word, &mut conv, &pill_config_path, &speech_cancel, (&mut runner, &sink, &mut pill_child));
                 }
                 line if is_footer_line(line) => {
                     // A click or typed answer in the footer: a plain user turn, like speech.

@@ -12,6 +12,7 @@ use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
 use super::model_strip::{strip_layers::StripLayers, strip_sizes::{self, StripHit}};
+use super::settings_pages::page_sizes;
 use super::thread::corner_menu::{CornerMenu, TOP_MARGIN};
 use super::thread::glide_scroll::Glide;
 use super::thread::reply_thumbs::{reply_notes::tag, thumb_row::{shows_thumbs, thumb_hit}};
@@ -32,11 +33,11 @@ pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 pub const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Done, Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
+pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Model | CardHit::Row(_) | CardHit::Done | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Model | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -285,12 +286,11 @@ impl CardLayers {
             let fy = cy - (self.card_h - self.footer_h);
             let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
             let settings = menu.lists.settings();
-            let on = if settings { strip_sizes::settings_hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) };
+            let on = if settings { page_sizes::hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) };
             return match on {
                 Some(StripHit::Model) => CardHit::Model,
                 Some(StripHit::Row(i)) => CardHit::Row(i),
-                Some(StripHit::Done) => CardHit::Done,
-                // In the settings look a press off the rows shuts it at once and starts no hold.
+                // On the Settings page a press off the rows shuts it at once and starts no hold.
                 Some(StripHit::Empty) if settings => CardHit::Card,
                 Some(StripHit::Empty) => CardHit::Bar,
                 None => CardHit::Footer(cx, fy),

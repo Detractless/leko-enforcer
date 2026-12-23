@@ -6,6 +6,7 @@ use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, lines, named, rect, round_stroke, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer};
+use crate::native::settings_pages::{page_layers::PageLayers, page_sizes::FOOT};
 use crate::native::robot_art::path_data::{bounds, parse_path};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -41,8 +42,9 @@ pub struct StripLayers {
     strength: [f32; MODEL_ROWS],
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
-    /// The settings look's own parts: its title, the "Done" word, and the mute switch on row 0.
-    settings: (Retained<CATextLayer>, Retained<CATextLayer>, Retained<CAShapeLayer>),
+    /// The Settings page's parts, built when the page opens and dropped when it shuts.
+    page: Option<PageLayers>,
+    scale: f64,
     key: Option<String>,
 }
 
@@ -118,9 +120,6 @@ impl StripLayers {
         icon.setLineWidth(0.0);
         let name = line_text(&group, &name_font, scale, false);
         let arrow = round_stroke(&group, 1.5);
-        let title = line_text(&group, &NSFont::systemFontOfSize_weight(NAME_PT, 0.3), scale, false);
-        let (done, d) = (line_text(&group, &NSFont::systemFontOfSize_weight(DONE_PT, 0.0), scale, true), done_rect());
-        (set_text(&title, "Settings"), title.setFrame(rect(TITLE_X, d.1 + (d.3 - 18.0) / 2.0, 120.0, 18.0)), set_text(&done, "Done"), done.setFrame(rect(d.0 + BUTTON_PAD, d.1 + (d.3 - 16.0) / 2.0, DONE_W, 16.0)));
         let shade = sweep_layer(card);
         (named(&shade, "hold-shade"), shade.setHidden(true));
         let rows = [0, 1, 2].map(|i| {
@@ -138,21 +137,27 @@ impl StripLayers {
             hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 15.0) / 2.0, HINT_W, 15.0));
             Row { group: g, bg, icon, label, hint }
         });
-        let (switch, s) = (shape(&rows[0].group), switch_rect());
-        (switch.setLineWidth(0.0), switch.setCornerRadius(SWITCH_H / 2.0), switch.setFrame(rect(s.0, s.1, s.2, s.3)), switch.setHidden(true));
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, settings: (title, done, switch), key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, page: None, scale, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
 
     pub fn set_scale(&mut self, scale: f64) {
-        for t in [&self.name, &self.settings.0, &self.settings.1].into_iter().chain(self.rows.iter().flat_map(|r| [&r.label, &r.hint])) { t.setContentsScale(scale); }
-        self.key = None;
+        for t in [&self.name].into_iter().chain(self.rows.iter().flat_map(|r| [&r.label, &r.hint])) { t.setContentsScale(scale); }
+        (self.scale, self.key) = (scale, None);
+        self.drop_page();
     }
 
+    /// Takes the Settings page's parts off the strip.
+    fn drop_page(&mut self) { if let Some(page) = self.page.take() { page.remove(); } }
+
+    /// How many layers the strip holds, and how many the open page holds (none when it is shut).
+    pub fn layer_count(&self) -> usize { unsafe { self.group.sublayers() }.map_or(0, |s| s.len()) }
+    pub fn page_parts(&self) -> Option<usize> { self.page.as_ref().map(PageLayers::part_count) }
+
     /// Hides the strip and forgets what was drawn when the card goes away.
-    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.render_shade(0.0, None, &crate::native::palette::DARK, 0.0, 0.0); }
+    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.drop_page(); self.render_shade(0.0, None, &crate::native::palette::DARK, 0.0, 0.0); }
 
     /// Draws the hold's shade `share` of the way across the bar (top at `bar_y`, `bar_h` tall), in a
     /// faint ink. A new `leg` of the hold is handed to the screen whole, which then draws every step.
@@ -176,15 +181,13 @@ impl StripLayers {
         if self.key.as_deref() == Some(key.as_str()) { return; }
         self.key = Some(key);
         let lists: &StripLists = &menu.lists;
-        // The settings look has no typing line: its rows run down to the room at the bar's foot.
+        // The settings page has no typing line: its rows run down to the room at the bar's foot.
         let (shown, settings) = (lists.shown(), lists.settings());
-        let full = edge + if settings { TYPING_H - SETTINGS_FOOT } else { 0.0 };
+        let full = edge + if settings { TYPING_H - FOOT } else { 0.0 };
         (CATransaction::begin(), CATransaction::setDisableActions(true));
         self.group.setHidden(false);
         self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, full));
         let ys = if settings || edge <= STRIP_H { divider_ys(None) } else { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] };
-        let (title, done, switch) = &self.settings;
-        (title.setHidden(!settings), done.setHidden(!settings), title.setForegroundColor(Some(&cg(p.ink))), done.setForegroundColor(Some(&cg(p.muted))));
         (self.icon.setHidden(settings), self.name.setHidden(settings), self.arrow.setHidden(settings));
         for (i, d) in self.dividers.iter().enumerate() {
             d.setHidden(i >= ys.len());
@@ -204,17 +207,13 @@ impl StripLayers {
         self.arrow.setFrame(rect(name_x + name_width(shown.name()) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
         self.arrow.setPath(Some(as_path(&lines(&[&[(0.5, top), (4.0, bottom), (7.5, top)]]))));
         self.arrow.setStrokeColor(Some(&cg(p.muted)));
-        let list: Vec<ListRow> = match lists.open {
-            Open::Models => lists.model_rows(),
-            Open::Menu => StripLists::menu_rows(menu.muted),
-            Open::Folded => Vec::new(),
-        };
-        // A folding list keeps the rows it had until it is shut.
+        let list: Vec<ListRow> = if lists.open == Open::Models { lists.model_rows() } else { Vec::new() };
+        // A folding list keeps the rows it had until it is shut; so does the page, which is built as it opens.
         let keep = lists.open == Open::Folded && menu.moving();
-        if !keep { switch.setHidden(!settings); }
-        let ((track, knob), solid) = (switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level), |level| cg(Gray { level, alpha: 1.0 }));
-        (switch.setBackgroundColor(Some(&solid(track))), switch.setFillColor(Some(&solid(knob))));
-        switch.setPath(Some(as_path(&rounded_path(knob_x(menu.muted), 2.0, KNOB, KNOB, [KNOB / 2.0; 4]))));
+        if settings || keep {
+            let scale = self.scale;
+            self.page.get_or_insert_with(|| PageLayers::new(&self.group, scale)).render(menu, p, full, settings);
+        } else { self.drop_page(); }
         for (i, row) in self.rows.iter().enumerate() {
             // A row is as strong as the part of it the edge has uncovered.
             let seen = ((full - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32;
@@ -232,7 +231,7 @@ impl StripLayers {
             row.label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, row_rect(i).2 - HINT_W - left - BUTTON_PAD, 18.0));
             set_text(&row.label, item.label);
             row.label.setForegroundColor(Some(&cg(p.ink)));
-            set_text(&row.hint, if settings { "" } else { &item.hint });
+            set_text(&row.hint, &item.hint);
             row.hint.setForegroundColor(Some(&cg(p.muted)));
         }
         CATransaction::commit();
@@ -269,11 +268,12 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_has_no_dots_and_no_x_and_a_hold_sweeps_a_shade_of_the_bars_ink() {
+    // Cited by the model-strip contract under this name; a hold sweeps a shade of the bar's ink over the model button.
+    fn the_dots_and_the_x_rest_at_eighty_percent_and_the_model_button_is_never_lit() {
         objc2::rc::autoreleasepool(|_| {
             let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
-            // The icon, the name, the arrow, two dividers, three rows and the settings title and "Done".
-            assert_eq!(unsafe { strip.group.sublayers() }.map_or(0, |s| s.len()), 10, "no dots and no X are drawn");
+            // The icon, the name, the arrow, two dividers and three rows: no dots, no X, no page parts.
+            assert_eq!(strip.layer_count(), 8, "no dots and no X are drawn");
             assert!(DARK.ink.level > 0.9 && LIGHT.ink.level < 0.2, "the ink is white on the dark bar, black on the light one");
             for p in [&DARK, &LIGHT] {
                 strip.render(&menu, p, 100.0);
@@ -318,13 +318,12 @@ mod tests {
                 }
                 menu.lists.fold();
                 strip.render(&menu, p, 50.0);
-                let (title, done, switch) = strip.settings.clone();
-                assert!(strip.rows.iter().all(|r| r.group.isHidden()) && strip.dividers[1].isHidden() && title.isHidden() && switch.isHidden() && !strip.name.isHidden(), "folded: the model button, no settings parts");
+                assert!(strip.rows.iter().all(|r| r.group.isHidden()) && strip.dividers[1].isHidden() && strip.page_parts().is_none() && !strip.name.isHidden(), "folded: the model button, no page parts");
                 for muted in [false, true] {
                     (menu.lists.fold(), menu.lists.toggle(Open::Menu), menu.muted = muted, strip.render(&menu, p, 50.0));
-                    assert_eq!(strip.rows.each_ref().map(|r| r.group.isHidden()), [false, false, true], "Mute voice and Close");
-                    assert!(!title.isHidden() && !done.isHidden() && !switch.isHidden() && strip.icon.isHidden() && strip.name.isHidden() && strip.arrow.isHidden() && strip.dividers[1].isHidden(), "the settings look: a title, Done and a switch, no model button, one line");
-                    assert_eq!((strip.group.frame().size.height, bounds(&switch.path().expect("a knob")).0.round(), alpha(switch.backgroundColor()) * alpha(switch.fillColor())), (SETTINGS_H - SETTINGS_FOOT, knob_x(muted), 1.0), "it runs to the bar's foot, the knob on its side, in solid grays");
+                    assert!(strip.rows.iter().all(|r| r.group.isHidden()), "the model rows give way to the page's own rows");
+                    assert!(strip.page_parts().is_some() && strip.icon.isHidden() && strip.name.isHidden() && strip.arrow.isHidden() && strip.dividers[1].isHidden(), "the page: no model button, one line");
+                    assert_eq!(strip.group.frame().size.height, crate::native::settings_pages::page_sizes::page_h() - FOOT, "it runs to the bar's foot");
                 }
                 menu.lists.fold();
             }

@@ -4,7 +4,6 @@
 
 use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
-use crate::native::footer::layout::BODY_FONT_PT;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer, text_layer};
 use crate::native::robot_art::path_data::{bounds, parse_path};
@@ -18,7 +17,6 @@ use objc2_quartz_core::{kCAAlignmentRight, kCAFillRuleEvenOdd, kCAFillRuleNonZer
 
 /// A row that is not set up is drawn at this strength.
 pub const DIM_OPACITY: f32 = 0.45;
-const NAME_PT: f64 = BODY_FONT_PT + 2.0;
 const HINT_PT: f64 = 12.0;
 const HINT_W: f64 = 175.0;
 const ROW_CORNER: f64 = 8.0;
@@ -282,6 +280,8 @@ mod tests {
             assert!(DARK.ink.level > 0.9 && LIGHT.ink.level < 0.2, "the ink is white on the dark bar, black on the light one");
             for p in [&DARK, &LIGHT] {
                 strip.render(&menu, p, 100.0);
+                let (n, a, real) = (strip.name.frame(), strip.arrow.frame(), strip.name.preferredFrameSize().width);
+                assert!(a.origin.x - (n.origin.x + n.size.width) == ICON_GAP && (n.size.width - real).abs() <= 1.0, "the arrow sits one gap after the name's last letter: {n:?}, the text layer asks for {real}");
                 assert!(strip.shade.isHidden(), "at rest there is no shade");
                 for share in [0.0, 0.25, 0.5, 1.0] {
                     strip.render_shade(share, Some((1.0, 0.0, 550.0 * (1.0 - share), 5.0)), p, 100.0, CLOSED_H);

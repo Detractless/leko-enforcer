@@ -3,7 +3,7 @@
 //! column's content. The strip is the top 32 pt of the bar and its last point is a 1 pt divider.
 
 use crate::corner_column::CONTENT_W;
-use crate::native::footer::layout::COMPOSER_H;
+use crate::native::footer::layout::{BODY_FONT_PT, COMPOSER_H};
 
 pub type Rect = (f64, f64, f64, f64);
 
@@ -32,7 +32,10 @@ pub const BUTTON_PAD: f64 = 8.0;
 pub const ICON_W: f64 = 15.0;
 pub const ICON_GAP: f64 = 6.0;
 pub const ARROW_W: f64 = 8.0;
-/// A name is at most this wide per letter at 14 pt, a hint at 12 pt: a safe over-estimate.
+/// The model's name is drawn at 14 pt.
+pub const NAME_PT: f64 = BODY_FONT_PT + 2.0;
+/// A guess per letter, used only where the system's own text sizes are missing: a name at 14 pt,
+/// a hint at 12 pt.
 pub const NAME_CHAR_W: f64 = 8.2;
 pub const HINT_CHAR_W: f64 = 6.4;
 
@@ -55,7 +58,23 @@ fn button_y() -> f64 { (STRIP_H - DIVIDER_H - BUTTON_H) / 2.0 }
 /// needs a little more to show.
 pub fn shade_alpha(ink_level: f64) -> f64 { if ink_level > 0.5 { SHADE_ON_DARK } else { SHADE_ON_LIGHT } }
 
-/// The text width a name is given inside the model button.
+/// The width of a name's letters inside the model button, from the system's own text sizes, so
+/// the arrow sits one gap after the last letter whatever the name. A guess per letter left
+/// "Instant" 15 pt of empty room before its arrow.
+#[cfg(target_os = "macos")]
+pub fn name_width(name: &str) -> f64 {
+    use std::{cell::RefCell, collections::HashMap};
+    thread_local! { static SEEN: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new()); }
+    SEEN.with(|seen| {
+        *seen.borrow_mut().entry(name.to_string()).or_insert_with(|| {
+            let font = objc2_app_kit::NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
+            // `measure` rounds up and adds a spare point; the gap starts where the letters end.
+            (crate::native::pill_layers::measure(name, &font, 1.0e4).0 - 1.0).max(0.0)
+        })
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn name_width(name: &str) -> f64 { (name.chars().count() as f64 * NAME_CHAR_W).ceil() }
 
 pub fn button_rect(name: &str) -> Rect {
@@ -127,7 +146,10 @@ mod tests {
             assert!(b.0 + b.2 <= BAR_W / 2.0, "{name} stays in the left half");
             // The name's text room is the button less its padding, icon and arrow.
             let room = b.2 - BUTTON_PAD * 2.0 - ICON_W - ARROW_W - ICON_GAP * 2.0;
-            assert!(room >= name.chars().count() as f64 * 7.0, "{name} is cut off");
+            assert!(room == name_width(name) && room >= name.chars().count() as f64 * 4.0, "{name} is cut off at {room}");
+            // The arrow's room starts one gap after the letters: a guess of 8.2 pt a letter gave
+            // "Instant" 58 pt, where its seven narrow letters take about 43.
+            if cfg!(target_os = "macos") { assert!(room < if name == "Instant" { 46.0 } else { 48.0 }, "{name} has {room} pt: empty room before the arrow"); }
             // A click on each part lands on that part and nowhere else.
             let mid = |r: Rect| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
             assert_eq!(hit(mid(b).0, mid(b).1, None, name), Some(StripHit::Model));

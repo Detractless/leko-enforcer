@@ -63,7 +63,7 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     const over = await snapshot(pill);
     assert.deepEqual([over.hand, over.menu.hot, over.menu.shade], [false, 'none', 0], 'the empty strip keeps the arrow, lights nothing and shows no shade');
     // A plain click: the button is up again before the shade shows, and nothing opens.
-    await click(pill, c.barPt, 40);
+    await click(pill, c.barPt, 180);
     await sleep(900);
     assert.deepEqual([(await look()).menu.open, (await look()).menu.shade], [false, 0], 'a click opens nothing');
     // Let go half way: the shade was part of the way across, runs back and nothing opens.
@@ -71,9 +71,9 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     const base = await snapshot(pill);
     const shaded =(s, dy) => Array.from({ length: 688 }, (_, i) => 2 + i / 2).filter((x) => Math.abs(s.at(c.cap.x + x, c.cap.y + dy)[0] - base.at(c.cap.x + x, c.cap.y + dy)[0]) > 8);
     await press(c.barPt);
-    await sleep(420);
+    await sleep(500);
     const half = await snapshot(pill);
-    assert.ok(half.menu.shade > 0.2 && half.menu.shade < 0.9 && !half.menu.open, `part of the way across after 0.42 s (${half.menu.shade})`);
+    assert.ok(half.menu.shade > 0.2 && half.menu.shade < 0.9 && !half.menu.open, `part of the way across after 0.5 s (${half.menu.shade})`);
     const [top, low, edge] = [shaded(half, 36), shaded(half, 70), shaded(half, 36).at(-1) ?? 0];
     assert.ok(edge > 60 && edge < 330 && top[0] < 6 && top.length > (edge - 2) * 1.8, `the left of the bar is shaded up to ${edge} pt and the right of it is not (${top.length} shaded)`);
     assert.ok(Math.abs((low.at(-1) ?? 0) - edge) <= 3 && low[0] > 5, `the shade ends at the same place low in the bar and stays inside its corner (${low[0]} to ${low.at(-1)})`);

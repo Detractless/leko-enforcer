@@ -77,10 +77,11 @@ pub struct ListMotion {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hot { #[default] None, Row(usize) }
 
-/// A press on the bar rests this long before the shade shows, so a plain click draws nothing.
-pub const HOLD_WAIT_MS: f64 = 100.0;
+/// A press on the bar rests this long before the shade shows, so a plain click, even a slow
+/// one, draws nothing.
+pub const HOLD_WAIT_MS: f64 = 250.0;
 /// The shade then takes this long to sweep across the bar; at the end the menu opens.
-pub const HOLD_MS: f64 = 700.0;
+pub const HOLD_MS: f64 = 550.0;
 /// A shade let go early runs back to nothing in at most this long.
 pub const HOLD_BACK_MS: f64 = 180.0;
 /// A pointer that moves farther than this from where it went down ends the hold.
@@ -312,23 +313,23 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_waits_a_tenth_of_a_second_then_shades_the_bar_across_in_seven_tenths() {
-        assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_SLOP), (100.0, 700.0, 4.0));
+    fn a_hold_waits_a_quarter_of_a_second_then_shades_the_bar_across_and_opens_at_eight_tenths() {
+        assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_WAIT_MS + HOLD_MS, HOLD_SLOP), (250.0, 550.0, 800.0, 4.0));
         let (mut h, at) = (BarHold::default(), (50.0, 60.0));
         assert!(!h.active(0.0) && !h.step(0.0, at, true), "nothing is held at rest");
         h.press(1000.0, at);
-        assert_eq!((h.shade(1000.0), h.shade(1099.0)), (0.0, 0.0), "a plain click draws nothing");
-        assert_eq!((h.shade(1450.0), h.shade(1800.0)), (0.5, 1.0));
-        assert_eq!((h.leg(1040.0), h.leg(1450.0)), (Some((1.0, 60.0, 700.0, 1000.0)), Some((1.0, 0.0, 350.0, 1000.0))), "one stretch, handed over at the press");
+        assert_eq!((h.shade(1000.0), h.shade(1150.0), h.shade(1250.0)), (0.0, 0.0, 0.0), "a plain click, even one a quarter second long, draws nothing");
+        assert_eq!((h.shade(1525.0), h.shade(1800.0)), (0.5, 1.0));
+        assert_eq!((h.leg(1040.0), h.leg(1525.0)), (Some((1.0, 210.0, 550.0, 1000.0)), Some((1.0, 0.0, 275.0, 1000.0))), "one stretch, handed over at the press");
         assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet across");
         assert!(h.step(1800.0, (53.0, 60.0), true), "across: the menu opens, and a 3 pt shake is still a hold");
         assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.shade(1816.0) == 0.0, "it opens once and the shade is gone");
         // Let go at the halfway point: the shade runs back from there and nothing opens.
         h.press(2000.0, at);
-        assert!(!h.step(2450.0, at, false));
-        assert_eq!((h.shade(2450.0), h.shade(2540.0), h.shade(2630.0)), (0.5, 0.25, 0.0));
-        assert_eq!((h.leg(2540.0), h.leg(2630.0)), (Some((0.0, 0.0, 90.0, 2450.0)), None), "one stretch back");
-        assert!(h.active(2540.0) && !h.active(2630.0), "redraws stop when the shade is back");
+        assert!(!h.step(2525.0, at, false));
+        assert_eq!((h.shade(2525.0), h.shade(2615.0), h.shade(2705.0)), (0.5, 0.25, 0.0));
+        assert_eq!((h.leg(2615.0), h.leg(2705.0)), (Some((0.0, 0.0, 90.0, 2525.0)), None), "one stretch back");
+        assert!(h.active(2615.0) && !h.active(2705.0), "redraws stop when the shade is back");
         assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
         // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.
         h.press(4000.0, at);

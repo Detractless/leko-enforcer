@@ -176,7 +176,7 @@ impl Scene {
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
             ctrl.advance(t);
             apply_bar(ctrl, v);
-            // "hold_ms": 450 draws the bar as it stands 450 ms into a hold; without it nothing is held.
+            // "hold_ms": 525 draws the bar as it stands 525 ms into a hold; without it nothing is held.
             ctrl.thread.menu.hold = Default::default();
             if let Some(ms) = v.get("hold_ms").and_then(Value::as_f64) { ctrl.thread.menu.hold.press(t - ms, (0.0, 0.0)); }
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
@@ -261,7 +261,8 @@ mod tests {
         let mut scene = Scene::new();
         scene.play(&json!({ "t": 0.0, "msgs": [{ "type": "reply_card", "text": "Two items.", "query": "What is on my list?" }], "footer": true }));
         let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
-        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 450.0 })), json!([174.0, 76.0]), "half way across the closed bar");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 200.0 })), json!([0.0, 76.0]), "a click of a fifth of a second has no width of shade yet");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 525.0 })), json!([174.0, 76.0]), "half way across the closed bar");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 149.0]), "all the way across the open menu");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");

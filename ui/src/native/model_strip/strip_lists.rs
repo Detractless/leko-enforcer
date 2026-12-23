@@ -214,7 +214,7 @@ mod tests {
         let (mut c, at) = (open_column(), (100.0, 500.0));
         c.thread.menu.hold.press(0.0, at);
         c.hold_tick(400.0, at, true);
-        assert!(!c.thread.menu.is_open() && crate::native::next_wake(&c, 400.0) == Some(416.0), "halfway: shut, and redrawn every 16 ms");
+        assert!(!c.thread.menu.is_open() && crate::native::next_wake(&c, 400.0) == Some(416.0), "part way: shut, and redrawn every 16 ms");
         c.hold_tick(450.0, at, false);
         c.hold_tick(900.0, at, true);
         assert!(!c.thread.menu.is_open(), "let go early: nothing opens");
@@ -223,7 +223,7 @@ mod tests {
         c.hold_tick(1799.0, at, true);
         assert!(!c.thread.menu.is_open());
         c.hold_tick(1800.0, at, true);
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.1 s wait plus 0.7 s shade");
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.25 s wait plus 0.55 s shade");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
         // A second hold folds it the way the first opened it; a press on the bar alone does not.

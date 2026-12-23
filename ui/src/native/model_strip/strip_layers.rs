@@ -284,7 +284,7 @@ mod tests {
                 strip.render(&menu, p, 100.0);
                 assert!(strip.shade.isHidden(), "at rest there is no shade");
                 for share in [0.0, 0.25, 0.5, 1.0] {
-                    strip.render_shade(share, Some((1.0, 0.0, 700.0 * (1.0 - share), 5.0)), p, 100.0, CLOSED_H);
+                    strip.render_shade(share, Some((1.0, 0.0, 550.0 * (1.0 - share), 5.0)), p, 100.0, CLOSED_H);
                     let runs = (strip.shade_key.1, strip.shade.animationKeys().map_or(0, |k| k.len()));
                     assert_eq!((strip.shade.isHidden(), strip.shade.frame().size.width, strip.shade.masksToBounds(), runs), (false, 348.0 * share, true, (Some((1.0, 5.0)), 1)), "one stretch for the whole hold");
                 }

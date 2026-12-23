@@ -196,17 +196,17 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 }
 
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
- *  The closed bar is 68 pt (28 strip + 40 typing line) at x 12..328; `rows` is how many list rows are open. */
+ *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open. */
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
-  const grow = rows ? rows * 30 + 9 : 0;
-  const top = cy + ch - 68 - grow;
-  const cap = { x: cx + 12, y: top, w: 316, h: 28 };
+  const grow = rows ? rows * 32 + 9 : 0;
+  const top = cy + ch - 76 - grow;
+  const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
-    // `barPt` is an empty spot of the strip: a hold or a right-click there opens the menu.
-    cap, modelPt: { x: cap.x + 45, y: top + 14 }, barPt: { x: cap.x + 250, y: top + 14 },
-    rowPt: (i) => ({ x: cap.x + 158, y: top + 33 + 30 * i + 15 }),
-    rowRect: (i) => [cap.x + 5, top + 33 + 30 * i, 306, 30],
+    // `barPt` is an empty spot of the strip: a hold there opens or folds the menu, a right-click opens it.
+    cap, modelPt: { x: cap.x + 45, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
+    rowPt: (i) => ({ x: cap.x + 174, y: top + 37 + 32 * i + 16 }),
+    rowRect: (i) => [cap.x + 5, top + 37 + 32 * i, 338, 32],
   };
 }
 

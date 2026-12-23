@@ -64,14 +64,14 @@ test('a follow-up turn keeps the earlier bubbles and adds the new ones underneat
     // finished, above its 26 pt thumbs row. The thumbs move to the newest reply, so they are left out.
     const end = one.layers.content_h - 25 - (one.layers.thumbs.length ? 26 : 0);
     const before = [];
-    for (let dy = 0; dy < end; dy += 3) before.push([dy, ink(one, one.card[0] + 20, one.card[0] + 330, top + dy, 3, CLEAR)]);
+    for (let dy = 0; dy < end; dy += 3) before.push([dy, ink(one, one.card[0] + 20, one.card[0] + 362, top + dy, 3, CLEAR)]);
     assert.ok(before.some(([, v]) => v > 0.02), 'the first turn draws solid bubbles');
     const two = await reply(pill, 'Second answer is short.', 'Second question?');
     assert.equal(two.turns, 2, 'the same column now holds two turns');
     assert.ok(two.layers.content_h > one.layers.content_h + 40, 'the new bubbles are added under the old ones');
     assert.ok(Math.abs(two.card[1] + two.card[3] - one.card[1] - one.card[3]) < 0.01, 'the column grows upward on a fixed bottom');
     const top2 = two.card[1] + two.layers.viewport[1];
-    const drifted = before.filter(([dy, v]) => Math.abs(ink(two, two.card[0] + 20, two.card[0] + 330, top2 + dy, 3, CLEAR) - v) > 0.02);
+    const drifted = before.filter(([dy, v]) => Math.abs(ink(two, two.card[0] + 20, two.card[0] + 362, top2 + dy, 3, CLEAR) - v) > 0.02);
     assert.equal(drifted.length, 0, `every earlier bubble row is where it was (${drifted.length} rows moved)`);
   });
 });
@@ -144,7 +144,7 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
     for (let v = max / 2 - 30; v <= max / 2 + 30; v += 6) {
       const m = await at(v);
       const top = m.card[1] + m.layers.viewport[1]; const bottom = top + m.layers.view_h;
-      const [x0, x1] = [m.card[0] + 16, m.card[0] + 332];
+      const [x0, x1] = [m.card[0] + 16, m.card[0] + 364];
       edge += ink(m, x0, x1, top + 1, 7, bg); deep += ink(m, x0, x1, top + 34, 22, bg);
       edgeB += ink(m, x0, x1, bottom - 8, 7, bg); deepB += ink(m, x0, x1, bottom - 60, 26, bg);
       n += 1;
@@ -153,7 +153,7 @@ test('an overflowing thread fades at the top and bottom and never shows a scroll
     assert.ok(edgeB < deepB * 0.6, `the bottom edge fades out (${(edgeB / n).toFixed(3)} against ${(deepB / n).toFixed(3)})`);
     // The very top of the thread keeps all its ink: nothing is faded there.
     const first = await at(0);
-    assert.ok(ink(first, first.card[0] + 16, first.card[0] + 332, first.card[1] + first.layers.viewport[1] + 8, 40, bg) > 0.005, 'text at the very top is fully drawn');
+    assert.ok(ink(first, first.card[0] + 16, first.card[0] + 364, first.card[1] + first.layers.viewport[1] + 8, 40, bg) > 0.005, 'text at the very top is fully drawn');
     // No scrollbar: the right edge holds no track or thumb, at any position.
     for (const v of [0, max / 2, max]) {
       const m = await at(v);

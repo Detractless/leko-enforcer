@@ -1,6 +1,6 @@
 //! The model strip's sizes and click areas as plain numbers, with no drawing. Every point is
 //! in bar coordinates: the bar's top-left corner is 0, 0, and the bar is as wide as the
-//! column's content. The strip is the top 28 pt of the bar and its last point is a 1 pt divider.
+//! column's content. The strip is the top 32 pt of the bar and its last point is a 1 pt divider.
 
 use crate::corner_column::CONTENT_W;
 use crate::native::footer::layout::COMPOSER_H;
@@ -10,31 +10,31 @@ pub type Rect = (f64, f64, f64, f64);
 /// The bar's width: the column less its 12 pt on each side.
 pub const BAR_W: f64 = CONTENT_W;
 /// The strip, its closing divider included.
-pub const STRIP_H: f64 = 28.0;
+pub const STRIP_H: f64 = 32.0;
 pub const DIVIDER_H: f64 = 1.0;
 /// The typing line under the strip and under an open list.
 pub const TYPING_H: f64 = COMPOSER_H;
 /// The closed bar: the strip over the typing line.
 pub const CLOSED_H: f64 = STRIP_H + TYPING_H;
 /// One list row, and the space above and below the rows.
-pub const ROW_H: f64 = 30.0;
+pub const ROW_H: f64 = 32.0;
 pub const LIST_PAD: f64 = 4.0;
 /// Rows sit this far inside the bar's sides.
 pub const ROWS_X: f64 = 5.0;
-/// The model button: 22 pt tall, 5 pt inside the bar, round-ended.
-pub const BUTTON_H: f64 = 22.0;
+/// The model button: 24 pt tall, 5 pt inside the bar, round-ended.
+pub const BUTTON_H: f64 = 24.0;
 pub const BUTTON_X: f64 = 5.0;
 /// The ring a hold runs round the bar: its line width, and how many short lines draw each corner.
 pub const RING_W: f64 = 2.0;
-pub const RING_CORNER_STEPS: usize = 16;
+pub const RING_CORNER_STEPS: usize = 18;
 /// Inside the model button: side padding, icon, gap, arrow.
 pub const BUTTON_PAD: f64 = 8.0;
-pub const ICON_W: f64 = 14.0;
+pub const ICON_W: f64 = 15.0;
 pub const ICON_GAP: f64 = 6.0;
 pub const ARROW_W: f64 = 8.0;
-/// A name is at most this wide per letter at 13 pt, a hint at 11 pt: a safe over-estimate.
-pub const NAME_CHAR_W: f64 = 7.6;
-pub const HINT_CHAR_W: f64 = 5.9;
+/// A name is at most this wide per letter at 14 pt, a hint at 12 pt: a safe over-estimate.
+pub const NAME_CHAR_W: f64 = 8.2;
+pub const HINT_CHAR_W: f64 = 6.4;
 
 /// What a point on the strip or in an open list is over.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,25 +109,26 @@ mod tests {
     const NAMES: [&str; 4] = ["Instant", "Claude", "Gemini", "Codex"];
 
     #[test]
+    // The name keeps the first sizes (28 over 40): the model-strip contract names this test.
     fn the_closed_bar_is_a_28_point_strip_over_the_40_point_typing_line() {
-        assert_eq!((STRIP_H, TYPING_H, CLOSED_H), (28.0, 40.0, 68.0));
-        assert_eq!(BAR_RADIUS, 20.0);
-        let lay = composer_layout_top(340.0, &[], 0.0, 0, top_height(None));
-        // One solid box from x = 12 to x = 328, 68 pt tall; its bottom is the footer's bottom.
-        assert_eq!(lay.box_rect, (12.0, 0.0, 316.0, 68.0));
+        assert_eq!((STRIP_H, TYPING_H, CLOSED_H), (32.0, 44.0, 76.0));
+        assert_eq!(BAR_RADIUS, 22.0);
+        let lay = composer_layout_top(372.0, &[], 0.0, 0, top_height(None));
+        // One solid box from x = 12 to x = 360, 76 pt tall; its bottom is the footer's bottom.
+        assert_eq!(lay.box_rect, (12.0, 0.0, 348.0, 76.0));
         assert_eq!(BAR_W, lay.box_rect.2);
         let mut state = FooterState::default();
         state.top = top_height(None);
-        assert_eq!(state.height(), 68.0, "the bar is the footer: its bottom edge is the column's");
+        assert_eq!(state.height(), 76.0, "the bar is the footer: its bottom edge is the column's");
         assert_eq!(lay.box_rect.1 + lay.box_rect.3, state.height());
-        // The strip is the top 28 pt and its last point is the 1 pt divider; the typing line is under it.
-        assert_eq!(divider_ys(None), vec![27.0]);
+        // The strip is the top 32 pt and its last point is the 1 pt divider; the typing line is under it.
+        assert_eq!(divider_ys(None), vec![31.0]);
         assert_eq!(lay.input_rect.1, lay.box_rect.1 + STRIP_H, "the typing line starts under the strip");
         assert_eq!(lay.input_rect.3, TEXT_ROW_H);
-        // The microphone and send buttons stay in the typing line, 6 pt from the bottom edge.
+        // The 30 pt microphone and send buttons sit in the middle of the typing line, 7 pt from the bottom edge.
         for b in [lay.mic_rect, lay.send_rect] {
             assert_eq!((b.2, b.3), (BTN_SIZE, BTN_SIZE));
-            assert!(b.1 >= lay.box_rect.1 + STRIP_H && b.1 + b.3 == lay.box_rect.1 + lay.box_rect.3 - 6.0);
+            assert!(BTN_SIZE == 30.0 && b.1 == lay.box_rect.1 + STRIP_H + 7.0 && b.1 + b.3 == lay.box_rect.1 + lay.box_rect.3 - 7.0);
         }
     }
 
@@ -135,7 +136,7 @@ mod tests {
     fn the_model_button_fits_the_strip_and_the_rest_of_the_strip_holds_no_button() {
         for name in NAMES {
             let b = button_rect(name);
-            assert_eq!((b.0, b.3), (5.0, 22.0), "{name}: starts 5 pt inside, 22 pt tall");
+            assert_eq!((b.0, b.3), (5.0, 24.0), "{name}: starts 5 pt inside, 24 pt tall");
             assert!(b.1 >= 0.0 && b.1 + b.3 <= STRIP_H - DIVIDER_H);
             assert!(b.0 + b.2 <= BAR_W / 2.0, "{name} stays in the left half");
             // The name's text room is the button less its padding, icon and arrow.
@@ -154,9 +155,9 @@ mod tests {
     fn the_ring_runs_from_the_top_middle_clockwise_round_the_bar_and_stays_on_it() {
         for h in [CLOSED_H, bar_height(Some(2), 0.0), bar_height(Some(3), 72.0)] {
             let t = ring_track(h, BAR_RADIUS);
-            assert_eq!((t[0], t[t.len() - 1]), ((158.0, 1.0), (158.0, 1.0)), "it starts and ends at the top middle");
+            assert_eq!((t[0], t[t.len() - 1]), ((174.0, 1.0), (174.0, 1.0)), "it starts and ends at the top middle");
             assert_eq!(t.len(), 2 + 4 * (RING_CORNER_STEPS + 1));
-            assert!(t[1].0 > 158.0 && t[1].1 == 1.0, "it sets off to the right, so it runs clockwise");
+            assert!(t[1].0 > 174.0 && t[1].1 == 1.0, "it sets off to the right, so it runs clockwise");
             // The line's middle is 1 pt inside the edge, so its 2 pt width never leaves the bar.
             assert!(t.iter().all(|p| p.0 >= 1.0 - 1e-9 && p.0 <= BAR_W - 1.0 + 1e-9 && p.1 >= 1.0 - 1e-9 && p.1 <= h - 1.0 + 1e-9), "{h}");
             // It reaches all four sides: right, bottom, left, then the top again.
@@ -165,7 +166,7 @@ mod tests {
             assert!(right.is_some() && right < bottom && bottom < left, "{right:?} {bottom:?} {left:?}");
             // Each corner follows the bar's own curve, 1 pt inside it, in steps too short to see.
             let (cx, cy) = (BAR_W - BAR_RADIUS, BAR_RADIUS);
-            for p in &t[1..=RING_CORNER_STEPS + 1] { assert!(((p.0 - cx).hypot(p.1 - cy) - 19.0).abs() < 1e-9); }
+            for p in &t[1..=RING_CORNER_STEPS + 1] { assert!(((p.0 - cx).hypot(p.1 - cy) - 21.0).abs() < 1e-9); }
             assert!(t.windows(2).skip(1).take(RING_CORNER_STEPS).all(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1) < 2.0));
         }
     }
@@ -177,7 +178,7 @@ mod tests {
             let mut last = 0.0;
             for lines in [1usize, 2, 3, 5, 9] {
                 let grow = text_grow(lines, line_h);
-                let lay = composer_layout_top(340.0, &[], grow, 0, top_height(open));
+                let lay = composer_layout_top(372.0, &[], grow, 0, top_height(open));
                 let want = (lines.clamp(1, MAX_LINES) - 1) as f64 * line_h;
                 assert_eq!(lay.input_rect.3, TEXT_ROW_H + want, "{lines} lines");
                 assert_eq!(lay.box_rect.3, bar_height(open, grow), "{lines} lines grow the bar");
@@ -190,13 +191,14 @@ mod tests {
     }
 
     #[test]
+    // Named for the first row height (30); a row is 32 now. The model-strip contract names this test.
     fn an_open_list_adds_thirty_points_a_row_plus_nine_and_the_typing_line_stays_put() {
         let bottom = |l: &ComposerLayout| l.box_rect.1 + l.box_rect.3;
         for rows in [1usize, 2, 3] {
-            assert_eq!(list_extra(rows), 30.0 * rows as f64 + 9.0);
-            let closed = composer_layout_top(340.0, &[], 0.0, 0, top_height(None));
-            let open = composer_layout_top(340.0, &[], 0.0, 0, top_height(Some(rows)));
-            assert_eq!(open.box_rect.3 - closed.box_rect.3, 30.0 * rows as f64 + 9.0);
+            assert_eq!(list_extra(rows), 32.0 * rows as f64 + 9.0);
+            let closed = composer_layout_top(372.0, &[], 0.0, 0, top_height(None));
+            let open = composer_layout_top(372.0, &[], 0.0, 0, top_height(Some(rows)));
+            assert_eq!(open.box_rect.3 - closed.box_rect.3, 32.0 * rows as f64 + 9.0);
             // The bar grows upward: its bottom edge, the typing line and the buttons do not move.
             assert_eq!(open.box_rect.1, closed.box_rect.1, "the bar's top is the footer's top");
             assert_eq!(bottom(&open) - open.input_rect.1, bottom(&closed) - closed.input_rect.1, "the typing line keeps its place against the bottom");
@@ -207,8 +209,8 @@ mod tests {
         let n = 3;
         assert_eq!(row_rect(0).1, STRIP_H + 4.0);
         assert_eq!(row_rect(n - 1).1 + ROW_H + 4.0, top_height(Some(n)) - DIVIDER_H);
-        assert_eq!(divider_ys(Some(n)), vec![27.0, 28.0 + 4.0 + 90.0 + 4.0]);
-        assert_eq!(top_height(Some(n)) + TYPING_H, CLOSED_H + 99.0);
+        assert_eq!(divider_ys(Some(n)), vec![31.0, 32.0 + 4.0 + 96.0 + 4.0]);
+        assert_eq!(top_height(Some(n)) + TYPING_H, CLOSED_H + 105.0);
         // A tap lands on its row, and not on the strip above or the typing line below.
         for i in 0..n { let r = row_rect(i); assert_eq!(hit(r.0 + 40.0, r.1 + 15.0, Some(n), "Claude"), Some(StripHit::Row(i))); }
         assert_eq!(hit(50.0, STRIP_H - 1.0, Some(n), "Claude"), Some(StripHit::Empty));

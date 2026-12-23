@@ -24,7 +24,7 @@ function box(s, r, base) {
   return [x0, y0, x1 - x0 + 0.5, y1 - y0 + 0.5];
 }
 
-test('the message bar has a 28 pt strip with the model button, no dots, no X and no capsule', { timeout: 60_000 }, async () => {
+test('the message bar has a 32 pt strip with the model button, no dots, no X and no capsule', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     // Two turns, so a "Turn 2" style label would have a reason to show.
@@ -32,24 +32,24 @@ test('the message bar has a 28 pt strip with the model button, no dots, no X and
     const rest = await reply(pill, 'Second answer is short too.', 'Second question?');
     assert.ok(rest.card, 'the card is open');
     const { cap } = corner(rest);
-    // The strip is the top 28 pt of the message bar, on the bar's own solid backing; the column has no box.
+    // The strip is the top 32 pt of the message bar, on the bar's own solid backing; the column has no box.
     const s = await snapshot(pill);
-    const bar = [cap.x, cap.y, cap.w, 68];
-    assert.equal(s.at(cap.x - 6, cap.y + 14)[3], 0, 'nothing is drawn beside the bar: the column has no box');
+    const bar = [cap.x, cap.y, cap.w, 76];
+    assert.equal(s.at(cap.x - 6, cap.y + 16)[3], 0, 'nothing is drawn beside the bar: the column has no box');
     assert.equal(s.at(cap.x + 150, cap.y + 3)[3], 255, 'the strip sits on the bar solid backing');
-    const bg = s.at(cap.x - 6, cap.y + 14)[0];
-    const found = box(s, [cap.x - 4, cap.y - 4, cap.w + 8, 76], bg);
-    assert.ok(Math.abs(found[0] - bar[0]) <= 1.5 && Math.abs(found[2] - 316) <= 2 && Math.abs(found[3] - 68) <= 2, `the closed bar is 316 x 68 pt at x 12 (${found})`);
+    const bg = s.at(cap.x - 6, cap.y + 16)[0];
+    const found = box(s, [cap.x - 4, cap.y - 4, cap.w + 8, 84], bg);
+    assert.ok(Math.abs(found[0] - bar[0]) <= 1.5 && Math.abs(found[2] - 348) <= 2 && Math.abs(found[3] - 76) <= 2, `the closed bar is 348 x 76 pt at x 12 (${found})`);
     // The model button is on the left, the rest of the strip is empty, and the strip ends in a 1 pt divider.
-    assert.ok(differing(s, [cap.x + 8, cap.y + 4, 80, 20], s.at(cap.x + 150, cap.y + 14)[0]) > 20, 'the model name is drawn on the left');
-    assert.equal(differing(s, [cap.x + 316 - 80, cap.y + 4, 70, 20], s.at(cap.x + 150, cap.y + 14)[0]), 0, 'no dots and no X are drawn on the right');
-    assert.ok(differing(s, [cap.x + 150, cap.y + 27, 40, 1], s.at(cap.x + 150, cap.y + 14)[0], 4) > 20, 'the strip ends in a divider');
+    assert.ok(differing(s, [cap.x + 8, cap.y + 4, 80, 24], s.at(cap.x + 150, cap.y + 16)[0]) > 20, 'the model name is drawn on the left');
+    assert.equal(differing(s, [cap.x + 348 - 80, cap.y + 4, 66, 24], s.at(cap.x + 150, cap.y + 16)[0]), 0, 'no dots and no X are drawn on the right');
+    assert.ok(differing(s, [cap.x + 150, cap.y + 31, 40, 1], s.at(cap.x + 150, cap.y + 16)[0], 4) > 20, 'the strip ends in a divider');
     assert.equal(s.turns, 2, 'both turns are on the card');
   });
-  // The same facts from the layer layout: the viewport starts under the 6 pt top margin, and the bar is 68 pt.
+  // The same facts from the layer layout: the viewport starts under the 6 pt top margin, and the bar is 76 pt.
   const [scene] = render([{ theme: 'dark', t: 1000, footer: true, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }] }]);
   assert.deepEqual(scene.layout.layers.viewport.slice(0, 2), [0, 6], 'the scrolling area starts 6 pt down');
-  assert.equal(scene.layout.bar.top, 28, 'the strip is 28 pt');
+  assert.equal(scene.layout.bar.top, 32, 'the strip is 32 pt');
 });
 
 test('a hold on the bar rings it once round and opens the menu, and letting go early opens nothing', { timeout: 60_000 }, async () => {
@@ -71,7 +71,7 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
     await sleep(420);
     const half = await snapshot(pill);
     assert.ok(half.menu.ring > 0.2 && half.menu.ring < 0.9 && !half.menu.open, `part of the way round after 0.42 s (${half.menu.ring})`);
-    const edge = [c.cap.x + 150, c.cap.y, 150, 3];
+    const edge = [c.cap.x + 180, c.cap.y, 150, 3];
     assert.ok(differing(half, edge, rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60) > 40, 'the ring is drawn along the top edge, right of the middle');
     assert.equal(differing(half, [c.cap.x + 30, c.cap.y, 90, 3], rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60), 0, 'and it has not reached the left of the top edge yet');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
@@ -86,8 +86,8 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
     await sleep(900);
     assert.equal((await look()).menu.open, false, 'a drag ends the hold');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
-    // Held all the way, on the strip and on the typing line: the menu opens with its two rows.
-    for (const [name, p] of [['the strip', c.barPt], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 48 }]]) {
+    // Held all the way, on the strip and on the typing line: the menu opens with its two rows, and a second hold folds it.
+    for (const [name, p] of [['the strip', c.barPt], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 54 }]]) {
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
@@ -95,9 +95,10 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
       await debug(pill, { debug: 'mouse', kind: 'up', ...p });
       await sleep(100);
       assert.equal((await look()).menu.open, true, `${name}: letting go after the ring leaves the menu open`);
-      await debug(pill, { debug: 'key', name: 'cancel' });
+      const again = name === 'the strip' ? corner(held, 2).barPt : p;
+      await click(pill, again, 1000);
       await sleep(300);
-      assert.equal((await snapshot(pill)).menu.open, false);
+      assert.equal((await snapshot(pill)).menu.open, false, `a second hold on ${name} folds the menu`);
     }
     // A hold on the model button or a row is a click, never the ring.
     await press(c.modelPt);
@@ -106,12 +107,7 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.modelPt });
   });
   // Neutral grays only, in both themes, with each menu row lit.
-  const scenes = [];
-  for (const theme of ['dark', 'light']) {
-    for (const hot of ['none', 'row0', 'row1']) {
-      scenes.push({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot });
-    }
-  }
+  const scenes = ['dark', 'light'].flatMap((theme) => ['none', 'row0', 'row1'].map((hot) => ({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot })));
   const out = render(scenes);
   out.forEach((o, i) => assert.equal(o.render.column_non_gray, 0, `${scenes[i].theme} with ${scenes[i].hot} lit: the column paints only neutral grays (${o.render.column_non_gray} tinted pixels)`));
 });
@@ -137,10 +133,13 @@ test('a right-click opens the menu inside the card with its two rows and the pil
         const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...o.rowPt(i) });
         assert.equal(over.through, false, `row ${i} takes the mouse instead of passing it through`);
       }
-      await click(pill, o.barPt);
+      await click(pill, o.barPt, 40);
+      await sleep(200);
+      assert.equal((await snapshot(pill)).menu.open, true, 'a quick click on the strip leaves the menu open');
+      await click(pill, o.barPt, 1000);
       await sleep(200);
       const back = await snapshot(pill);
-      assert.equal(back.menu.open, false, 'a click on the strip closes it again');
+      assert.equal(back.menu.open, false, 'a hold on the strip closes it again');
       assert.ok(back.card, 'and the card stays');
       assert.deepEqual(back.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill still has not moved`);
     });
@@ -161,25 +160,26 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       while (Date.now() - started < 450) { seen.push(await debug(pill, { debug: 'snapshot' })); await sleep(5); }
       return seen;
     };
-    for (const [name, rows, full] of [['modelPt', 3, 127], ['barPt', 2, 97]]) {
-      assert.equal(rest.menu.top_h, 28, 'the bar starts folded');
+    for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 2, 105]]) {
+      assert.equal(rest.menu.top_h, 32, 'the bar starts folded');
       // The model list opens with a click; the menu opens with a right-click on the strip.
       await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(rest)[name] });
       if (name === 'barPt') await debug(pill, { debug: 'mouse', kind: 'right', ...corner(rest)[name] }); else await click(pill, corner(rest)[name]);
       const up = await watch();
       const rising = up.map((s) => s.menu.top_h);
       assert.ok(rising.every((h, i) => i === 0 || h >= rising[i - 1]), `${name}: the bar only grows while it opens: ${rising}`);
-      assert.ok(rising.some((h) => h > 28 && h < full), `${name}: it was seen part of the way open, so it did not snap: ${rising}`);
+      assert.ok(rising.some((h) => h > 32 && h < full), `${name}: it was seen part of the way open, so it did not snap: ${rising}`);
       assert.deepEqual([rising.at(-1), up.at(-1).menu.moving], [full, false], `${name}: it lands on ${full} and stops`);
       for (const s of up) assert.equal(spot(s), home, `${name}: the pill stayed put with the bar at ${s.menu.top_h}`);
       const open = await snapshot(pill);
-      assert.equal(open.card[3], rest.card[3] + full - 28, `${name}: the card is taller by exactly the list`);
-      await click(pill, corner(open, rows)[name]);
+      assert.equal(open.card[3], rest.card[3] + full - 32, `${name}: the card is taller by exactly the list`);
+      // A click on the model button folds its list; the menu folds with Esc (a click on the strip leaves it open).
+      if (name === 'barPt') await debug(pill, { debug: 'key', name: 'cancel' }); else await click(pill, corner(open, rows)[name]);
       const down = await watch();
       const falling = down.map((s) => s.menu.top_h);
       assert.ok(falling.every((h, i) => i === 0 || h <= falling[i - 1]), `${name}: the bar only shrinks while it folds: ${falling}`);
-      assert.ok(falling.some((h) => h > 28 && h < full), `${name}: it was seen part of the way folded: ${falling}`);
-      assert.deepEqual([falling.at(-1), down.at(-1).menu.moving], [28, false], `${name}: it lands folded and stops`);
+      assert.ok(falling.some((h) => h > 32 && h < full), `${name}: it was seen part of the way folded: ${falling}`);
+      assert.deepEqual([falling.at(-1), down.at(-1).menu.moving], [32, false], `${name}: it lands folded and stops`);
       for (const s of down) assert.equal(spot(s), home, `${name}: the pill stayed put while it folded`);
       console.log(`# ${name}: seen opening at ${[...new Set(rising)]}, folding at ${[...new Set(falling)]}`);
     }
@@ -231,8 +231,8 @@ test('a moving list takes one even step per screen picture, a moving pointer add
     const open = await snapshot(pill);
     const down = await move(corner(open, 3).modelPt);
     const shut = await snapshot(pill);
-    assert.deepEqual([open.menu.top_h, shut.menu.top_h, shut.win[3]], [127, 28, rest.win[3]]);
-    const ticked = [check('opening', up, 127, open.win[3], open.win[3]), check('folding', down, 28, open.win[3], rest.win[3])];
+    assert.deepEqual([open.menu.top_h, shut.menu.top_h, shut.win[3]], [137, 32, rest.win[3]]);
+    const ticked = [check('opening', up, 137, open.win[3], open.win[3]), check('folding', down, 32, open.win[3], rest.win[3])];
     if (!ticked.every(Boolean)) t.skip('the screen gave no ticks (locked or asleep), so the timer moved the list');
   });
 });
@@ -288,7 +288,6 @@ test('mute voice silences the reply at once and the row keeps its name and flips
     { t: 2400, op: 'menu_row', row: 0 },
   ]);
   const [, partial, , clicked, soon, later, again] = out;
-  const reopened = later;
   assert.ok(partial.card.speaking, 'she is speaking before the click');
   assert.deepEqual(clicked.posts, ['mute_on'], 'the click posts mute_on and nothing else');
   assert.equal(clicked.card.speaking, false, 'the voice is silent at the click');
@@ -297,7 +296,7 @@ test('mute voice silences the reply at once and the row keeps its name and flips
   assert.deepEqual([clicked.thread.rows[0].label, clicked.thread.muted, clicked.thread.list], ['Mute voice', true, 'Menu'], 'the state flips at once and the menu stays open');
   assert.ok(soon.card.body.split(' ').length > partial.card.body.split(' ').length || soon.card.body.includes('ten'), 'the text keeps appearing');
   assert.equal(later.card.body.trim(), 'one two three four five six seven eight nine ten', 'and finishes within 290 ms of the click');
-  assert.equal(reopened.thread.muted, true);
+  assert.equal(later.thread.muted, true);
   assert.deepEqual(again.posts, ['mute_off'], 'clicking again posts mute_off');
   assert.equal(again.thread.rows[0].label, 'Mute voice', 'and the label flips back');
   // The live pill: the click writes the action to the voice, the setting file decides at start.

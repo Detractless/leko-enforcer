@@ -20,7 +20,7 @@ pub const PARTS: [Part; 6] = [Part::UserBubble, Part::ReplyBubble, Part::Table, 
 /// Corner radius of the table backing, of the thumbs row and of a one line message bar.
 pub const TABLE_RADIUS: f64 = 10.5;
 pub const THUMBS_RADIUS: f64 = 11.0;
-pub const BAR_RADIUS: f64 = 20.0;
+pub const BAR_RADIUS: f64 = 22.0;
 
 /// A gray that is see-through is laid over the palette's fill, so the answer is always solid.
 fn solid(gray: Gray, p: &Palette) -> Gray {

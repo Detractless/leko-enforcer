@@ -50,7 +50,7 @@ impl App {
                     let above = self.card_win.is_some_and(|c| c.1 < self.slot.1);
                     let rise = field_rise(entering, above, ENTER_RISE);
                     self.typer.on_edit = Some(text_edited);
-                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 1.5, false, rise);
+                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 2.5, false, rise);
                 } else {
                     self.typer.set_frame(self.win.3, at);
                 }
@@ -111,11 +111,11 @@ impl App {
         true
     }
 
-    /// A press on the bar's empty top row or its typing line, with no list open, starts the
-    /// hold that opens the menu. A press on a button, a chip or a row starts none.
+    /// A press on the bar's empty top row or its typing line starts the hold that opens the
+    /// menu, or folds it when it is open. A press on a button, a chip or a row starts none.
     pub(super) fn bar_press(&mut self, hit: CardHit, lp: (f64, f64), p: (f64, f64), now: f64) {
         let plain = match hit { CardHit::Bar => true, CardHit::Footer(x, y) => self.composer().hit(x, y) == ComposerHit::Input, _ => false };
-        if plain && self.card.on_bar(lp.0, lp.1) && !self.ctrl.thread.menu.is_open() { self.ctrl.thread.menu.hold.press(now, p); }
+        if plain && self.card.on_bar(lp.0, lp.1) { self.ctrl.thread.menu.hold.press(now, p); }
     }
 
     /// A press anywhere but the box: focus leaves the box (its text stays) and keys go back.

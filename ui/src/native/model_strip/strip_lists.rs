@@ -226,6 +226,15 @@ mod tests {
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.1 s wait plus 0.7 s ring");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
+        // A second hold folds it the way the first opened it; a press on the bar alone does not.
+        (c.body_press(true), c.thread.menu.hold.press(2000.0, at), c.hold_tick(2400.0, at, false), c.hold_tick(2900.0, at, true));
+        assert_eq!(c.thread.menu.lists.open, Open::Menu, "let go early: it stays open");
+        (c.thread.menu.hold.press(3000.0, at), c.hold_tick(3799.0, at, true));
+        assert_eq!(c.thread.menu.lists.open, Open::Menu);
+        c.hold_tick(3800.0, at, true);
+        assert_eq!(c.thread.menu.lists.open, Open::Folded, "a full second hold folds it");
+        (c.menu_toggle(), c.body_press(false));
+        assert_eq!(c.thread.menu.lists.open, Open::Folded, "a press on the card body still folds it at once");
         c.close_menu();
         c.open_menu();
         c.open_menu();

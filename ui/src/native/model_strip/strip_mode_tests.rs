@@ -100,12 +100,12 @@ fn a_new_reply_resets_the_footer_and_barge_in_closes_type_mode() {
     assert!(!s.question.as_ref().unwrap().sent());
     // A reply without a footer, or closing the card, keeps the always-on composer without chips.
     s.show(None);
-    assert_eq!((s.count(), s.height()), (0, 40.0));
+    assert_eq!((s.count(), s.height()), (0, 44.0));
     let mut s = state(4, true);
-    assert_eq!(s.height(), 74.0);
+    assert_eq!(s.height(), 78.0);
     s.activate(3);
     s.clear();
-    assert!(s.question.is_none() && !s.is_typing() && s.height() == 40.0);
+    assert!(s.question.is_none() && !s.is_typing() && s.height() == 44.0);
     assert_eq!(s.submit_composer("hello"), Some(r#"{"action":"footer_text","node":"_composer","id":"_composer","text":"hello"}"#.into()));
     assert_eq!(s.submit_composer("   "), None);
     println!("a new reply resets the footer and barge in closes type mode: ok");
@@ -133,11 +133,11 @@ fn the_one_line_bar_is_forty_points_tall_and_grows_with_its_lines_up_to_five() {
     assert!(!(1..=5).any(needs_scroll) && needs_scroll(6) && needs_scroll(9));
     let line_h = 18.0;
     let heights: Vec<f64> = [1, 2, 3, 5, 9].iter().map(|&n| { let mut s = state(0, false); s.grow = text_grow(n, line_h); s.height() }).collect();
-    assert_eq!(heights, vec![40.0, 58.0, 76.0, 112.0, 112.0]);
+    assert_eq!(heights, vec![44.0, 62.0, 80.0, 116.0, 116.0]);
     assert_eq!(text_grow(0, line_h), 0.0, "an empty box is one line tall");
     let mut chips = state(2, false);
     chips.grow = text_grow(MAX_LINES, line_h);
-    assert_eq!(chips.height(), 74.0 + 72.0, "the chip row stays on top of the grown box");
+    assert_eq!(chips.height(), 78.0 + 72.0, "the chip row stays on top of the grown box");
     // The text box itself is exactly its lines tall and sits inside the grown box.
     for n in [1, 3, 5] {
         let grow = text_grow(n, line_h);

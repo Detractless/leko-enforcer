@@ -236,17 +236,17 @@ mod tests {
         body.text((14.0, 12.0, 100.0, 14.0), "body", 12.0, Paint::Ink, 1.0, false, false);
         let scene = compose(30.0, body);
         assert_eq!(scene.h, 11.0 + 30.0 + 11.0 + 1.0 + 100.0);
-        assert_eq!(scene.prompt, (14.0, 11.0, 288.0, 30.0));
+        assert_eq!(scene.prompt, (14.0, 11.0, 320.0, 30.0));
         match &scene.pieces[0] {
             Piece::Box { r, radii, fill, stroke, .. } => {
-                assert_eq!((r.0, r.2, r.3), (0.0, 316.0, scene.h));
+                assert_eq!((r.0, r.2, r.3), (0.0, 348.0, scene.h));
                 assert_eq!(*radii, [10.5, 10.5, 10.5, 2.5]);
                 assert_eq!((*fill, *stroke), (Paint::BotBubble, Paint::BotBorder));
             }
             other => panic!("the container comes first, not {other:?}"),
         }
         match &scene.pieces[1] {
-            Piece::Line { r, paint } => assert_eq!((*r, *paint), ((0.0, 52.0, 316.0, 1.0), Paint::Hairline)),
+            Piece::Line { r, paint } => assert_eq!((*r, *paint), ((0.0, 52.0, 348.0, 1.0), Paint::Hairline)),
             other => panic!("the hairline comes second, not {other:?}"),
         }
         match &scene.pieces[2] {
@@ -259,7 +259,7 @@ mod tests {
         let mut bar_scene = Scene::default();
         let btns = [Btn { label: "Cancel".into(), primary: false, opacity: 1.0, hit: Hit::Bar(0) }, Btn { label: "Save".into(), primary: true, opacity: 1.0, hit: Hit::Bar(1) }];
         assert_eq!(bar(&fake, 0.0, "", &btns, &mut bar_scene), 11.0 + 26.0 + 12.0);
-        assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 316.0 - 14.0 + 0.01), "buttons stay inside the right padding");
+        assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 348.0 - 14.0 + 0.01), "buttons stay inside the right padding");
     }
 
     /// AC-018: the edit card and the setup card are 316 wide, and every box, text, icon and hit
@@ -268,7 +268,7 @@ mod tests {
     fn the_card_is_316_wide_and_its_rows_stay_inside_it() {
         use crate::native::inline_rules::edit_cards::{edit_layout, Choice, Edit, EditField};
         use crate::native::inline_rules::rule_setup::{setup_layout, Setup, Step};
-        assert_eq!(CARD_W, 316.0);
+        assert_eq!(CARD_W, 348.0);
         let long = "Websites: youtube.com, reddit.com, twitch.tv, x.com, instagram.com, tiktok.com";
         let choices = ["Force Close", "Force Minimize", "Warn First", "Lock Screen"].iter().map(|l| Choice { id: format!("set:p:{l}"), choice: l.to_string(), label: l.to_string() }).collect();
         let fields = vec![EditField { field: "penalty".into(), label: "PENALTY".into(), value: long.into(), locked: false, choices }, EditField { field: "seal".into(), label: "SEAL".into(), value: long.into(), locked: true, choices: vec![] }];
@@ -282,10 +282,10 @@ mod tests {
                 _ => None,
             }).chain(scene.hits.iter().map(|(r, _)| *r)).collect();
             assert!(!rects.is_empty());
-            for r in rects { assert!(r.0 >= -0.01 && r.0 + r.2 <= 316.0 + 0.01, "{r:?} leaves the 316 wide card"); }
+            for r in rects { assert!(r.0 >= -0.01 && r.0 + r.2 <= 348.0 + 0.01, "{r:?} leaves the 348 wide card"); }
             assert!(scene.hits.iter().any(|(_, h)| matches!(h, Hit::Bar(1))), "the primary button is there");
             match &scene.pieces[0] {
-                Piece::Box { r, .. } => assert_eq!((r.0, r.2), (0.0, 316.0)),
+                Piece::Box { r, .. } => assert_eq!((r.0, r.2), (0.0, 348.0)),
                 other => panic!("{other:?}"),
             }
         }

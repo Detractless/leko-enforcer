@@ -92,15 +92,15 @@ mod tests {
     fn the_column_sits_sixteen_points_from_the_bottom_right_corner_and_grows_upward() {
         let pill = PILLS[2];
         let short = column_rect(Corner::BottomRight, pill, USABLE, 200.0);
-        assert_eq!(short, (1084.0, BOTTOM - 200.0, 340.0, 200.0));
+        assert_eq!(short, (1052.0, BOTTOM - 200.0, 372.0, 200.0));
         assert_eq!(short.0 + short.2, USABLE.0 + USABLE.2 - 16.0, "16 from the right edge");
         assert_eq!(short.1 + short.3, USABLE.1 + USABLE.3 - 16.0, "16 above the bottom of the usable area");
         let taller = column_rect(Corner::BottomRight, pill, USABLE, 300.0);
         assert_eq!((taller.1, taller.1 + taller.3), (BOTTOM - 300.0, BOTTOM), "it grows upward on a fixed bottom");
         let most = column_rect(Corner::BottomRight, pill, USABLE, 2000.0);
-        assert_eq!((most.2, most.3, most.1 + most.3), (340.0, 640.0, BOTTOM), "never wider than 340 or taller than 640");
+        assert_eq!((most.2, most.3, most.1 + most.3), (372.0, 640.0, BOTTOM), "never wider than 372 or taller than 640");
         assert_eq!(column_rect(Corner::BottomRight, pill, USABLE, 0.0).3, 0.0, "only as tall as its content");
-        let centred = pill.0 + pill.2 / 2.0 - 170.0;
+        let centred = pill.0 + pill.2 / 2.0 - 186.0;
         assert!((short.0 - centred).abs() > 300.0, "the column is in the corner, not centred on the pill");
     }
 
@@ -108,7 +108,7 @@ mod tests {
     fn the_left_corner_puts_the_column_sixteen_points_from_the_left_edge() {
         let pill = PILLS[2];
         let left = column_rect(Corner::BottomLeft, pill, USABLE, 200.0);
-        assert_eq!(left, (16.0, BOTTOM - 200.0, 340.0, 200.0));
+        assert_eq!(left, (16.0, BOTTOM - 200.0, 372.0, 200.0));
         let right = column_rect(Corner::BottomRight, pill, USABLE, 200.0);
         assert_eq!((left.1, left.2, left.3), (right.1, right.2, right.3), "only the side changes");
         // A Dock on the left: the usable area starts at x = 70 and the column follows it.
@@ -131,12 +131,12 @@ mod tests {
         assert_eq!((long.1, long.1 + long.3), (PILLS[3].1 + PILLS[3].3 + 8.0, BOTTOM));
         // A pill whose span does not reach the column changes nothing, touching edges included.
         assert_eq!(column_rect(Corner::BottomRight, PILLS[2], USABLE, 2000.0).3, 640.0);
-        let touching: Rect = (1084.0 - 74.0, 727.0, 74.0, 97.0);
+        let touching: Rect = (1052.0 - 74.0, 727.0, 74.0, 97.0);
         assert_eq!(column_rect(Corner::BottomRight, touching, USABLE, 300.0).1 + 300.0, BOTTOM);
         // Swept over the whole corner: the two never touch, whatever the thread's height.
         for corner in CORNERS {
             let x0 = column_x(corner, USABLE);
-            for dx in [-73.0, -10.0, 0.0, 133.0, 266.0, 339.0] {
+            for dx in [-73.0, -10.0, 0.0, 149.0, 298.0, 371.0] {
                 for step in 0..=70 {
                     let pill: Rect = (x0 + dx, 31.0 + 10.0 * step as f64, 74.0, 97.0);
                     for wanted in [0.0, 60.0, 300.0, 640.0, 2000.0] {
@@ -219,16 +219,16 @@ mod tests {
             let between = ((pill.0 + pill.2 / 2.0 + column.0 + column.2 / 2.0) / 2.0, pill.1 - 60.0);
             assert!(inside(win, between) && !inside(pill, between) && !inside(column, between));
             assert!(!takes_point(pill, Some(column), between), "the clear window passes the click through");
-            for outside in [(win.0 + 2.0, win.1 + 2.0), (column.0 - 1.0, column.1 + 50.0), (column.0 + 100.0, column.1 - 1.0), (column.0 + 340.0, column.1 + 50.0), (column.0 + 100.0, column.1 + 400.0)] {
+            for outside in [(win.0 + 2.0, win.1 + 2.0), (column.0 - 1.0, column.1 + 50.0), (column.0 + 100.0, column.1 - 1.0), (column.0 + 372.0, column.1 + 50.0), (column.0 + 100.0, column.1 + 400.0)] {
                 assert!(!takes_point(pill, Some(column), outside), "{outside:?}");
             }
             // Anywhere in the column's rectangle is taken: its corners, its side space, a gap between bubbles.
-            for dot in [(0.0, 0.0), (339.0, 399.0), (6.0, 200.0), (170.0, 123.0), (334.0, 20.0)] {
+            for dot in [(0.0, 0.0), (371.0, 399.0), (6.0, 200.0), (186.0, 123.0), (366.0, 20.0)] {
                 assert!(takes_point(pill, Some(column), (column.0 + dot.0, column.1 + dot.1)), "{dot:?}");
             }
             assert!(takes_point(pill, Some(column), (pill.0 + 30.0, pill.1 + 40.0)), "the pill still takes its clicks");
             // With the column closed, the place it had passes everything through.
-            assert!(!takes_point(pill, None, (column.0 + 170.0, column.1 + 123.0)));
+            assert!(!takes_point(pill, None, (column.0 + 186.0, column.1 + 123.0)));
         }
     }
 }

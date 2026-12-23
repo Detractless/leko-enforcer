@@ -4,7 +4,7 @@
 pub mod placement;
 
 /// The column's width.
-pub const COLUMN_W: f64 = 340.0;
+pub const COLUMN_W: f64 = 372.0;
 /// Clear space between the column's edge and its parts, on each side.
 pub const SIDE: f64 = 12.0;
 /// The width bubbles, tables, cards, chips and the message bar share.
@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn the_content_width_is_the_column_less_both_sides() {
-        assert_eq!((COLUMN_W, SIDE, CONTENT_W), (340.0, 12.0, 316.0));
+        assert_eq!((COLUMN_W, SIDE, CONTENT_W), (372.0, 12.0, 348.0));
         assert_eq!((TALLEST, SCREEN_EDGE, PILL_GAP), (640.0, 16.0, 8.0));
     }
 

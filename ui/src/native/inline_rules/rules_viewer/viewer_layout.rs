@@ -150,7 +150,7 @@ mod tests {
         let v = viewer();
         let scene = body(&fake, &v, "", false);
         let spec = scene.list.as_ref().expect("a list");
-        assert_eq!((spec.view.2 + 16.0, spec.content_h), (316.0, 96.0));
+        assert_eq!((spec.view.2 + 16.0, spec.content_h), (348.0, 96.0));
         assert!(spec.hits.iter().filter(|(_, h)| matches!(h, Hit::Row(_))).all(|(r, _)| r.3 == 32.0));
         let sel = spec.pieces.iter().find_map(|p| match p { Piece::Box { radii, fill, stroke, name: "row-selected", .. } => Some((*radii, *fill, *stroke)), _ => None }).unwrap();
         assert_eq!(sel, ([7.0; 4], Paint::UserBubble, Paint::ListenBorder));
@@ -159,7 +159,7 @@ mod tests {
         let track = spec.pieces.iter().find_map(|p| match p { Piece::Box { r, name: "toggle-track", .. } => Some((r.2, r.3)), _ => None }).unwrap();
         assert_eq!(track, (30.0, 17.0));
         let search = scene.pieces.iter().find_map(|p| match p { Piece::Box { r, radii, fill, name: "search-box", .. } => Some((r.2, r.3, radii[0], *fill)), _ => None }).unwrap();
-        assert_eq!(search, (288.0, 30.0, 8.0, Paint::SearchFill));
+        assert_eq!(search, (320.0, 30.0, 8.0, Paint::SearchFill));
         let ph = scene.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "Search 3 rules..."));
         assert!(ph, "the placeholder counts the rules");
         let names: Vec<&str> = scene.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.as_str()), _ => None }).collect();

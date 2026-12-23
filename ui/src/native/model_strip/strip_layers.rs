@@ -18,8 +18,8 @@ use objc2_quartz_core::{kCAAlignmentRight, kCAFillRuleEvenOdd, kCAFillRuleNonZer
 
 /// A row that is not set up is drawn at this strength.
 pub const DIM_OPACITY: f32 = 0.45;
-const NAME_PT: f64 = BODY_FONT_PT + 1.0;
-const HINT_PT: f64 = 11.0;
+const NAME_PT: f64 = BODY_FONT_PT + 2.0;
+const HINT_PT: f64 = 12.0;
 const HINT_W: f64 = 175.0;
 const ROW_CORNER: f64 = 8.0;
 
@@ -151,7 +151,7 @@ impl StripLayers {
             icon.setLineWidth(0.0);
             let label = text(&g, &name_font, scale, false);
             let hint = text(&g, &hint_font, scale, true);
-            hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 14.0) / 2.0, HINT_W, 14.0));
+            hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 15.0) / 2.0, HINT_W, 15.0));
             Row { group: g, bg, icon, label, hint }
         });
         group.setMasksToBounds(true);
@@ -206,7 +206,7 @@ impl StripLayers {
         let b = button_rect(shown.name());
         set_icon(&self.icon, shown.icon(), p, b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
         let name_x = b.0 + BUTTON_PAD + ICON_W + ICON_GAP;
-        self.name.setFrame(rect(name_x, b.1 + (b.3 - 17.0) / 2.0, name_width(shown.name()), 17.0));
+        self.name.setFrame(rect(name_x, b.1 + (b.3 - 18.0) / 2.0, name_width(shown.name()), 18.0));
         set_text(&self.name, shown.name());
         self.name.setForegroundColor(Some(&cg(p.ink)));
         let up = lists.open == Open::Models;
@@ -236,7 +236,7 @@ impl StripLayers {
             if let Some(icon) = item.icon { set_icon(&row.icon, icon, p, BUTTON_PAD, ROW_H / 2.0); }
             // A row without an icon starts its label where the icon would.
             let left = if item.icon.is_some() { BUTTON_PAD + ICON_W + ICON_GAP } else { BUTTON_PAD };
-            row.label.setFrame(rect(left, (ROW_H - 17.0) / 2.0, row_rect(i).2 - HINT_W - left - BUTTON_PAD, 17.0));
+            row.label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, row_rect(i).2 - HINT_W - left - BUTTON_PAD, 18.0));
             set_text(&row.label, item.label);
             row.label.setForegroundColor(Some(&cg(p.ink)));
             set_text(&row.hint, &item.hint);
@@ -291,7 +291,7 @@ mod tests {
                     assert_eq!((strip.ring.isHidden(), strip.ring.strokeEnd(), strip.ring.lineWidth(), runs), (false, turn, 2.0, (Some((1.0, 5.0)), 1)), "one stretch for the whole hold");
                 }
                 let f = { let f = strip.ring.frame(); (f.origin.x, f.origin.y, f.size.width, f.size.height) };
-                assert!(f == (12.0, 100.0, 316.0, 68.0) && strip.ring.fillColor().is_none() && alpha(strip.ring.strokeColor()) == p.ink.alpha as f64, "it runs round the whole bar in the ink: {f:?}");
+                assert!(f == (12.0, 100.0, 348.0, 76.0) && strip.ring.fillColor().is_none() && alpha(strip.ring.strokeColor()) == p.ink.alpha as f64, "it runs round the whole bar in the ink: {f:?}");
                 strip.render_ring(0.0, None, p, 100.0, CLOSED_H);
                 assert!(strip.ring.isHidden() && strip.ring.animationKeys().is_none() && !strip.arrow_up, "let go: the ring is gone once it has run back");
                 // Over the model button nothing lights, and only the arrow turns when the list opens.
@@ -339,7 +339,7 @@ mod tests {
             for now in [0.0, 32.0] { menu.step(now); }
             strip.render(&menu, &DARK, 50.0);
             let (h, line) = (strip.group.frame().size.height, strip.dividers[1].frame().origin.y);
-            assert!(strip.group.masksToBounds() && h == menu.top_h() && h > 28.0 && h < 127.0 && line == h - DIVIDER_H, "cut at {h}, line at {line}");
+            assert!(strip.group.masksToBounds() && h == menu.top_h() && h > 32.0 && h < 137.0 && line == h - DIVIDER_H, "cut at {h}, line at {line}");
             assert!(strip.rows[0].group.opacity() > strip.rows[2].group.opacity(), "rows show as the edge uncovers them");
             menu.close(); menu.step(48.0);
             strip.render(&menu, &DARK, 50.0);

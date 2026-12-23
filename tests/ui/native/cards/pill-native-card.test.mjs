@@ -111,8 +111,8 @@ async function openCard(pill, text, query) {
 /** Rows (card-local points) drawn as long #44 table lines, merged into one value per line. */
 function tableLines(s) {
   const c = s.card; const out = [];
-  // Stop above the 68 pt message bar: its top and bottom edges are gray rules too.
-  for (let y = c[1]; y < c[1] + c[3] - 68; y += 0.5) {
+  // Stop above the 76 pt message bar: its top and bottom edges are gray rules too.
+  for (let y = c[1]; y < c[1] + c[3] - 76; y += 0.5) {
     if (count(s, [c[0], y, c[2], 0.5], gray(0x40, 0x48)) > 200 && !out.some((v) => y - c[1] - v <= 1.5)) out.push(y - c[1]);
   }
   return out;
@@ -130,7 +130,7 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       assert.ok(inside(c, v), `column ${c} stays inside the screen ${v}`);
       // The pill sits mid screen here, so the column keeps its corner wherever the pill is.
       const edges = [c[2], v[0] + v[2] - (c[0] + c[2]), v[1] + v[3] - (c[1] + c[3])];
-      assert.ok(edges.every((e, i) => Math.abs(e - [340, 16, 16][i]) < 0.01), `pill near the ${where}: a 340 pt column 16 pt from the right and bottom edges (${edges})`);
+      assert.ok(edges.every((e, i) => Math.abs(e - [372, 16, 16][i]) < 0.01), `pill near the ${where}: a 372 pt column 16 pt from the right and bottom edges (${edges})`);
       assert.ok(c[3] <= 640, `the column is at most 640 pt tall (${c[3]})`);
       assert.ok(apart(c, s.capsule), 'the column never covers the pill');
       for (const [x, y] of [[c[0] + 5, mid(c).y], [c[0] + c[2] - 5, mid(c).y], [c[0] + 30, c[1] + 12]]) {

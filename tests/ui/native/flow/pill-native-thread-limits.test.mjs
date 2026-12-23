@@ -117,8 +117,8 @@ test('the pill stays on its exact spot while the thread and menu change the card
           await openMenu(pill, corner(last).barPt);
           const opened = await check('with the menu open');
           assert.equal(opened.menu.open, true);
-          // With the list open the bar is two rows (69 pt) taller, so its strip moved up.
-          await click(pill, corner(opened, 2).barPt);
+          // With the list open the bar is two rows (73 pt) taller, so its strip moved up. A hold there folds it.
+          await click(pill, corner(opened, 2).barPt, 1000);
           await sleep(150);
           assert.equal((await check('after the menu closed')).menu.open, false);
         }

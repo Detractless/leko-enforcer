@@ -82,7 +82,7 @@ mod tests {
                     let pic = c.picture();
                     let under_strip = (STRIP_H * 2.0) as usize;
                     assert!((0..pic.rows).all(|y| (0..22).all(|x| pic.pixel(x, y) == 0)), "something is drawn left of the parts ({why})");
-                    assert!((under_strip..pic.rows).all(|y| (658..pic.w).all(|x| pic.pixel(x, y) == 0)), "something is drawn right of the parts ({why})");
+                    assert!((under_strip..pic.rows).all(|y| (722..pic.w).all(|x| pic.pixel(x, y) == 0)), "something is drawn right of the parts ({why})");
                     let solid = |y: usize| (0..pic.w).any(|x| pic.pixel(x, y) == 255);
                     let clear = |y: usize| (0..pic.w).all(|x| pic.pixel(x, y) == 0);
                     let last = (under_strip..pic.rows).rev().find(|&y| solid(y)).expect("a solid part");
@@ -137,7 +137,7 @@ mod tests {
             assert!(pic.at(16.0, bottom - 0.5) < 16, "the bottom fade does not end clear");
             assert!(sorted(c.mask_ends())[1] <= 4, "both ends of the mask are clear: {:?}", c.mask_ends());
             // No scrollbar: the margin right of the bubbles is fully clear all the way down.
-            assert!(((top * 2.0) as usize..pic.rows).all(|y| (658..pic.w).all(|x| pic.pixel(x, y) == 0)), "something is drawn in the right margin");
+            assert!(((top * 2.0) as usize..pic.rows).all(|y| (722..pic.w).all(|x| pic.pixel(x, y) == 0)), "something is drawn in the right margin");
             for source in [include_str!("../../card_layers.rs"), include_str!("../bubble_layers.rs")] {
                 let lower = source.to_lowercase();
                 assert!(!lower.contains("scroller") && !lower.contains("scrollbar") && !lower.contains("scroll_bar"));
@@ -147,7 +147,7 @@ mod tests {
             c.show(300.0, 0.0);
             let (pic, report) = (c.picture(), c.card.report());
             assert_eq!((c.card.scroll, &report["fade_top"], &report["fade_bottom"]), (0.0, &json!(false), &json!(true)));
-            assert_eq!(pic.at(322.0, top + 10.0), 255, "the first bubble is faded at the very top");
+            assert_eq!(pic.at(354.0, top + 10.0), 255, "the first bubble is faded at the very top");
             assert!(pic.at(16.0, bottom - 0.5) < 16, "the bottom fade is gone at the very top");
             let ends = sorted(c.mask_ends());
             assert!(ends[0] <= 4 && ends[1] == 255, "one end of the mask stays solid at the very top: {ends:?}");
@@ -164,18 +164,18 @@ mod tests {
 
     #[test]
     fn bubbles_fit_the_316_point_content_width_and_keep_their_sides() {
-        assert_eq!((SIDE, CONTENT_W, SIDE + CONTENT_W, USER_SHARE, REPLY_SHARE), (12.0, 316.0, 328.0, 0.90, 0.88));
-        assert_eq!((user_left(100.0), user_left(CONTENT_W * USER_SHARE) > SIDE), (228.0, true));
+        assert_eq!((SIDE, CONTENT_W, SIDE + CONTENT_W, USER_SHARE, REPLY_SHARE), (12.0, 348.0, 360.0, 0.90, 0.88));
+        assert_eq!((user_left(100.0), user_left(CONTENT_W * USER_SHARE) > SIDE), (260.0, true));
         autoreleasepool(|_| {
             let mut c = Column::new("dark");
             c.say("Hi", "Hello.", &[], &[]);
-            c.say(&LONG[..100], LONG, &[], &[]);
+            c.say(&LONG[..140], LONG, &[], &[]);
             c.show(640.0, 0.0);
             let (users, replies) = (c.named("user-bubble"), c.named("reply-bubble"));
             assert_eq!((users.len(), replies.len()), (2, 2));
             for u in &users {
                 assert!(u.0 >= SIDE && u.2 <= CONTENT_W * USER_SHARE + 0.01, "a user bubble is too wide: {u:?}");
-                assert!((u.0 + u.2 - 328.0).abs() < 0.01, "a user bubble does not end at x = 328: {u:?}");
+                assert!((u.0 + u.2 - 360.0).abs() < 0.01, "a user bubble does not end at x = 360: {u:?}");
             }
             for r in &replies {
                 assert!(r.0 == SIDE && r.2 <= CONTENT_W * REPLY_SHARE + 0.01, "a reply bubble leaves its side or is too wide: {r:?}");
@@ -208,7 +208,7 @@ mod tests {
                 let backs = c.named("table-backing");
                 assert_eq!(backs.len(), 1, "one backing for the whole table");
                 let (b, n) = (backs[0], columns.len());
-                assert_eq!((b.0, b.0 + b.2), (12.0, 328.0));
+                assert_eq!((b.0, b.0 + b.2), (12.0, 360.0));
                 let cells: Vec<_> = c.texts().into_iter().filter(|t| t.0.1 >= b.1).collect();
                 assert_eq!(cells.len(), n * (rows.len() + 1));
                 for (i, (at, words, layer)) in cells.iter().enumerate() {
@@ -234,10 +234,10 @@ mod tests {
         let span: Area = (SIDE, 0.0, CONTENT_W, 1.0e4);
         for grow in [0.0, 16.0, 64.0] {
             let lay = composer_layout_for(COLUMN_W, &[], grow, 0);
-            assert_eq!(lay.box_rect, (12.0, 0.0, 316.0, 40.0 + grow));
-            assert_eq!((BTN_SIZE, lay.mic_rect.2, lay.mic_rect.3, lay.send_rect.2, lay.send_rect.3), (28.0, 28.0, 28.0, 28.0, 28.0));
+            assert_eq!(lay.box_rect, (12.0, 0.0, 348.0, 44.0 + grow));
+            assert_eq!((BTN_SIZE, lay.mic_rect.2, lay.mic_rect.3, lay.send_rect.2, lay.send_rect.3), (30.0, 30.0, 30.0, 30.0, 30.0));
             assert!(holds(lay.box_rect, lay.mic_rect) && holds(lay.box_rect, lay.send_rect), "a button leaves the bar");
-            assert!(lay.mic_rect.0 + 28.0 <= lay.send_rect.0 && lay.send_rect.0 + 28.0 == 328.0 - 6.0, "the buttons are not on the right");
+            assert!(lay.mic_rect.0 + 30.0 <= lay.send_rect.0 && lay.send_rect.0 + 30.0 == 360.0 - 7.0, "the buttons are not on the right");
             for dictating in [false, true] {
                 let field = lay.field_rect(dictating);
                 assert!(field.0 >= lay.box_rect.0 && field.0 + field.2 <= lay.mic_rect.0, "typed text runs under the buttons");
@@ -255,7 +255,7 @@ mod tests {
             assert_eq!((lay.chips.len(), lay.chips[0].0), (1, current));
             let chip = lay.chips[0].1;
             assert!(holds(span, prev) && holds(span, chip) && holds(span, next), "the chip row leaves the column");
-            assert!(prev.0 + prev.2 <= chip.0 && chip.0 + chip.2 <= next.0 && next.0 + next.2 == 328.0);
+            assert!(prev.0 + prev.2 <= chip.0 && chip.0 + chip.2 <= next.0 && next.0 + next.2 == 360.0);
         }
         // Drawn for real under a thread: the bar and its buttons land where the layout says.
         autoreleasepool(|_| {
@@ -267,10 +267,10 @@ mod tests {
             c.show(640.0, 0.0);
             c.card.render_footer(&state, &menu, palette("dark"), false, 0.0);
             let bar = c.named("composer-box");
-            assert_eq!((bar.len(), bar[0].0, bar[0].2, bar[0].3), (1, 12.0, 316.0, 68.0), "the closed bar is the 28 pt strip over the 40 pt typing line");
+            assert_eq!((bar.len(), bar[0].0, bar[0].2, bar[0].3), (1, 12.0, 348.0, 76.0), "the closed bar is the 32 pt strip over the 44 pt typing line");
             for name in ["composer-mic", "composer-send"] {
                 let button = c.named(name);
-                assert!(button.len() == 1 && (button[0].2, button[0].3) == (28.0, 28.0) && holds(bar[0], button[0]), "{name}: {button:?}");
+                assert!(button.len() == 1 && (button[0].2, button[0].3) == (30.0, 30.0) && holds(bar[0], button[0]), "{name}: {button:?}");
             }
             assert_eq!(c.picture().at(20.0, c.card.card_h - 20.0), 255, "the bar is see-through");
         });

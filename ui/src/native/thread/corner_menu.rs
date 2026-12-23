@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn the_column_has_no_capsule_and_keeps_a_six_point_top_margin() {
         assert_eq!(TOP_MARGIN, 6.0);
-        assert_eq!(CARD_W, 340.0);
+        assert_eq!(CARD_W, 372.0);
         assert!(!std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/native/thread/corner_capsule.rs").exists());
         let layers = include_str!("../card_layers.rs");
         assert!(!layers.contains("CornerCapsule"), "the floating capsule is gone");
@@ -207,20 +207,20 @@ mod tests {
     #[test]
     fn a_list_opens_and_folds_softly_in_two_hundred_ms_and_then_stands_still() {
         let mut m = CornerMenu::default();
-        assert_eq!((m.top_h(), m.moving()), (28.0, false));
+        assert_eq!((m.top_h(), m.moving()), (32.0, false));
         m.lists.toggle(Open::Models);
-        assert_eq!(m.top_h(), 127.0, "where nothing steps it, the list is at full height at once");
+        assert_eq!(m.top_h(), 137.0, "where nothing steps it, the list is at full height at once");
         let up = run(&mut m, 1000.0);
-        assert_eq!((up[0], up[12]), (28.0, 127.0), "it starts folded and lands exactly on the full height");
-        assert!(up.windows(2).all(|w| w[1] >= w[0]) && up.iter().all(|h| *h <= 127.0), "never backwards, never past: {up:?}");
-        assert!(up[6] > 28.0 + 99.0 * 0.8, "fast at first: {} at 96 ms", up[6]);
+        assert_eq!((up[0], up[12]), (32.0, 137.0), "it starts folded and lands exactly on the full height");
+        assert!(up.windows(2).all(|w| w[1] >= w[0]) && up.iter().all(|h| *h <= 137.0), "never backwards, never past: {up:?}");
+        assert!(up[6] > 32.0 + 105.0 * 0.8, "fast at first: {} at 96 ms", up[6]);
         assert!(!m.moving(), "nothing is left running");
         assert_eq!(m.motion.steps, 13);
         m.step(5000.0);
-        assert_eq!((m.top_h(), m.moving()), (127.0, false), "a later redraw changes nothing");
+        assert_eq!((m.top_h(), m.moving()), (137.0, false), "a later redraw changes nothing");
         m.close();
         let down = run(&mut m, 6000.0);
-        assert_eq!((down[0], down[12]), (127.0, 28.0));
+        assert_eq!((down[0], down[12]), (137.0, 32.0));
         assert!(down.windows(2).all(|w| w[1] <= w[0]) && !m.moving(), "it folds the same way: {down:?}");
         // The app wakes every 16 ms only while the list moves.
         let mut ctrl = crate::native::controller::Controller::new(false);
@@ -238,23 +238,23 @@ mod tests {
         run(&mut m, 0.0);
         m.lists.toggle(Open::Menu);
         let swap = run(&mut m, 1000.0);
-        assert_eq!((swap[0], swap[12]), (127.0, 97.0));
-        assert!(swap.iter().all(|h| *h >= 97.0), "it never folds to nothing on the way: {swap:?}");
+        assert_eq!((swap[0], swap[12]), (137.0, 105.0));
+        assert!(swap.iter().all(|h| *h >= 105.0), "it never folds to nothing on the way: {swap:?}");
         // Folding, then the menu is opened again 48 ms in: it turns around from where it is.
         m.close();
         m.step(2000.0);
         m.step(2048.0);
         let mid = m.top_h();
-        assert!(mid > 28.0 && mid < 97.0, "partly folded: {mid}");
+        assert!(mid > 32.0 && mid < 105.0, "partly folded: {mid}");
         m.lists.toggle(Open::Menu);
         let back = run(&mut m, 2064.0);
-        assert_eq!((back[0], back[12]), (mid, 97.0), "no jump at the turn");
+        assert_eq!((back[0], back[12]), (mid, 105.0), "no jump at the turn");
         assert!(!m.moving());
         // The conversation ends with a list open: it is gone at once, with nothing left to step.
         m.lists.toggle(Open::Models);
         m.step(3000.0);
         m.reset();
-        assert_eq!((m.top_h(), m.moving()), (28.0, false));
+        assert_eq!((m.top_h(), m.moving()), (32.0, false));
         m.step(3016.0);
         assert!(!m.moving());
     }
@@ -281,10 +281,10 @@ mod tests {
             assert_eq!((m.top_h(), m.motion.steps), (seen[i].1, seen[i].2), "the mouse move changed nothing");
             if !m.moving() { break; }
         }
-        let curve = |t: f64| (28.0 + 99.0 * (1.0 - (1.0 - ((t - 1000.0) / LIST_MS).clamp(0.0, 1.0)).powi(3))).round();
+        let curve = |t: f64| (32.0 + 105.0 * (1.0 - (1.0 - ((t - 1000.0) / LIST_MS).clamp(0.0, 1.0)).powi(3))).round();
         assert!(seen.iter().all(|(shown, h, _)| *h == curve(*shown)), "each picture is the curve at its own time: {seen:?}");
         assert_eq!(seen.len(), 12, "a 200 ms move is 12 pictures at 60 a second");
-        assert_eq!((seen[11].1, m.moving()), (127.0, false));
+        assert_eq!((seen[11].1, m.moving()), (137.0, false));
     }
 
     #[test]
@@ -293,14 +293,14 @@ mod tests {
         assert_eq!(m.room_above(), 0.0);
         m.lists.toggle(Open::Models);
         m.step(0.0);
-        assert_eq!(m.top_h() + m.room_above(), 127.0, "the room is there from the first step");
-        for at in [16.0, 64.0, 150.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 127.0, "and stays: {at}"); }
+        assert_eq!(m.top_h() + m.room_above(), 137.0, "the room is there from the first step");
+        for at in [16.0, 64.0, 150.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 137.0, "and stays: {at}"); }
         m.step(LIST_MS);
-        assert_eq!((m.top_h(), m.room_above()), (127.0, 0.0));
+        assert_eq!((m.top_h(), m.room_above()), (137.0, 0.0));
         m.close();
-        for at in [1000.0, 1016.0, 1100.0, 1190.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 127.0, "folding keeps it: {at}"); }
+        for at in [1000.0, 1016.0, 1100.0, 1190.0] { m.step(at); assert_eq!(m.top_h() + m.room_above(), 137.0, "folding keeps it: {at}"); }
         m.step(1000.0 + LIST_MS);
-        assert_eq!((m.top_h(), m.room_above()), (28.0, 0.0), "the window shrinks once, with the last step");
+        assert_eq!((m.top_h(), m.room_above()), (32.0, 0.0), "the window shrinks once, with the last step");
     }
 
     #[test]

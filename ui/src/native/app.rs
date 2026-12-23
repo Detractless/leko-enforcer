@@ -235,7 +235,7 @@ impl App {
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
-                    CardHit::Card | CardHit::Bar => self.ctrl.close_menu(),
+                    CardHit::Card | CardHit::Bar => self.ctrl.body_press(matches!(hit, CardHit::Bar)),
                     CardHit::Thumb(i, up) => self.thumb_click(i, up),
                     CardHit::Term(i) => { if let Some(line) = self.card.term_question(i, now) { super::emit_line(&line); } }
                     CardHit::Inline(h) => self.inline_click(h),

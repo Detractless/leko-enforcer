@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, click, debug, footprintBytes, outputLines, place, scratch, sleep, snapshot, startDebugPill, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const MB = 1024 * 1024;
-const W = 340; // the card column's width in points
+const W = 372; // the card column's width in points
 const NODE = 'ask_target_kind';
 const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
 /** The real options of one maeve.toml question, in order. */

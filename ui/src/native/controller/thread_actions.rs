@@ -94,8 +94,15 @@ impl Controller {
     pub fn open_menu(&mut self) { if self.thread.menu.lists.open != Open::Menu { self.menu_toggle(); } }
 
     /// The bar's hold, checked at every redraw with the pointer at `at` and the button `down` or up.
+    /// A hold gone all the way round opens the menu, or folds it when it is the open list.
     pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
-        if self.thread.menu.hold.step(now, at, down) { self.open_menu(); }
+        if self.thread.menu.hold.step(now, at, down) { self.menu_toggle(); }
+    }
+
+    /// A press on the card body, or on the bar's empty top row when `bar`: it folds the open
+    /// list. The open menu stays under a press on the bar, which starts the hold that folds it.
+    pub fn body_press(&mut self, bar: bool) {
+        if !(bar && self.thread.menu.lists.open == Open::Menu) { self.thread.menu.close(); }
     }
 
     /// The model button: open the model list inside the bar, or fold it.

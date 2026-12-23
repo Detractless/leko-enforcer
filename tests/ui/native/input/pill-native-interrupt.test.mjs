@@ -159,8 +159,8 @@ test('the pointer is a hand over the pill and the model button, and an arrow eve
         ['the pill', cap, true, false],
         ['the card body', mid(s.card), false, false],
         ['the model button', corner(s).modelPt, true, false],
-        ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 14 }, false, false],
-        ['the right end of the strip, where the X used to be', { x: corner(s).cap.x + 301, y: corner(s).cap.y + 14 }, false, false],
+        ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 16 }, false, false],
+        ['the right end of the strip, where the X used to be', { x: corner(s).cap.x + 333, y: corner(s).cap.y + 16 }, false, false],
         ['the pill again', cap, true, false],
         // The window holds the pill's slot and the column plus a 16 pt clear margin around the column.
         ['the clear window margin beside the column', { x: s.card[0] - 8, y: mid(s.card).y }, false, true],

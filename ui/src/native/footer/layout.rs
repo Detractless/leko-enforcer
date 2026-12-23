@@ -93,18 +93,18 @@ pub fn card_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor:
 pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - strip - footer_h).max(0.0) }
 
 /// The one-line message bar's height.
-pub const COMPOSER_H: f64 = 40.0;
+pub const COMPOSER_H: f64 = 44.0;
 pub const CHIPS_H: f64 = 34.0;
-pub const BTN_SIZE: f64 = 28.0;
+pub const BTN_SIZE: f64 = 30.0;
 /// Gap from the bar's bottom and right edges to the buttons, and between the two buttons.
-const BTN_GAP: f64 = 6.0;
+const BTN_GAP: f64 = 7.0;
 /// Gap from the bar's left edge to the text, and from the text to the mic.
 const TEXT_LEFT: f64 = 15.0;
 const TEXT_RIGHT: f64 = 8.0;
 /// How far the text moves right while dictating, to make room for the waves at the line's start.
 pub const WAVE_INDENT: f64 = 30.0;
 /// The text row's height with one line; each further line adds one line height.
-pub const ROW_H: f64 = 40.0;
+pub const ROW_H: f64 = 44.0;
 /// The box grows up to this many lines; past it the text scrolls inside the box.
 pub const MAX_LINES: usize = 5;
 

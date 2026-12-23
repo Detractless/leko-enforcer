@@ -83,7 +83,7 @@ mod tests {
     fn usage_card_uses_the_unified_shell_and_grey_only() {
         let scene = compose(30.0, body(&fake, &card("week", "apps")));
         match &scene.pieces[0] {
-            Piece::Box { r, name, fill, stroke, .. } => assert_eq!((r.2, *name, *fill, *stroke), (316.0, "rule-card", Paint::BotBubble, Paint::BotBorder)),
+            Piece::Box { r, name, fill, stroke, .. } => assert_eq!((r.2, *name, *fill, *stroke), (348.0, "rule-card", Paint::BotBubble, Paint::BotBorder)),
             other => panic!("the container comes first, not {other:?}"),
         }
         assert!(matches!(&scene.pieces[1], Piece::Line { paint: Paint::Hairline, .. }));
@@ -195,7 +195,7 @@ mod tests {
         let long = body(&fake, &Usage { days: (0..30).map(|i| week[i % 7].clone()).collect(), ..whole });
         let dates: Vec<&Piece> = long.pieces.iter().filter(|p| matches!(p, Piece::Text { text, .. } if text.starts_with("Dec "))).collect();
         assert_eq!((dates.len(), fills(&long, "usage-day-bar").len() + 4), (8, 30));
-        assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 302.0 + 0.01)), "dates stay inside the padding");
+        assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 334.0 + 0.01)), "dates stay inside the padding");
     }
 
     /// AC-020: the card is 316 wide, the ring sits under the list, and the bars, limits and

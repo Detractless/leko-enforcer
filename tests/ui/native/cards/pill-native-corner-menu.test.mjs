@@ -90,8 +90,8 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     await sleep(900);
     assert.equal((await look()).menu.open, false, 'a drag ends the hold');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
-    // Held all the way, on the strip and on the typing line: the menu opens with its two rows, and a second hold folds it.
-    for (const [name, p] of [['the strip', c.barPt], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 54 }]]) {
+    // Held all the way, on the strip and on the typing line: the settings look opens with its two rows; a click on its title row or on "Done" shuts it.
+    for (const [name, p, shut] of [['the strip', c.barPt, 'barPt'], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 54 }, 'donePt']]) {
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
@@ -99,10 +99,10 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
       await debug(pill, { debug: 'mouse', kind: 'up', ...p });
       await sleep(100);
       assert.equal((await look()).menu.open, true, `${name}: letting go after the shade leaves the menu open`);
-      const again = name === 'the strip' ? corner(held, 2).barPt : p;
-      await click(pill, again, 1000);
+      assert.equal(held.card[3], rest.card[3] + 34, `${name}: the settings look is one 110 pt bar, 34 pt taller than the closed one`);
+      await click(pill, corner(held, 'settings')[shut]);
       await sleep(300);
-      assert.equal((await snapshot(pill)).menu.open, false, `a second hold on ${name} folds the menu`);
+      assert.equal((await snapshot(pill)).menu.open, false, `after a hold on ${name}, a click on ${shut} shuts the settings look`);
     }
     // A hold on the model button or a row is a click, never the shade.
     await press(c.modelPt);
@@ -127,7 +127,7 @@ test('a right-click opens the menu inside the card with its two rows and the pil
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
-      const o = corner(s, 2);
+      const o = corner(s, 'settings');
       const menuBg = s.at(o.rowRect(0)[0] + 2, o.rowRect(0)[1] + 2)[0];
       for (const i of [0, 1]) {
         const r = o.rowRect(i);
@@ -137,14 +137,14 @@ test('a right-click opens the menu inside the card with its two rows and the pil
         const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...o.rowPt(i) });
         assert.equal(over.through, false, `row ${i} takes the mouse instead of passing it through`);
       }
-      await click(pill, o.barPt, 40);
-      await sleep(200);
-      assert.equal((await snapshot(pill)).menu.open, true, 'a quick click on the strip leaves the menu open');
-      await click(pill, o.barPt, 1000);
-      await sleep(200);
-      const back = await snapshot(pill);
-      assert.equal(back.menu.open, false, 'a hold on the strip closes it again');
-      assert.ok(back.card, 'and the card stays');
+      // Where the model button was there is now the title: a click there shuts the look and opens no model list.
+      await click(pill, o.modelPt, 40);
+      await sleep(300);
+      const title = await snapshot(pill);
+      assert.deepEqual([title.menu.open, title.menu.top_h], [false, 32], 'a click on the title shuts the settings look and opens no model list');
+      await click(pill, corner(await openMenu(pill, corner(title).barPt), 'settings').donePt);
+      const back = (await sleep(300), await snapshot(pill));
+      assert.ok(!back.menu.open && back.menu.top_h === 32 && back.card, '"Done" shuts it again and the card stays');
       assert.deepEqual(back.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill still has not moved`);
     });
   }
@@ -164,7 +164,7 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       while (Date.now() - started < 450) { seen.push(await debug(pill, { debug: 'snapshot' })); await sleep(5); }
       return seen;
     };
-    for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 2, 105]]) {
+    for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 'settings', 66]]) {
       assert.equal(rest.menu.top_h, 32, 'the bar starts folded');
       // The model list opens with a click; the menu opens with a right-click on the strip.
       await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(rest)[name] });
@@ -177,7 +177,7 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       for (const s of up) assert.equal(spot(s), home, `${name}: the pill stayed put with the bar at ${s.menu.top_h}`);
       const open = await snapshot(pill);
       assert.equal(open.card[3], rest.card[3] + full - 32, `${name}: the card is taller by exactly the list`);
-      // A click on the model button folds its list; the menu folds with Esc (a click on the strip leaves it open).
+      // A click on the model button folds its list; the settings look folds with Esc.
       if (name === 'barPt') await debug(pill, { debug: 'key', name: 'cancel' }); else await click(pill, corner(open, rows)[name]);
       const down = await watch();
       const falling = down.map((s) => s.menu.top_h);
@@ -258,7 +258,7 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
       assert.deepEqual(actionsFrom(pill, sent), [], `${why}: nothing is sent to the voice`);
     };
     await open();
-    await click(pill, base.card && { x: base.card[0] + 30, y: base.card[1] + 20 }); // thread body: the typing line at the bottom keeps the list open
+    await click(pill, base.card && { x: base.card[0] + 30, y: base.card[1] + 20 }); // thread body, above the bar
     await onlyMenuClosed('a click on the card outside the menu');
     await open();
     const heard = await debug(pill, { debug: 'outside' });
@@ -312,7 +312,7 @@ test('mute voice silences the reply at once and the row keeps its name and flips
     const s = await snapshot(pill);
     const c = corner(s);
     const sent = actionCount(pill);
-    await click(pill, corner(await openMenu(pill, c.barPt), 2).rowPt(0));
+    await click(pill, corner(await openMenu(pill, c.barPt), 'settings').rowPt(0));
     const after = await snapshot(pill);
     assert.deepEqual(actionsFrom(pill, sent), ['mute_on'], 'mute_on reaches the voice with the click');
     assert.ok(after.card && after.menu.rows[0].label === 'Mute voice' && after.menu.muted, 'the card stays and the row shows the on state');
@@ -341,7 +341,7 @@ test('the Close row stops the voice and ends the thread, and a row past it does 
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
     const sent = actionCount(pill);
-    await click(pill, corner(await openMenu(pill, corner(rest).barPt), 2).rowPt(1));
+    await click(pill, corner(await openMenu(pill, corner(rest).barPt), 'settings').rowPt(1));
     await sleep(500);
     assert.equal((await debug(pill, { debug: 'snapshot' })).card, null, 'live: the card is gone');
     assert.deepEqual(actionsFrom(pill, sent), ['thread_end'], 'live: the thread ends');

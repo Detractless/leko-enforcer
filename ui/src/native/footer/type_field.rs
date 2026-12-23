@@ -35,6 +35,8 @@ pub struct TypeField {
     pub on_edit: Option<fn()>,
     /// The text-changed watch, removed when the box closes.
     watch: Option<Retained<AnyObject>>,
+    /// Set while the box is put away for the settings look: whether it had key focus then.
+    away: Option<bool>,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -216,6 +218,25 @@ impl TypeField {
         true
     }
 
+    /// Hides the box for the settings look and takes focus off it; its text stays. True the one
+    /// time it goes away, so the window can take the keys for Esc.
+    pub fn put_away(&mut self, window: &NSPanel) -> bool {
+        let Some(scroll) = &self.scroll else { return false };
+        if self.away.is_some() { return false; }
+        unsafe { let _: () = msg_send![&**scroll, setHidden: Bool::YES]; }
+        self.away = Some(self.blur(window));
+        true
+    }
+
+    /// Shows the box again after the settings look, with its focus back when it had it. Gives
+    /// `Some(had_focus)` the one time it comes back.
+    pub fn bring_back(&mut self, window: &NSPanel) -> Option<bool> {
+        let had = self.away.take()?;
+        if let Some(scroll) = &self.scroll { unsafe { let _: () = msg_send![&**scroll, setHidden: Bool::NO]; } }
+        if had { self.focus(window); }
+        Some(had)
+    }
+
     /// Updates the faint hint shown while the box is empty (e.g. `"Listening…"` while dictating).
     pub fn set_placeholder(&mut self, text: &str) {
         let (Some(field), Some(font)) = (&self.field, &self.font) else { return };
@@ -258,7 +279,7 @@ impl TypeField {
     /// Removes and frees the box. Safe to call when it is not open.
     pub fn close(&mut self, window: &NSPanel) {
         let Some(scroll) = self.scroll.take() else { return };
-        self.field = None;
+        (self.field, self.away) = (None, None);
         unsafe {
             if let Some(token) = self.watch.take() {
                 let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];

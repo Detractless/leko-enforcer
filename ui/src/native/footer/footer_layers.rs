@@ -185,6 +185,13 @@ impl FooterLayers {
         self.composer_box.setBackgroundColor(Some(&cg(box_fill)));
         self.composer_box.setBorderColor(Some(&cg(box_border)));
 
+        // The settings look has no typing line: no box to type in, no microphone, no send button.
+        if state.settings {
+            self.input = None;
+            for l in [&self.mic_bg, &self.send_bg].into_iter().chain(&self.wave_bars) { l.setHidden(true); }
+            return;
+        }
+
         // While dictating, the waves sit at the start of the text line and the field moves past them.
         let field = lay.field_rect(state.dictating);
         self.input = Some((field.0, y + field.1, field.2, field.3));

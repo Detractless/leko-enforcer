@@ -38,6 +38,8 @@ pub struct FooterState {
     pub flat: bool,
     /// The model strip's height plus any open list, set by the window each draw.
     pub top: f64,
+    /// Set by the window each draw: the bar shows the settings look, which has no typing line.
+    pub settings: bool,
     wheel: f64,
 }
 

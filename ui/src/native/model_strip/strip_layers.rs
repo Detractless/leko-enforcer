@@ -5,7 +5,7 @@
 use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
-use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer, text_layer};
+use crate::native::pill_layers::{as_path, cg, line_text, lines, named, rect, round_stroke, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer};
 use crate::native::robot_art::path_data::{bounds, parse_path};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -13,13 +13,10 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_core_foundation::{CFRetained, CGAffineTransform};
 use objc2_core_graphics::{CGColor, CGMutablePath};
-use objc2_quartz_core::{kCAAlignmentRight, kCAFillRuleEvenOdd, kCAFillRuleNonZero, kCALineCapRound, kCALineJoinRound, CALayer, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_quartz_core::{kCAFillRuleEvenOdd, kCAFillRuleNonZero, CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
 /// A row that is not set up is drawn at this strength.
 pub const DIM_OPACITY: f32 = 0.45;
-const HINT_PT: f64 = 12.0;
-const HINT_W: f64 = 175.0;
-const ROW_CORNER: f64 = 8.0;
 
 struct Row {
     group: Retained<CALayer>,
@@ -44,6 +41,8 @@ pub struct StripLayers {
     strength: [f32; MODEL_ROWS],
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
+    /// The settings look's own parts: its title, the "Done" word, and the mute switch on row 0.
+    settings: (Retained<CATextLayer>, Retained<CATextLayer>, Retained<CAShapeLayer>),
     key: Option<String>,
 }
 
@@ -107,22 +106,6 @@ pub(super) fn set_icon(layer: &CAShapeLayer, icon: Icon, p: &Palette, x: f64, ce
     layer.setFillColor(Some(&color));
 }
 
-fn text(parent: &CALayer, font: &NSFont, scale: f64, right: bool) -> Retained<CATextLayer> {
-    let t = text_layer(parent, font, scale);
-    t.setWrapped(false);
-    if right { t.setAlignmentMode(unsafe { kCAAlignmentRight }); }
-    t
-}
-
-fn stroked(parent: &CALayer, width: f64) -> Retained<CAShapeLayer> {
-    let s = shape(parent);
-    s.setLineWidth(width);
-    s.setLineCap(unsafe { kCALineCapRound });
-    s.setLineJoin(unsafe { kCALineJoinRound });
-    s.setFillColor(None);
-    s
-}
-
 impl StripLayers {
     pub fn new(card: &CALayer, scale: f64) -> StripLayers {
         let group = CALayer::new();
@@ -133,8 +116,11 @@ impl StripLayers {
         let hint_font = NSFont::systemFontOfSize_weight(HINT_PT, 0.0);
         let icon = shape(&group);
         icon.setLineWidth(0.0);
-        let name = text(&group, &name_font, scale, false);
-        let arrow = stroked(&group, 1.5);
+        let name = line_text(&group, &name_font, scale, false);
+        let arrow = round_stroke(&group, 1.5);
+        let title = line_text(&group, &NSFont::systemFontOfSize_weight(NAME_PT, 0.3), scale, false);
+        let (done, d) = (line_text(&group, &NSFont::systemFontOfSize_weight(DONE_PT, 0.0), scale, true), done_rect());
+        (set_text(&title, "Settings"), title.setFrame(rect(TITLE_X, d.1 + (d.3 - 18.0) / 2.0, 120.0, 18.0)), set_text(&done, "Done"), done.setFrame(rect(d.0 + BUTTON_PAD, d.1 + (d.3 - 16.0) / 2.0, DONE_W, 16.0)));
         let shade = sweep_layer(card);
         (named(&shade, "hold-shade"), shade.setHidden(true));
         let rows = [0, 1, 2].map(|i| {
@@ -147,19 +133,21 @@ impl StripLayers {
             bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
             let icon = shape(&g);
             icon.setLineWidth(0.0);
-            let label = text(&g, &name_font, scale, false);
-            let hint = text(&g, &hint_font, scale, true);
+            let label = line_text(&g, &name_font, scale, false);
+            let hint = line_text(&g, &hint_font, scale, true);
             hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 15.0) / 2.0, HINT_W, 15.0));
             Row { group: g, bg, icon, label, hint }
         });
+        let (switch, s) = (shape(&rows[0].group), switch_rect());
+        (switch.setLineWidth(0.0), switch.setCornerRadius(SWITCH_H / 2.0), switch.setFrame(rect(s.0, s.1, s.2, s.3)), switch.setHidden(true));
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, settings: (title, done, switch), key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
 
     pub fn set_scale(&mut self, scale: f64) {
-        for t in [&self.name].into_iter().chain(self.rows.iter().flat_map(|r| [&r.label, &r.hint])) { t.setContentsScale(scale); }
+        for t in [&self.name, &self.settings.0, &self.settings.1].into_iter().chain(self.rows.iter().flat_map(|r| [&r.label, &r.hint])) { t.setContentsScale(scale); }
         self.key = None;
     }
 
@@ -188,11 +176,16 @@ impl StripLayers {
         if self.key.as_deref() == Some(key.as_str()) { return; }
         self.key = Some(key);
         let lists: &StripLists = &menu.lists;
-        let shown = lists.shown();
+        // The settings look has no typing line: its rows run down to the room at the bar's foot.
+        let (shown, settings) = (lists.shown(), lists.settings());
+        let full = edge + if settings { TYPING_H - SETTINGS_FOOT } else { 0.0 };
         (CATransaction::begin(), CATransaction::setDisableActions(true));
         self.group.setHidden(false);
-        self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, edge));
-        let ys = if edge > STRIP_H { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] } else { divider_ys(None) };
+        self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, full));
+        let ys = if settings || edge <= STRIP_H { divider_ys(None) } else { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] };
+        let (title, done, switch) = &self.settings;
+        (title.setHidden(!settings), done.setHidden(!settings), title.setForegroundColor(Some(&cg(p.ink))), done.setForegroundColor(Some(&cg(p.muted))));
+        (self.icon.setHidden(settings), self.name.setHidden(settings), self.arrow.setHidden(settings));
         for (i, d) in self.dividers.iter().enumerate() {
             d.setHidden(i >= ys.len());
             if let Some(y) = ys.get(i) { d.setFrame(rect(0.0, *y, BAR_W, DIVIDER_H)); }
@@ -218,9 +211,13 @@ impl StripLayers {
         };
         // A folding list keeps the rows it had until it is shut.
         let keep = lists.open == Open::Folded && menu.moving();
+        if !keep { switch.setHidden(!settings); }
+        let ((track, knob), solid) = (switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level), |level| cg(Gray { level, alpha: 1.0 }));
+        (switch.setBackgroundColor(Some(&solid(track))), switch.setFillColor(Some(&solid(knob))));
+        switch.setPath(Some(as_path(&rounded_path(knob_x(menu.muted), 2.0, KNOB, KNOB, [KNOB / 2.0; 4]))));
         for (i, row) in self.rows.iter().enumerate() {
             // A row is as strong as the part of it the edge has uncovered.
-            let seen = ((edge - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32;
+            let seen = ((full - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32;
             if keep { row.group.setOpacity(self.strength[i] * seen); continue; }
             let Some(item) = list.get(i) else { row.group.setHidden(true); continue };
             let lit = menu.hot == Hot::Row(i) && !item.dim;
@@ -235,7 +232,7 @@ impl StripLayers {
             row.label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, row_rect(i).2 - HINT_W - left - BUTTON_PAD, 18.0));
             set_text(&row.label, item.label);
             row.label.setForegroundColor(Some(&cg(p.ink)));
-            set_text(&row.hint, &item.hint);
+            set_text(&row.hint, if settings { "" } else { &item.hint });
             row.hint.setForegroundColor(Some(&cg(p.muted)));
         }
         CATransaction::commit();
@@ -275,8 +272,8 @@ mod tests {
     fn the_strip_has_no_dots_and_no_x_and_a_hold_sweeps_a_shade_of_the_bars_ink() {
         objc2::rc::autoreleasepool(|_| {
             let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
-            // The top row holds the icon, the name, the arrow, two dividers and three rows: nothing else.
-            assert_eq!(unsafe { strip.group.sublayers() }.map_or(0, |s| s.len()), 8, "no dots and no X are drawn");
+            // The icon, the name, the arrow, two dividers, three rows and the settings title and "Done".
+            assert_eq!(unsafe { strip.group.sublayers() }.map_or(0, |s| s.len()), 10, "no dots and no X are drawn");
             assert!(DARK.ink.level > 0.9 && LIGHT.ink.level < 0.2, "the ink is white on the dark bar, black on the light one");
             for p in [&DARK, &LIGHT] {
                 strip.render(&menu, p, 100.0);
@@ -321,10 +318,14 @@ mod tests {
                 }
                 menu.lists.fold();
                 strip.render(&menu, p, 50.0);
-                assert!(strip.rows.iter().all(|r| r.group.isHidden()) && strip.dividers[1].isHidden());
-                menu.lists.toggle(Open::Menu);
-                strip.render(&menu, p, 50.0);
-                assert_eq!(strip.rows.each_ref().map(|r| r.group.isHidden()), [false, false, true], "Mute voice and Close");
+                let (title, done, switch) = strip.settings.clone();
+                assert!(strip.rows.iter().all(|r| r.group.isHidden()) && strip.dividers[1].isHidden() && title.isHidden() && switch.isHidden() && !strip.name.isHidden(), "folded: the model button, no settings parts");
+                for muted in [false, true] {
+                    (menu.lists.fold(), menu.lists.toggle(Open::Menu), menu.muted = muted, strip.render(&menu, p, 50.0));
+                    assert_eq!(strip.rows.each_ref().map(|r| r.group.isHidden()), [false, false, true], "Mute voice and Close");
+                    assert!(!title.isHidden() && !done.isHidden() && !switch.isHidden() && strip.icon.isHidden() && strip.name.isHidden() && strip.arrow.isHidden() && strip.dividers[1].isHidden(), "the settings look: a title, Done and a switch, no model button, one line");
+                    assert_eq!((strip.group.frame().size.height, bounds(&switch.path().expect("a knob")).0.round(), alpha(switch.backgroundColor()) * alpha(switch.fillColor())), (SETTINGS_H - SETTINGS_FOOT, knob_x(muted), 1.0), "it runs to the bar's foot, the knob on its side, in solid grays");
+                }
                 menu.lists.fold();
             }
         });

@@ -53,6 +53,8 @@ impl App {
                     self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 2.5, false, rise);
                 } else {
                     self.typer.set_frame(self.win.3, at);
+                    // Back from the settings look: the keys go back to where they were before it.
+                    if self.typer.bring_back(&self.panel.window) == Some(false) { panel::allow_key_focus(false); self.panel.resign(); }
                 }
                 self.typer.set_theme(self.palette);
                 self.search_sync();
@@ -60,6 +62,10 @@ impl App {
                 self.typer.set_placeholder(hint);
                 self.take_dictation();
                 self.fit_box();
+            } else if self.typer.put_away(&self.panel.window) {
+                // The settings look has no box: the window takes the keys, so Esc shuts it.
+                panel::allow_key_focus(true);
+                self.panel.window.makeKeyWindow();
             }
         } else if self.typer.is_open() {
             self.typer.close(&self.panel.window);
@@ -189,6 +195,8 @@ impl App {
     /// `footer_key` by key code and modifier, so the debug pill can post keys too.
     pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool, letter: Option<char>) -> Option<bool> {
         if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
+        // The settings look takes no typing: Esc goes on to shut it, every other key stops here.
+        if self.ctrl.footer.settings { return (code != 53).then_some(true); }
         // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
         let searching = self.ctrl.thread.rules.searching;
         if searching && code == 53 { self.search_escape(); refresh_soon(); return Some(true); }

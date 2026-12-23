@@ -134,6 +134,8 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
     }
     let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
     ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
+    // "muted": true draws the settings look with its switch on.
+    if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }
     // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.
     for at in v.get("list_ms").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64) { ctrl.thread.menu.step(at); }
 }
@@ -188,7 +190,7 @@ impl Scene {
             let room = placement::tallest(corner, slot, screen);
             let max_h = v.get("max_h").and_then(Value::as_f64).map_or(room, |h| h.min(room));
             let footer = v.get("footer").and_then(Value::as_bool).unwrap_or(false);
-            ctrl.footer.top = ctrl.thread.menu.top_h();
+            ctrl.fit_bar();
             if ctrl.card.active { card.footer_h = if footer { ctrl.footer.height() } else { 0.0 }; card.layout(&ctrl.card, &ctrl.thread, p, max_h); }
             if let Some(dy) = v.get("scroll").and_then(Value::as_f64) { card.scroll_by(dy); }
             let at = visible.then(|| placement::column_rect(corner, slot, screen, card.card_h));
@@ -247,8 +249,8 @@ mod tests {
             assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
             shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
         }
-        // An open model list makes the column 105 pt taller, the menu 73 pt; closing it again gives the height back.
-        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 73.0));
+        // An open model list makes the column 105 pt taller, the settings look 34 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 34.0));
         assert_eq!(shots[0].0, shots[2].0);
         for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));
@@ -263,7 +265,7 @@ mod tests {
         let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 200.0 })), json!([0.0, 76.0]), "a click of a fifth of a second has no width of shade yet");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 525.0 })), json!([174.0, 76.0]), "half way across the closed bar");
-        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 149.0]), "all the way across the open menu");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 110.0]), "all the way across the settings look");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");
     }

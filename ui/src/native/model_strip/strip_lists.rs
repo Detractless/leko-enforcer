@@ -95,6 +95,9 @@ impl StripLists {
 
     pub fn is_open(&self) -> bool { self.open != Open::Folded }
 
+    /// True while the menu is open: the whole bar then shows the settings look.
+    pub fn settings(&self) -> bool { self.open == Open::Menu }
+
     /// Opens `list`, or folds it when it is the one open. Only one list is ever open.
     pub fn toggle(&mut self, list: Open) { self.open = if self.open == list { Open::Folded } else { list }; }
 
@@ -226,15 +229,14 @@ mod tests {
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.25 s wait plus 0.55 s shade");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
-        // A second hold folds it the way the first opened it; a press on the bar alone does not.
-        (c.body_press(true), c.thread.menu.hold.press(2000.0, at), c.hold_tick(2400.0, at, false), c.hold_tick(2900.0, at, true));
-        assert_eq!(c.thread.menu.lists.open, Open::Menu, "let go early: it stays open");
-        (c.thread.menu.hold.press(3000.0, at), c.hold_tick(3799.0, at, true));
-        assert_eq!(c.thread.menu.lists.open, Open::Menu);
-        c.hold_tick(3800.0, at, true);
-        assert_eq!(c.thread.menu.lists.open, Open::Folded, "a full second hold folds it");
-        (c.menu_toggle(), c.body_press(false));
-        assert_eq!(c.thread.menu.lists.open, Open::Folded, "a press on the card body still folds it at once");
+        // The open menu is the settings look: the whole bar shows it, and the footer drops its typing line.
+        c.fit_bar();
+        assert!(c.thread.menu.lists.settings() && c.footer.settings, "the bar is in the settings look");
+        // It shuts on "Done" or any press off its rows, so no second hold starts on it.
+        (c.close_menu(), c.fit_bar());
+        assert!(c.thread.menu.lists.open == Open::Folded && !c.footer.settings, "one press folds it at once and the typing line is back");
+        c.model_toggle();
+        assert!(!c.thread.menu.lists.settings(), "the model list is not the settings look");
         c.close_menu();
         c.open_menu();
         c.open_menu();

@@ -99,10 +99,11 @@ impl Controller {
         if self.thread.menu.hold.step(now, at, down) { self.menu_toggle(); }
     }
 
-    /// A press on the card body, or on the bar's empty top row when `bar`: it folds the open
-    /// list. The open menu stays under a press on the bar, which starts the hold that folds it.
-    pub fn body_press(&mut self, bar: bool) {
-        if !(bar && self.thread.menu.lists.open == Open::Menu) { self.thread.menu.close(); }
+    /// Sizes the bar for this draw: what sits above the typing line, and whether it shows the
+    /// settings look. That look has no typing line, so typed lines add no height to it.
+    pub fn fit_bar(&mut self) {
+        (self.footer.top, self.footer.settings) = (self.thread.menu.top_h(), self.thread.menu.lists.settings());
+        if self.footer.settings { self.footer.grow = 0.0; }
     }
 
     /// The model button: open the model list inside the bar, or fold it.
@@ -121,7 +122,8 @@ impl Controller {
         reply_ratings::rate(&mut self.thread, live, block, up, reply_ratings::wall_ms())
     }
 
-    /// A click on the card body or outside the menu closes only the menu.
+    /// A press on the card body, on the bar's empty top row, or in the settings look on "Done"
+    /// or anywhere off its rows: it folds the open list and nothing more.
     pub fn close_menu(&mut self) { self.thread.menu.close(); }
 
     /// Esc: the menu first, then the card.

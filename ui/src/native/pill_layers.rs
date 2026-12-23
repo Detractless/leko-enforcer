@@ -14,7 +14,7 @@ use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGP
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_core_text::CTFramesetter;
 use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
-use objc2_quartz_core::{kCAFillModeForwards, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_quartz_core::{kCAAlignmentRight, kCAFillModeForwards, kCALineCapRound, kCALineJoinRound, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
@@ -138,6 +138,24 @@ pub fn shape(parent: &CALayer) -> Retained<CAShapeLayer> {
     layer.setLineWidth(1.0);
     parent.addSublayer(&layer);
     layer
+}
+
+/// One line of text that never wraps, right-aligned in its frame when `right`.
+pub fn line_text(parent: &CALayer, font: &NSFont, scale: f64, right: bool) -> Retained<CATextLayer> {
+    let t = text_layer(parent, font, scale);
+    t.setWrapped(false);
+    if right { t.setAlignmentMode(unsafe { kCAAlignmentRight }); }
+    t
+}
+
+/// A shape drawn as a line `width` points thick with round ends and joins, and no fill.
+pub fn round_stroke(parent: &CALayer, width: f64) -> Retained<CAShapeLayer> {
+    let s = shape(parent);
+    s.setLineWidth(width);
+    s.setLineCap(unsafe { kCALineCapRound });
+    s.setLineJoin(unsafe { kCALineJoinRound });
+    s.setFillColor(None);
+    s
 }
 
 /// Text size from Core Text, the same engine CATextLayer draws with.

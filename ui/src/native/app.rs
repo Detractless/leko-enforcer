@@ -119,7 +119,7 @@ impl App {
         let at = self.ticks.step_time(now);
         self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
         if let Some(t) = at { self.ctrl.thread.menu.step(t); }
-        if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
+        if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.
         let card = visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h));
@@ -235,7 +235,7 @@ impl App {
                     CardHit::Row(i) => self.ctrl.menu_row(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
-                    CardHit::Card | CardHit::Bar => self.ctrl.body_press(matches!(hit, CardHit::Bar)),
+                    CardHit::Card | CardHit::Bar | CardHit::Done => self.ctrl.close_menu(),
                     CardHit::Thumb(i, up) => self.thumb_click(i, up),
                     CardHit::Term(i) => { if let Some(line) = self.card.term_question(i, now) { super::emit_line(&line); } }
                     CardHit::Inline(h) => self.inline_click(h),

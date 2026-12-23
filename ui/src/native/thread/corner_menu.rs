@@ -2,7 +2,7 @@
 //! choice and the open list. The column has no floating capsule; it keeps a 6 pt top margin.
 
 use crate::native::model_strip::strip_lists::StripLists;
-use crate::native::model_strip::strip_sizes::{list_extra, STRIP_H};
+use crate::native::model_strip::strip_sizes::{list_extra, SETTINGS_EXTRA, STRIP_H};
 
 /// The column's width; a test below pins it to the one the layers use.
 #[cfg(test)]
@@ -148,7 +148,7 @@ impl CornerMenu {
     pub fn rows_open(&self) -> Option<usize> { self.lists.open_rows() }
 
     /// The height the open list adds once it stands still.
-    fn list_h(&self) -> f64 { list_extra(self.rows_open().unwrap_or(0)) }
+    fn list_h(&self) -> f64 { if self.lists.settings() { SETTINGS_EXTRA } else { list_extra(self.rows_open().unwrap_or(0)) } }
 
     /// The strip's height plus the list as drawn right now: what sits above the typing line.
     pub fn top_h(&self) -> f64 { STRIP_H + if self.motion.moving { self.motion.at } else { self.list_h() } }
@@ -239,17 +239,17 @@ mod tests {
         run(&mut m, 0.0);
         m.lists.toggle(Open::Menu);
         let swap = run(&mut m, 1000.0);
-        assert_eq!((swap[0], swap[12]), (137.0, 105.0));
-        assert!(swap.iter().all(|h| *h >= 105.0), "it never folds to nothing on the way: {swap:?}");
+        assert_eq!((swap[0], swap[12]), (137.0, 66.0), "the settings look: 110 pt of bar less its 44 pt of typing line");
+        assert!(swap.iter().all(|h| *h >= 66.0), "it never folds to nothing on the way: {swap:?}");
         // Folding, then the menu is opened again 48 ms in: it turns around from where it is.
         m.close();
         m.step(2000.0);
         m.step(2048.0);
         let mid = m.top_h();
-        assert!(mid > 32.0 && mid < 105.0, "partly folded: {mid}");
+        assert!(mid > 32.0 && mid < 66.0, "partly folded: {mid}");
         m.lists.toggle(Open::Menu);
         let back = run(&mut m, 2064.0);
-        assert_eq!((back[0], back[12]), (mid, 105.0), "no jump at the turn");
+        assert_eq!((back[0], back[12]), (mid, 66.0), "no jump at the turn");
         assert!(!m.moving());
         // The conversation ends with a list open: it is gone at once, with nothing left to step.
         m.lists.toggle(Open::Models);

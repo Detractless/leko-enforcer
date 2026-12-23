@@ -32,11 +32,11 @@ pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 pub const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
+pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Done, Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
-    pub fn points(self) -> bool { matches!(self, CardHit::Model | CardHit::Row(_) | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
+    pub fn points(self) -> bool { matches!(self, CardHit::Model | CardHit::Row(_) | CardHit::Done | CardHit::Thumb(..) | CardHit::Term(_) | CardHit::Inline(_)) }
 }
 
 pub struct CardLayers {
@@ -284,9 +284,14 @@ impl CardLayers {
         if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h {
             let fy = cy - (self.card_h - self.footer_h);
             let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
-            return match strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) {
+            let settings = menu.lists.settings();
+            let on = if settings { strip_sizes::settings_hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) };
+            return match on {
                 Some(StripHit::Model) => CardHit::Model,
                 Some(StripHit::Row(i)) => CardHit::Row(i),
+                Some(StripHit::Done) => CardHit::Done,
+                // In the settings look a press off the rows shuts it at once and starts no hold.
+                Some(StripHit::Empty) if settings => CardHit::Card,
                 Some(StripHit::Empty) => CardHit::Bar,
                 None => CardHit::Footer(cx, fy),
             };

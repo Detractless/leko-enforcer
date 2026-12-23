@@ -500,7 +500,13 @@
       ]
     }
   },
-  "passes": {},
+  "passes": {
+    "settings-rows": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test app_exit --test model_bar_guard",
+      "time": "2026-12-23T16:52:09.923Z",
+      "criteria": 14
+    }
+  },
   "checkpoints": {},
   "amendments": {},
   "pause": null,

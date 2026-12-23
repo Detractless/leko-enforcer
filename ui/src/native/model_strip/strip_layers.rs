@@ -1,12 +1,12 @@
 //! Draws the message bar's top strip and its open list with Core Animation layers: the model
-//! button, the dividers, the rows and the ring a hold runs round the bar. Every fill is solid,
-//! and all of it is neutral gray but the Claude and Gemini marks, which keep their own color.
+//! button, the dividers, the rows and the shade a hold sweeps across the bar. Every fill but that
+//! shade is solid, and all of it is neutral gray but the Claude and Gemini marks, in their own color.
 
 use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::footer::layout::BODY_FONT_PT;
-use crate::native::palette::Palette;
-use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, run_stroke, set_text, shape, text_layer};
+use crate::native::palette::{Gray, Palette};
+use crate::native::pill_layers::{as_path, cg, lines, named, rect, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer, text_layer};
 use crate::native::robot_art::path_data::{bounds, parse_path};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -37,10 +37,10 @@ pub struct StripLayers {
     pub icon: Retained<CAShapeLayer>,
     name: Retained<CATextLayer>,
     pub arrow: Retained<CAShapeLayer>,
-    /// The ring a hold runs round the whole bar, over everything else on it.
-    pub ring: Retained<CAShapeLayer>,
-    /// What the ring was last drawn from, and the stretch the screen is drawing: its end and start.
-    ring_key: ((f64, f64, f64), Option<(f64, f64)>),
+    /// The shade a hold sweeps across the whole bar, over everything else on it.
+    pub shade: Retained<CALayer>,
+    /// What the shade was last drawn from, and the stretch the screen is drawing: its end and start.
+    shade_key: ((f64, f64, f64), Option<(f64, f64)>),
     rows: [Row; MODEL_ROWS],
     /// How strong each row is drawn once it is fully uncovered.
     strength: [f32; MODEL_ROWS],
@@ -137,8 +137,8 @@ impl StripLayers {
         icon.setLineWidth(0.0);
         let name = text(&group, &name_font, scale, false);
         let arrow = stroked(&group, 1.5);
-        let ring = stroked(card, RING_W);
-        (named(&ring, "hold-ring"), ring.setHidden(true));
+        let shade = sweep_layer(card);
+        (named(&shade, "hold-shade"), shade.setHidden(true));
         let rows = [0, 1, 2].map(|i| {
             let g = CALayer::new();
             let r = row_rect(i);
@@ -155,7 +155,7 @@ impl StripLayers {
             Row { group: g, bg, icon, label, hint }
         });
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, ring, ring_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
@@ -166,21 +166,19 @@ impl StripLayers {
     }
 
     /// Hides the strip and forgets what was drawn when the card goes away.
-    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.render_ring(0.0, None, &crate::native::palette::DARK, 0.0, 0.0); }
+    pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.render_shade(0.0, None, &crate::native::palette::DARK, 0.0, 0.0); }
 
-    /// Draws the hold's ring `turn` of the way round the bar (top at `bar_y`, `bar_h` tall), in its
-    /// ink. A new `leg` of the hold is handed to the screen whole, which then draws every step.
-    pub fn render_ring(&mut self, turn: f64, leg: Option<(f64, f64, f64, f64)>, p: &Palette, bar_y: f64, bar_h: f64) {
-        let (key, shown) = (((turn, bar_y, bar_h), leg.map(|l| (l.0, l.3))), turn > 0.0 || leg.is_some());
-        if self.ring_key == key || (!shown && self.ring.isHidden()) { return; }
-        let new_leg = std::mem::replace(&mut self.ring_key, key).1 != key.1;
+    /// Draws the hold's shade `share` of the way across the bar (top at `bar_y`, `bar_h` tall), in a
+    /// faint ink. A new `leg` of the hold is handed to the screen whole, which then draws every step.
+    pub fn render_shade(&mut self, share: f64, leg: Option<(f64, f64, f64, f64)>, p: &Palette, bar_y: f64, bar_h: f64) {
+        let (key, shown) = (((share, bar_y, bar_h), leg.map(|l| (l.0, l.3))), share > 0.0 || leg.is_some());
+        if self.shade_key == key || (!shown && self.shade.isHidden()) { return; }
+        let new_leg = std::mem::replace(&mut self.shade_key, key).1 != key.1;
         (CATransaction::begin(), CATransaction::setDisableActions(true));
-        self.ring.setHidden(!shown);
-        self.ring.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, bar_h));
-        self.ring.setPath(Some(as_path(&lines(&[&ring_track(bar_h, BAR_RADIUS)]))));
-        self.ring.setStrokeColor(Some(&cg(p.ink)));
-        self.ring.setStrokeEnd(turn);
-        if new_leg { run_stroke(&self.ring, leg.map(|l| (turn, l.0, l.1 / 1000.0, l.2 / 1000.0))); }
+        self.shade.setHidden(!shown);
+        let ink = Gray { level: p.ink.level, alpha: shade_alpha(p.ink.level) };
+        set_sweep(&self.shade, (crate::corner_column::SIDE, bar_y, BAR_W, bar_h), BAR_RADIUS, ink, share);
+        if new_leg { run_width(&self.shade, leg.map(|l| (BAR_W * share, BAR_W * l.0, l.1 / 1000.0, l.2 / 1000.0))); }
         CATransaction::commit();
     }
 
@@ -276,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_has_no_dots_and_no_x_and_a_hold_draws_the_ring_in_the_bars_ink() {
+    fn the_strip_has_no_dots_and_no_x_and_a_hold_sweeps_a_shade_of_the_bars_ink() {
         objc2::rc::autoreleasepool(|_| {
             let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
             // The top row holds the icon, the name, the arrow, two dividers and three rows: nothing else.
@@ -284,16 +282,17 @@ mod tests {
             assert!(DARK.ink.level > 0.9 && LIGHT.ink.level < 0.2, "the ink is white on the dark bar, black on the light one");
             for p in [&DARK, &LIGHT] {
                 strip.render(&menu, p, 100.0);
-                assert!(strip.ring.isHidden(), "at rest there is no ring");
-                for turn in [0.0, 0.25, 0.5, 1.0] {
-                    strip.render_ring(turn, Some((1.0, 0.0, 700.0 * (1.0 - turn), 5.0)), p, 100.0, CLOSED_H);
-                    let runs = (strip.ring_key.1, strip.ring.animationKeys().map_or(0, |k| k.len()));
-                    assert_eq!((strip.ring.isHidden(), strip.ring.strokeEnd(), strip.ring.lineWidth(), runs), (false, turn, 2.0, (Some((1.0, 5.0)), 1)), "one stretch for the whole hold");
+                assert!(strip.shade.isHidden(), "at rest there is no shade");
+                for share in [0.0, 0.25, 0.5, 1.0] {
+                    strip.render_shade(share, Some((1.0, 0.0, 700.0 * (1.0 - share), 5.0)), p, 100.0, CLOSED_H);
+                    let runs = (strip.shade_key.1, strip.shade.animationKeys().map_or(0, |k| k.len()));
+                    assert_eq!((strip.shade.isHidden(), strip.shade.frame().size.width, strip.shade.masksToBounds(), runs), (false, 348.0 * share, true, (Some((1.0, 5.0)), 1)), "one stretch for the whole hold");
                 }
-                let f = { let f = strip.ring.frame(); (f.origin.x, f.origin.y, f.size.width, f.size.height) };
-                assert!(f == (12.0, 100.0, 348.0, 76.0) && strip.ring.fillColor().is_none() && alpha(strip.ring.strokeColor()) == p.ink.alpha as f64, "it runs round the whole bar in the ink: {f:?}");
-                strip.render_ring(0.0, None, p, 100.0, CLOSED_H);
-                assert!(strip.ring.isHidden() && strip.ring.animationKeys().is_none() && !strip.arrow_up, "let go: the ring is gone once it has run back");
+                let f = { let f = strip.shade.frame(); (f.origin.x, f.origin.y, f.size.width, f.size.height) };
+                let fill = unsafe { strip.shade.sublayers() }.and_then(|s| s.firstObject()).expect("the shade has its fill");
+                assert!(f == (12.0, 100.0, 348.0, 76.0) && fill.cornerRadius() == 22.0 && fill.frame().size.width == 348.0 && alpha(fill.backgroundColor()) == shade_alpha(p.ink.level), "it fills the whole bar inside its corners, in a faint ink: {f:?}");
+                strip.render_shade(0.0, None, p, 100.0, CLOSED_H);
+                assert!(strip.shade.isHidden() && strip.shade.animationKeys().is_none() && !strip.arrow_up, "let go: the shade is gone once it has run back");
                 // Over the model button nothing lights, and only the arrow turns when the list opens.
                 menu.lists.toggle(Open::Models);
                 strip.render(&menu, p, 100.0);

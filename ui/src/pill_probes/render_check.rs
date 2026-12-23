@@ -142,7 +142,7 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
 struct Scene { root: Retained<CALayer>, top: Retained<CALayer>, pill: PillLayers, card: CardLayers, ctrl: Controller }
 
 /// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "model", "tools", "list", "hot",
-/// "max_h", "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
+/// "hold_ms", "max_h", "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
 /// Scenes build on each other, like one pill receiving messages over time.
 pub fn run() {
     let mut scene = Scene::new();
@@ -176,6 +176,9 @@ impl Scene {
             ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
             ctrl.advance(t);
             apply_bar(ctrl, v);
+            // "hold_ms": 450 draws the bar as it stands 450 ms into a hold; without it nothing is held.
+            ctrl.thread.menu.hold = Default::default();
+            if let Some(ms) = v.get("hold_ms").and_then(Value::as_f64) { ctrl.thread.menu.hold.press(t - ms, (0.0, 0.0)); }
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             let visible = ctrl.card.visible();
             // A pill low on a large screen, unless the scene places it; the column stands in its corner.
@@ -251,6 +254,17 @@ mod tests {
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));
         assert_eq!((back["layout"]["card_h"].as_f64().unwrap(), &back["layout"]["bar"]["rows"]), (shots[0].0, &json!(null)), "a scene with no list folds it");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_scene_with_hold_ms_draws_the_hold_shade_and_a_scene_without_it_draws_none() {
+        let mut scene = Scene::new();
+        scene.play(&json!({ "t": 0.0, "msgs": [{ "type": "reply_card", "text": "Two items.", "query": "What is on my list?" }], "footer": true }));
+        let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 450.0 })), json!([174.0, 76.0]), "half way across the closed bar");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 149.0]), "all the way across the open menu");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");
     }
 
     #[test]

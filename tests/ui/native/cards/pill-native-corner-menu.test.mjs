@@ -1,4 +1,4 @@
-// The message bar's top strip: the model button, the hold that rings the bar and opens the menu, and the lists that open upward.
+// The message bar's top strip: the model button, the hold that shades the bar and opens the menu, and the lists that open upward.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionCount, actionsFrom, click, corner, debug, msg, openMenu, render, replay, reply, sleep, snapshot, state, withDebugPill, place } from '../pill-probe.mjs';
@@ -52,7 +52,7 @@ test('the message bar has a 32 pt strip with the model button, no dots, no X and
   assert.equal(scene.layout.bar.top, 32, 'the strip is 32 pt');
 });
 
-test('a hold on the bar rings it once round and opens the menu, and letting go early opens nothing', { timeout: 60_000 }, async () => {
+test('a hold on the bar shades it left to right and opens the menu, and letting go early opens nothing', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
@@ -61,24 +61,28 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
     const press = async (p) => { await debug(pill, { debug: 'mouse', kind: 'moved', ...p }); await debug(pill, { debug: 'mouse', kind: 'down', ...p }); };
     await debug(pill, { debug: 'mouse', kind: 'moved', ...c.barPt });
     const over = await snapshot(pill);
-    assert.deepEqual([over.hand, over.menu.hot, over.menu.ring], [false, 'none', 0], 'the empty strip keeps the arrow, lights nothing and shows no ring');
-    // A plain click: the button is up again before the ring shows, and nothing opens.
+    assert.deepEqual([over.hand, over.menu.hot, over.menu.shade], [false, 'none', 0], 'the empty strip keeps the arrow, lights nothing and shows no shade');
+    // A plain click: the button is up again before the shade shows, and nothing opens.
     await click(pill, c.barPt, 40);
     await sleep(900);
-    assert.deepEqual([(await look()).menu.open, (await look()).menu.ring], [false, 0], 'a click opens nothing');
-    // Let go half way: the ring was part of the way round, runs back and nothing opens.
+    assert.deepEqual([(await look()).menu.open, (await look()).menu.shade], [false, 0], 'a click opens nothing');
+    // Let go half way: the shade was part of the way across, runs back and nothing opens.
+    // `shaded` is where (pt from the bar's left edge) the row `dy` pt down the bar differs from the bar at rest.
+    const base = await snapshot(pill);
+    const shaded =(s, dy) => Array.from({ length: 688 }, (_, i) => 2 + i / 2).filter((x) => Math.abs(s.at(c.cap.x + x, c.cap.y + dy)[0] - base.at(c.cap.x + x, c.cap.y + dy)[0]) > 8);
     await press(c.barPt);
     await sleep(420);
     const half = await snapshot(pill);
-    assert.ok(half.menu.ring > 0.2 && half.menu.ring < 0.9 && !half.menu.open, `part of the way round after 0.42 s (${half.menu.ring})`);
-    const edge = [c.cap.x + 180, c.cap.y, 150, 3];
-    assert.ok(differing(half, edge, rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60) > 40, 'the ring is drawn along the top edge, right of the middle');
-    assert.equal(differing(half, [c.cap.x + 30, c.cap.y, 90, 3], rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60), 0, 'and it has not reached the left of the top edge yet');
+    assert.ok(half.menu.shade > 0.2 && half.menu.shade < 0.9 && !half.menu.open, `part of the way across after 0.42 s (${half.menu.shade})`);
+    const [top, low, edge] = [shaded(half, 36), shaded(half, 70), shaded(half, 36).at(-1) ?? 0];
+    assert.ok(edge > 60 && edge < 330 && top[0] < 6 && top.length > (edge - 2) * 1.8, `the left of the bar is shaded up to ${edge} pt and the right of it is not (${top.length} shaded)`);
+    assert.ok(Math.abs((low.at(-1) ?? 0) - edge) <= 3 && low[0] > 5, `the shade ends at the same place low in the bar and stays inside its corner (${low[0]} to ${low.at(-1)})`);
+    assert.equal(half.at(c.cap.x - 6, c.cap.y + 36)[3], 0, 'nothing is drawn beside the bar while it is held');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
     await sleep(900);
     const let_go = await look();
-    assert.deepEqual([let_go.menu.open, let_go.menu.ring], [false, 0], 'let go early: nothing opens and the ring is gone');
-    assert.equal(differing(await snapshot(pill), edge, rest.at(c.cap.x + 150, c.cap.y + 8)[0], 60), 0, 'and no ring is left on the bar');
+    assert.deepEqual([let_go.menu.open, let_go.menu.shade], [false, 0], 'let go early: nothing opens and the shade is gone');
+    assert.equal(shaded(await snapshot(pill), 36).length, 0, 'and no shade is left on the bar');
     // A pointer that moves away ends the hold too.
     await press(c.barPt);
     await sleep(200);
@@ -91,19 +95,19 @@ test('a hold on the bar rings it once round and opens the menu, and letting go e
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
-      assert.deepEqual([held.menu.open, held.menu.ring, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Close']], `a hold on ${name} opens the menu`);
+      assert.deepEqual([held.menu.open, held.menu.shade, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Close']], `a hold on ${name} opens the menu`);
       await debug(pill, { debug: 'mouse', kind: 'up', ...p });
       await sleep(100);
-      assert.equal((await look()).menu.open, true, `${name}: letting go after the ring leaves the menu open`);
+      assert.equal((await look()).menu.open, true, `${name}: letting go after the shade leaves the menu open`);
       const again = name === 'the strip' ? corner(held, 2).barPt : p;
       await click(pill, again, 1000);
       await sleep(300);
       assert.equal((await snapshot(pill)).menu.open, false, `a second hold on ${name} folds the menu`);
     }
-    // A hold on the model button or a row is a click, never the ring.
+    // A hold on the model button or a row is a click, never the shade.
     await press(c.modelPt);
     await sleep(400);
-    assert.equal((await look()).menu.ring, 0, 'the model button starts no ring');
+    assert.equal((await look()).menu.shade, 0, 'the model button starts no shade');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.modelPt });
   });
   // Neutral grays only, in both themes, with each menu row lit.

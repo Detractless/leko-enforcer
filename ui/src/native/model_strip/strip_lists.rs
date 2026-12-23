@@ -223,7 +223,7 @@ mod tests {
         c.hold_tick(1799.0, at, true);
         assert!(!c.thread.menu.is_open());
         c.hold_tick(1800.0, at, true);
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.1 s wait plus 0.7 s ring");
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.1 s wait plus 0.7 s shade");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
         // A second hold folds it the way the first opened it; a press on the bar alone does not.

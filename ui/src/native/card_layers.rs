@@ -231,7 +231,7 @@ impl CardLayers {
         self.footer.render(state, p, self.card_h - self.footer_h, CARD_W, has_text, now);
         let bar_y = self.card_h - self.footer_h + self.chips_h;
         self.strip.render(menu, p, bar_y);
-        self.strip.render_ring(menu.hold.ring(now), menu.hold.leg(now), p, bar_y, self.card_h - bar_y);
+        self.strip.render_shade(menu.hold.shade(now), menu.hold.leg(now), p, bar_y, self.card_h - bar_y);
         CATransaction::commit();
     }
 
@@ -330,6 +330,7 @@ impl CardLayers {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({ "bubbles": self.bubbles.count, "scroll": self.scroll, "content_h": self.content_h, "view_h": self.view_h(),
             "following": self.glide.following, "fade_top": self.scroll > 0.5, "fade_bottom": self.scroll < self.max_scroll() - 0.5,
+            "shade": (!self.strip.shade.isHidden()).then(|| { let f = self.strip.shade.frame(); [f.size.width, f.size.height] }),
             "viewport": [0.0, TOP_MARGIN, CARD_W, self.view_h()], "thumbs": self.bubbles.thumbs.rows.iter().map(|r| r.0).collect::<Vec<_>>() })
     }
 }

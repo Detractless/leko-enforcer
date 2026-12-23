@@ -42,14 +42,34 @@ extern "C" {
     fn CACurrentMediaTime() -> f64;
 }
 
-/// Hands one stretch of `layer`'s line to the screen: after `rest` seconds it is drawn from
-/// `from` to `to` of its length in `secs` at an even pace, then held there. The screen draws
+/// A shade that sweeps across a box from its left side: a layer that cuts at its own right
+/// edge, holding one fill in the box's rounded shape. Nothing of it shows until it is sized.
+pub fn sweep_layer(parent: &CALayer) -> Retained<CALayer> {
+    let (cut, fill) = (CALayer::new(), CALayer::new());
+    cut.setAnchorPoint(CGPoint::new(0.0, 0.0));
+    cut.setMasksToBounds(true);
+    cut.addSublayer(&fill);
+    parent.addSublayer(&cut);
+    cut
+}
+
+/// Sizes a sweep to the box `area` with corners of `radius`, in `color`, shown `share` of the way across.
+pub fn set_sweep(cut: &CALayer, (x, y, w, h): Rect, radius: f64, color: Gray, share: f64) {
+    cut.setFrame(rect(x, y, w * share, h));
+    let Some(fill) = unsafe { cut.sublayers() }.and_then(|s| s.firstObject()) else { return };
+    fill.setFrame(rect(0.0, 0.0, w, h));
+    fill.setCornerRadius(radius);
+    fill.setBackgroundColor(Some(&cg(color)));
+}
+
+/// Hands one stretch of `layer`'s width to the screen: after `rest` seconds it goes from
+/// `from` to `to` points in `secs` at an even pace, then is held there. The screen draws
 /// every step itself, so no timer of the app is involved. `None` takes the stretch away again.
-pub fn run_stroke(layer: &CAShapeLayer, run: Option<(f64, f64, f64, f64)>) {
-    let key = NSString::from_str("stroke-run");
+pub fn run_width(layer: &CALayer, run: Option<(f64, f64, f64, f64)>) {
+    let key = NSString::from_str("width-run");
     layer.removeAnimationForKey(&key);
     let Some((from, to, rest, secs)) = run else { return };
-    let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str("strokeEnd")));
+    let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str("bounds.size.width")));
     unsafe {
         anim.setFromValue(Some(&NSNumber::new_f64(from)));
         anim.setToValue(Some(&NSNumber::new_f64(to)));

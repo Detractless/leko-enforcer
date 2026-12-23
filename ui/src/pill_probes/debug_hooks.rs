@@ -70,7 +70,7 @@ impl App {
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
             "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),
-            "menu": { "open": menu.is_open(), "list": format!("{:?}", menu.lists.open), "model": menu.lists.shown().name(), "muted": menu.muted, "ring": menu.hold.ring(now_ms()), "hot": hot, "rows": rows, "moving": menu.moving(), "steps": menu.motion.steps, "top_h": menu.top_h() },
+            "menu": { "open": menu.is_open(), "list": format!("{:?}", menu.lists.open), "model": menu.lists.shown().name(), "muted": menu.muted, "shade": menu.hold.shade(now_ms()), "hot": hot, "rows": rows, "moving": menu.moving(), "steps": menu.motion.steps, "top_h": menu.top_h() },
             "layers": self.card.report(), "footer": self.card.footer_report(&self.ctrl.footer),
             "key_window": self.panel.window.isKeyWindow(), "can_be_key": self.panel.window.canBecomeKeyWindow(), "typing_field": self.typer.is_open(), "turns": self.ctrl.thread.turns.len() + usize::from(self.ctrl.card.active),
             "outside_monitor": self.outside.is_some(), "next_wake": next_wake(&self.ctrl, now_ms()) })

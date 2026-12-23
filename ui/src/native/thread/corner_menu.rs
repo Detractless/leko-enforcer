@@ -77,52 +77,52 @@ pub struct ListMotion {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Hot { #[default] None, Row(usize) }
 
-/// A press on the bar rests this long before the ring shows, so a plain click draws nothing.
+/// A press on the bar rests this long before the shade shows, so a plain click draws nothing.
 pub const HOLD_WAIT_MS: f64 = 100.0;
-/// The ring then takes this long to run once round the bar; at the end the menu opens.
+/// The shade then takes this long to sweep across the bar; at the end the menu opens.
 pub const HOLD_MS: f64 = 700.0;
-/// A ring let go early runs back to nothing in at most this long.
+/// A shade let go early runs back to nothing in at most this long.
 pub const HOLD_BACK_MS: f64 = 180.0;
 /// A pointer that moves farther than this from where it went down ends the hold.
 pub const HOLD_SLOP: f64 = 4.0;
 
-/// The press held on the bar: when and where it went down, or when and how far round it was let go.
+/// The press held on the bar: when and where it went down, or when and how far across it was let go.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BarHold { down: Option<(f64, (f64, f64))>, back: Option<(f64, f64)> }
 
 impl BarHold {
     pub fn press(&mut self, now: f64, at: (f64, f64)) { *self = BarHold { down: Some((now, at)), back: None }; }
 
-    /// How far round the bar the ring is drawn, from 0 to 1.
-    pub fn ring(&self, now: f64) -> f64 {
+    /// How far across the bar the shade is drawn, from 0 to 1.
+    pub fn shade(&self, now: f64) -> f64 {
         if let Some((start, _)) = self.down { return ((now - start - HOLD_WAIT_MS) / HOLD_MS).clamp(0.0, 1.0); }
         self.back.map_or(0.0, |(t, from)| from * (1.0 - (now - t) / HOLD_BACK_MS).clamp(0.0, 1.0))
     }
 
-    /// The stretch the ring is on now, as (where it ends: 1 or 0, ms it still rests, ms it then
+    /// The stretch the shade is on now, as (where it ends: 1 or 0, ms it still rests, ms it then
     /// runs, when it began). The screen is handed the whole stretch at the press or the let-go,
     /// so no timer of the app has to draw its steps.
     pub fn leg(&self, now: f64) -> Option<(f64, f64, f64, f64)> {
-        let Some((start, _)) = self.down else { return self.back.filter(|_| self.ring(now) > 0.0).map(|(t, _)| (0.0, 0.0, t + HOLD_BACK_MS - now, t)) };
+        let Some((start, _)) = self.down else { return self.back.filter(|_| self.shade(now) > 0.0).map(|(t, _)| (0.0, 0.0, t + HOLD_BACK_MS - now, t)) };
         let rest = (start + HOLD_WAIT_MS - now).max(0.0);
         Some((1.0, rest, (start + HOLD_WAIT_MS + HOLD_MS - now - rest).max(0.0), start))
     }
 
-    /// The button came up: the ring runs back from where it is.
-    pub fn release(&mut self, now: f64) { if self.down.is_some() { *self = BarHold { down: None, back: Some((now, self.ring(now))) }; } }
+    /// The button came up: the shade runs back from where it is.
+    pub fn release(&mut self, now: f64) { if self.down.is_some() { *self = BarHold { down: None, back: Some((now, self.shade(now))) }; } }
 
     /// One check with the pointer at `at` and the button `down` or up. True, once, when the
-    /// ring has gone all the way round; a button that came up or a pointer that moved ends it.
+    /// shade has gone all the way across; a button that came up or a pointer that moved ends it.
     pub fn step(&mut self, now: f64, at: (f64, f64), down: bool) -> bool {
-        let Some((_, from)) = self.down else { if self.ring(now) <= 0.0 { self.back = None; } return false };
+        let Some((_, from)) = self.down else { if self.shade(now) <= 0.0 { self.back = None; } return false };
         if !down || (at.0 - from.0).hypot(at.1 - from.1) > HOLD_SLOP { self.release(now); return false; }
-        if self.ring(now) < 1.0 { return false; }
+        if self.shade(now) < 1.0 { return false; }
         *self = BarHold::default();
         true
     }
 
-    /// True while the button is held or the ring still runs back, so redraws keep coming.
-    pub fn active(&self, now: f64) -> bool { self.down.is_some() || self.ring(now) > 0.0 }
+    /// True while the button is held or the shade still runs back, so redraws keep coming.
+    pub fn active(&self, now: f64) -> bool { self.down.is_some() || self.shade(now) > 0.0 }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -312,23 +312,23 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_waits_a_tenth_of_a_second_then_rings_once_round_in_seven_tenths() {
+    fn a_hold_waits_a_tenth_of_a_second_then_shades_the_bar_across_in_seven_tenths() {
         assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_SLOP), (100.0, 700.0, 4.0));
         let (mut h, at) = (BarHold::default(), (50.0, 60.0));
         assert!(!h.active(0.0) && !h.step(0.0, at, true), "nothing is held at rest");
         h.press(1000.0, at);
-        assert_eq!((h.ring(1000.0), h.ring(1099.0)), (0.0, 0.0), "a plain click draws nothing");
-        assert_eq!((h.ring(1450.0), h.ring(1800.0)), (0.5, 1.0));
+        assert_eq!((h.shade(1000.0), h.shade(1099.0)), (0.0, 0.0), "a plain click draws nothing");
+        assert_eq!((h.shade(1450.0), h.shade(1800.0)), (0.5, 1.0));
         assert_eq!((h.leg(1040.0), h.leg(1450.0)), (Some((1.0, 60.0, 700.0, 1000.0)), Some((1.0, 0.0, 350.0, 1000.0))), "one stretch, handed over at the press");
-        assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet round");
-        assert!(h.step(1800.0, (53.0, 60.0), true), "round: the menu opens, and a 3 pt shake is still a hold");
-        assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.ring(1816.0) == 0.0, "it opens once and the ring is gone");
-        // Let go at the halfway point: the ring runs back from there and nothing opens.
+        assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet across");
+        assert!(h.step(1800.0, (53.0, 60.0), true), "across: the menu opens, and a 3 pt shake is still a hold");
+        assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.shade(1816.0) == 0.0, "it opens once and the shade is gone");
+        // Let go at the halfway point: the shade runs back from there and nothing opens.
         h.press(2000.0, at);
         assert!(!h.step(2450.0, at, false));
-        assert_eq!((h.ring(2450.0), h.ring(2540.0), h.ring(2630.0)), (0.5, 0.25, 0.0));
+        assert_eq!((h.shade(2450.0), h.shade(2540.0), h.shade(2630.0)), (0.5, 0.25, 0.0));
         assert_eq!((h.leg(2540.0), h.leg(2630.0)), (Some((0.0, 0.0, 90.0, 2450.0)), None), "one stretch back");
-        assert!(h.active(2540.0) && !h.active(2630.0), "redraws stop when the ring is back");
+        assert!(h.active(2540.0) && !h.active(2630.0), "redraws stop when the shade is back");
         assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
         // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.
         h.press(4000.0, at);

@@ -24,9 +24,9 @@ pub const ROWS_X: f64 = 5.0;
 /// The model button: 24 pt tall, 5 pt inside the bar, round-ended.
 pub const BUTTON_H: f64 = 24.0;
 pub const BUTTON_X: f64 = 5.0;
-/// The ring a hold runs round the bar: its line width, and how many short lines draw each corner.
-pub const RING_W: f64 = 2.0;
-pub const RING_CORNER_STEPS: usize = 18;
+/// The shade a hold sweeps across the bar: how strong the ink is on the light bar and on the dark one.
+pub const SHADE_ON_LIGHT: f64 = 0.11;
+pub const SHADE_ON_DARK: f64 = 0.14;
 /// Inside the model button: side padding, icon, gap, arrow.
 pub const BUTTON_PAD: f64 = 8.0;
 pub const ICON_W: f64 = 15.0;
@@ -51,23 +51,9 @@ pub fn bar_height(open_rows: Option<usize>, grow: f64) -> f64 { top_height(open_
 
 fn button_y() -> f64 { (STRIP_H - DIVIDER_H - BUTTON_H) / 2.0 }
 
-/// The ring's track round a bar `h` tall with corners of radius `radius`: points from the top
-/// middle clockwise and back to it. The line's middle runs half its width inside the bar's
-/// edge, so the whole line stays on the bar.
-pub fn ring_track(h: f64, radius: f64) -> Vec<(f64, f64)> {
-    let (inset, r) = (RING_W / 2.0, radius - RING_W / 2.0);
-    let mut out = vec![(BAR_W / 2.0, inset)];
-    // Each corner's centre and the angle its curve starts at, in quarter turns from "up".
-    let centres = [(BAR_W - radius, radius), (BAR_W - radius, h - radius), (radius, h - radius), (radius, radius)];
-    for (quarter, (cx, cy)) in centres.into_iter().enumerate() {
-        for step in 0..=RING_CORNER_STEPS {
-            let a = (quarter as f64 + step as f64 / RING_CORNER_STEPS as f64) * std::f64::consts::FRAC_PI_2;
-            out.push((cx + r * a.sin(), cy - r * a.cos()));
-        }
-    }
-    out.push((BAR_W / 2.0, inset));
-    out
-}
+/// How strong the hold's shade is in an ink of this gray level: the light ink of the dark bar
+/// needs a little more to show.
+pub fn shade_alpha(ink_level: f64) -> f64 { if ink_level > 0.5 { SHADE_ON_DARK } else { SHADE_ON_LIGHT } }
 
 /// The text width a name is given inside the model button.
 pub fn name_width(name: &str) -> f64 { (name.chars().count() as f64 * NAME_CHAR_W).ceil() }
@@ -152,23 +138,10 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_runs_from_the_top_middle_clockwise_round_the_bar_and_stays_on_it() {
-        for h in [CLOSED_H, bar_height(Some(2), 0.0), bar_height(Some(3), 72.0)] {
-            let t = ring_track(h, BAR_RADIUS);
-            assert_eq!((t[0], t[t.len() - 1]), ((174.0, 1.0), (174.0, 1.0)), "it starts and ends at the top middle");
-            assert_eq!(t.len(), 2 + 4 * (RING_CORNER_STEPS + 1));
-            assert!(t[1].0 > 174.0 && t[1].1 == 1.0, "it sets off to the right, so it runs clockwise");
-            // The line's middle is 1 pt inside the edge, so its 2 pt width never leaves the bar.
-            assert!(t.iter().all(|p| p.0 >= 1.0 - 1e-9 && p.0 <= BAR_W - 1.0 + 1e-9 && p.1 >= 1.0 - 1e-9 && p.1 <= h - 1.0 + 1e-9), "{h}");
-            // It reaches all four sides: right, bottom, left, then the top again.
-            let side = |f: fn(&(f64, f64)) -> f64, want: f64| t.iter().position(|p| (f(p) - want).abs() < 1e-9);
-            let (right, bottom, left) = (side(|p| p.0, BAR_W - 1.0), side(|p| p.1, h - 1.0), side(|p| p.0, 1.0));
-            assert!(right.is_some() && right < bottom && bottom < left, "{right:?} {bottom:?} {left:?}");
-            // Each corner follows the bar's own curve, 1 pt inside it, in steps too short to see.
-            let (cx, cy) = (BAR_W - BAR_RADIUS, BAR_RADIUS);
-            for p in &t[1..=RING_CORNER_STEPS + 1] { assert!(((p.0 - cx).hypot(p.1 - cy) - 21.0).abs() < 1e-9); }
-            assert!(t.windows(2).skip(1).take(RING_CORNER_STEPS).all(|w| (w[0].0 - w[1].0).hypot(w[0].1 - w[1].1) < 2.0));
-        }
+    fn the_hold_shade_is_faint_gray_on_the_light_bar_and_a_little_stronger_on_the_dark_one() {
+        // The light bar's ink is near black, the dark bar's near white.
+        assert_eq!((shade_alpha(0.1), shade_alpha(0.95)), (0.11, 0.14));
+        assert!(SHADE_ON_LIGHT < SHADE_ON_DARK && SHADE_ON_DARK < 0.2, "a shade, never a solid fill");
     }
 
     #[test]

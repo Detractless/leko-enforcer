@@ -117,8 +117,8 @@ impl App {
         let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
         let at = self.ticks.step_time(now);
-        if let Some(t) = at { self.ctrl.thread.menu.step(t); }
         self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
+        if let Some(t) = at { self.ctrl.thread.menu.step(t); }
         if self.ctrl.card.active { self.ctrl.footer.top = self.ctrl.thread.menu.top_h(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
         // The column stands in its screen corner, as tall as its parts; the window is the
         // smallest one that holds the pill and the column.

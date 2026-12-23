@@ -99,6 +99,15 @@ impl BarHold {
         self.back.map_or(0.0, |(t, from)| from * (1.0 - (now - t) / HOLD_BACK_MS).clamp(0.0, 1.0))
     }
 
+    /// The stretch the ring is on now, as (where it ends: 1 or 0, ms it still rests, ms it then
+    /// runs, when it began). The screen is handed the whole stretch at the press or the let-go,
+    /// so no timer of the app has to draw its steps.
+    pub fn leg(&self, now: f64) -> Option<(f64, f64, f64, f64)> {
+        let Some((start, _)) = self.down else { return self.back.filter(|_| self.ring(now) > 0.0).map(|(t, _)| (0.0, 0.0, t + HOLD_BACK_MS - now, t)) };
+        let rest = (start + HOLD_WAIT_MS - now).max(0.0);
+        Some((1.0, rest, (start + HOLD_WAIT_MS + HOLD_MS - now - rest).max(0.0), start))
+    }
+
     /// The button came up: the ring runs back from where it is.
     pub fn release(&mut self, now: f64) { if self.down.is_some() { *self = BarHold { down: None, back: Some((now, self.ring(now))) }; } }
 
@@ -310,6 +319,7 @@ mod tests {
         h.press(1000.0, at);
         assert_eq!((h.ring(1000.0), h.ring(1099.0)), (0.0, 0.0), "a plain click draws nothing");
         assert_eq!((h.ring(1450.0), h.ring(1800.0)), (0.5, 1.0));
+        assert_eq!((h.leg(1040.0), h.leg(1450.0)), (Some((1.0, 60.0, 700.0, 1000.0)), Some((1.0, 0.0, 350.0, 1000.0))), "one stretch, handed over at the press");
         assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet round");
         assert!(h.step(1800.0, (53.0, 60.0), true), "round: the menu opens, and a 3 pt shake is still a hold");
         assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.ring(1816.0) == 0.0, "it opens once and the ring is gone");
@@ -317,6 +327,7 @@ mod tests {
         h.press(2000.0, at);
         assert!(!h.step(2450.0, at, false));
         assert_eq!((h.ring(2450.0), h.ring(2540.0), h.ring(2630.0)), (0.5, 0.25, 0.0));
+        assert_eq!((h.leg(2540.0), h.leg(2630.0)), (Some((0.0, 0.0, 90.0, 2450.0)), None), "one stretch back");
         assert!(h.active(2540.0) && !h.active(2630.0), "redraws stop when the ring is back");
         assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
         // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.

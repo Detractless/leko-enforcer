@@ -14,7 +14,7 @@ use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGP
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_core_text::CTFramesetter;
 use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
-use objc2_quartz_core::{CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_quartz_core::{kCAFillModeForwards, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
@@ -35,6 +35,30 @@ pub fn slide_in(layer: &CALayer, dy: f64) {
         anim.setDuration(secs);
         layer.addAnimation_forKey(&anim, Some(&NSString::from_str(key)));
     }
+}
+
+extern "C" {
+    /// The screen's own clock, in seconds.
+    fn CACurrentMediaTime() -> f64;
+}
+
+/// Hands one stretch of `layer`'s line to the screen: after `rest` seconds it is drawn from
+/// `from` to `to` of its length in `secs` at an even pace, then held there. The screen draws
+/// every step itself, so no timer of the app is involved. `None` takes the stretch away again.
+pub fn run_stroke(layer: &CAShapeLayer, run: Option<(f64, f64, f64, f64)>) {
+    let key = NSString::from_str("stroke-run");
+    layer.removeAnimationForKey(&key);
+    let Some((from, to, rest, secs)) = run else { return };
+    let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str("strokeEnd")));
+    unsafe {
+        anim.setFromValue(Some(&NSNumber::new_f64(from)));
+        anim.setToValue(Some(&NSNumber::new_f64(to)));
+        anim.setFillMode(kCAFillModeForwards);
+        anim.setBeginTime(layer.convertTime_fromLayer(CACurrentMediaTime(), None) + rest);
+    }
+    anim.setDuration(secs.max(0.001));
+    anim.setRemovedOnCompletion(false);
+    layer.addAnimation_forKey(&anim, Some(&key));
 }
 
 /// The top-left drawing layer, added under the hosted root. AppKit resets

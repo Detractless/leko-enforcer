@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "models-settings",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-23",
   "minFreeMb": 1000,
   "contracts": [
@@ -527,7 +527,8 @@
   "checkpoints": {
     "settings-rows": "883a1553ae6c25272a3fc1f5bb3145fd3b79fb6e",
     "models-page": "51638ccf3b78468c1362f5c3edfff00f93dc33ca",
-    "model-download": "514bd37c7942e7744a875b2ba95578968323d08e"
+    "model-download": "514bd37c7942e7744a875b2ba95578968323d08e",
+    "local-model-pick": "8b381233d3d8378c630c7cf3dd5c6440532539f6"
   },
   "amendments": {
     "model-download": [

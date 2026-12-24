@@ -10,9 +10,13 @@ use std::path::{Path, PathBuf};
 const CORNER_CAPSULE: &str = "ui/src/native/thread/corner_capsule.rs";
 const STRIP_LAYERS: &str = "ui/src/native/model_strip/strip_layers.rs";
 
+/// The term test's probe file, which `model-row-options` moved up one folder to keep `cards/` at 8 files.
+const TERM_PROBE: &str = "tests/ui/native/cards/term-probe.mjs";
+const TERM_PROBE_HOME: &str = "tests/ui/native/term-probe.mjs";
+
 /// Every file that may be gone compared with `main`, spelled out: no pattern, no folder prefix.
-/// The first thirteen are the robot's; the last is the earlier piece's moved file.
-pub const MAY_BE_GONE: [&str; 14] = [
+/// The first thirteen are the robot's; the last two are files moved to a new home.
+pub const MAY_BE_GONE: [&str; 15] = [
     "ui/assets/robot.svg",
     "ui/src/native/robot_art/antenna_glow.rs",
     "ui/src/native/robot_art/gradient_defs.rs",
@@ -27,12 +31,14 @@ pub const MAY_BE_GONE: [&str; 14] = [
     "ui/tests/robot_vector/parts.rs",
     "ui/tests/robot_vector/reference@2x.png",
     CORNER_CAPSULE,
+    TERM_PROBE,
 ];
 
-/// Whether `path` may be gone: it is on the list exactly, and the corner capsule's file only
-/// while the strip's drawing file, its new home, exists.
+/// Whether `path` may be gone: it is on the list exactly, and a moved file only while its new
+/// home exists (the strip's drawing file for the corner capsule, the probe one folder up).
 pub fn may_be_gone(path: &str, root: &Path) -> bool {
-    MAY_BE_GONE.contains(&path) && (path != CORNER_CAPSULE || root.join(STRIP_LAYERS).is_file())
+    let home = match path { CORNER_CAPSULE => Some(STRIP_LAYERS), TERM_PROBE => Some(TERM_PROBE_HOME), _ => None };
+    MAY_BE_GONE.contains(&path) && home.map_or(true, |h| root.join(h).is_file())
 }
 
 /// The check the older guards share: no file is deleted compared with `main` but the listed ones.
@@ -82,7 +88,7 @@ fn the_robot_is_gone_and_the_icons_keep_their_path_reader() {
 #[test]
 fn only_the_approved_robot_files_are_gone_and_every_other_file_is_still_guarded() {
     let root = root();
-    assert_eq!(MAY_BE_GONE.len(), 14, "the list holds the thirteen robot paths and the moved capsule file");
+    assert_eq!(MAY_BE_GONE.len(), 15, "the list holds the thirteen robot paths and the two moved files");
     for entry in MAY_BE_GONE {
         assert!(!entry.contains(['*', '?', '[', ']', '{', '}']), "{entry} is a pattern");
         assert!(!entry.ends_with('/') && entry.rsplit('/').next().unwrap().contains('.'), "{entry} is not a literal file path");
@@ -91,11 +97,13 @@ fn only_the_approved_robot_files_are_gone_and_every_other_file_is_still_guarded(
     let mut sorted = MAY_BE_GONE.to_vec();
     sorted.sort();
     sorted.dedup();
-    assert_eq!(sorted.len(), 14, "no entry twice");
+    assert_eq!(sorted.len(), 15, "no entry twice");
     for planted in ["ui/src/native/app.rs", "ui/src/native/robot_art/other.rs", "ui/src/native/robot_art", "ui/src/native/robot_art/", "ui/assets", "ui/tests/robot_vector/extra.rs", "Cargo.lock"] {
         assert!(!may_be_gone(planted, &root), "{planted} is refused");
     }
     assert!(may_be_gone("ui/assets/robot.svg", &root), "a listed path passes");
+    assert_eq!(may_be_gone(TERM_PROBE, &root), root.join(TERM_PROBE_HOME).is_file(), "the moved probe passes only while its new home exists");
+    assert!(!may_be_gone(TERM_PROBE_HOME, &root), "the new home of the probe is guarded like any other file");
     // Every older check reads this list and no longer carries a list of its own.
     for (name, text, uses) in [
         ("main.rs", include_str!("main.rs"), 4),

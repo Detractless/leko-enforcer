@@ -1,6 +1,6 @@
 // Shared probe helpers for the native term tests: the term report, pointer moves and the
 // replies that carry terms. Runs against the debug pill.
-import { debug, sleep } from '../pill-probe.mjs';
+import { debug, sleep } from './pill-probe.mjs';
 
 export const RICH = 'Topic-Detected Websites share one theme. Every rule has a target and a schedule. A penalty closes the app, a seal keeps it safe and a pass is a break. Write a Custom Website Rule in your words or plan around a Pomodoro Schedule.';
 export const PLAIN = 'Sure. Here is the plan for the day: start with the first task, keep the second for after lunch, and leave the rest for tomorrow.';

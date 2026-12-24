@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, click, debug, place, reply, sleep, snapshot, state, withDebugPill } from './pill-probe.mjs';
-import { RICH, blank, centre, hints, move, seen } from './cards/term-probe.mjs';
+import { RICH, blank, centre, hints, move, seen } from './term-probe.mjs';
 import { press, report, showCard, wire } from './rule-card-probe.mjs';
 
 const TERMS = JSON.parse(readFileSync(join(ROOT, 'docs/vocab/leko-terms.json'), 'utf8')).terms;

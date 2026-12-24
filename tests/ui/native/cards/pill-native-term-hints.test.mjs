@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT, children, debug, footprintBytes, mid, openFiles, place, reply, sleep, snapshot, waitFor, withDebugPill } from '../pill-probe.mjs';
-import { FADE, PLAIN, RICH, blank, centre, closeCard, hints, move, safe, seen } from './term-probe.mjs';
+import { FADE, PLAIN, RICH, blank, centre, closeCard, hints, move, safe, seen } from '../term-probe.mjs';
 
 const MB = 1024 * 1024;
 /** The marks once a new reply has landed and stopped moving: a fresh card grows open first, and the marks of the reply before are still in the report until the new bubble is laid out. */

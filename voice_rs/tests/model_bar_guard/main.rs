@@ -134,7 +134,7 @@ fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
     let mut checked = 0;
-    for contract in ["model-strip", "model-choice", "pill-probes-png"] {
+    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows"] {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("{contract}: odd evidence line {line}"));
@@ -145,6 +145,69 @@ fn every_test_named_by_the_finished_bar_contracts_still_exists() {
         }
     }
     assert!(checked >= 38, "only {checked} evidence lines were found");
+}
+
+/// AC-028 of `models-page`: the Models page keeps the same size, folder, dash and protected path
+/// rules, and every test name its own contract cites exists (a test named for a `main.rs` may sit
+/// in a module file of the same folder).
+#[test]
+fn the_models_page_keeps_every_size_folder_dash_and_protected_path_rule() {
+    let root = root();
+    let files = touched();
+    for needed in [
+        "model_strip/strip_lists.rs", "model_strip/model_states.rs", "model_strip/strip_shown_tests.rs", "model_strip/models_icons/icon_art.rs",
+        "settings_pages/model_rows.rs", "settings_pages/model_layers.rs", "settings_pages/page_rows.rs", "settings_pages/page_stack.rs",
+        "pill_probes/page_scenes.rs", "daily_driver/poll.rs", "model_choice/model_list.rs", "model_choice/model_actions.rs",
+        "model_choice/model_setup.rs", "tests/model_list/main.rs", "src/main.rs", "src/replies.rs", "src/ui_bridge.rs",
+    ] {
+        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
+    }
+    for file in &files {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
+    }
+    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
+    folders.sort();
+    folders.dedup();
+    for folder in &folders {
+        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
+        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
+    }
+    // Only the strip's renamed drawing file may be gone, and only while its new home exists.
+    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
+    for line in status.lines().filter(|l| l.starts_with('D')) {
+        let gone = line[1..].trim();
+        let kept = gone == "ui/src/native/thread/corner_capsule.rs" && root.join("ui/src/native/model_strip/strip_layers.rs").is_file();
+        assert!(kept, "a file was deleted: {gone}");
+    }
+    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
+    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
+    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
+    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
+    let protected = [
+        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
+        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
+        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
+    ];
+    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
+    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
+    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    // Every test this contract cites exists in its file, or in a module file beside a test `main.rs`.
+    let text = fs::read_to_string(root.join(".agent/contracts/models-page.md")).unwrap();
+    let mut checked = 0;
+    for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
+        let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("odd evidence line {line}"));
+        let needle = format!("fn {}(", name.trim_end_matches('"'));
+        let path = root.join(file);
+        let mut sources = vec![fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} is gone"))];
+        if file.ends_with("/main.rs") && file.contains("/tests/") {
+            sources.extend(fs::read_dir(path.parent().unwrap()).unwrap().flatten().filter(|e| is_code(&e.path())).map(|e| fs::read_to_string(e.path()).unwrap()));
+        }
+        assert!(sources.iter().any(|s| s.contains(&needle)), "models-page: {file} no longer has the test {line}");
+        checked += 1;
+    }
+    assert_eq!(checked, 28, "the contract names 28 tests");
 }
 
 /// AC-014 of `settings-rows`: the Settings rows keep the same size, folder, dash and protected path rules.

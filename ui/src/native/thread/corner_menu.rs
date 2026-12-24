@@ -3,7 +3,7 @@
 
 use crate::native::model_strip::strip_lists::StripLists;
 use crate::native::model_strip::strip_sizes::{list_extra, STRIP_H};
-use crate::native::settings_pages::{page_rows, page_sizes::page_extra};
+use crate::native::settings_pages::page_rows;
 
 /// The column's width; a test below pins it to the one the layers use.
 #[cfg(test)]
@@ -141,7 +141,10 @@ pub struct CornerMenu {
 
 impl CornerMenu {
     /// The Settings page's tappable rows as (label, dimmed), from the page's one row list.
-    pub fn rows(&self) -> Vec<(&'static str, bool)> { page_rows::labels() }
+    pub fn rows(&self) -> Vec<(&'static str, bool)> {
+        let lists = &self.lists;
+        (0..lists.page_items()).filter_map(|i| lists.page_action(i)).map(|a| (a.label(), matches!(a, page_rows::Action::Note(_)))).collect()
+    }
 
     pub fn is_open(&self) -> bool { self.lists.is_open() }
 
@@ -149,7 +152,7 @@ impl CornerMenu {
     pub fn rows_open(&self) -> Option<usize> { self.lists.open_rows() }
 
     /// The height the open list adds once it stands still.
-    fn list_h(&self) -> f64 { if self.lists.settings() { page_extra() } else { list_extra(self.rows_open().unwrap_or(0)) } }
+    fn list_h(&self) -> f64 { if self.lists.settings() { self.lists.page_extra() } else { list_extra(self.rows_open().unwrap_or(0)) } }
 
     /// The strip's height plus the list as drawn right now: what sits above the typing line.
     pub fn top_h(&self) -> f64 { STRIP_H + if self.motion.moving { self.motion.at } else { self.list_h() } }
@@ -240,17 +243,17 @@ mod tests {
         run(&mut m, 0.0);
         m.lists.toggle(Open::Menu);
         let swap = run(&mut m, 1000.0);
-        assert_eq!((swap[0], swap[12]), (137.0, 75.0), "the Settings page: 119 pt of bar less its 44 pt of typing line");
-        assert!(swap.iter().all(|h| *h >= 75.0), "it never folds to nothing on the way: {swap:?}");
+        assert_eq!((swap[0], swap[12]), (137.0, 107.0), "the Settings page: 151 pt of bar less its 44 pt of typing line");
+        assert!(swap.iter().all(|h| *h >= 107.0), "it never folds to nothing on the way: {swap:?}");
         // Folding, then the menu is opened again 48 ms in: it turns around from where it is.
         m.close();
         m.step(2000.0);
         m.step(2048.0);
         let mid = m.top_h();
-        assert!(mid > 32.0 && mid < 75.0, "partly folded: {mid}");
+        assert!(mid > 32.0 && mid < 107.0, "partly folded: {mid}");
         m.lists.toggle(Open::Menu);
         let back = run(&mut m, 2064.0);
-        assert_eq!((back[0], back[12]), (mid, 75.0), "no jump at the turn");
+        assert_eq!((back[0], back[12]), (mid, 107.0), "no jump at the turn");
         assert!(!m.moving());
         // The conversation ends with a list open: it is gone at once, with nothing left to step.
         m.lists.toggle(Open::Models);
@@ -308,9 +311,9 @@ mod tests {
     #[test]
     fn the_two_rows_read_mute_voice_and_exit() {
         let mut m = CornerMenu::default();
-        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Exit"]);
+        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Models", "Exit"]);
         m.muted = true;
-        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Exit"], "the names stay; the switch shows the on or off state");
+        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Models", "Exit"], "the names stay; the switch shows the on or off state");
     }
 
     #[test]

@@ -87,17 +87,23 @@ fn ask_tool(ctx: &TurnContext, text: &str, pill_config: &Path, rules_path: &Path
     let built = build(&settings, &payload_for(ctx, text, rules_path));
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let stop = || DecisionError::Runtime("turn cancelled".to_string());
-    let (code, stdout, file) = match invoke(&settings, &cli, Role::Live, &built.text, &cancelled) {
+    let (code, stdout, stderr, file) = match invoke(&settings, &cli, Role::Live, &built.text, &cancelled) {
         Outcome::Cancelled => return Err(stop()),
         Outcome::Timeout => return Ok(Asked::Back(tool, "timeout")),
         Outcome::SpawnFail(_) => return Ok(Asked::Back(tool, "failed")),
-        Outcome::Done { code, stdout, file, .. } => (code, stdout, file),
+        Outcome::Done { code, stdout, stderr, file } => (code, stdout, stderr, file),
     };
     if cancelled() {
         return Err(stop());
     }
     Ok(match read(&settings, code, &stdout, file.as_deref()) {
-        Err(_) => Asked::Back(tool, "failed"),
+        Err(_) => {
+            // A signed out tool goes back to connect; a timeout or any other failure leaves it ready.
+            if [&stdout, &stderr, file.as_deref().unwrap_or("")].iter().any(|t| super::model_actions::says_signed_out(t)) {
+                super::model_actions::signed_out(pill_config, tool);
+            }
+            Asked::Back(tool, "failed")
+        }
         Ok(Reply::Route { label, sub_label, sentence, confidence }) if ROUTE_LABELS.contains(&label.as_str()) && !normalize(&sentence).is_empty() && confidence >= settings.confident_route => {
             Asked::Route(Route { label, sub_label, sentence }, tool)
         }
@@ -150,7 +156,13 @@ pub fn decide(
                     log.playbook_id = id;
                     (route.sentence.clone(), playbook::route_outcome(&route))
                 }
-                _ => (text.to_string(), ctx.dialog.route_in(scorer, text, None)?),
+                _ => {
+                    // The router is the on-device model: with none ready the user is told where to get one.
+                    if super::model_list::device_missing(pill_config) {
+                        return Ok(Decided::Done { predicted: "inspect_state".to_string(), speech: Some(super::model_list::NEEDS_MODEL.to_string()) });
+                    }
+                    (text.to_string(), ctx.dialog.route_in(scorer, text, None)?)
+                }
             };
             if let Some(again) = ctx.dialog.route_again(scorer, &out, &active, before)? {
                 (active, out) = again;

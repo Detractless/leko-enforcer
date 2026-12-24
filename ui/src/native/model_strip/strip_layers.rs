@@ -2,19 +2,17 @@
 //! button, the dividers, the rows and the shade a hold sweeps across the bar. Every fill but that
 //! shade is solid, and all of it is neutral gray but the Claude and Gemini marks, in their own color.
 
-use super::strip_lists::{Icon, ListRow, Open, StripLists, MODEL_ROWS};
+use super::strip_lists::{ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, lines, named, rect, round_stroke, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer};
-use crate::native::settings_pages::{page_layers::PageLayers, page_sizes::FOOT};
-use crate::native::robot_art::path_data::{bounds, parse_path};
+use crate::native::settings_pages::{model_layers::Pages, page_sizes::FOOT, state_icons::{set_glyph, Glyph}};
+use super::models_icons::icon_art::set_icon;
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
-use objc2_core_foundation::{CFRetained, CGAffineTransform};
-use objc2_core_graphics::{CGColor, CGMutablePath};
-use objc2_quartz_core::{kCAFillRuleEvenOdd, kCAFillRuleNonZero, CALayer, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_quartz_core::{CALayer, CAShapeLayer, CATextLayer, CATransaction};
 
 /// A row that is not set up is drawn at this strength.
 pub const DIM_OPACITY: f32 = 0.45;
@@ -31,7 +29,7 @@ pub struct StripLayers {
     group: Retained<CALayer>,
     dividers: [Retained<CALayer>; 2],
     pub icon: Retained<CAShapeLayer>,
-    name: Retained<CATextLayer>,
+    pub(super) name: Retained<CATextLayer>,
     pub arrow: Retained<CAShapeLayer>,
     /// The shade a hold sweeps across the whole bar, over everything else on it.
     pub shade: Retained<CALayer>,
@@ -43,69 +41,9 @@ pub struct StripLayers {
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
     /// The Settings page's parts, built when the page opens and dropped when it shuts.
-    page: Option<PageLayers>,
+    page: Pages,
     scale: f64,
     key: Option<String>,
-}
-
-pub(super) const ICONS: [Icon; 4] = [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex];
-
-/// The drawing an icon is read from: Instant's bolt and the marks of Claude, Gemini and Codex.
-fn drawing(icon: Icon) -> &'static str {
-    match icon {
-        Icon::Bolt => include_str!("../../../assets/model-icons/instant.svg"),
-        Icon::Claude => include_str!("../../../assets/model-icons/claude.svg"),
-        Icon::Gemini => include_str!("../../../assets/model-icons/gemini.svg"),
-        Icon::Codex => include_str!("../../../assets/model-icons/codex.svg"),
-    }
-}
-
-/// The text of attribute `name` in a drawing, such as its path data or its fill.
-fn attr<'a>(svg: &'a str, name: &str) -> Option<&'a str> {
-    let from = svg.find(&format!(" {name}=\""))? + name.len() + 3;
-    svg[from..].find('"').map(|len| &svg[from..from + len])
-}
-
-/// The mark's own color as red, green and blue from 0 to 1; `None` means it takes the ink.
-pub(super) fn tint(icon: Icon) -> Option<[f64; 3]> {
-    let hex = attr(drawing(icon), "fill")?.strip_prefix('#').filter(|h| h.len() == 6)?;
-    let part = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok().map(|v| v as f64 / 255.0);
-    Some([part(0)?, part(2)?, part(4)?])
-}
-
-/// True when the drawing's holes are cut with the even-odd rule.
-pub(super) fn even_odd(icon: Icon) -> bool { attr(drawing(icon), "fill-rule") == Some("evenodd") }
-
-/// The outline scaled to fit the square icon box and centered in it. A drawing that cannot be
-/// read gives an empty outline, so the row shows no icon instead of a crash.
-fn fitted(icon: Icon) -> CFRetained<CGMutablePath> {
-    let out = CGMutablePath::new();
-    let Some(src) = attr(drawing(icon), "d").and_then(|d| parse_path(d).ok()) else { return out };
-    let (x, y, w, h) = bounds(as_path(&src));
-    if w <= 0.0 || h <= 0.0 { return out; }
-    let s = (ICON_W / w).min(ICON_W / h);
-    let t = CGAffineTransform { a: s, b: 0.0, c: 0.0, d: s, tx: (ICON_W - w * s) / 2.0 - x * s, ty: (ICON_W - h * s) / 2.0 - y * s };
-    unsafe { CGMutablePath::add_path(Some(&out), &t, Some(as_path(&src))) };
-    out
-}
-
-thread_local! {
-    /// Each drawing is read once per run.
-    static OUTLINES: [CFRetained<CGMutablePath>; 4] = ICONS.map(fitted);
-}
-
-pub(super) fn outline(icon: Icon) -> CFRetained<CGMutablePath> {
-    OUTLINES.with(|all| all[ICONS.iter().position(|i| *i == icon).unwrap_or(0)].clone())
-}
-
-/// Puts `icon` on `layer` with its left edge at `x`, centered on `center_y`: a mark in its own
-/// color, the bolt and the Codex knot in the ink.
-pub(super) fn set_icon(layer: &CAShapeLayer, icon: Icon, p: &Palette, x: f64, center_y: f64) {
-    layer.setFrame(rect(x, center_y - ICON_W / 2.0, ICON_W, ICON_W));
-    layer.setPath(Some(as_path(&outline(icon))));
-    layer.setFillRule(unsafe { if even_odd(icon) { kCAFillRuleEvenOdd } else { kCAFillRuleNonZero } });
-    let color = match tint(icon) { Some([r, g, b]) => CGColor::new_srgb(r, g, b, 1.0), None => cg(p.ink) };
-    layer.setFillColor(Some(&color));
 }
 
 impl StripLayers {
@@ -138,7 +76,7 @@ impl StripLayers {
             Row { group: g, bg, icon, label, hint }
         });
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, page: None, scale, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, page: Pages::default(), scale, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
@@ -150,11 +88,11 @@ impl StripLayers {
     }
 
     /// Takes the Settings page's parts off the strip.
-    fn drop_page(&mut self) { if let Some(page) = self.page.take() { page.remove(); } }
+    fn drop_page(&mut self) { self.page.drop_all(); }
 
     /// How many layers the strip holds, and how many the open page holds (none when it is shut).
     pub fn layer_count(&self) -> usize { unsafe { self.group.sublayers() }.map_or(0, |s| s.len()) }
-    pub fn page_parts(&self) -> Option<usize> { self.page.as_ref().map(PageLayers::part_count) }
+    pub fn page_parts(&self) -> Option<usize> { self.page.part_count() }
 
     /// Hides the strip and forgets what was drawn when the card goes away.
     pub fn clear(&mut self) { self.group.setHidden(true); self.key = None; self.drop_page(); self.render_shade(0.0, None, &crate::native::palette::DARK, 0.0, 0.0); }
@@ -188,7 +126,9 @@ impl StripLayers {
         self.group.setHidden(false);
         self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, full));
         let ys = if settings || edge <= STRIP_H { divider_ys(None) } else { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] };
-        (self.icon.setHidden(settings), self.name.setHidden(settings), self.arrow.setHidden(settings));
+        // With no model ready the button is the download icon alone; a lone model has no list arrow.
+        let (none, lone) = (lists.choice().none_ready(), lists.choice().lone());
+        (self.icon.setHidden(settings || none), self.name.setHidden(settings || none), self.arrow.setHidden(settings || (lone && !none)));
         for (i, d) in self.dividers.iter().enumerate() {
             d.setHidden(i >= ys.len());
             if let Some(y) = ys.get(i) { d.setFrame(rect(0.0, *y, BAR_W, DIVIDER_H)); }
@@ -204,15 +144,19 @@ impl StripLayers {
         let up = lists.open == Open::Models;
         self.arrow_up = up;
         let (top, bottom) = if up { (4.5, 0.5) } else { (0.5, 4.5) };
-        self.arrow.setFrame(rect(name_x + name_width(shown.name()) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
-        self.arrow.setPath(Some(as_path(&lines(&[&[(0.5, top), (4.0, bottom), (7.5, top)]]))));
-        self.arrow.setStrokeColor(Some(&cg(p.muted)));
+        if none {
+            set_glyph(&self.arrow, Glyph::Download, &cg(p.ink), b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
+        } else {
+            self.arrow.setFrame(rect(name_x + name_width(shown.name()) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
+            self.arrow.setPath(Some(as_path(&lines(&[&[(0.5, top), (4.0, bottom), (7.5, top)]]))));
+            self.arrow.setStrokeColor(Some(&cg(p.muted)));
+        }
         let list: Vec<ListRow> = if lists.open == Open::Models { lists.model_rows() } else { Vec::new() };
         // A folding list keeps the rows it had until it is shut; so does the page, which is built as it opens.
         let keep = lists.open == Open::Folded && menu.moving();
         if settings || keep {
             let scale = self.scale;
-            self.page.get_or_insert_with(|| PageLayers::new(&self.group, scale)).render(menu, p, full, settings);
+            self.page.render(&self.group, scale, menu, p, full, settings);
         } else { self.drop_page(); }
         for (i, row) in self.rows.iter().enumerate() {
             // A row is as strong as the part of it the edge has uncovered.
@@ -243,6 +187,10 @@ mod tests {
     use super::*;
     use crate::native::palette::{DARK, LIGHT};
     use crate::native::model_strip::strip_lists::ModelChoice;
+    use crate::native::model_strip::models_icons::icon_art::{even_odd, outline, tint, ICONS};
+    use crate::native::model_strip::strip_lists::Icon;
+    use crate::native::robot_art::path_data::bounds;
+    use objc2_core_graphics::CGColor;
     use serde_json::json;
 
     fn alpha(c: Option<objc2::rc::Retained<CGColor>>) -> f64 { CGColor::alpha(c.as_deref()) }

@@ -1,63 +1,18 @@
 //! Which list the bar has open (the models, the menu or none), the rows each list holds, and
 //! what a tap on a row does. Plain state with no drawing, so every rule runs in a fast test.
 
-use super::strip_sizes::StripHit;
-use crate::native::settings_pages::page_rows::item_count;
+use super::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
+use crate::native::settings_pages::page_rows::{Action, PageRow, ROWS};
+use crate::native::settings_pages::{model_rows, page_sizes};
 
-/// A model the strip can show. Instant answers on this Mac; the other three are outside tools.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Model { #[default] Instant, Claude, Gemini, Codex }
-
-/// The fixed order of the list.
-pub const ALL: [Model; 4] = [Model::Instant, Model::Claude, Model::Gemini, Model::Codex];
-
-impl Model {
-    pub fn name(self) -> &'static str {
-        match self { Model::Instant => "Instant", Model::Claude => "Claude", Model::Gemini => "Gemini", Model::Codex => "Codex" }
-    }
-
-    /// The plain action word a pick sends, the way `mute_on` does.
-    pub fn word(self) -> &'static str {
-        match self { Model::Instant => "model_instant", Model::Claude => "model_claude", Model::Gemini => "model_gemini", Model::Codex => "model_codex" }
-    }
-
-    /// The value `chosenModel` and `modelTools` hold; anything else is not a model.
-    pub fn parse(text: &str) -> Option<Model> {
-        ALL.into_iter().find(|m| m.name().eq_ignore_ascii_case(text.trim()) && m.name().len() == text.trim().len())
-    }
-
-    pub fn is_tool(self) -> bool { self != Model::Instant }
-
-    /// Instant has its bolt and each tool its own mark.
-    pub fn icon(self) -> Icon {
-        match self { Model::Instant => Icon::Bolt, Model::Claude => Icon::Claude, Model::Gemini => Icon::Gemini, Model::Codex => Icon::Codex }
-    }
-}
-
-/// What `pill-config.json` says: the chosen model and the tools that are set up.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ModelChoice { pub chosen: Model, pub tools: Vec<Model> }
-
-impl ModelChoice {
-    /// Reads `chosenModel` and `modelTools`. Missing keys, a wrong kind of value or an unknown
-    /// name mean Instant and no tool set up.
-    pub fn from_value(value: &serde_json::Value) -> Self {
-        let chosen = value.get("chosenModel").and_then(|v| v.as_str()).and_then(Model::parse).unwrap_or_default();
-        let tools = value.get("modelTools").and_then(|v| v.as_array())
-            .map(|list| list.iter().filter_map(|v| v.as_str().and_then(Model::parse)).filter(|m| m.is_tool()).collect())
-            .unwrap_or_default();
-        ModelChoice { chosen, tools }
-    }
-
-    /// Instant is always ready; a tool is ready when it is in the list.
-    pub fn is_set_up(&self, model: Model) -> bool { !model.is_tool() || self.tools.contains(&model) }
-
-    /// The model the strip shows: the chosen one, or Instant when its tool is not set up.
-    pub fn shown(&self) -> Model { if self.is_set_up(self.chosen) { self.chosen } else { Model::Instant } }
-}
+pub use super::model_states::{Model, ModelChoice, ALL};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Open { #[default] Folded, Models, Menu }
+
+/// Which page the open menu shows: Settings, or Models on top of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page { #[default] Settings, Models }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon { Bolt, Claude, Gemini, Codex }
@@ -66,12 +21,18 @@ pub enum Icon { Bolt, Claude, Gemini, Codex }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListRow { pub label: &'static str, pub hint: String, pub icon: Option<Icon>, pub dim: bool, pub model: Option<Model> }
 
+/// The row number a press on the Models page's title answers with: the back arrow.
+pub const BACK_ROW: usize = usize::MAX;
+
 /// The model list's rows: every model but the one shown.
 pub const MODEL_ROWS: usize = 3;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StripLists {
     pub open: Open,
+    /// The page the open menu shows, and how far its rows are scrolled up, in points.
+    pub page: Page,
+    pub scroll: f64,
     config: ModelChoice,
     /// A model picked in the strip, shown at once until the next read of the settings.
     picked: Option<Model>,
@@ -80,34 +41,40 @@ pub struct StripLists {
 impl StripLists {
     pub fn choice(&self) -> &ModelChoice { &self.config }
 
-    /// The model in use: the pick just made, else what the settings say; Instant if its tool is gone.
-    pub fn shown(&self) -> Model {
-        let want = self.picked.unwrap_or(self.config.chosen);
-        if self.config.is_set_up(want) { want } else { Model::Instant }
-    }
+    /// The model in use: the pick just made, else what the settings say; the first one offered if it is gone.
+    pub fn shown(&self) -> Model { self.config.resolve(self.picked.unwrap_or(self.config.chosen)) }
 
     /// The settings were read: they win over any earlier pick.
-    pub fn follow(&mut self, config: ModelChoice) { self.config = config; self.picked = None; }
+    pub fn follow(&mut self, config: ModelChoice) { self.config = config; self.picked = None; self.scroll = self.scroll.min(self.max_scroll()); }
 
     /// How many rows the open list has; none when folded.
     pub fn open_rows(&self) -> Option<usize> {
-        match self.open { Open::Folded => None, Open::Models => Some(MODEL_ROWS), Open::Menu => Some(item_count()) }
+        match self.open { Open::Folded => None, Open::Models => Some(self.model_rows().len()), Open::Menu => Some(self.page_items()) }
     }
 
     pub fn is_open(&self) -> bool { self.open != Open::Folded }
 
-    /// True while the menu is open: the whole bar then shows the Settings page.
+    /// True while the menu is open: the whole bar then shows a page.
     pub fn settings(&self) -> bool { self.open == Open::Menu }
 
-    /// Opens `list`, or folds it when it is the one open. Only one list is ever open.
-    pub fn toggle(&mut self, list: Open) { self.open = if self.open == list { Open::Folded } else { list }; }
+    /// Opens `list`, or folds it when it is the one open. Only one list is ever open. With no model
+    /// ready the model button opens the Models page instead; with one shown model it opens nothing.
+    pub fn toggle(&mut self, list: Open) {
+        if list == Open::Models && self.open != Open::Models {
+            if self.config.none_ready() { self.open = Open::Menu; (self.page, self.scroll) = (Page::Models, 0.0); return; }
+            if self.config.lone() { return; }
+        }
+        (self.page, self.scroll) = (Page::Settings, 0.0);
+        self.open = if self.open == list { Open::Folded } else { list };
+    }
 
-    pub fn fold(&mut self) { self.open = Open::Folded; }
+    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); }
 
-    /// The three other models in the fixed order, with their hints.
+    /// The three other models in the fixed order, with their hints. After a list is written only
+    /// the models that are ready and not hidden are listed.
     pub fn model_rows(&self) -> Vec<ListRow> {
-        let shown = self.shown();
-        ALL.into_iter().filter(|m| *m != shown).map(|m| {
+        let (shown, legacy) = (self.shown(), self.config.list.is_none());
+        ALL.into_iter().filter(|m| *m != shown && (legacy || self.config.is_set_up(*m))).map(|m| {
             let ready = self.config.is_set_up(m);
             let hint = if !m.is_tool() { "on this Mac".to_string() } else if ready { format!("sends your message to {}", m.name()) } else { "not set up".to_string() };
             ListRow { label: m.name(), hint, icon: Some(m.icon()), dim: !ready, model: Some(m) }
@@ -122,6 +89,53 @@ impl StripLists {
         self.picked = Some(model);
         self.open = Open::Folded;
         Some(model.word())
+    }
+
+    /// The rows of the page the menu shows now, top to bottom.
+    pub fn page_rows(&self) -> Vec<PageRow> {
+        if self.page == Page::Models { model_rows::rows(&self.config) } else { ROWS.to_vec() }
+    }
+
+    /// How many rows of the page can be tapped.
+    pub fn page_items(&self) -> usize { self.page_rows().iter().filter(|r| matches!(r, PageRow::Item(_))).count() }
+
+    /// What tappable row `i` of the page does.
+    pub fn page_action(&self, i: usize) -> Option<Action> {
+        self.page_rows().into_iter().filter_map(|r| if let PageRow::Item(a) = r { Some(a) } else { None }).nth(i)
+    }
+
+    /// How far the page's rows can scroll: nothing up to 8 rows.
+    pub fn max_scroll(&self) -> f64 { page_sizes::max_offset(&self.page_rows()) }
+
+    /// The height the page adds to the closed bar.
+    pub fn page_extra(&self) -> f64 { page_sizes::page_h_of(&self.page_rows()) - CLOSED_H }
+
+    /// What a bar point is over on the page now shown. A press on the Models page's title row is the back arrow.
+    pub fn page_hit(&self, x: f64, y: f64) -> Option<StripHit> {
+        let hit = page_sizes::hit_at(&self.page_rows(), self.scroll, x, y);
+        if self.page == Page::Models && hit == Some(StripHit::Empty) && y < STRIP_H { Some(StripHit::Row(BACK_ROW)) } else { hit }
+    }
+
+    /// The Models page opens on top of the open menu, from its first row.
+    pub fn show_models_page(&mut self) { (self.open, self.page, self.scroll) = (Open::Menu, Page::Models, 0.0); }
+
+    /// A tap on model row `i` of the Models page: a switch flips here at once; the word to send comes back.
+    pub fn tap_entry(&mut self, i: usize) -> Option<String> { model_rows::tap(&mut self.config, i) }
+
+    /// Moves the rows by `delta` points (the wheel) and keeps them in range; true when they moved.
+    pub fn scroll_by(&mut self, delta: f64) -> bool {
+        let to = (self.scroll + delta).clamp(0.0, self.max_scroll());
+        std::mem::replace(&mut self.scroll, to) != to
+    }
+
+    /// Brings tappable row `i` into view (the lit row of a key press).
+    pub fn reveal_row(&mut self, i: usize) { self.scroll = page_sizes::reveal(&self.page_rows(), self.scroll, i); }
+
+    /// Back from the Models page to Settings; false on any other page.
+    pub fn back(&mut self) -> bool {
+        let on = self.open == Open::Menu && self.page == Page::Models;
+        if on { (self.page, self.scroll) = (Page::Settings, 0.0); }
+        on
     }
 }
 
@@ -221,7 +235,7 @@ mod tests {
         c.hold_tick(1799.0, at, true);
         assert!(!c.thread.menu.is_open());
         c.hold_tick(1800.0, at, true);
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)), "0.25 s wait plus 0.55 s shade");
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(3)), "0.25 s wait plus 0.55 s shade");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
         // The open menu is the Settings page: the whole bar shows it, and the footer drops its typing line.
@@ -241,7 +255,7 @@ mod tests {
         c.hold_tick(3800.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "a hold with the model list open swaps to the menu");
         // Exit ends the app: the column goes and the one word is sent.
-        c.menu_row(1, 4000.0);
+        c.menu_row(2, 4000.0);
         assert!(!c.card.active && c.take_posts().contains(&"app_exit".to_string()));
         c.thread.menu.hold.press(5000.0, at);
         c.hold_tick(5800.0, at, true);
@@ -254,8 +268,8 @@ mod tests {
     fn the_three_dots_open_the_mute_row_inside_the_bar() {
         let mut c = open_column();
         c.menu_toggle();
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(2)));
-        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Exit"]);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(3)));
+        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Models", "Exit"]);
         c.menu_row(0, 10.0);
         assert_eq!(c.take_posts(), ["mute_on"]);
         assert!(c.thread.menu.muted, "the switch shows its state");

@@ -134,6 +134,19 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
     }
     let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
     ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
+    ctrl.thread.menu.lists.page = Default::default();
+    // "models": "none", "mixed" or "nine" draws the Models page over that written list, "page_scroll" moves its rows.
+    if let Some(state) = v.get("models").and_then(Value::as_str) {
+        let e = |id: &str, group: &str, st: &str| json!({ "id": id, "name": format!("{}{}", id[..1].to_uppercase(), &id[1..]), "group": group, "state": st });
+        let list: Vec<Value> = match state {
+            "none" => vec![e("instant", "device", "missing"), e("claude", "tool", "connect"), e("gemini", "tool", "connect"), e("codex", "tool", "connect")],
+            "nine" => ["instant", "tiny", "small"].iter().map(|n| e(n, "device", "ready")).chain(["claude", "gemini", "codex", "tool-7", "tool-8", "tool-9"].iter().map(|n| e(n, "tool", "ready"))).collect(),
+            _ => vec![e("instant", "device", "missing"), e("claude", "tool", "ready"), e("gemini", "tool", "connect"), e("codex", "tool", "ready")],
+        };
+        ctrl.thread.menu.lists.follow(ModelChoice::from_value(&json!({ "modelList": list })));
+        ctrl.thread.menu.lists.show_models_page();
+        if let Some(dy) = v.get("page_scroll").and_then(Value::as_f64) { ctrl.thread.menu.lists.scroll_by(dy); }
+    }
     // "muted": true draws the Settings page with its switch on.
     if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }
     // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.
@@ -245,12 +258,12 @@ mod tests {
             let out = scene.play(&s);
             let bar = &out["layout"]["bar"];
             assert_eq!(bar["model"], json!(if model == "claude" { "Claude" } else { "Instant" }));
-            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(2), None => None }));
+            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(3), None => None }));
             assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
             shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
         }
-        // An open model list makes the column 105 pt taller, the Settings page 43 pt; closing it again gives the height back.
-        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 43.0));
+        // An open model list makes the column 105 pt taller, the Settings page 75 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 105.0, 75.0));
         assert_eq!(shots[0].0, shots[2].0);
         for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));
@@ -265,7 +278,7 @@ mod tests {
         let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 200.0 })), json!([0.0, 76.0]), "a click of a fifth of a second has no width of shade yet");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 525.0 })), json!([174.0, 76.0]), "half way across the closed bar");
-        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 119.0]), "all the way across the Settings page");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 151.0]), "all the way across the Settings page");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");
     }

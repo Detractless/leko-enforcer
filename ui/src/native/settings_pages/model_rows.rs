@@ -1,0 +1,194 @@
+//! The Models page's row list and what a tap on a row does. Plain state with no drawing: the
+//! on-device models, a line, then the tools in the bar's order, each with its one mark. A model row
+//! is `Action::Entry(i)`, `i` being its place in the written list. With no models, or a settings
+//! file that cannot be read, the page holds one dimmed note row and no switch.
+
+use super::page_rows::{Action, PageRow};
+use crate::native::model_strip::model_states::{Entry, Model, ModelChoice, State};
+use crate::native::model_strip::strip_lists::Icon;
+use crate::native::model_strip::strip_sizes::{name_width, BUTTON_PAD, BAR_W, ICON_GAP, ICON_W, ROWS_X, SWITCH_W};
+
+/// The one mark at a row's right end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark { Switch(bool), Download, Connect }
+
+/// The page's rows: the on-device models, a line, then the tools. A line is drawn only between
+/// the two kinds.
+pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
+    if choice.unreadable { return vec![PageRow::Item(Action::Note(1))]; }
+    let entries = choice.entries();
+    if entries.is_empty() { return vec![PageRow::Item(Action::Note(0))]; }
+    let pick = |device: bool| entries.iter().enumerate().filter(move |(_, e)| e.device == device).map(|(i, _)| PageRow::Item(Action::Entry(i))).collect::<Vec<_>>();
+    let (device, tools) = (pick(true), pick(false));
+    let line = if device.is_empty() || tools.is_empty() { vec![] } else { vec![PageRow::Line] };
+    [device, line, tools].concat()
+}
+
+/// The entry behind `action`, if it is a model row.
+pub fn entry_of(choice: &ModelChoice, action: Action) -> Option<Entry> {
+    if let Action::Entry(i) = action { choice.entries().get(i).cloned() } else { None }
+}
+
+/// The mark for `entry`: a switch when it is ready (on while it is shown), the download icon when
+/// its files are not on this Mac, the connect icon when its tool is not found or signed out.
+pub fn mark_of(choice: &ModelChoice, entry: &Entry) -> Mark {
+    match entry.state {
+        State::Ready => Mark::Switch(!choice.hidden.contains(&entry.id)),
+        State::Missing => Mark::Download,
+        State::Connect => Mark::Connect,
+    }
+}
+
+/// The 15 pt icon of a model row: the known models have their own, an unknown on-device model the bolt.
+pub fn icon_of(entry: &Entry) -> Option<Icon> {
+    Model::parse(&entry.name).filter(|m| m.id() == entry.id).map(Model::icon).or(entry.device.then_some(Icon::Bolt))
+}
+
+/// A tap on model row `i`. A switch flips at once and its word comes back (the last shown ready
+/// model cannot be turned off, so a tap on it sends nothing); a connect mark asks to connect;
+/// a download mark does nothing in this piece.
+pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
+    if choice.unreadable { return None; }
+    let entry = choice.entries().get(i)?.clone();
+    match entry.state {
+        State::Missing => None,
+        State::Connect => Some(format!("connect_model_{}", entry.id)),
+        State::Ready => {
+            if let Some(at) = choice.hidden.iter().position(|h| *h == entry.id) {
+                choice.hidden.remove(at);
+                return Some(format!("show_model_{}", entry.id));
+            }
+            if choice.entries().iter().filter(|e| choice.is_id_offered(&e.id)).count() <= 1 { return None; }
+            choice.hidden.push(entry.id.clone());
+            Some(format!("hide_model_{}", entry.id))
+        }
+    }
+}
+
+/// Where a model row's name starts, and the most room it has before the mark.
+pub fn label_x(entry: &Entry) -> f64 { if icon_of(entry).is_some() { BUTTON_PAD + ICON_W + ICON_GAP } else { BUTTON_PAD } }
+
+pub fn label_room(entry: &Entry) -> f64 { BAR_W - 2.0 * ROWS_X - BUTTON_PAD - SWITCH_W - ICON_GAP - label_x(entry) }
+
+/// `name` as it is drawn: in full when it fits `room`, else cut with three dots on the end.
+pub fn fit_name(name: &str, room: f64) -> String {
+    if name_width(name) <= room { return name.to_string(); }
+    let chars: Vec<char> = name.chars().collect();
+    (0..chars.len()).rev().map(|n| format!("{}...", chars[..n].iter().collect::<String>().trim_end()))
+        .find(|text| name_width(text) <= room).unwrap_or_else(|| "...".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::controller::Controller;
+    use crate::native::model_strip::strip_lists::{Open, Page};
+    use serde_json::{json, Value};
+
+    fn entry(id: &str, name: &str, group: &str, state: &str) -> Value { json!({"id": id, "name": name, "group": group, "state": state}) }
+
+    fn mixed() -> ModelChoice {
+        ModelChoice::from_value(&json!({"modelList": [
+            entry("instant", "Instant", "device", "missing"),
+            entry("claude", "Claude", "tool", "ready"),
+            entry("gemini", "Gemini", "tool", "connect"),
+            entry("codex", "Codex", "tool", "ready"),
+        ]}))
+    }
+
+    fn page(choice: ModelChoice) -> Controller {
+        let mut c = Controller::new(false);
+        c.click_down(0.0);
+        c.thread.menu.lists.follow(choice);
+        c.menu_toggle();
+        c.menu_row(1, 1.0);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models));
+        c.take_posts();
+        c
+    }
+
+    #[test]
+    fn the_models_page_lists_on_device_models_a_line_and_the_tools_in_the_bar_order() {
+        use PageRow::{Item, Line};
+        assert_eq!(rows(&mixed()), [Item(Action::Entry(0)), Line, Item(Action::Entry(1)), Item(Action::Entry(2)), Item(Action::Entry(3))]);
+        let names: Vec<String> = rows(&mixed()).iter().filter_map(|r| if let Item(a) = r { entry_of(&mixed(), *a) } else { None }).map(|e| e.name).collect();
+        assert_eq!(names, ["Instant", "Claude", "Gemini", "Codex"]);
+        // The height is the one row-list rule: 32 + 4 + 4 rows of 32 + the line's 9 + 10.
+        let c = page(mixed());
+        assert_eq!(c.thread.menu.lists.page_extra() + 76.0, 32.0 + 4.0 + 4.0 * 32.0 + 9.0 + 10.0);
+        // The title is a back arrow and the bold word, and nothing sits at the top right.
+        #[cfg(target_os = "macos")]
+        assert_eq!(super::super::state_icons::Glyph::Back.size(), (6.0, 10.0));
+        assert_eq!(c.thread.menu.lists.page_items(), 4);
+        // An older file has no list: rows come from the tools until the first list arrives.
+        let old = ModelChoice::from_value(&json!({"chosenModel": "claude", "modelTools": ["claude"]}));
+        let marks: Vec<Mark> = old.entries().iter().map(|e| mark_of(&old, e)).collect();
+        assert_eq!(marks, [Mark::Switch(true), Mark::Switch(true), Mark::Connect, Mark::Connect]);
+        assert_eq!(rows(&old).len(), 5, "four rows and the line");
+    }
+
+    #[test]
+    fn each_model_row_shows_one_mark_for_its_state_and_no_state_word() {
+        let mut choice = mixed();
+        choice.hidden = vec!["codex".to_string()];
+        let marks: Vec<Mark> = choice.entries().iter().map(|e| mark_of(&choice, e)).collect();
+        assert_eq!(marks, [Mark::Download, Mark::Switch(true), Mark::Connect, Mark::Switch(false)]);
+        for a in 0..4 {
+            let label = Action::Entry(a).label();
+            assert!(label.is_empty(), "a model row has no hint or state word of its own");
+        }
+        for word in ["ready", "missing", "connect", "Connected", "Not set up"] {
+            assert!(choice.entries().iter().all(|e| e.name != word));
+        }
+        assert_eq!(icon_of(&choice.entries()[1]), Some(Icon::Claude));
+        assert_eq!(icon_of(&choice.entries()[0]), Some(Icon::Bolt));
+    }
+
+    #[test]
+    fn a_long_name_ends_in_dots_and_never_runs_under_the_mark() {
+        let long = "ABCDEFGHIJKLMNOPQRSTUVWX";
+        assert_eq!(long.chars().count(), 24);
+        let e = Entry { id: "long".into(), name: long.into(), device: false, state: State::Ready };
+        let (room, x) = (label_room(&e), label_x(&e));
+        assert!(x + room + ICON_GAP <= BAR_W - 2.0 * ROWS_X - BUTTON_PAD - SWITCH_W + 0.01, "the name's room ends before the mark");
+        let shown = fit_name(long, room);
+        assert!(shown == long || shown.ends_with("..."), "{shown}");
+        assert!(name_width(&shown) <= room, "{shown} is {} wide in {room}", name_width(&shown));
+        assert_eq!(fit_name("Claude", room), "Claude");
+        assert_eq!(fit_name(long, 0.0), "...");
+        assert_eq!(fit_name(long, 60.0).chars().filter(|c| *c == '.').count(), 3);
+        assert!(name_width(&fit_name(long, 60.0)) <= 60.0);
+    }
+
+    #[test]
+    fn an_empty_list_and_an_unreadable_file_each_show_one_plain_row() {
+        let empty = ModelChoice::from_value(&json!({"modelList": []}));
+        assert_eq!(rows(&empty), [PageRow::Item(Action::Note(0))]);
+        assert_eq!(Action::Note(0).label(), "No models");
+        let mut bad = mixed();
+        bad.unreadable = true;
+        assert_eq!(rows(&bad), [PageRow::Item(Action::Note(1))], "one row and no switch");
+        assert_eq!(Action::Note(1).label(), "Can't read settings");
+        assert_eq!(tap(&mut bad, 1), None);
+        let c = page(bad);
+        assert_eq!(c.thread.menu.lists.page_items(), 1);
+        let c = page(empty);
+        assert_eq!(c.thread.menu.lists.page_items(), 1);
+    }
+
+    #[test]
+    fn a_tap_on_a_download_mark_does_nothing_in_this_piece() {
+        let mut c = page(mixed());
+        let before = c.thread.menu.lists.choice().clone();
+        c.menu_row(0, 10.0);
+        assert!(c.take_posts().is_empty(), "nothing is sent and nothing is fetched");
+        assert_eq!(c.thread.menu.lists.choice(), &before, "the row stays as it was");
+        // A switch flips and sends one word; connect sends its word.
+        c.menu_row(1, 11.0);
+        assert_eq!(c.take_posts(), ["hide_model_claude"]);
+        c.menu_row(1, 12.0);
+        assert_eq!(c.take_posts(), ["show_model_claude"]);
+        c.menu_row(2, 13.0);
+        assert_eq!(c.take_posts(), ["connect_model_gemini"]);
+    }
+}

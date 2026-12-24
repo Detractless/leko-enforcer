@@ -12,7 +12,6 @@ use super::pill_layers::{cg, named, rect, slide_in};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
 use super::model_strip::{strip_layers::StripLayers, strip_sizes::{self, StripHit}};
-use super::settings_pages::page_sizes;
 use super::thread::corner_menu::{CornerMenu, TOP_MARGIN};
 use super::thread::glide_scroll::Glide;
 use super::thread::reply_thumbs::{reply_notes::tag, thumb_row::{shows_thumbs, thumb_hit}};
@@ -286,7 +285,7 @@ impl CardLayers {
             let fy = cy - (self.card_h - self.footer_h);
             let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
             let settings = menu.lists.settings();
-            let on = if settings { page_sizes::hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) };
+            let on = if settings { menu.lists.page_hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown().name()) };
             return match on {
                 Some(StripHit::Model) => CardHit::Model,
                 Some(StripHit::Row(i)) => CardHit::Row(i),

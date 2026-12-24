@@ -198,6 +198,7 @@ impl Controller {
             if let Some(level) = event.get("level").and_then(Value::as_f64) { self.bars.set_level(level, now); }
             return;
         }
+        if kind == Some("models_needed") { self.models_needed(); return; }
         // Dictated words for the card's box: kept for it, no bubble, no state change, no post.
         if kind == Some("transcript") {
             if let Some(text) = event.get("text").and_then(Value::as_str) { self.footer.add_transcript(text); }

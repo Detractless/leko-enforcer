@@ -5,7 +5,7 @@
 
 use super::page_rows::{self, Action};
 use super::page_sizes::{line_rects, row_rect, LINE_H};
-use super::state_icons::{set_exit_icon, ICON_BOX, STROKE};
+use super::state_icons::{set_exit_icon, set_glyph, Glyph, ICON_BOX, STROKE};
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, named, rect, round_stroke, rounded_path, set_text, shape};
@@ -30,6 +30,8 @@ struct Item {
     action: Action,
     switch: Option<Retained<CAShapeLayer>>,
     icon: Option<Retained<CAShapeLayer>>,
+    /// The arrow at the right end of the "Models" row.
+    arrow: Option<Retained<CAShapeLayer>>,
 }
 
 pub struct PageLayers {
@@ -65,7 +67,8 @@ impl PageLayers {
             let label = line_text(&group, &font, scale, false);
             label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, r.2 - left - BUTTON_PAD - if switch.is_some() { SWITCH_W + BUTTON_PAD } else { 0.0 }, 18.0));
             set_text(&label, action.label());
-            Item { group, bg, label, action, switch, icon }
+            let arrow = (action == Action::Models).then(|| round_stroke(&group, STROKE));
+            Item { group, bg, label, action, switch, icon, arrow }
         }).collect();
         let lines = line_rects().into_iter().map(|l| {
             let line = CALayer::new();
@@ -99,6 +102,7 @@ impl PageLayers {
             let ink = if item.action == Action::Exit { red.clone() } else { cg(p.ink) };
             item.label.setForegroundColor(Some(&ink));
             if let Some(icon) = &item.icon { set_exit_icon(icon, &red, BUTTON_PAD, ROW_H / 2.0); }
+            if let Some(arrow) = &item.arrow { set_glyph(arrow, Glyph::RowArrow, &cg(p.muted), row_rect(i).2 - BUTTON_PAD - Glyph::RowArrow.size().0, ROW_H / 2.0); }
             if let Some(switch) = &item.switch {
                 let (track, knob) = switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level);
                 (switch.setBackgroundColor(Some(&solid(track))), switch.setFillColor(Some(&solid(knob))));
@@ -130,8 +134,8 @@ mod tests {
                 let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
                 menu.lists.toggle(Open::Menu);
                 strip.render(&menu, p, 50.0);
-                // The holder, the title, two row groups with their parts, and the line.
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 2 + (3 + 3) + 1)), "cycle {cycle}: built on open");
+                // The holder, the title, three row groups with their parts, and the line.
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 3 + (3 + 3 + 3) + 1)), "cycle {cycle}: built on open");
                 menu.close();
                 strip.render(&menu, p, 50.0);
                 assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "cycle {cycle}: dropped on shut, no growth");
@@ -150,6 +154,40 @@ mod tests {
             menu.step(1000.0 + LIST_MS);
             strip.render(&menu, &DARK, 50.0);
             assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "dropped when the fold ends");
+        });
+    }
+
+    #[test]
+    fn the_models_page_parts_are_built_on_open_and_dropped_on_leave() {
+        use crate::native::model_strip::strip_lists::ModelChoice;
+        objc2::rc::autoreleasepool(|_| {
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            let entry = |id: &str, group: &str, state: &str| serde_json::json!({"id": id, "name": id, "group": group, "state": state});
+            let list = serde_json::json!({"modelList": [entry("instant", "device", "missing"), entry("claude", "tool", "ready"), entry("gemini", "tool", "connect"), entry("codex", "tool", "ready")]});
+            menu.lists.follow(ModelChoice::from_value(&list));
+            let rest = strip.layer_count();
+            let mut sizes = Vec::new();
+            for cycle in 0..4 {
+                let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
+                menu.lists.toggle(Open::Menu);
+                strip.render(&menu, p, 50.0);
+                let settings = strip.page_parts();
+                assert!(settings.is_some(), "cycle {cycle}: Settings built on open");
+                menu.lists.show_models_page();
+                strip.render(&menu, p, 50.0);
+                let models = strip.page_parts();
+                assert!(models.is_some() && models != settings && strip.layer_count() == rest + 1, "cycle {cycle}: the Models page takes the place of Settings");
+                sizes.push(models);
+                assert!(menu.lists.back());
+                strip.render(&menu, p, 50.0);
+                assert_eq!(strip.page_parts(), settings, "cycle {cycle}: the Models parts are dropped on stepping back");
+                menu.lists.show_models_page();
+                strip.render(&menu, p, 50.0);
+                menu.close();
+                strip.render(&menu, p, 50.0);
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "cycle {cycle}: dropped on shut, no growth");
+            }
+            assert!(sizes.windows(2).all(|w| w[0] == w[1]), "every build holds the same parts");
         });
     }
 }

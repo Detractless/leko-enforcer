@@ -249,12 +249,14 @@ pub enum TurnSignal {
     Thinking { turn_id: u64, query: String },
     /// Words for the pill's text box (a fill turn).
     Transcript { turn_id: u64, text: String },
+    /// No model is ready: the pill opens the Models page. Not an error.
+    ModelsNeeded { turn_id: u64 },
     Done { turn_id: u64, result: TurnResult },
 }
 
 impl TurnSignal {
     pub fn turn_id(&self) -> u64 {
-        match self { TurnSignal::Thinking { turn_id, .. } | TurnSignal::Transcript { turn_id, .. } | TurnSignal::Done { turn_id, .. } => *turn_id }
+        match self { TurnSignal::Thinking { turn_id, .. } | TurnSignal::Transcript { turn_id, .. } | TurnSignal::ModelsNeeded { turn_id } | TurnSignal::Done { turn_id, .. } => *turn_id }
     }
 }
 
@@ -303,6 +305,10 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
         }
         // The card mic fills the box: the words go to the pill, the AI is skipped, the pill rests.
         let _ = tx.send(TurnSignal::Transcript { turn_id, text: query });
+        return TurnResult::Ignored;
+    }
+    if crate::model_choice::model_list::spoken_gate(&req.pill_config_path).is_some() {
+        let _ = tx.send(TurnSignal::ModelsNeeded { turn_id });
         return TurnResult::Ignored;
     }
     let _ = tx.send(TurnSignal::Thinking { turn_id, query: query.clone() });

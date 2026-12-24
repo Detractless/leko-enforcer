@@ -5,6 +5,7 @@ use std::thread;
 
 pub use crate::daily_driver::settings_refresh::SettingsUpdate;
 use crate::daily_driver::settings_refresh::{detect_changes, valid_anchor};
+use crate::native::model_strip::strip_lists::ModelChoice;
 use crate::timer_poll::{
     now_epoch_seconds, poll_step_with_threshold, try_read_config, PillSettings, TimerUpdate,
 };
@@ -38,6 +39,28 @@ pub fn apply_change(
         let _ = crate::move_mode::clear_saved_position(position_path);
     }
     update
+}
+
+/// One look at the settings file: the update to send, if any. A file that reads again after it
+/// could not be read sends the model list once more so the Models page leaves its "can't read"
+/// row; a file that is there but cannot be read keeps the last list and marks it unreadable.
+pub fn settings_step(dir: &Path, settings: &mut PillSettings, unreadable: &mut bool, position_path: &Path) -> Option<SettingsUpdate> {
+    if let Some(next) = try_read_config(dir) {
+        let next = keep_last_good(settings, &next);
+        let mut update = apply_change(settings, &next, position_path);
+        if *unreadable {
+            update.models = Some(next.models.clone());
+            *unreadable = false;
+        }
+        *settings = next;
+        return (update != SettingsUpdate::default()).then_some(update);
+    }
+    if !*unreadable && dir.join("pill-config.json").exists() {
+        *unreadable = true;
+        let models = ModelChoice { unreadable: true, ..settings.models.clone() };
+        return Some(SettingsUpdate { models: Some(models), ..Default::default() });
+    }
+    None
 }
 
 /// Files whose changes wake the watcher. Writes that replace a file by rename show up
@@ -90,6 +113,7 @@ where
 {
     thread::spawn(move || {
         let mut timer_active = false;
+        let mut unreadable = false;
         let mut settings = try_read_config(&dir).unwrap_or_default();
         let position_path = dir.join("pill-position.json");
         let events_path = dir.join("pill-events.json");
@@ -104,11 +128,8 @@ where
                     }
                     last_events = events;
                 }
-                if let Some(next) = try_read_config(&dir) {
-                    let next = keep_last_good(&settings, &next);
-                    let update = apply_change(&settings, &next, &position_path);
-                    settings = next;
-                    if update != SettingsUpdate::default() { send(PollSignal::Settings(update)); }
+                if let Some(update) = settings_step(&dir, &mut settings, &mut unreadable, &position_path) {
+                    send(PollSignal::Settings(update));
                 }
                 match poll_step_with_threshold(settings.quiet, settings.threshold_minutes, &mut timer_active, &dir, now_epoch_seconds()) {
                     Some(TimerUpdate::Start(text)) => send(PollSignal::Timer(text)),
@@ -175,6 +196,38 @@ mod tests {
         assert_eq!(update.anchor.as_deref(), Some("top-left"));
         assert_eq!(path.exists(), false);
 
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_marks_the_model_list_and_a_good_one_clears_it() {
+        let dir = std::env::temp_dir().join(format!("leko-poll-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("pill-config.json");
+        let position = dir.join("pill-position.json");
+        let entry = |id: &str, state: &str| serde_json::json!({"id": id, "name": id, "group": "tool", "state": state});
+        let good = |hidden: &[&str]| serde_json::json!({"theme": "dark", "anchor": "bottom-center", "hiddenModels": hidden, "modelList": [entry("claude", "ready"), entry("codex", "ready")]}).to_string();
+        fs::write(&file, good(&["codex"])).unwrap();
+        let mut settings = try_read_config(&dir).unwrap();
+        let mut unreadable = false;
+        assert_eq!(settings_step(&dir, &mut settings, &mut unreadable, &position), None, "nothing changed");
+        // A hidden id reaches the bar's list through this path.
+        fs::write(&file, good(&[])).unwrap();
+        let shown = settings_step(&dir, &mut settings, &mut unreadable, &position).and_then(|u| u.models).unwrap();
+        assert!(shown.hidden.is_empty() && !shown.unreadable);
+        // A broken file keeps the last list, marks it, and says so only once.
+        fs::write(&file, "{\"theme\":").unwrap();
+        let bad = settings_step(&dir, &mut settings, &mut unreadable, &position).and_then(|u| u.models).unwrap();
+        assert!(bad.unreadable && bad.entries() == shown.entries(), "the last list is kept");
+        assert_eq!(settings_step(&dir, &mut settings, &mut unreadable, &position), None, "no second message");
+        // The same list as before, readable again: the page is told, even though the list did not change.
+        fs::write(&file, good(&[])).unwrap();
+        let back = settings_step(&dir, &mut settings, &mut unreadable, &position).and_then(|u| u.models).unwrap();
+        assert!(!back.unreadable && !unreadable);
+        // A missing file is not a broken one.
+        fs::remove_file(&file).unwrap();
+        assert_eq!(settings_step(&dir, &mut settings, &mut unreadable, &position), None);
         fs::remove_dir_all(dir).unwrap();
     }
 

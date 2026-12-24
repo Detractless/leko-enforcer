@@ -176,6 +176,7 @@ impl App {
     fn footer_submit(&mut self) {
         if self.ctrl.thread.rules.searching { return self.search_submit(); }
         if self.end_note(true) { return; }
+        if self.ctrl.send_needs_models() { return; }
         let text = self.typer.text();
         if let Some(line) = self.ctrl.footer.submit_composer(&text) {
             self.typer.set_text("");
@@ -218,6 +219,13 @@ impl App {
     /// A scroll on the card. Over the text box it goes to the box's own scroll bar; elsewhere
     /// on the footer it stops; above the footer it scrolls the thread.
     pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
+        // The Models page scrolls its own rows; the title stays and the thread does not move.
+        let lists = &mut self.ctrl.thread.menu.lists;
+        if lists.settings() && lists.page == crate::native::model_strip::strip_lists::Page::Models {
+            lists.scroll_by(-event.scrollingDeltaY() * step);
+            refresh_soon();
+            return true;
+        }
         match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu) {
             CardHit::Footer(x, y) => !(self.typer.is_open() && self.composer().on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating)),
             _ => {

@@ -3,12 +3,23 @@
 //! shows up in each of them. Rows that can be tapped are numbered 0, 1, ... in list order; the
 //! line has no number and takes no click.
 
-/// What a tappable row does.
+/// What a tappable row does. `Entry` is a model row of the Models page (its place in the written
+/// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, Exit }
+pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8) }
 
 impl Action {
-    pub fn label(self) -> &'static str { match self { Action::Mute => "Mute voice", Action::Exit => "Exit" } }
+    /// The row's words; a model row has its name in the list instead.
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Mute => "Mute voice",
+            Action::Models => "Models",
+            Action::Exit => "Exit",
+            Action::Entry(_) => "",
+            Action::Note(0) => "No models",
+            Action::Note(_) => "Can't read settings",
+        }
+    }
 }
 
 /// One part of the page under its title.
@@ -16,7 +27,7 @@ impl Action {
 pub enum PageRow { Item(Action), Line }
 
 /// The page, top to bottom.
-pub const ROWS: [PageRow; 3] = [PageRow::Item(Action::Mute), PageRow::Line, PageRow::Item(Action::Exit)];
+pub const ROWS: [PageRow; 4] = [PageRow::Item(Action::Mute), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)];
 
 /// How many rows can be tapped.
 pub fn item_count() -> usize { ROWS.iter().filter(|r| matches!(r, PageRow::Item(_))).count() }
@@ -48,17 +59,36 @@ mod tests {
 
     #[test]
     fn the_settings_page_lists_mute_voice_a_line_and_exit_and_nothing_else() {
-        assert_eq!(ROWS, [PageRow::Item(Action::Mute), PageRow::Line, PageRow::Item(Action::Exit)]);
-        assert_eq!((item_count(), line_count()), (2, 1));
-        assert_eq!(labels(), [("Mute voice", false), ("Exit", false)]);
-        assert_eq!((action(0), action(1), action(2)), (Some(Action::Mute), Some(Action::Exit), None));
+        assert_eq!(ROWS, [PageRow::Item(Action::Mute), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)]);
+        assert_eq!((item_count(), line_count()), (3, 1));
+        assert_eq!(labels(), [("Mute voice", false), ("Models", false), ("Exit", false)]);
+        assert_eq!((action(0), action(1), action(2), action(3)), (Some(Action::Mute), Some(Action::Models), Some(Action::Exit), None));
         for gone in ["Done", "Close"] { assert!(labels().iter().all(|l| l.0 != gone), "{gone} is gone"); }
         let c = open_page();
         assert_eq!(c.thread.menu.rows(), labels());
-        assert_eq!(c.thread.menu.lists.open_rows(), Some(2), "two rows can be tapped");
+        assert_eq!(c.thread.menu.lists.open_rows(), Some(3), "three rows can be tapped");
         // Nothing is left of the old look in the strip's own sizes.
         let sizes = include_str!("../model_strip/strip_sizes.rs");
         assert!(!sizes.contains("DONE_W") && !sizes.contains("fn done_rect"), "no Done area is left");
+    }
+
+    #[test]
+    fn the_settings_page_gains_a_models_row_with_an_arrow_and_is_151_points_tall() {
+        use crate::native::settings_pages::page_sizes::{page_extra, page_h, row_rect};
+        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Item(Action::Models)), Some(1), "after Mute voice, before the line");
+        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Line), Some(2));
+        assert_eq!((page_h(), page_extra()), (151.0, 75.0), "32 + 4 + 3 rows of 32 + the line's 9 + 10");
+        assert_eq!((row_rect(0).1, row_rect(1).1, row_rect(2).1), (36.0, 68.0, 109.0));
+        // The arrow at the row's right end is its own picture, 5 by 9, read from a file.
+        #[cfg(target_os = "macos")]
+        assert_eq!(crate::native::settings_pages::state_icons::Glyph::RowArrow.size(), (5.0, 9.0));
+        let c = open_page();
+        assert_eq!(c.thread.menu.top_h(), crate::native::model_strip::strip_sizes::STRIP_H + 75.0);
+        // A tap on Models opens the Models page on top of Settings and sends nothing.
+        let mut c = open_page();
+        c.menu_row(1, 10.0);
+        assert_eq!(c.thread.menu.lists.page, crate::native::model_strip::strip_lists::Page::Models);
+        assert!(c.take_posts().iter().all(|p| p == "check_models"), "only the look-again word may go");
     }
 
     #[test]
@@ -79,16 +109,16 @@ mod tests {
     #[test]
     fn exit_sends_app_exit_once_and_closes_the_card() {
         let mut c = open_page();
-        c.menu_row(1, 10.0);
+        c.menu_row(2, 10.0);
         let posts = c.take_posts();
         assert_eq!(posts.iter().filter(|p| *p == "app_exit").count(), 1, "one word: {posts:?}");
         assert!(posts.iter().all(|p| p != "stop" && p != "thread_end"), "not the old Close words: {posts:?}");
         assert!(!c.card.active && !c.thread.menu.is_open(), "the card and the page are closed");
-        c.menu_row(1, 11.0);
+        c.menu_row(2, 11.0);
         assert!(c.take_posts().is_empty(), "a second tap sends nothing more");
         // Return on the lit Exit row does the same, once.
         let mut c = open_page();
-        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(1);
+        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(2);
         assert_eq!(c.page_key(36, 20.0), Some(true));
         assert_eq!(c.page_key(36, 21.0), None, "the page is shut, so the key is no longer taken");
         assert_eq!(c.take_posts().iter().filter(|p| *p == "app_exit").count(), 1);

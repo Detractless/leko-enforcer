@@ -269,6 +269,7 @@ fn run_ui_loop() {
             match signal {
                 TurnSignal::Thinking { query, .. } => emit_event(&sink, &event_thinking(Some(&query))),
                 TurnSignal::Transcript { text, .. } => emit_event(&sink, &event_transcript(&text)),
+                TurnSignal::ModelsNeeded { .. } => emit_event(&sink, &leko_voice::ui_bridge::event_models_needed()),
                 TurnSignal::Done { result, .. } => {
                     glide.set_turn_cancel(None);
                     let tag = turn_tag.take().filter(|t| conv.accepts_tag(*t));

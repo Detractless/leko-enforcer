@@ -3,8 +3,8 @@
 //! controller, so it reaches the controller's private state.
 
 use super::Controller;
-use crate::native::model_strip::strip_lists::Open;
-use crate::native::settings_pages::page_rows::{self, Action};
+use crate::native::model_strip::strip_lists::{Open, Page, BACK_ROW};
+use crate::native::settings_pages::page_rows::Action;
 use crate::native::thread::corner_menu::Hot;
 use crate::native::thread::hold_rule::{self, Phase};
 use crate::native::thread::reply_thumbs::reply_ratings;
@@ -114,6 +114,32 @@ impl Controller {
         if !self.card.active { return; }
         self.thread.menu.hot = Hot::None;
         self.thread.menu.lists.toggle(list);
+        if self.thread.menu.lists.page == Page::Models { self.post("check_models"); }
+    }
+
+    /// The "Models" row: the Models page opens on top of Settings and the voice looks again.
+    pub(super) fn open_models_page(&mut self) {
+        self.thread.menu.hot = Hot::None;
+        self.thread.menu.lists.show_models_page();
+        self.post("check_models");
+    }
+
+    /// The voice found no model ready (`models_needed`): the Models page opens. It is never an error state.
+    pub fn models_needed(&mut self) { if self.card.active { self.open_models_page(); } }
+
+    /// Return on a typed message with no model ready: nothing is sent, the text stays and the
+    /// Models page opens. False when a model is ready and the message goes as usual.
+    pub fn send_needs_models(&mut self) -> bool {
+        let none = self.thread.menu.lists.choice().none_ready();
+        if none { self.models_needed(); }
+        none
+    }
+
+    /// Esc: the Models page steps back to Settings first; then the menu shuts; then the card closes.
+    pub fn escape_step(&mut self) -> bool {
+        let back = self.thread.menu.lists.back();
+        if back { self.thread.menu.hot = Hot::None; }
+        back
     }
 
     /// A thumb click under block `block` (earlier turns first, the card's turn last): toggles
@@ -129,6 +155,7 @@ impl Controller {
 
     /// Esc: the menu first, then the card.
     pub fn escape(&mut self, now: f64) {
+        if self.escape_step() { return; }
         if self.thread.menu.is_open() { self.thread.menu.close(); } else if self.card.active { self.close_thread(now); }
     }
 
@@ -137,10 +164,13 @@ impl Controller {
     pub fn menu_row(&mut self, row: usize, now: f64) {
         match self.thread.menu.lists.open {
             Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } }
-            Open::Menu => match page_rows::action(row) {
+            Open::Menu if row == BACK_ROW => { self.thread.menu.lists.back(); self.thread.menu.hot = Hot::None; }
+            Open::Menu => match self.thread.menu.lists.page_action(row) {
                 Some(Action::Mute) => self.mute_tap(now),
                 Some(Action::Exit) => self.exit_tap(now),
-                None => {}
+                Some(Action::Models) => self.open_models_page(),
+                Some(Action::Entry(i)) => { if let Some(word) = self.thread.menu.lists.tap_entry(i) { self.post(&word); } }
+                _ => {}
             },
             Open::Folded => {}
         }

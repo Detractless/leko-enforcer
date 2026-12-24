@@ -197,17 +197,22 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
  *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open,
- *  or 'settings' for the Settings page: one 119 pt bar with a title row, Mute voice, a line, Exit and no typing line. */
+ *  or 'settings' for the Settings page: one 151 pt bar with a title row, Mute voice, Models, a line, Exit and no typing line.
+ *  A number `n` of rows (one more row for `n > 1`) is the model list; `{ models: n }` is the Models page with n rows and a line
+ *  after the first (at most 8 show at once). */
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
-  const grow = rows === 'settings' ? 43 : rows ? rows * 32 + 9 : 0;
-  const rowTop = (i) => 36 + 41 * i;
+  const models = rows && typeof rows === 'object' ? rows.models : 0;
+  const page = rows === 'settings' ? 151 : models ? 46 + Math.min(models, 8) * 32 + 9 : 0;
+  const grow = rows === 'settings' ? 75 : models ? page - 76 : rows ? rows * 32 + 9 : 0;
+  // Settings: Mute voice (0) at 36, Models (1) at 68, a 9 pt line, Exit (2) at 109. Models page: rows 32 pt apart, a line after row 0.
+  const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
     // right-click opens it at once; on the Settings page a press there, off its rows, shuts it. Row 0 is
-    // Mute voice and row 1 is Exit (the line between them is no row).
+    // Mute voice, row 1 is Models and row 2 is Exit (the line before Exit is no row).
     cap, modelPt: { x: cap.x + 45, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
     rowPt: (i) => ({ x: cap.x + 174, y: top + rowTop(i) + 16 }),
     rowRect: (i) => [cap.x + 5, top + rowTop(i), 338, 32],
@@ -225,5 +230,5 @@ export async function openMenu(pill, p) {
 /** Closes the card the way a user does: the menu, then its Exit row. */
 export async function closeByMenu(pill) {
   const open = await openMenu(pill, corner(await snapshot(pill)).barPt);
-  await click(pill, corner(open, 'settings').rowPt(1));
+  await click(pill, corner(open, 'settings').rowPt(2));
 }

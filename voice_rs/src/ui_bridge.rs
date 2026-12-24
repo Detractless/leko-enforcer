@@ -83,6 +83,11 @@ pub fn event_transcript(text: &str) -> Value {
     json!({ "type": "transcript", "text": text })
 }
 
+/// No model is ready: the pill opens the Models page. It is not an error state.
+pub fn event_models_needed() -> Value {
+    json!({ "type": "models_needed" })
+}
+
 pub fn event_speaking(text: &str, duration_ms: Option<u64>) -> Value {
     let mut obj = json!({
         "type": "state",

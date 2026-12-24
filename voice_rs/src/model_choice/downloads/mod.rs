@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::model_list::refresh_with_extras;
 use super::model_tools::find_tool;
+use super::removal::{self, folder_move::TrashStep, Ctx};
 use crate::settings_exit::app_exit::BarSink;
 use add_models::{live_activity, ListExtras, SharedActivity};
 
@@ -131,8 +132,32 @@ impl Downloads {
         for id in unavailable { self.end_without_worker(&id, "unavailable"); }
     }
 
+    fn removal_ctx(&self) -> Ctx<'_> {
+        let c = &*self.cfg;
+        Ctx { settings: &c.settings, catalog: &c.catalog, models_dir: &c.models_dir, instant_dir: &c.device_dir, look: &*c.look, activity: &c.activity }
+    }
+
+    /// `remove_model_<id>`: the download is stopped first, then the model leaves the list. `trash` is
+    /// the one Trash step; the running service passes the real one, tests a stand-in.
+    pub fn remove(&self, id: &str, trash: TrashStep) {
+        removal::remove(&self.removal_ctx(), id, trash, &|id| self.stop_and_wait(id));
+    }
+
+    /// Ends a waiting or running download of `id` and returns when its worker is gone.
+    fn stop_and_wait(&self, id: &str) {
+        let queued = self.state.lock().map(|mut st| { let n = st.queue.len(); st.queue.retain(|q| q != id); n != st.queue.len() }).unwrap_or(false);
+        if queued { self.end_without_worker(id, "stopped"); }
+        let Some((pgid, stdin, exited)) = self.take_running(Some(id)) else { return };
+        worker_process::stop_group(pgid, stdin, &exited);
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(5) && self.state.lock().map_or(false, |st| st.running.as_ref().is_some_and(|r| r.id == id)) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     /// `get_model_<id>`.
     pub fn get(&self, id: &str) {
+        if removal::bring_back(&self.removal_ctx(), id) { return; }
         if self.cfg.catalog.get(id).is_none() {
             eprintln!("[leko-voice] model download: \"{}\" is not in the model list", id.chars().take(40).collect::<String>());
             return;
@@ -178,7 +203,7 @@ pub fn is_word(word: &str) -> bool { word.starts_with("get_model_") || word.star
 static LIVE: OnceLock<Downloads> = OnceLock::new();
 
 /// The downloads of the running service, made on first use. `sink` is the bar's input.
-fn live(sink: &BarSink, settings: &Path) -> &'static Downloads {
+pub(crate) fn live(sink: &BarSink, settings: &Path) -> &'static Downloads {
     LIVE.get_or_init(|| {
         let sink = Arc::clone(sink);
         let worker = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("leko-model-fetch"))).unwrap_or_default();

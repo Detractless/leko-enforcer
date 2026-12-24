@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 const BASE: &str = "288540f54d61bbc9ff9ee72ea3b4ac798c9d9261";
 
 /// The folders whose code this piece adds or changes.
-const CRATES: [&str; 4] = ["ui", "voice_rs", "cli", "tests/ui"];
+const CRATES: [&str; 5] = ["ui", "voice_rs", "cli", "tests/ui", "platform"];
 
 /// Every code file changed or added in these folders compared with main, plus the unsaved ones.
 fn changed_code() -> Vec<String> {
@@ -51,6 +51,45 @@ pub fn settings_back_arrow_rules() {
         "model_strip/strip_lists.rs", "settings_pages/page_layers.rs", "settings_pages/page_stack.rs", "pill_probes/page_scenes.rs",
         "controller/thread_actions.rs", "model_bar_guard/list_look_rules.rs", "model_bar_guard/main.rs",
     ]);
+}
+
+/// Piece 3, `model-remove`: the same rules, with the files its work changes (the Trash call sits in `platform/`).
+pub fn model_remove_rules() {
+    piece_rules("model-remove", &[
+        "removal/mod.rs", "removal/removed_list.rs", "removal/folder_move.rs", "model_choice/model_actions.rs", "model_choice/model_list.rs",
+        "downloads/mod.rs", "tests/model_remove/main.rs", "macos/src/trash_move.rs", "model_bar_guard/list_look_rules.rs", "model_bar_guard/main.rs",
+    ]);
+}
+
+/// Every code file under `dir` with its text.
+fn code_under(dir: &Path) -> Vec<(PathBuf, String)> {
+    let (mut out, mut todo) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(p) = todo.pop() {
+        if p.is_dir() {
+            todo.extend(fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
+        } else if is_code(&p) {
+            out.push((p.clone(), fs::read_to_string(&p).unwrap()));
+        }
+    }
+    out
+}
+
+/// AC-013 of `model-remove`: no remove test names the real Trash step, the Trash folder, the real
+/// models folder or the home folder, and the real Trash step is named in one place of the service.
+pub fn no_remove_test_reaches_the_real_trash_or_models_folder() {
+    let root = root();
+    let tests = code_under(&root.join("voice_rs/tests/model_remove"));
+    assert!(tests.len() >= 4, "the remove tests were not found");
+    for (path, text) in &tests {
+        for needle in ["move_to_trash", "trash_move", ".Trash", "Application Support/Leko", "home_dir", "HOME", "/Users/", "~/"] {
+            assert!(!text.contains(needle), "{} names {needle}", path.display());
+        }
+    }
+    let uses: Vec<PathBuf> = code_under(&root.join("voice_rs/src")).into_iter().filter(|(_, t)| t.contains("move_to_trash")).map(|(p, _)| p).collect();
+    assert_eq!(uses.len(), 1, "the real Trash function is named in one place: {uses:?}");
+    assert!(uses[0].ends_with("model_choice/removal/mod.rs"), "{uses:?}");
+    let text = fs::read_to_string(&uses[0]).unwrap();
+    assert_eq!(text.matches("move_to_trash").count(), 1, "named once");
 }
 
 /// The rules every piece of the queue keeps: `needed` names files the piece must have touched,

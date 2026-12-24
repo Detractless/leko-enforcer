@@ -7,14 +7,15 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::chosen_model::{load, read_object, save, write_key};
+use super::chosen_model::{read_object, save, write_key, KEY, NAMES};
 use super::model_list::{self as list, ids_of, shown_ready, Entry, HIDDEN, MODELS, SIGNED_OUT};
 use super::model_setup::open_page;
 use super::model_tools::find_tool;
+use super::picked_model::{here, load_id, ready_added, set_wanted, Where};
 
 /// True for the words this file handles.
 pub fn is_action(word: &str) -> bool {
-    word == "check_models" || ["hide_model_", "show_model_", "connect_model_"].iter().any(|p| word.starts_with(p))
+    word == "check_models" || ["hide_model_", "show_model_", "connect_model_", "remove_model_"].iter().any(|p| word.starts_with(p))
 }
 
 /// The phrases a tool prints when the user is signed out. Anything else is another failure.
@@ -48,14 +49,36 @@ fn hidden_of(path: &Path) -> Vec<String> {
     read_object(path).map(|c| ids_of(&c, HIDDEN)).unwrap_or_default()
 }
 
-/// Moves the pick to the first shown ready model when the picked one is not among them.
-fn keep_pick(path: &Path, entries: &[Entry]) {
-    let shown = shown_ready(entries, &hidden_of(path));
-    if let Some(first) = shown.first() {
-        if !shown.contains(&load(path)) {
-            let _ = save(path, first);
-        }
+/// The listed on-device models that are ready and shown (the ones that were added).
+fn added_ids(path: &Path, place: &Where) -> Vec<String> {
+    read_object(path).map(|c| ready_added(&c, place).into_iter().map(|a| a.id).collect()).unwrap_or_default()
+}
+
+/// The ids of every model that is ready and not hidden, built-in or added, in list order.
+fn shown_ids(path: &Path, entries: &[Entry], place: &Where) -> Vec<String> {
+    let (built, added) = (shown_ready(entries, &hidden_of(path)), added_ids(path, place));
+    let rows: Vec<String> = read_object(path).map(|c| c.get(list::KEY).and_then(Value::as_array).map(|a| a.iter().filter_map(|r| r["id"].as_str().map(str::to_string)).collect()).unwrap_or_default()).unwrap_or_default();
+    let mut ids: Vec<String> = rows.into_iter().filter(|id| built.contains(&id.as_str()) || added.contains(id)).collect();
+    ids.extend(built.iter().map(|b| b.to_string()).chain(added).filter(|id| !ids.contains(id)).collect::<Vec<_>>());
+    ids
+}
+
+/// Moves the pick to the first shown ready model when the picked one is not among them. A pick on
+/// an added model is read as that model, so it stays where it is when another model changes.
+pub fn keep_pick_in(path: &Path, entries: &[Entry], place: &Where) {
+    let shown = shown_ids(path, entries, place);
+    let Some(first) = shown.first() else { return };
+    if shown.contains(&load_id(path)) {
+        return;
     }
+    let saved = if NAMES.contains(&first.as_str()) { save(path, first) } else { write_key(path, KEY, json!(first)) };
+    if saved.is_ok() {
+        set_wanted(read_object(path).and_then(|c| ready_added(&c, place).into_iter().find(|a| &a.id == first)).map(|a| a.dir));
+    }
+}
+
+fn keep_pick(path: &Path, entries: &[Entry]) {
+    keep_pick_in(path, entries, &here());
 }
 
 fn hide(path: &Path, id: &str, entries: &[Entry]) {
@@ -64,7 +87,9 @@ fn hide(path: &Path, id: &str, entries: &[Entry]) {
     if !hidden.iter().any(|h| h == id) {
         hidden.push(id.to_string());
     }
-    if !shown_ready(entries, &hidden).is_empty() || shown_ready(entries, &before).is_empty() {
+    let place = here();
+    let count = |hidden: &[String]| shown_ready(entries, hidden).len() + added_ids(path, &place).iter().filter(|a| !hidden.contains(a)).count();
+    if count(&hidden) > 0 || count(&before) == 0 {
         save_list(path, HIDDEN, &hidden);
     } else {
         eprintln!("[leko-voice] model: {id} is the last shown model, it stays on");

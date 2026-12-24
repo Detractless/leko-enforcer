@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::chosen_model::{read_object, write_key};
 use super::downloads::add_models::{ListExtras, ADD_KEY};
 use super::model_tools::{self, find_tool};
+use super::removal::removed_list;
 
 pub const KEY: &str = "modelList";
 pub const HIDDEN: &str = "hiddenModels";
@@ -86,7 +87,11 @@ pub fn refresh_with(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool) -> Vec
 /// already holds the key).
 pub fn refresh_with_extras(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool, extras: &ListExtras) -> Vec<Entry> {
     let signed_out = read_object(path).map(|c| ids_of(&c, SIGNED_OUT)).unwrap_or_default();
-    let entries = build(dir, look, &signed_out);
+    let removed = removed_list::read(path);
+    let entries = removed_list::drop_removed(build(dir, look, &signed_out), &removed);
+    let mut extras = extras.clone();
+    extras.add.extend(removed_list::offers(&removed));
+    let extras = &extras;
     if config_ok(path) {
         let tools = model_tools::found_with(&|t| look(t));
         let has_add = read_object(path).is_some_and(|c| c.get(ADD_KEY).is_some());
@@ -123,9 +128,11 @@ pub fn none_ready(path: &Path) -> bool {
     saved(path).is_some_and(|(list, hidden)| !list.iter().any(|(id, state)| state == "ready" && !hidden.contains(id)))
 }
 
-/// True when the saved list says the on-device model is not ready.
-pub fn device_missing(path: &Path) -> bool {
-    saved(path).is_some_and(|(list, _)| list.iter().any(|(id, state)| id == "instant" && state != "ready"))
+/// True when the saved list says the on-device model is not ready. A removed Instant has no row, so
+/// its files in `dir` are looked at: it stays the fall-back while they are ready.
+pub fn device_missing(path: &Path, dir: &Path) -> bool {
+    let row = saved(path).is_some_and(|(list, _)| list.iter().any(|(id, state)| id == "instant" && state != "ready"));
+    row || (removed_list::read(path).iter().any(|r| r == "instant") && !device_ready(dir))
 }
 
 /// The one plain reply for a turn that needs the on-device model while none is ready.

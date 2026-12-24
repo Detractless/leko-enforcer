@@ -10,6 +10,7 @@ pub mod model_setup;
 pub mod model_tools;
 pub mod model_turn;
 pub mod picked_model;
+pub mod removal;
 
 use std::path::Path;
 use std::process::Child;
@@ -47,6 +48,8 @@ pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_can
         crate::settings_exit::app_exit::run(conv, exit.0, speech_cancel, exit.1, exit.2);
     } else if downloads::is_word(word) {
         downloads::apply(word, exit.1, pill_config);
+    } else if word.starts_with("remove_model_") {
+        removal::apply(word, exit.1, pill_config);
     } else if model_actions::is_action(word) {
         model_actions::apply(word, pill_config);
     } else if word.starts_with("model_") {

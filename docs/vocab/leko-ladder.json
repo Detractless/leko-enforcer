@@ -108,8 +108,8 @@
   },
   "model_strip": {
     "models": ["Instant", "Claude", "Gemini", "Codex"],
-    "config_keys": ["chosenModel", "modelTools"],
-    "actions": ["model_instant", "model_claude", "model_gemini", "model_codex", "mute_on", "mute_off"],
+    "config_keys": ["chosenModel", "modelTools", "removedModels"],
+    "actions": ["model_instant", "model_claude", "model_gemini", "model_codex", "mute_on", "mute_off", "remove_model_<id>"],
     "hints": ["Local", "Cloud via CLI", "not set up"],
     "rows": ["Mute voice"]
   }

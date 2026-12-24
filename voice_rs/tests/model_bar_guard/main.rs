@@ -138,7 +138,7 @@ fn current_name<'a>(file: &str, name: &'a str) -> &'a str {
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
     let (mut checked, mut swapped) = (0, 0);
-    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows", "local-cloud-look"] {
+    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows", "local-cloud-look", "settings-back-arrow"] {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             // A line naming a file and a line number (no test name) is a text check, not a test.
@@ -152,7 +152,7 @@ fn every_test_named_by_the_finished_bar_contracts_still_exists() {
         }
     }
     assert_eq!(swapped, 2, "each of the two named swaps was used once");
-    assert_eq!(checked, 18 + 16 + 4 + 14 + 10, "the five finished contracts name 62 tests");
+    assert_eq!(checked, 18 + 16 + 4 + 14 + 10 + 10, "the six finished contracts name 72 tests");
 }
 
 /// AC-028 of `models-page`: the Models page keeps the same size, folder, dash and protected path
@@ -280,4 +280,16 @@ fn the_local_cloud_look_keeps_every_size_folder_dash_and_protected_path_rule() {
 #[test]
 fn the_settings_back_arrow_keeps_every_size_folder_dash_and_protected_path_rule() {
     list_look_rules::settings_back_arrow_rules();
+}
+
+/// AC-015 of `model-remove`: size, folder, dash, lock file, protected paths and cited tests.
+#[test]
+fn the_model_remove_keeps_every_size_folder_dash_and_protected_path_rule() {
+    list_look_rules::model_remove_rules();
+}
+
+/// AC-013 of `model-remove`: no remove test touches the real Trash or the real models folder.
+#[test]
+fn no_remove_test_touches_the_real_trash_or_the_real_models_folder() {
+    list_look_rules::no_remove_test_reaches_the_real_trash_or_models_folder();
 }

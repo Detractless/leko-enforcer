@@ -120,7 +120,7 @@ pub fn choose_device(path: &Path, place: &Where) -> Option<Choice> {
     if let Some(a) = added.iter().find(|a| a.id == raw) {
         return Some(a.clone().into());
     }
-    if !model_list::device_missing(path) {
+    if !model_list::device_missing(path, &place.instant_dir) {
         return Some(Choice::instant());
     }
     added.into_iter().next().map(Choice::from)
@@ -163,7 +163,7 @@ pub fn settle(path: &Path) -> Option<String> {
         row && !hidden.iter().any(|h| h == id) && (place.catalog.get(id).is_none() || added.iter().any(|a| a.id == id))
     };
     let first = rows.iter().filter_map(|r| r["id"].as_str()).find(|id| ready(id)).map(str::to_string);
-    let instant_gone = raw == INSTANT && model_list::device_missing(path) && !added.is_empty();
+    let instant_gone = raw == INSTANT && model_list::device_missing(path, &place.instant_dir) && !added.is_empty();
     let target = match () {
         _ if added.iter().any(|a| a.id == raw) => None,
         _ if builtin && !instant_gone => None,

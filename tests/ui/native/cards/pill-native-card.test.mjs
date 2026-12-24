@@ -132,7 +132,8 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       const pillMid = s.slot[0] + s.slot[2] / 2;
       assert.ok(Math.abs(c[0] + c[2] / 2 - pillMid) < 0.51, `the column is centred on the pill (${c[0] + c[2] / 2} vs ${pillMid})`);
       assert.equal(c[2], 372, 'a 372 pt column');
-      assert.ok(Math.abs(c[1] + c[3] - Math.min(s.slot[1] + s.slot[3], v[1] + v[3] - 16)) < 0.51, `${where}: the lower edge is level with the pill's, or 16 pt off the screen bottom`);
+      const lower = Math.min(s.slot[1] + s.slot[3], v[1] + v[3] - 16);
+      assert.ok(Math.abs(c[1] - Math.max(lower - c[3], v[1] + 16)) < 0.51, `${where}: the bar's lower edge is level with the pill's (or 16 pt off the screen bottom), pushed down to 16 pt under the screen top when it is too tall`);
       assert.ok(c[3] <= 640, `the column is at most 640 pt tall (${c[3]})`);
       for (const [x, y] of [[c[0] + 5, mid(c).y], [c[0] + c[2] - 5, mid(c).y], [c[0] + 30, c[1] + 12]]) {
         assert.equal(s.at(x, y)[3], 0, `no box is drawn behind the thread: ${x - c[0]}, ${y - c[1]} is clear`);

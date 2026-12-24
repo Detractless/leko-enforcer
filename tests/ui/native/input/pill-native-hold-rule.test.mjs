@@ -1,7 +1,7 @@
 // What a hold, a tap and every close does to the card, the thread and the voice.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionCount, actionsFrom, click, closeByMenu, debug, mid, msg, place, replay, reply, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
+import { actionCount, actionsFrom, closeByMenu, debug, msg, place, replay, reply, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
 
 const LONG = 'one two three four five six seven eight nine ten';
 const acts = (pill, from) => actionsFrom(pill, from).filter((a) => !/^hover_|^card_dismiss$/.test(a));
@@ -41,7 +41,7 @@ test('a hotkey hold before any reply text cancels and starts a fresh conversatio
   assert.deepEqual([mouse(1000).state, mouse(1000).card.active, mouse(1000).thread.earlier], ['stopped', false, []], 'stopped, with the card and thread gone');
   const quickClick = book([msg(0, state('thinking', { query: 'Old question?' })), { t: 500, op: 'down' }, { t: 600, op: 'up' }]);
   assert.deepEqual(quickClick(600).posts, CLICK_CLOSE, 'a quick mouse tap is the same click');
-  // The live pill, with a real mouse press on it: a click that closes the card.
+  // The live pill: the bar covers the pill's spot, so Esc closes it.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     pill.send(state('thinking', { query: 'Old question?' }));
@@ -49,10 +49,14 @@ test('a hotkey hold before any reply text cancels and starts a fresh conversatio
     const open = await snapshot(pill);
     assert.ok(open.card, 'the first question is thinking in a card');
     const sent = actionCount(pill);
-    await click(pill, mid(open.capsule), 400);
-    await sleep(300);
-    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'the click sends stop then thread_end, and never ptt');
-    assert.equal((await snapshot(pill)).card, null, 'and the card is closed');
+    assert.equal(open.anchor.capsule, null, 'the pill is not drawn while the bar is open');
+    // The pill's spot lies under the open bar, so Esc is the way to shut it (Esc, Exit or a quick shortcut tap).
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(450);
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'Esc sends stop then thread_end, and never ptt');
+    const shut = await snapshot(pill);
+    assert.equal(shut.card, null, 'and the card is closed');
+    assert.ok(shut.anchor.capsule, 'the pill is drawn again once the bar has shrunk');
   });
 });
 
@@ -94,10 +98,10 @@ test('a hotkey hold once reply text is visible silences the voice and continues 
     const talking = await snapshot(pill);
     assert.equal(talking.state, 'speaking');
     const sent = actionCount(pill);
-    await click(pill, mid(talking.capsule), 400);
-    await sleep(300);
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(450);
     const after = await snapshot(pill);
-    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'the live click sends stop then thread_end, never hush or ptt');
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'live: Esc sends stop then thread_end, never hush or ptt');
     assert.equal(after.card, null, 'the card is closed');
     assert.notEqual(after.state, 'speaking', 'the speaking look is gone');
   });
@@ -173,10 +177,10 @@ test("a hotkey hold during a follow-up's thinking drops only that follow-up; a m
     const thinking = await snapshot(pill);
     assert.equal(thinking.turns, 2, 'the follow-up is a second turn');
     const sent = actionCount(pill);
-    await click(pill, mid(thinking.capsule), 400);
-    await sleep(300);
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(450);
     const after = await snapshot(pill);
-    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'live: a click stops her and ends the thread, never hush or ptt');
+    assert.deepEqual(acts(pill, sent), ['stop', 'thread_end'], 'live: Esc stops her and ends the thread, never hush or ptt');
     assert.equal(after.card, null, 'live: the whole card is closed');
   });
 });
@@ -242,12 +246,12 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     const still = await snapshot(pill);
     assert.ok(still.card, 'and the card stays open');
     assert.deepEqual(acts(pill, sent), [], 'with nothing sent to the voice');
-    // A quick tap on the live pill with a thread open.
-    const again = still;
+    // Esc with a thread open on the live bar (the pill is not drawn, and its spot lies under the bar).
+    assert.equal(still.anchor.capsule, null, 'live: no pill is drawn while the bar is open');
     const before = actionCount(pill);
-    await click(pill, mid(again.capsule), 60);
-    await sleep(400);
-    assert.deepEqual(acts(pill, before), ['thread_end'], 'live: a quick click ends the thread and starts no recording');
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(450);
+    assert.deepEqual(acts(pill, before), ['thread_end'], 'live: Esc ends the thread and starts no recording');
     assert.equal((await snapshot(pill)).card, null, 'live: the card is closed');
     const last = await reply(pill, 'Last answer.', 'Last?');
     const mark = actionCount(pill);

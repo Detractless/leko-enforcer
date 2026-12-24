@@ -126,7 +126,7 @@ test('a right-click opens the menu inside the card with its two rows and the pil
       assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Models', 'Exit'], 'exactly three rows');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
-      assert.deepEqual(s.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill's drawn spot did not move`);
+      assert.equal(s.anchor.capsule, null, `${where}: the pill is not drawn while the bar is open`);
       const o = corner(s, 'settings');
       const menuBg = s.at(o.rowRect(0)[0] + 2, o.rowRect(0)[1] + 2)[0];
       for (const i of [0, 1, 2]) {
@@ -145,7 +145,7 @@ test('a right-click opens the menu inside the card with its two rows and the pil
       await click(pill, corner(await openMenu(pill, corner(title).barPt), 'settings').barPt);
       const back = (await sleep(300), await snapshot(pill));
       assert.ok(!back.menu.open && back.menu.top_h === 32 && back.card, 'a press off the rows shuts it again and the card stays');
-      assert.deepEqual(back.anchor.capsule.live, closed.anchor.capsule.live, `${where}: the pill still has not moved`);
+      assert.deepEqual([back.anchor.capsule, same(back.slot, closed.slot)], [null, true], `${where}: the pill is still not drawn and its spot has not moved`);
     });
   }
 });
@@ -155,7 +155,7 @@ test('a list opens and folds softly in steps, lands on its full height and the p
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
     const centre = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
-    const spot = (s) => JSON.stringify([s.slot, centre(s.capsule), centre(s.anchor.capsule.live)]);
+    const spot = (s) => JSON.stringify([s.slot, centre(s.capsule), s.anchor.capsule]);
     const home = spot(rest);
     /** Raw looks for 450 ms, without waiting for the list to stop: the bar as it is drawn each time. */
     const watch = async () => {

@@ -174,6 +174,8 @@ impl Grower {
         match step.event {
             Event::Grow { at } => self.layers.grow(pill, bar, at, contents),
             Event::Shrink { from } => self.layers.shrink(pill, bar, from, contents),
+            // An ended grow shows nothing more: its animations go at the bar's next redraw.
+            Event::Opened => { self.layers.clear(); contents.removeAnimationForKey(&NSString::from_str(CONTENTS)); }
             Event::Rested => self.layers.clear(),
             Event::None => {}
         }
@@ -263,7 +265,7 @@ mod tests {
             assert_eq!(size_of(&basic(shape, SIZE), false), (348.0, 300.0), "and ends as the bar");
             let corner = |from: bool| { let a = basic(shape, CORNER_KEY); let v = if from { a.fromValue() } else { a.toValue() }.unwrap(); v.downcast::<NSNumber>().ok().unwrap().as_f64() };
             assert_eq!((corner(true), corner(false)), (12.0, 22.0), "the corner goes 12 to 22");
-            rig.show(400.0);
+            rig.show(100.0);
             let shape = rig.grow.layers().layer();
             assert_eq!(shape.opacity(), 0.0, "the open bar keeps no box behind its parts: the shape shows only while it moves");
             let show = basic(shape, SHOW);
@@ -274,6 +276,9 @@ mod tests {
             let contents = keys(rig.card.contents_layer());
             assert_eq!(contents, [CONTENTS], "the contents fade and nothing else");
             assert!(rig.pill_hidden(), "the pill is not drawn under the growing bar");
+            assert!(matches!(rig.show(400.0).event, Event::Opened) && rig.grow.wake().is_none(), "the next redraw after the grow's end, with no wake booked for it");
+            assert!(keys(rig.grow.layers().layer()).is_empty() && keys(rig.card.contents_layer()).is_empty(), "takes the ended grow's animations away");
+            assert_eq!(rig.grow.layers().layer().opacity(), 0.0, "and the shape stays hidden");
             for text in [include_str!("../card_layers.rs"), include_str!("../pill_layers.rs"), include_str!("../footer/type_field.rs")] {
                 for old in [["slide", "_in"].concat(), ["enter", "-slide"].concat(), "ENTER_RISE".to_string()] { assert!(!text.contains(&old), "{old} is still used"); }
             }

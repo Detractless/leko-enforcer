@@ -99,7 +99,8 @@ test('semantic_state_colors_and_thinking_dots_are_configured', () => {
   assert.match(palette, /pub fn dot_pulse/);
   assert.match(palette, /index as f64 \* 180\.0/);
   assert.match(palette, /cycle = 1200\.0/);
-  assert.match(src('native/pill_layers.rs'), /make\(3, DOT \/ 2\.0\)/);
+  // The pill itself no longer draws dots (only the word "Leko"); the pulse math stays in the palette.
+  assert.doesNotMatch(src('native/pill_layers.rs'), /dot_pulse|make\(3, DOT/);
   const out = replay([msg(0, st('thinking')), { t: 1000, op: 'query' }]);
   assert.deepEqual([out[1].state, out[1].word], ['thinking', 'Leko'], 'thinking keeps the word');
 });
@@ -126,18 +127,20 @@ test('hover_events_change_nothing_and_the_pill_keeps_its_size', () => {
   assert.match(palette, /const WEIGHTS_7/);
   assert.doesNotMatch(palette, /MAEVE/);
   const layers = src('native/pill_layers.rs');
-  assert.match(layers, /pill_colors\(/);
+  assert.doesNotMatch(layers, /pill_colors\(/, 'no per-state colors: one look in every state');
+  assert.match(layers, /look\(p, is_solid\(ctrl\)\)/, 'only the solid flag changes the look');
   assert.doesNotMatch(layers, /:hover/);
 });
 
 test('hold_and_click_actions_are_written_with_stdout_flush', () => {
   const out = replay([
-    { t: 0, op: 'down' }, { t: 150, op: 'up' }, { t: 1000, op: 'down' }, { t: 1500, op: 'up' },
-    msg(2000, st('thinking')), { t: 2100, op: 'down' },
+    { t: 0, op: 'hotkey_down' }, { t: 150, op: 'hotkey_up' }, { t: 1000, op: 'hotkey_down' }, { t: 1500, op: 'hotkey_up' },
+    msg(2000, st('thinking')), { t: 2100, op: 'hotkey_down' },
   ]);
-  const lost = replay([{ t: 0, op: 'down' }, { t: 1000, op: 'lost_up' }, { t: 1500, op: 'query' }]);
+  const lost = replay([{ t: 0, op: 'hotkey_down' }, { t: 1000, op: 'lost_up' }, { t: 1500, op: 'query' }]);
   assert.deepEqual(out.slice(0, 6).map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end'], [], ['stop', 'ptt_start']]);
-  assert.deepEqual(lost[2].posts, ['ptt_end'], 'a lost mouse up ends the hold');
+  assert.deepEqual(replay([{ t: 0, op: 'down' }])[0].posts, [], 'a mouse press never starts listening');
+  assert.deepEqual(lost[2].posts, [], 'a lost mouse up does not end a shortcut hold');
   const native = src('native/mod.rs');
   const emit = native.slice(native.indexOf('pub fn emit'), native.indexOf('pub fn write_action'));
   assert.match(emit, /stdout\(\)\.lock\(\)/);
@@ -147,7 +150,8 @@ test('hold_and_click_actions_are_written_with_stdout_flush', () => {
   assert.match(app, /a => write_action\(a\)/);
   assert.match(app, /LeftMouseDown/);
   assert.match(app, /LeftMouseUp/);
-  assert.match(app, /pointer_down\(Source::Mouse/);
+  assert.match(app, /pointer_down\(Source::Hotkey/);
+  assert.doesNotMatch(app, /pointer_down\(Source::Mouse/, 'only the shortcut holds to talk');
   assert.match(src('native/controller.rs'), /held_for <= 200\.0/);
 });
 
@@ -268,7 +272,7 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   assert.match(src('native/reveal/tokens.rs'), /"word_timings_ms"/);
   assert.match(src('native/controller.rs'), /"force_release" => self\.release_hold\(true, now\)/);
   assert.match(src('native/controller.rs'), /"cancel" && self\.card\.active/);
-  assert.match(src('native/controller/thread_actions.rs'), /Open::Menu if row == 1 => return self\.close_click\(now\)/);
+  assert.match(src('native/controller/thread_actions.rs'), /Open::Menu => match self\.thread\.menu\.lists\.page_action\(row\) \{[\s\S]{0,200}Some\(Action::Exit\) => self\.exit_tap\(now\)/);
   assert.match(flow, /pub fn can_dismiss_outside/);
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs + src('corner_column/mod.rs'), /CARD_W: f64 = crate::corner_column::COLUMN_W;[^]*COLUMN_W: f64 = 372\.0/);
@@ -301,12 +305,14 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   for (const line of ['stop: hex(0x74),', 'stop_border: tint(1.0, 0.13),', 'stop: hex(0x70),', 'stop_border: tint(0.0, 0.16),']) {
     assert.ok(palette.includes(line), line);
   }
-  assert.match(palette, /"stopped" => \(fill, p\.stop_border, p\.stop\)/, 'stopped uses the stop border and bars');
+  assert.doesNotMatch(palette, /"stopped" =>/, 'stopped has no colors of its own: one look in every state');
   const ctrl = src('native/controller.rs');
   assert.match(src('native/controller/thread_actions.rs'), /self\.state == "thinking" \|\| self\.state == "speaking"/);
   assert.match(src('native/thread/hold_rule.rs'), /posts: &\["stop", "ptt_start"\]/);
-  const press = replay([msg(0, st('speaking')), { t: 100, op: 'down' }, { t: 200, op: 'up' }]);
-  assert.deepEqual([press[1].state, press[1].posts], ['held', ['stop', 'ptt_start']], 'a press during speech stops it and listens');
+  const mouse = replay([msg(0, st('speaking')), { t: 100, op: 'down' }]);
+  assert.deepEqual([mouse[1].state, mouse[1].posts], ['speaking', []], 'a mouse press during speech changes nothing');
+  const press = replay([msg(0, st('speaking')), { t: 100, op: 'hotkey_down' }, { t: 200, op: 'hotkey_up' }]);
+  assert.deepEqual([press[1].state, press[1].posts], ['held', ['stop', 'ptt_start']], 'a shortcut press during speech stops it and listens');
   assert.deepEqual([press[2].state, press[2].posts], ['stopped', ['ptt_cancel']], 'a quick release only stops');
 });
 
@@ -314,7 +320,7 @@ test('late_thinking_after_stop_does_not_revive_thinking_state', () => {
   const states = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'thinking', now_ms: 300 }, { event: 'stop', now_ms: 400 }, { event: 'thinking', now_ms: 500, query: 'late query' }, { event: 'check', now_ms: 1800 }]);
   assert.deepEqual(states.map((s) => s.state), ['held', 'thinking', 'stopped', 'stopped', 'idle']);
   assert.equal(states[3].card_active, false);
-  const late = replay([{ t: 0, op: 'down' }, msg(300, st('thinking')), { t: 400, op: 'down' }, msg(500, st('thinking', { query: 'late query' })), { t: 550, op: 'up' }, msg(600, st('thinking', { query: 'late query' }))]);
+  const late = replay([{ t: 0, op: 'hotkey_down' }, msg(300, st('thinking')), { t: 400, op: 'hotkey_down' }, msg(500, st('thinking', { query: 'late query' })), { t: 550, op: 'hotkey_up' }, msg(600, st('thinking', { query: 'late query' }))]);
   assert.equal(late[3].state, 'held', 'a late thinking does not end the new hold');
   assert.equal(late[5].state, 'stopped', 'and it does not revive the pill after a quick release');
   assert.equal(late[5].card.active, false);

@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ROOT, corner, debug, mid, msg, place, replay, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
+import { ROOT, corner, debug, mid, msg, outputLines, place, replay, sleep, snapshot, state, withDebugPill } from '../pill-probe.mjs';
 
 const QUERY = 'What is on my list today?';
 const REPLY = { type: 'reply_card', text: 'An old reply that is still being spoken.', query: QUERY, duration_ms: 9000 };
@@ -144,7 +144,7 @@ test('an interrupting hotkey hold can never get stuck (lost focus, the 5 minute 
   assert.match(ctrl.slice(ctrl.indexOf('pub fn pointer_down')), /hold_plan/, 'the press follows the hold plan');
 });
 
-test('the pointer is a hand over the pill and the model button, and an arrow everywhere else', { timeout: 60_000 }, async () => {
+test('the pointer is a hand over the model button, and an arrow everywhere else, the resting pill included', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     for (const where of ['top', 'bottom']) {
       await place(pill, where);
@@ -172,11 +172,16 @@ test('the pointer is a hand over the pill and the model button, and an arrow eve
       }
       pill.send({ type: 'card_dismiss' });
       pill.send(state('idle'));
-      await sleep(300);
+      await sleep(450);
       const idle = await snapshot(pill);
       assert.equal(idle.card, null);
-      await debug(pill, { debug: 'mouse', kind: 'moved', ...mid(idle.capsule) });
-      assert.equal((await snapshot(pill)).hand, true, `${where}: hand over the resting pill too`);
+      assert.ok(idle.anchor.capsule, `${where}: the pill is drawn again after the bar has shrunk`);
+      // pill-at-rest AC-005: the pointer over the resting pill is a plain arrow and sends nothing.
+      const before = outputLines(pill).filter((l) => l.action).length;
+      const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...mid(idle.slot) });
+      assert.equal(over.through, false, `${where}: the resting pill still takes the click`);
+      assert.equal((await snapshot(pill)).hand, false, `${where}: a plain arrow over the resting pill, no hand`);
+      assert.equal(outputLines(pill).filter((l) => l.action).length, before, `${where}: hovering the resting pill sends nothing`);
       await debug(pill, { debug: 'mouse', kind: 'moved', x: cap.x + 300, y: cap.y + (where === 'top' ? 300 : -300) });
       assert.equal((await snapshot(pill)).hand, false);
     }

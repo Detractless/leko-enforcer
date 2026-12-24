@@ -102,7 +102,10 @@ test('the pill stays on its exact spot while the thread and menu change the card
       const start = await snapshot(pill);
       // The pill grows and shrinks around its center with its look, so its center is its place.
       const centre = (r) => [r[0] + r[2] / 2, r[1] + r[3] / 2];
-      const spot = (s) => JSON.stringify([s.slot, centre(s.capsule), centre(s.anchor.capsule.live)]);
+      // While the bar is open the pill is not drawn (anchor.capsule is null), so its spot is the slot.
+      const spot = (s) => JSON.stringify([s.slot, centre(s.capsule)]);
+      const drawnAt = (s) => (s.anchor.capsule ? centre(s.anchor.capsule.live) : null);
+      assert.notEqual(drawnAt(start), null, `${where}: the resting pill is drawn`);
       const home = spot(start);
       const check = async (what, s = null) => {
         const now = s || await snapshot(pill);
@@ -130,7 +133,9 @@ test('the pill stays on its exact spot while the thread and menu change the card
       await debug(pill, { debug: 'key', name: 'cancel' });
       await debug(pill, { debug: 'key', name: 'cancel' });
       await sleep(1000);
-      await check('after the card closed');
+      const closed = await check('after the card closed');
+      assert.equal(closed.card, null, `${where}: the card is closed`);
+      assert.deepEqual(drawnAt(closed), drawnAt(start), `${where}: the pill is drawn again on its first spot`);
     });
   }
 });

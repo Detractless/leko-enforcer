@@ -1,5 +1,6 @@
-// The pill never leaves its spot: while the reply card opens, grows and closes, and through
-// one click that stops the reply, the pill's drawn center stays on the slot center.
+// The pill never leaves its spot: while it is drawn (at rest) its center is the slot center, and
+// the slot itself stays put while the bar opens over it, grows, and shuts again with Esc.
+// While the bar is open the pill is not drawn at all (the anchor probe prints null for it).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -35,14 +36,20 @@ async function watch(pill, want, label) {
   while (Date.now() - started < 520) {
     const s = await look(pill);
     const a = s.anchor;
-    for (const [kind, r] of Object.entries(a.capsule)) {
+    // The slot is the pill's spot; it never moves, whether or not the pill is drawn right now.
+    const spot = mid(s.slot);
+    assert.ok(near(spot.x, want.x) && near(spot.y, want.y), `${label}: the slot center ${spot.x}, ${spot.y} left ${want.x}, ${want.y}`);
+    // The pill is drawn only at rest: not while the bar is open, grows or shrinks (the panel then holds the bar).
+    assert.equal(Boolean(a.capsule), !s.card, `${label}: the pill is drawn exactly while the panel is not holding the bar`);
+    for (const [kind, r] of Object.entries(a.capsule ?? {})) {
       const c = mid(r);
       assert.ok(near(c.x, want.x) && near(c.y, want.y), `${label}: the ${kind} pill center ${c.x}, ${c.y} left ${want.x}, ${want.y}`);
       assert.ok(inside(r, a.window), `${label}: the ${kind} pill is clipped by the panel`);
     }
     assert.ok(same(a.window, s.win), `${label}: the panel is at ${a.window}, the app placed it at ${s.win}`);
     assert.deepEqual([...a.inside].sort(), MARKS, `${label}: every mark is a child of the capsule`);
-    assert.equal(Boolean(a.card), Boolean(s.card), `${label}: the card layer is shown exactly while a card is open`);
+    assert.ok(!(a.capsule && a.card), `${label}: never a pill and a bar at once`);
+    if (a.card) assert.ok(s.card, `${label}: the bar's layer is shown only while the panel holds the bar`);
     if (a.card) assert.ok(inside(a.card.live, a.window), `${label}: the card is clipped by the panel`);
     a.moving.forEach((m) => moving.add(m));
     samples.push(s);
@@ -63,7 +70,7 @@ async function settle(pill, where) {
   return want;
 }
 
-test('the pill stays on its spot while the card opens, grows and closes, and through a hold that stops and listens', { timeout: 60_000 }, async () => {
+test('the pill stays on its spot while the bar opens over it, grows and shuts with Esc, which stops the reply', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     const want = await settle(pill, 'bottom');
     const idle = await watch(pill, want, 'idle');
@@ -96,19 +103,16 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     for (const s of grown.samples) assert.ok(same(s.anchor.card.live, s.anchor.card.model), 'a card that changes height is not slid about');
 
     const sent = outputLines(pill).filter((l) => l.action).length;
-    await debug(pill, { debug: 'mouse', kind: 'down', ...want });
-    const pressed = await watch(pill, want, 'a press on the pill changes nothing yet');
-    const quiet = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action).filter((a) => a === 'stop' || a === 'hush' || a === 'thread_end' || a.startsWith('ptt'));
-    assert.deepEqual(quiet, [], 'the press alone sends nothing: no hush and no recording');
-    assert.equal(pressed.last.state, 'speaking');
-    assert.ok(pressed.last.card, 'the card stays on the press');
-    for (const s of pressed.samples) assert.ok(same(s.anchor.window, grown.last.anchor.window) && s.card, 'the panel keeps its size while the button is down');
+    assert.equal(grown.last.anchor.capsule, null, 'the pill is not drawn while the bar is open');
 
-    await debug(pill, { debug: 'mouse', kind: 'up', ...want });
-    const closed = await watch(pill, want, 'the release is a click that stops the reply and closes the card');
+    // The pill's spot is under the bar, so a click there is no way to stop her; Esc is.
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    const closed = await watch(pill, want, 'Esc shuts the bar and stops the reply');
     const actions = outputLines(pill).filter((l) => l.action).slice(sent).map((l) => l.action).filter((a) => a === 'stop' || a === 'hush' || a === 'thread_end' || a.startsWith('ptt'));
-    assert.deepEqual(actions, ['stop', 'thread_end'], 'the click stops her and ends the thread; it never hushes or records');
-    assert.equal(closed.last.card, null, 'the card is gone after the click');
+    assert.deepEqual(actions, ['stop', 'thread_end'], 'Esc stops her and ends the thread; it never hushes or records');
+    assert.ok(closed.moving.has('grow-shape:grow-size'), 'the bar shrinks back into the pill');
+    assert.equal(closed.last.card, null, 'the bar is gone after the shrink');
+    assert.ok(closed.last.anchor.capsule, 'the pill is drawn again once the bar has shrunk');
     assert.equal(closed.last.state, 'stopped');
 
     pill.send(state('idle'));
@@ -123,17 +127,21 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
   });
 });
 
-test('a card below the pill slides in from the pill side and the pill still does not move', { timeout: 60_000 }, async () => {
+test('a bar opened by the top edge stays 16 points inside the screen, covers the pill spot, and the spot does not move', { timeout: 60_000 }, async () => {
   await withDebugPill(async (pill) => {
     const want = await settle(pill, 'top');
     pill.send(state('thinking', { query: QUERY }));
-    const opened = await watch(pill, want, 'card opens below');
-    assert.equal(opened.last.side, 'below');
+    const opened = await watch(pill, want, 'bar opens by the top edge');
+    // The pill sits 20 pt under the top, so there is no room to grow upward: the bar stops 16 pt inside the screen.
+    assert.ok(near(opened.last.card[1], opened.last.visible[1] + 16), `the bar's top is 16 pt inside the screen: ${opened.last.card[1]} against ${opened.last.visible[1]}`);
+    assert.ok(inside(opened.last.slot, opened.last.card), 'the pill spot lies inside the open bar');
+    assert.equal(opened.last.anchor.capsule, null, 'the pill is not drawn while the bar is open');
     assert.ok(opened.moving.has('grow-shape:grow-size'), 'the bar grows out of the pill');
     assert.ok(offsets(opened).every((d) => near(d, 0, 0.5)), 'the card itself does not slide');
     pill.send({ type: 'card_dismiss' });
     const closed = await watch(pill, want, 'card closes');
     assert.equal(closed.last.card, null);
+    assert.ok(closed.last.anchor.capsule, 'the pill is drawn again once the bar has shrunk');
   });
 });
 

@@ -60,10 +60,24 @@ const contrast = (x, y) => {
 const rgbKey = ({ r, g, b }) => [r, g, b].map((v) => Math.round(v)).join(',');
 
 
+// The only files with a color of their own: the Claude and Gemini marks keep their brand color (read
+// from each drawing's fill), and the Exit row on the settings page is red.
+const OWN_COLOR_FILES = ['models_icons/icon_art.rs', 'settings_pages/page_layers.rs'];
+// A file's Rust unit tests may name colors to check them; only the code above them draws.
+const withoutTests = (text) => text.split(/^#\[cfg\(test\)\]\s*\nmod /m)[0];
+const flat = (level) => ({ r: level, g: level, b: level });
+
 /** One theme of palette.rs as {field: {r, g, b, a}}. Every color is a gray level plus alpha. */
-function themeColors(block) {
+function themeColors(block, bubbleTints) {
   const colors = {};
-  for (const [, name, kind, args] of block.matchAll(/^\s*(\w+): (hex|tint)\(([^)]*)\),/gm)) {
+  for (const [, name, kind, args] of block.matchAll(/^\s*(\w+): (hex|tint|laid_over)\((.*)\),$/gm)) {
+    if (kind === 'laid_over') {
+      // A see-through gray from OLD_BUBBLE_TINTS laid over a solid hex(), as one solid gray.
+      const [, row, side, under] = args.match(/^OLD_BUBBLE_TINTS\[(\d)\]\.(\d), hex\((0x[0-9A-Fa-f]+)\)$/);
+      const top = bubbleTints[Number(row) * 2 + Number(side)];
+      colors[name] = { ...flat(Math.round((top.level * top.alpha + (parseInt(under, 16) / 255) * (1 - top.alpha)) * 255)), a: 1 };
+      continue;
+    }
     const nums = args.split(',').map((part) => {
       assert.match(part.trim(), /^[\d.xA-Fa-f\s/]+$/, `${name} has a plain number`);
       return Function(`return (${part.trim()})`)();
@@ -78,7 +92,10 @@ function themes() {
   const palette = read(`${NATIVE}/palette.rs`);
   const dark = palette.slice(palette.indexOf('pub const DARK'), palette.indexOf('pub const LIGHT'));
   const light = palette.slice(palette.indexOf('pub const LIGHT'), palette.indexOf('pub fn palette'));
-  return { dark: themeColors(dark), light: themeColors(light) };
+  const tintLine = palette.match(/OLD_BUBBLE_TINTS: [^=]*= (.*);/)[1];
+  const bubbleTints = [...tintLine.matchAll(/tint\(([\d.]+), ([\d.]+)\)/g)].map((m) => ({ level: Number(m[1]), alpha: Number(m[2]) }));
+  assert.equal(bubbleTints.length, 4, 'two bubble grays for each theme');
+  return { dark: themeColors(dark, bubbleTints), light: themeColors(light, bubbleTints) };
 }
 
 test('runtime_pill_files_use_only_neutral_colors', () => {
@@ -93,22 +110,28 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
       literals += 1;
     }
   }
-  assert.ok(literals >= 48, `the scan saw only ${literals} color values`);
+  // 21 colors in each theme (hex, tint or laid_over), 42 in all.
+  assert.ok(literals >= 42, `the scan saw only ${literals} color values`);
   assert.deepEqual(Object.keys(both.dark), Object.keys(both.light), 'both themes define the same colors');
 
   // No other file builds a color: every color goes through cg(Gray), and cg uses one level three times.
   for (const path of nativeFiles()) {
-    const text = read(path).replace(/CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/, '');
-    if (!path.endsWith('palette.rs')) {
+    // The two places that turn one palette Gray into a color: a layer color and a rich-text color.
+    const text = withoutTests(read(path))
+      .replace(/CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/, '')
+      .replace(/NSColor::colorWithSRGBRed_green_blue_alpha\(ink\.level, ink\.level, ink\.level, ink\.alpha\)/, '');
+    if (!path.endsWith('palette.rs') && !OWN_COLOR_FILES.some((own) => path.endsWith(own))) {
       assert.doesNotMatch(text, /0x[0-9A-Fa-f]{6}\b|rgba?\(|Color::from|colorWithRed|new_s?rgb/, `${path} builds a color by hand`);
       assert.deepEqual((text.match(/NSColor::\w+/g) || []).filter((c) => c !== 'NSColor::clearColor'), [], `${path} uses a system color`);
     }
     if (!/(pill|card|bubble)_layers\.rs$|\/(term_hints|footer|model_strip)\//.test(path)) continue;
+    // `p.into_inner` is a poisoned-lock closure argument, not the palette.
     for (const [, field] of text.matchAll(/\bp\.([a-z_]\w*)/g)) {
+      if (field === 'into_inner') continue;
       assert.ok(field in both.dark, `${path} reads palette field ${field}, which the palette does not define`);
     }
   }
-  for (const sub of ['thread/bubble_layers.rs', 'term_hints/tooltip.rs', 'term_hints/underlines.rs']) {
+  for (const sub of ['thread/bubble_layers.rs', 'term_hints/term_click.rs', 'term_hints/underlines.rs']) {
     assert.ok(nativeFiles().includes(`${NATIVE}/${sub}`), `the scan covers ${sub}`);
   }
   assert.match(read(`${NATIVE}/pill_layers.rs`), /CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/);
@@ -139,7 +162,9 @@ test('the footer uses only palette colors', () => {
       assert.ok(field in both.dark && field in both.light, `${path} reads palette field ${field}, which the palette does not define`);
     }
     // A color reaches the screen only as a palette gray: the layers go through cg(), the input through one gray.
-    for (const [, arg] of text.matchAll(/\bcg\(([^)]*)\)/g)) assert.match(arg, /^(if \w+ \{ p\.\w+ \} else \{ p\.\w+ \}|p\.\w+)$/, `${path} cg(${arg}) is not a palette color`);
+    // Also allowed: backing(Part::X, p) (a palette gray), a local made from palette grays, and a clear gray.
+    const PALETTE_ARG = /^(if \w+ \{ p\.\w+ \} else \{ (p\.\w+ \}|backing\(Part::\w+, p)|p\.\w+|box_fill|box_border|mic_fill|mic_ink|Gray \{ level: 0\.0, alpha: 0\.0 \})$/;
+    for (const [, arg] of text.matchAll(/\bcg\(([^)]*)\)/g)) assert.match(arg, PALETTE_ARG, `${path} cg(${arg}) is not a palette color`);
   }
   assert.ok(fields >= 4, `the scan saw only ${fields} palette reads in footer/`);
   console.log('the footer uses only palette colors: ok');
@@ -152,23 +177,25 @@ test('only_color_values_change_from_main', () => {
   // palette holds only colors, and the layout code that uses them holds none of its own.
   const palette = read(`${NATIVE}/palette.rs`);
   const withoutColors = palette.replace(/\b(hex|tint)\([^)]*\)/g, 'COLOR');
-  assert.equal((withoutColors.match(/\bCOLOR\b/g) || []).length, 50, 'every color is one hex() or tint() value');
+  assert.equal((withoutColors.match(/\bCOLOR\b/g) || []).length, 48, 'every color is one hex() or tint() value');
+  // 48 = 38 plain fields + 4 solid grays under the laid_over() bubbles + 4 bubble tints + the hex and tint fn headers.
   assert.notEqual(sha(withoutColors), sha(palette), 'the palette holds color values');
-  for (const path of nativeFiles().filter((p) => !p.endsWith('palette.rs'))) {
-    assert.doesNotMatch(read(path), /\b(hex|tint)\(/, `${path} does not define colors`);
+  // icon_art.rs has an unrelated fn tint() that reads a drawing's fill; it defines no palette color.
+  // Files that hold only Rust unit tests (named *_tests.rs) may name colors to check them.
+  for (const path of nativeFiles().filter((p) => !p.endsWith('palette.rs') && !p.endsWith('models_icons/icon_art.rs') && !/_tests\.rs$/.test(p))) {
+    assert.doesNotMatch(withoutTests(read(path)),/\b(hex|tint)\(/, `${path} does not define colors`);
   }
 });
 
 test('mono_states_stay_distinct_and_readable_in_both_themes', () => {
   const borders = { idle: 'border', listen: 'listen_border', think: 'think_border', speak: 'speak_border', stop: 'stop_border' };
   const marks = { idle: 'ink', listen: 'listen', think: 'think', speak: 'speak', stop: 'stop' };
-  // The marks come from pill_colors in the same pairs the palette names.
+  // The pill has one look in every state (pill-at-rest AC-004, AC-010): no per-state colors, and only
+  // the shortcut-held pill swaps fill and word. The state grays stay in the palette for the rule box.
   const colors = read(`${NATIVE}/palette.rs`);
-  assert.match(colors, /"listening" \| "held" => \(fill, p\.listen_border, p\.listen\)/);
-  assert.match(colors, /"thinking" => \(fill, p\.think_border, p\.think\)/);
-  assert.match(colors, /"speaking" => \(fill, p\.speak_border, p\.speak\)/);
-  assert.match(colors, /"stopped" => \(fill, p\.stop_border, p\.stop\)/);
-  assert.match(colors, /_ => \(fill, p\.border, p\.ink\)/);
+  assert.doesNotMatch(colors, /pill_colors|"listening" \| "held" =>|"stopped" =>/);
+  const draw = read(`${NATIVE}/rest_pill/pill_draw.rs`);
+  assert.match(draw, /if solid \{ Look \{ fill: p\.ink, edge: p\.border, word: p\.fill \} \} else \{ Look \{ fill: p\.fill, edge: p\.border, word: p\.ink \} \}/);
   const ladder = ['listen', 'think', 'speak', 'stop'];
 
   for (const [label, theme] of Object.entries(themes())) {

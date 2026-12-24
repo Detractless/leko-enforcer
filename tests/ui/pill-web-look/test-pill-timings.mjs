@@ -27,13 +27,13 @@ test('word_timings_drive_word_reveal_and_pointerdown_dismisses_active_card', () 
     card(1000, 'Alpha beta.'),
     msg(1000, { type: 'state', state: 'speaking', text: 'Alpha beta.', duration_ms: 2000, word_timings_ms: [160, 820] }),
     at(1100), at(1170),
-    { t: 1200, op: 'down' }, { t: 1250, op: 'up' }, at(2500),
+    { t: 1200, op: 'hotkey_down' }, { t: 1250, op: 'hotkey_up' }, at(2500),
   ]);
   assert.equal(out[1].card.body, '', 'nothing shows before the first word time');
   assert.equal(out[2].card.body, '');
   assert.equal(out[3].card.body, 'Alpha ', 'the first word shows at its time, 160 ms in');
-  assert.equal(out[4].card.active, true, 'a press keeps the open card: the thread goes on');
-  assert.deepEqual(out[4].posts, ['hush', 'ptt_start'], 'the press hushes her and opens the mic');
+  assert.equal(out[4].card.active, true, 'a shortcut press keeps the open card: the thread goes on');
+  assert.deepEqual(out[4].posts, ['hush', 'ptt_start'], 'the shortcut press hushes her and opens the mic');
   assert.equal(out[4].state, 'held');
   assert.deepEqual(out[5].posts.filter((a) => a !== 'card_dismiss'), ['ptt_cancel', 'thread_end'], 'a quick release stops and ends the thread');
   assert.ok(!posts(out).includes('ptt_end'), 'no turn starts from the quick press');
@@ -61,10 +61,10 @@ test('letter_reveal_mode_types_individual_characters_across_word_windows', () =>
 test('a_hold_during_thinking_stops_her_listens_at_once_and_ignores_stale_messages', () => {
   const out = replayOps([
     msg(0, { type: 'state', state: 'thinking' }),
-    { t: 100, op: 'down' },
+    { t: 100, op: 'hotkey_down' },
     msg(200, { type: 'audio_level', level: 0.95 }), at(210),
     msg(300, { type: 'state', state: 'idle' }), msg(310, { type: 'state', state: 'speaking' }),
-    at(1400), { t: 1500, op: 'up' },
+    at(1400), { t: 1500, op: 'hotkey_up' },
   ]);
   assert.equal(out[0].visual, 'thinking');
   assert.deepEqual([out[1].state, out[1].posts], ['held', ['stop', 'ptt_start']], 'stop goes out first, then the new turn');
@@ -113,7 +113,7 @@ test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
   // No native equivalent of the yellow preview. The closest native flow: a thinking message with a
   // query opens the card at once with the query bubble and "Thinking..." as body, and X stops speech.
   const out = replayOps([
-    { t: 0, op: 'down' }, { t: 350, op: 'up' },
+    { t: 0, op: 'hotkey_down' }, { t: 350, op: 'hotkey_up' },
     msg(400, { type: 'state', state: 'thinking', query: 'Pause youtube' }),
     { t: 500, op: 'close' },
   ]);
@@ -123,7 +123,7 @@ test('yellow_transcript_preview_and_simultaneous_reveal_flow', () => {
   assert.deepEqual([out[2].card.active, out[2].card.query, out[2].card.body], [true, 'Pause youtube', 'Thinking...']);
   assert.deepEqual(out[3].posts, ['card_dismiss', 'stop', 'thread_end']);
   assert.deepEqual([out[3].card.active, out[3].state], [false, 'stopped']);
-  assert.match(src('native/card_layers.rs'), /think_pulse/, 'the thinking card text pulses');
+  assert.match(src('native/palette.rs'), /pub fn think_pulse\(now: f64\)/, 'the thinking card text pulses');
 });
 
 test('a_press_without_a_drag_is_a_click_that_opens_the_card_and_never_talks', () => {
@@ -162,9 +162,9 @@ test('spoken_pill_rests_when_speech_ends_and_card_stays_open', () => {
     at(30_000), at(30_600), at(30_900),
   ]);
   assert.deepEqual([out[2].size, out[2].word, out[2].card.active], [[60, 24], 'Leko', true], 'the pill rests after speech while the card stays');
-  assert.equal(out[3].card.active, true, 'and the card stays open for 30 s');
-  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [60, 24]], 'then the card fades and the pill is idle');
-  assert.equal(out[5].card.visible, false, 'the card is gone 300 ms later');
+  assert.equal(out[3].card.active, true, 'and the card is still open after 30 s');
+  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [true, false, [60, 24]], 'it does not fade by itself: the pill is idle and the card stays');
+  assert.deepEqual([out[5].card.visible, out[5].next_wake], [true, null], 'the card stays until the user closes it and nothing is scheduled');
 });
 
 test('spoken_pill_shrinks_when_reply_card_is_closed_manually', () => {

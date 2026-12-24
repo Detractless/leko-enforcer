@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, click, corner, debug, footprintBytes, openMenu, outputLines, place, reply, scratch, sleep, snapshot, startDebugPill, waitFor, withDebugPill } from '../pill-probe.mjs';
+import { ROOT, click, corner, debug, footprintBytes, openMenu, actionsFrom, outputLines, place, reply, scratch, sleep, snapshot, startDebugPill, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const MB = 1024 * 1024;
 const W = 372; // the card column's width in points
@@ -124,14 +124,22 @@ test('the panel takes keys only while typing and the front app stays in front', 
     assert.equal(await waitFor(async () => (await snapshot(pill)).key_window, 2000), true, 'the panel is key while typing');
     assert.equal(front(), frontBefore, 'the front app is still the same app');
 
+    // Nothing is folded open, so Escape shuts the bar back to the pill (open-in-place) and gives the keys up.
+    const before = outputLines(pill).filter((l) => l.action).length;
     await debug(pill, { debug: 'footer_key', code: 53 });
+    await sleep(1500); // the shrink takes 0.24 s; a stop flash after a busy reply lasts 1.2 s
     s = await snapshot(pill);
-    // The typing line is always there while the card shows; Escape only gives the keys back.
-    assert.deepEqual([s.typing_field, s.key_window, s.can_be_key], [true, false, false], 'Escape gives key up and the typing line stays');
-    assert.equal(lines().length, 0, 'Escape sends nothing');
+    assert.deepEqual([s.typing_field, s.key_window, s.can_be_key, s.card], [false, false, false, null], 'Escape shuts the bar and gives key up');
+    assert.notEqual(s.anchor.capsule, null, 'the pill is drawn again once the bar has shrunk');
+    const said = actionsFrom(pill, before);
+    assert.deepEqual([said.filter((a) => a === 'thread_end').length, said.includes('app_exit')], [1, false], 'Escape sends thread_end once and never app_exit');
+    assert.equal(lines().length, 0, 'Escape sends no typed text');
     assert.equal(front(), frontBefore, 'still the same front app');
 
-    await click(pill, cell(shown, W / 2));
+    // The bar comes back with a new reply; the type option opens the typing line again.
+    const again = await ask(pill, FOUR);
+    await click(pill, cell(again, 16));
+    await click(pill, cell(again, W / 2));
     await debug(pill, { debug: 'footer_key', code: 36 });
     assert.equal(lines().length, 0, 'an empty box sends nothing');
     assert.equal((await snapshot(pill)).typing_field, true, 'an empty box stays open');
@@ -234,7 +242,9 @@ test('the upload picker sends a path and cancel sends nothing', { timeout: 180_0
 test('the pill stays on its pixel when the footer appears', { timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
-    const where = (s) => JSON.stringify([s.slot, s.capsule, s.anchor.capsule.model]);
+    // While the bar is open the pill is not drawn (anchor.capsule is null); its spot is the slot.
+    const where = (s) => JSON.stringify([s.slot, s.capsule]);
+    const drawn = (s) => JSON.stringify(s.anchor.capsule?.model ?? null);
     const rest = await snapshot(pill);
     const plain = await ask(pill, null);
     const withFooter = await ask(pill, null).then(async () => { await closeCard(pill); return ask(pill, FOUR); });
@@ -245,10 +255,14 @@ test('the pill stays on its pixel when the footer appears', { timeout: 120_000 }
     await click(pill, cell(withFooter, W / 2));
     assert.equal((await snapshot(pill)).typing_field, true, 'the typing line is open for the type option');
     assert.equal(where(await snapshot(pill)), where(rest), 'the morph leaves the pill on its pixel');
+    assert.equal(drawn(withFooter), 'null', 'the pill is not drawn while the bar is open');
+    // Escape shuts the bar; once it has shrunk the pill is drawn again on the very same pixel.
     await debug(pill, { debug: 'footer_key', code: 53 });
-    assert.equal(where(await snapshot(pill)), where(rest), 'returning leaves the pill on its pixel');
-    await closeCard(pill);
-    assert.equal(where(await snapshot(pill)), where(rest), 'hiding the footer leaves the pill on its pixel');
+    await sleep(1500);
+    const shut = await snapshot(pill);
+    assert.equal(shut.card, null, 'Escape shuts the bar');
+    assert.notEqual(drawn(rest), 'null', 'at rest the pill is drawn');
+    assert.equal([where(shut), drawn(shut)].join(), [where(rest), drawn(rest)].join(), 'the pill is back on its pixel after the bar shut');
     console.log('the pill stays on its pixel when the footer appears: ok');
   });
 });

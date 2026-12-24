@@ -58,7 +58,7 @@ pub enum Phase { Rest, Growing, Open, Shrinking }
 
 /// What changed at a sync, so the layers can start or stop their animations.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event { None, Grow { at: f64 }, Shrink { from: f64 }, Rested }
+pub enum Event { None, Grow { at: f64 }, Opened, Shrink { from: f64 }, Rested }
 
 /// Follows the bar's open or shut. `from` and `t0_ms` place the run on the grow's clock: a grow
 /// at `now` is `(now - t0_ms) / 1000` seconds in, a shrink is `from - (now - t0_ms) / 1000`.
@@ -82,7 +82,8 @@ impl Grow {
     pub fn sync(&mut self, open: bool, now_ms: f64) -> Event {
         let ended = now_ms >= self.end_ms();
         match (self.phase, ended) {
-            (Phase::Growing, true) => self.phase = Phase::Open,
+            // Said once, at the first sync after the grow's end: its animations can go.
+            (Phase::Growing, true) => { self.phase = Phase::Open; if open { return Event::Opened; } }
             (Phase::Shrinking, true) if !open => { *self = Grow::default(); return Event::Rested; }
             _ => {}
         }
@@ -291,7 +292,7 @@ mod tests {
         let idle = next_wake(&c, 0.0);
         drive(&mut g, &c, 0.0);
         assert_eq!(g.wake(), None, "a grow books nothing: the screen runs it");
-        settle(&mut g, &c, 300.0);
+        assert_eq!((drive(&mut g, &c, 300.0), drive(&mut g, &c, 301.0)), (Event::Opened, Event::None), "the first redraw after the grow says it ended, once");
         assert_eq!((g.wake(), next_wake(&c, 300.0)), (None, idle), "an open idle bar books no more than before");
         c.escape(400.0);
         drive(&mut g, &c, 400.0);

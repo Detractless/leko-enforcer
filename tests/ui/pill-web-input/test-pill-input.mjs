@@ -70,10 +70,12 @@ test('first_mouse_down_is_accepted_without_activation', () => {
   assert.match(panel, /LekoNativePillPanel/);
   assert.match(panel, /NSWindowStyleMask::NonactivatingPanel/);
   assert.match(panel, /setIgnoresMouseEvents/);
-  // A press on the capsule goes straight to the controller as a push to talk start.
-  assert.match(src('native/app.rs'), /LeftMouseDown && local[\s\S]{0,200}pointer_down\(Source::Mouse/);
+  // A press on the capsule only arms a click or drag; it never starts listening.
+  const app = src('native/app.rs');
+  assert.match(app, /LeftMouseDown && local[\s\S]{0,600}self\.press\.press\(p, self\.slot\)/);
+  assert.doesNotMatch(app, /pointer_down\(Source::Mouse/);
   const [down] = replay([{ t: 0, op: 'down' }]);
-  assert.deepEqual(down.posts, ['ptt_start'], 'the first press starts a hold, no extra click needed');
+  assert.deepEqual(down.posts, [], 'a mouse press posts nothing, so it never starts listening');
 });
 
 test('interaction_never_steals_keyboard_focus', () => {
@@ -88,10 +90,12 @@ test('interaction_never_steals_keyboard_focus', () => {
 
 test('hold_and_click_still_emit_the_same_actions', () => {
   const out = replay([
-    { t: 0, op: 'down' }, { t: 150, op: 'up' },
-    { t: 1000, op: 'down' }, { t: 1500, op: 'up' },
+    { t: 0, op: 'hotkey_down' }, { t: 150, op: 'hotkey_up' },
+    { t: 1000, op: 'hotkey_down' }, { t: 1500, op: 'hotkey_up' },
   ]);
   assert.deepEqual(out.map((r) => r.posts), [['ptt_start'], ['ptt_cancel'], ['ptt_start'], ['ptt_end']]);
+  const [mouseDown] = replay([{ t: 0, op: 'down' }]);
+  assert.deepEqual(mouseDown.posts, [], 'a mouse press never starts listening');
   // A hold of 200 ms or less is a click: it posts ptt_cancel; a longer hold posts ptt_end.
   assert.match(src('native/controller.rs'), /held_for <= 200\.0 \{ "ptt_cancel" \} else \{ "ptt_end" \}/);
   const voice = readFileSync(resolve(ROOT, 'voice_rs/src/main.rs'), 'utf8');
@@ -145,14 +149,15 @@ test('idle_hover_never_resizes_window_and_blocked_takes_priority', () => {
     .filter(Boolean)
     .map((line) => JSON.parse(line));
   assert.equal(idleHoverOn.card_active, false);
-  assert.equal(idleHoverOn.card_width, 160);
-  assert.equal(idleHoverOn.card_height, 120);
+  // The resting window is COMPACT_W x COMPACT_H (ui/src/card.rs): 74 wide, 97 + 2 * 36 high.
+  assert.equal(idleHoverOn.card_width, 74);
+  assert.equal(idleHoverOn.card_height, 169);
   assert.equal(idleHoverOff.card_height, idleHoverOn.card_height);
-  assert.equal(idleHoverOff.card_width, 160);
+  assert.equal(idleHoverOff.card_width, 74);
   assert.equal(cardOpen.card_active, true);
   assert.equal(blocked.state, 'blocked');
   assert.equal(blocked.text, 'Rule is on');
   assert.equal(blocked.card_active, false);
-  assert.equal(blocked.card_width, 160);
-  assert.equal(blocked.card_height, 120);
+  assert.equal(blocked.card_width, 74);
+  assert.equal(blocked.card_height, 169);
 });

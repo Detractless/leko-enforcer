@@ -31,27 +31,27 @@ test('one_unified_pill_replaces_the_circle_ui', () => {
   assert.equal(existsSync(resolve(ROOT, 'ui/src/web')), false, 'the WebView pill is gone');
   assert.ok(existsSync(resolve(ROOT, 'ui/src/native/app.rs')), 'the native AppKit pill is the one pill');
 });
-test('idle_pill_is_a_tiny_textless_capsule', () => {
+test('idle_pill_is_a_sixty_by_twenty_four_pill', () => {
   const [idle] = headless([{ event: 'idle', now_ms: 0, duration_ms: 0 }]);
   assert.equal(idle.state, 'idle');
   assert.equal(idle.text, '');
-  assert.equal(idle.width, 54);
-  assert.equal(idle.height, 16);
-  assert.equal(idle.dash, true);
+  assert.equal(idle.width, 60);
+  assert.equal(idle.height, 24);
+  assert.equal(idle.dash, false);
   assert.equal(idle.bars, 0);
 });
 
-test('blocked_flash_widens_then_shrinks', () => {
+test('blocked_flash_keeps_the_pill_size', () => {
   const [flash, settled] = headless([
     { event: 'blocked', now_ms: 0, duration_ms: 0 },
     { event: 'check', now_ms: 3000, duration_ms: 0 },
   ]);
   assert.equal(flash.state, 'blocked');
   assert.equal(flash.text, 'Rule is on');
-  assert.equal(flash.width, 92);
-  assert.equal(flash.height, 28);
+  assert.equal(flash.width, 60);
+  assert.equal(flash.height, 24);
   assert.equal(settled.state, 'idle');
-  assert.equal(settled.width, 54);
+  assert.equal(settled.width, 60);
 });
 test('dictation_states_flow_from_hold_to_idle', () => {
   const states = headless([
@@ -62,14 +62,9 @@ test('dictation_states_flow_from_hold_to_idle', () => {
     { event: 'idle', now_ms: 300, duration_ms: 0 },
   ]);
   assert.deepEqual(states.map((state) => state.state), ['held', 'listening', 'thinking', 'speaking', 'idle']);
-  assert.deepEqual(states.slice(0, 2).map((state) => state.bars), [7, 7]);
-  assert.deepEqual(states.slice(0, 2).map((state) => state.width), [112, 112]);
+  assert.deepEqual(states.map((state) => [state.width, state.height, state.bars]), states.map(() => [60, 24, 0]));
   assert.equal(states[2].text, '');
-  assert.equal(states[2].width, 82);
-  assert.equal(states[2].height, 28);
-  assert.equal(states[2].bars, 0);
   assert.equal(states[3].text, '');
-  assert.equal(states[3].bars, 7);
 });
 test('quiet_timer_only_appears_for_an_active_timed_pass', () => {
   const [started, cleared] = headless([
@@ -106,7 +101,7 @@ test('semantic_state_colors_and_thinking_dots_are_configured', () => {
   assert.match(palette, /cycle = 1200\.0/);
   assert.match(src('native/pill_layers.rs'), /make\(3, DOT \/ 2\.0\)/);
   const out = replay([msg(0, st('thinking')), { t: 1000, op: 'query' }]);
-  assert.deepEqual([out[1].state, out[1].bars, out[1].label], ['thinking', 0, ''], 'thinking draws dots, not bars');
+  assert.deepEqual([out[1].state, out[1].word], ['thinking', 'Leko'], 'thinking keeps the word');
 });
 
 test('headless_tests_never_grab_the_microphone_or_open_windows', () => {
@@ -118,19 +113,15 @@ test('headless_tests_never_grab_the_microphone_or_open_windows', () => {
   assert.equal(idle.state, 'idle');
 });
 
-test('hover_events_and_audio_levels_drive_pill_visuals', () => {
+test('hover_events_change_nothing_and_the_pill_keeps_its_size', () => {
   const out = replay([
     { t: 0, op: 'msg', msg: st('idle') },
     msg(10, { state: 'hover_on' }), msg(20, { state: 'hover_off' }),
     { t: 30, op: 'hover', on: true }, { t: 40, op: 'hover', on: false },
     msg(100, st('speaking')), msg(120, { type: 'audio_level', level: 1 }), msg(1000, st('speaking')),
   ]);
-  assert.deepEqual(out[1].size, [72, 24], 'a hover_on event grows idle to 72x24');
-  assert.deepEqual(out[2].size, [54, 16], 'hover_off shrinks it back');
-  assert.deepEqual(out[3].size, [72, 24]);
-  assert.deepEqual(out[4].size, [54, 16]);
-  assert.deepEqual([out[3].posts, out[4].posts], [['hover_on'], ['hover_off']]);
-  assert.ok(Math.max(...out[6].bar_heights) > Math.max(...out[7].bar_heights) + 1, 'bars follow audio_level');
+  for (const i of [1, 2, 3, 4, 6, 7]) assert.deepEqual(out[i].size, [60, 24], `step ${i}: the same size`);
+  assert.deepEqual([out[3].posts, out[4].posts], [[], []], 'hover sends no word');
   const palette = src('native/palette.rs');
   assert.match(palette, /const WEIGHTS_7/);
   assert.doesNotMatch(palette, /MAEVE/);
@@ -163,7 +154,7 @@ test('hold_and_click_actions_are_written_with_stdout_flush', () => {
 test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   const [offStart] = headless([{ event: 'timer_start', now_ms: 0, duration_ms: 185000 }]);
   assert.equal(offStart.state, 'idle');
-  assert.equal(offStart.dash, true);
+  assert.equal(offStart.dash, false);
   const [onStart, onStop] = headless(
     [
       { event: 'timer_start', now_ms: 0, duration_ms: 185000 },
@@ -173,11 +164,11 @@ test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   );
   assert.equal(onStart.state, 'timer');
   assert.equal(onStart.text, '03:05');
-  assert.equal(onStart.width, 68);
+  assert.equal(onStart.width, 60);
   assert.equal(onStart.height, 24);
   assert.equal(onStop.state, 'idle');
   assert.equal(onStop.timer, '');
-  assert.equal(onStop.dash, true);
+  assert.equal(onStop.dash, false);
   const dir = mkdtempSync(join(tmpdir(), 'leko-pill-timer-'));
   try {
     writeFileSync(join(dir, 'pill-events.json'), JSON.stringify({
@@ -302,8 +293,8 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   const fromThinking = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'ptt_end', now_ms: 300 }, { event: 'thinking', now_ms: 320 }, { event: 'stop', now_ms: 500 }, { event: 'check', now_ms: 2000 }]);
   assert.deepEqual(fromThinking.map((s) => s.state), ['held', 'listening', 'thinking', 'stopped', 'idle']);
   assert.equal(fromThinking[3].text, '');
-  assert.equal(fromThinking[3].width, 112);
-  assert.equal(fromThinking[3].bars, 7);
+  assert.equal(fromThinking[3].width, 60);
+  assert.equal(fromThinking[3].bars, 0);
   const fromSpeaking = headless([{ event: 'speaking', now_ms: 0 }, { event: 'stop', now_ms: 200 }, { event: 'check', now_ms: 1600 }]);
   assert.deepEqual(fromSpeaking.map((s) => s.state), ['speaking', 'stopped', 'idle']);
   const palette = src('native/palette.rs');

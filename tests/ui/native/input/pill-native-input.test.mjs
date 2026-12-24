@@ -22,15 +22,15 @@ test('a drag moves and saves the pill, and never opens the card or talks', () =>
   assert.ok(drag.every((r) => !r.posts.some((a) => a.startsWith('ptt_'))), 'no voice action while moving');
   assert.deepEqual(drag[4].slot, drag[2].slot, 'the dragged spot survives a restart');
 
-  // A saved spot on an unplugged display is pulled back onto the screen that is left.
-  writeFileSync(join(dir, 'pill-position.json'), JSON.stringify([3000, 2000, 12]));
+  // A saved spot on an unplugged display falls back to the anchor spot on the screen that is left.
+  writeFileSync(join(dir, 'pill-position.json'), JSON.stringify([3000, 2000, 60, 24]));
   const back = replay([{ t: 0, op: 'screens', screens: [[0, 0, 1280, 800]] }, { t: 10, op: 'restart' }], env)[1].slot;
-  const robot = [back[0], back[1], back[0] + back[2], back[1] + back[3]];
-  assert.deepEqual([back[2], back[3]], [start[2], start[3]], 'the robot slot keeps its size');
-  assert.ok(robot[0] >= 0 && robot[2] <= 1280 && robot[1] >= 0 && robot[3] <= 800, `the ${back[2]}x${back[3]} robot is on screen: ${robot}`);
+  const edges = [back[0], back[1], back[0] + back[2], back[1] + back[3]];
+  assert.deepEqual([back[2], back[3]], [60, 24], 'the pill keeps its size');
+  assert.ok(edges[0] >= 0 && edges[2] <= 1280 && edges[1] >= 0 && edges[3] <= 800, `the ${back[2]}x${back[3]} pill is on screen: ${edges}`);
 });
 
-test('clicks pass through the clear area and hover is reported once', () => {
+test('clicks pass through the clear area and the pointer on the pill changes nothing', () => {
   const first = replay([{ t: 0, op: 'query' }])[0];
   const p = center(first.slot);
   const out = replay([
@@ -39,9 +39,9 @@ test('clicks pass through the clear area and hover is reported once', () => {
     { t: 40, op: 'mouse', x: 10, y: 10 }, { t: 50, op: 'mouse', x: 20, y: 20 },
   ]);
   assert.equal(out[0].click_through, true, 'clicks pass through away from the pill');
-  assert.deepEqual(out.map((r) => r.posts), [[], ['hover_on'], [], [], ['hover_off'], []], 'hover_on and hover_off once each');
+  assert.deepEqual(out.map((r) => r.posts), [[], [], [], [], [], []], 'the pointer sends no word');
   assert.equal(out[1].click_through, false, 'the pill takes clicks under the cursor');
-  assert.deepEqual(out[1].size, [72, 24]);
+  assert.deepEqual(out.map((r) => r.size), out.map(() => [60, 24]), 'the pill never changes size under the pointer');
   assert.equal(out[4].click_through, true);
 });
 

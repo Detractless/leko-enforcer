@@ -30,7 +30,6 @@ pub struct Controller {
     pub timer_text: String,
     pub rule_label: String,
     pub quiet: bool,
-    pub hovered: bool,
     pub bars: BarAnimator,
     pub card: CardFlow,
     pub posts: Vec<String>,
@@ -48,18 +47,6 @@ pub struct Controller {
     stale_until: f64,
 }
 
-/// Pill size for one visual state: (width, height).
-pub fn pill_size(state: &str, hovered: bool) -> (f64, f64) {
-    match state {
-        "idle" if hovered => (72.0, 24.0),
-        "timer" => (68.0, 24.0),
-        "blocked" | "error" => (92.0, 28.0),
-        "listening" | "held" | "speaking" | "stopped" => (112.0, 30.0),
-        "thinking" => (82.0, 28.0),
-        _ => (54.0, 16.0),
-    }
-}
-
 impl Controller {
     pub fn new(quiet: bool) -> Self {
         Controller { state: "idle".into(), quiet, card: CardFlow::new(), ..Default::default() }
@@ -71,23 +58,6 @@ impl Controller {
     /// What the pill draws. It rests as soon as speech ends, even while the card stays open.
 
     pub fn reactive(&self) -> bool { matches!(self.state.as_str(), "listening" | "held" | "speaking") }
-
-    pub fn bar_count(&self) -> usize {
-        if matches!(self.visual_state(), "listening" | "held" | "speaking" | "stopped") { 7 } else { 0 }
-    }
-
-    pub fn dash(&self) -> bool { self.visual_state() == "idle" }
-
-    pub fn label(&self) -> String {
-        match self.state.as_str() {
-            "timer" => self.timer_text.clone(),
-            "blocked" => self.rule_label.clone(),
-            "error" => "Error".into(),
-            _ => String::new(),
-        }
-    }
-
-    pub fn size(&self) -> (f64, f64) { pill_size(self.visual_state(), self.hovered) }
 
     /// True while a press is held: the button watchdog runs only then.
     pub fn hold_active(&self) -> bool { self.local_pressed || self.state == "held" }
@@ -177,7 +147,7 @@ impl Controller {
     }
 
     /// A click outside the card folds an open list and nothing more. The card stays until its
-    /// X, Escape, a click on the robot or a quick hotkey tap closes it.
+    /// X, Escape, a click on the pill or a quick hotkey tap closes it.
     pub fn outside_click(&mut self, _now: f64) {
         if self.thread.menu.is_open() { self.thread.menu.close(); }
     }
@@ -185,10 +155,6 @@ impl Controller {
     pub fn close_click(&mut self, now: f64) { self.close_thread(now); }
 
     pub fn set_card_hover(&mut self, on: bool, now: f64) { let mut p = Vec::new(); self.card.set_hover(on, now, &mut p); self.posts.extend(p); }
-
-    pub fn set_hover(&mut self, on: bool) {
-        if self.hovered != on { self.hovered = on; self.post(if on { "hover_on" } else { "hover_off" }); }
-    }
 
     /// One JSON message from leko-voice or from the settings watcher.
     pub fn handle_message(&mut self, event: &Value, now: f64) {
@@ -231,7 +197,6 @@ impl Controller {
                     self.card.open_query(q, event.get("label").and_then(Value::as_str));
                 }
             }
-            "hover_on" | "hover_off" => self.hovered = next == "hover_on",
             "stop" | "stopped" => { self.local_pressed = false; self.dismiss_card(now); self.flash_stopped(now); }
             "blocked" | "enforced" | "error" => {
                 self.local_pressed = false;

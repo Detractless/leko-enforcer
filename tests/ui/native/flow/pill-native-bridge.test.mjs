@@ -20,10 +20,11 @@ test('the native pill speaks the same message protocol as the web pill', async (
   }
   // The pill sends every action by its old name: voice actions go to the file and stdout.
   const app = read('ui/src/native/app.rs');
-  assert.match(app, /"hover_on" \| "hover_off" \| "check" => emit\(&action\)/);
+  assert.match(app, /"check" => emit\(&action\)/);
   assert.match(app, /a => write_action\(a\)/);
-  const hover = replay([{ t: 0, op: 'hover', on: true }, { t: 10, op: 'hover', on: false }]);
-  assert.deepEqual(hover.map((r) => r.posts), [['hover_on'], ['hover_off']]);
+  assert.doesNotMatch(app, /hover_on|hover_off/, 'the pill sends no hover words');
+  const moved = replay([{ t: 0, op: 'mouse', x: 5, y: 5 }, { t: 10, op: 'mouse', x: 9, y: 9 }]);
+  assert.deepEqual(moved.map((r) => r.posts), [[], []], 'the pointer sends nothing');
 
   const out = replay([
     msg(0, state('thinking', { query: 'what is next' })),

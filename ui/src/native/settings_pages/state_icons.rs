@@ -3,7 +3,7 @@
 //! with round ends and no fill, in the color the caller gives.
 
 use crate::native::pill_layers::{as_path, rect};
-use crate::native::robot_art::path_data::parse_path;
+use crate::native::icon_paths::path_data::parse_path;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGColor, CGMutablePath};
 use objc2_quartz_core::CAShapeLayer;
@@ -66,7 +66,7 @@ pub fn set_exit_icon(layer: &CAShapeLayer, color: &CGColor, x: f64, center_y: f6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::robot_art::path_data::bounds;
+    use crate::native::icon_paths::path_data::bounds;
 
     #[test]
     fn the_exit_drawing_is_read_and_sits_inside_its_box() {

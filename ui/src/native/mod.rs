@@ -9,6 +9,7 @@ pub mod inline_rules;
 pub mod model_strip;
 pub mod palette;
 pub mod reveal;
+pub mod rest_pill;
 pub mod settings_pages;
 pub mod term_hints;
 pub mod thread;
@@ -22,7 +23,7 @@ pub mod panel;
 #[cfg(target_os = "macos")]
 pub mod pill_layers;
 #[cfg(target_os = "macos")]
-pub mod robot_art;
+pub mod icon_paths { pub mod path_data; }
 
 use std::io::Write;
 use std::path::PathBuf;

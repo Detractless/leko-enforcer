@@ -27,7 +27,7 @@ impl App {
                 out["list"] = json!(list);
                 self.refresh();
             }
-            "slot" => { self.slot = (p.0, p.1, COMPACT_W, SLOT_H); self.refresh(); }
+            "slot" => { self.slot = (p.0, p.1, PILL_W, PILL_H); self.refresh(); }
             "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
             // A button press in another app: it is heard only while the watcher is installed.
             "outside" => {
@@ -66,7 +66,7 @@ impl App {
         let rows: Vec<Value> = menu.rows().iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
         let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Row(i) => format!("row{i}") };
         json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
-            "capsule": self.capsule(), "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
+            "capsule": self.slot, "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,
             "anchor": crate::pill_probes::render_check::anchor_report(&self.panel.window, &self.panel.root, self.primary_h),

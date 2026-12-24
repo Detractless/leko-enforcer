@@ -1,7 +1,6 @@
 //! SVG path data (M L H V C S Q T A Z, absolute and relative) and the basic shapes as Core
 //! Graphics paths. Bad data returns an error string; nothing here panics.
 
-use super::xml_tree::Node;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGMutablePath, CGPath};
 use std::ptr::null;
@@ -180,65 +179,6 @@ pub fn parse_path(d: &str) -> Result<CFRetained<CGMutablePath>, String> {
     }
     if !any { return Err("empty path data".to_string()); }
     Ok(path)
-}
-
-pub fn rect_path(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> Result<CFRetained<CGMutablePath>, String> {
-    if w < 0.0 || h < 0.0 || rx < 0.0 || ry < 0.0 { return Err("a rect has a negative size".to_string()); }
-    let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
-    let p = CGMutablePath::new();
-    if rx == 0.0 || ry == 0.0 {
-        unsafe { CGMutablePath::move_to_point(Some(&p), null(), x, y) };
-        for (px, py) in [(x + w, y), (x + w, y + h), (x, y + h)] { line(&p, px, py); }
-    } else {
-        let k = 0.552_284_749_8;
-        unsafe { CGMutablePath::move_to_point(Some(&p), null(), x + rx, y) };
-        line(&p, x + w - rx, y);
-        cubic(&p, [x + w - rx + k * rx, y, x + w, y + ry - k * ry, x + w, y + ry]);
-        line(&p, x + w, y + h - ry);
-        cubic(&p, [x + w, y + h - ry + k * ry, x + w - rx + k * rx, y + h, x + w - rx, y + h]);
-        line(&p, x + rx, y + h);
-        cubic(&p, [x + rx - k * rx, y + h, x, y + h - ry + k * ry, x, y + h - ry]);
-        line(&p, x, y + ry);
-        cubic(&p, [x, y + ry - k * ry, x + rx - k * rx, y, x + rx, y]);
-    }
-    CGMutablePath::close_subpath(Some(&p));
-    Ok(p)
-}
-
-pub fn ellipse_path(cx: f64, cy: f64, rx: f64, ry: f64) -> Result<CFRetained<CGMutablePath>, String> {
-    if rx < 0.0 || ry < 0.0 { return Err("an ellipse has a negative radius".to_string()); }
-    let k = 0.552_284_749_8;
-    let p = CGMutablePath::new();
-    unsafe { CGMutablePath::move_to_point(Some(&p), null(), cx + rx, cy) };
-    cubic(&p, [cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry]);
-    cubic(&p, [cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy]);
-    cubic(&p, [cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry]);
-    cubic(&p, [cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy]);
-    CGMutablePath::close_subpath(Some(&p));
-    Ok(p)
-}
-
-fn attr_number(node: &Node, name: &str, default: f64) -> Result<f64, String> {
-    match node.attr(name) {
-        None => Ok(default),
-        Some(text) => { let mut scan = Scan::new(text); let v = scan.number()?; if scan.at_end() { Ok(v) } else { Err(format!("bad `{name}` on <{}>", node.tag)) } }
-    }
-}
-
-/// The outline of a path, rect, ellipse or circle element; `None` for any other element.
-pub fn shape_path(node: &Node) -> Result<Option<CFRetained<CGMutablePath>>, String> {
-    let n = |name: &str| attr_number(node, name, 0.0);
-    Ok(Some(match node.tag.as_str() {
-        "path" => parse_path(node.attr("d").ok_or("a path has no `d`")?)?,
-        "rect" => {
-            let (rx, ry) = (attr_number(node, "rx", -1.0)?, attr_number(node, "ry", -1.0)?);
-            let (rx, ry) = (if rx < 0.0 { ry.max(0.0) } else { rx }, if ry < 0.0 { rx.max(0.0) } else { ry });
-            rect_path(n("x")?, n("y")?, n("width")?, n("height")?, rx, ry)?
-        }
-        "ellipse" => ellipse_path(n("cx")?, n("cy")?, n("rx")?, n("ry")?)?,
-        "circle" => ellipse_path(n("cx")?, n("cy")?, n("r")?, n("r")?)?,
-        _ => return Ok(None),
-    }))
 }
 
 /// (x, y, width, height) of the exact outline.

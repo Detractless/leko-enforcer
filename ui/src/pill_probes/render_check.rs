@@ -4,7 +4,7 @@
 //! the window, capsule and card really are on screen, and which layers are animating.
 
 use super::png_writer::{straight_alpha, write_png};
-use crate::card::{COMPACT_W, SLOT_H};
+use crate::native::rest_pill::pill_sizes::{PILL_H, PILL_W};
 use crate::corner_column::{placement, Corner};
 use crate::move_mode::panel_window;
 use crate::native::card_layers::CardLayers;
@@ -107,7 +107,7 @@ fn summarize(buf: &[u8]) -> Value {
 }
 
 /// How many drawn pixels inside `r` (window points, top-left origin) are not a neutral gray.
-/// The robot is colored on purpose, so the column is counted apart from it.
+/// The pill is gray like the column, so the column is counted apart from it.
 pub(super) fn tinted_in(buf: &[u8], pw: usize, scale: f64, r: (f64, f64, f64, f64)) -> u64 {
     let px = |v: f64| (v * scale).round().max(0.0) as usize;
     let (x1, y0, y1) = (px(r.0 + r.2).min(pw), px(r.1), px(r.1 + r.3));
@@ -168,7 +168,7 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
 /// The probe's layer tree and pill, kept between scenes.
 pub(super) struct Scene { pub(super) root: Retained<CALayer>, top: Retained<CALayer>, pill: PillLayers, pub(super) card: CardLayers, ctrl: Controller }
 
-/// One JSON scene per line: {"theme", "t", "msgs": [...], "hover", "model", "tools", "list", "hot",
+/// One JSON scene per line: {"theme", "t", "msgs": [...], "model", "tools", "list", "hot",
 /// "hold_ms", "max_h", "scroll", "corner", "pill": [x, y], "footer", "pointer_in", "png": "<file>"}.
 /// Scenes build on each other, like one pill receiving messages over time.
 pub fn run() {
@@ -200,8 +200,6 @@ impl Scene {
             let p = palette(v.get("theme").and_then(Value::as_str).unwrap_or("dark"));
             for m in v.get("msgs").and_then(Value::as_array).into_iter().flatten() { ctrl.handle_message(m, t); }
             ctrl.advance(t);
-            ctrl.set_hover(v.get("hover").and_then(Value::as_bool).unwrap_or(false));
-            ctrl.advance(t);
             apply_bar(ctrl, v);
             // "hold_ms": 525 draws the bar as it stands 525 ms into a hold; without it nothing is held.
             ctrl.thread.menu.hold = Default::default();
@@ -211,7 +209,7 @@ impl Scene {
             // A pill low on a large screen, unless the scene places it; the column stands in its corner.
             let corner = Corner::parse(v.get("corner").and_then(Value::as_str));
             let spot = |i: usize, or: f64| v.get("pill").and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(or);
-            let (screen, slot) = ((0.0, 0.0, 1600.0, 1200.0), (spot(0, 720.0), spot(1, 1000.0), COMPACT_W, SLOT_H));
+            let (screen, slot) = ((0.0, 0.0, 1600.0, 1200.0), (spot(0, 720.0), spot(1, 1000.0), PILL_W, PILL_H));
             let room = placement::tallest(corner, slot, screen);
             let max_h = v.get("max_h").and_then(Value::as_f64).map_or(room, |h| h.min(room));
             let footer = v.get("footer").and_then(Value::as_bool).unwrap_or(false);

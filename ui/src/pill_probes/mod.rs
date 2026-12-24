@@ -11,6 +11,8 @@ pub mod png_writer;
 pub mod render_check;
 #[cfg(all(test, target_os = "macos"))]
 mod page_scenes;
+#[cfg(all(test, target_os = "macos"))]
+mod pill_scenes;
 
 use crate::native_input::{CursorPoint, InputEvent, NativeInput, TestCursor};
 use crate::state::Machine;

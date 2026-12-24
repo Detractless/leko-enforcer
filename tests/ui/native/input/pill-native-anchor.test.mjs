@@ -1,5 +1,5 @@
 // The pill never leaves its spot: while the reply card opens, grows and closes, and through
-// one click that stops the reply, the robot holder's drawn center stays on the slot center.
+// one click that stops the reply, the pill's drawn center stays on the slot center.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,14 +9,13 @@ import { ROOT, centroid, debug, inside, mid, msg, outputLines, place, replay, sl
 const QUERY = 'What is on my list today?';
 const LONG = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1} of a long reply that makes the card grow taller.`).join(' ');
 /**
- * The only animations allowed: the antenna cap's glow pulse (an opacity change inside the
- * robot), the card's own entrance and fade (also on the chat's scroll view, which enters
- * with the card), and a text crossfade inside the card. The robot holder itself never
- * animates: it has one fixed slot size.
+ * The only animations allowed: the card's own entrance and fade (also on the chat's scroll
+ * view, which enters with the card), and a text crossfade inside the card. The pill itself
+ * never animates: it has one fixed size.
  */
-const ALLOWED = /^(antenna-cap:robot-pulse|(card|NSScrollView):(enter-slide|enter-fade)|card:opacity|card\/\*:contents)$/;
-/** The holder named "capsule" holds the one drawn robot. */
-const MARKS = ['robot'];
+const ALLOWED = /^((card|NSScrollView):(enter-slide|enter-fade)|card:opacity|card\/\*:contents)$/;
+/** The layer named "capsule" is the pill; its one child is the word. */
+const MARKS = ['word'];
 const RISE = 32;
 const near = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
 const same = (a, b) => a.length === b.length && a.every((v, i) => near(v, b[i]));
@@ -74,9 +73,10 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     pill.send(state('listening'));
     const listening = await watch(pill, want, 'listening');
     assert.equal(listening.last.state, 'listening');
-    assert.ok(!listening.moving.has('capsule:bounds'), 'the robot does not grow or shrink with the voice state');
+    assert.ok(!listening.moving.has('capsule:bounds'), 'the pill does not grow or shrink with the voice state');
     const slotSize = listening.last.slot.slice(2);
-    assert.ok(near(listening.last.anchor.capsule.live[2], slotSize[0]) && near(listening.last.anchor.capsule.live[3], slotSize[1]), `the robot holder always fills its ${slotSize[0]} x ${slotSize[1]} slot`);
+    assert.deepEqual(slotSize, [60, 24], 'the pill is 60 x 24');
+    assert.ok(near(listening.last.anchor.capsule.live[2], slotSize[0]) && near(listening.last.anchor.capsule.live[3], slotSize[1]), `the pill always fills its ${slotSize[0]} x ${slotSize[1]} slot`);
     assert.ok(near(idle.last.anchor.capsule.live[2], slotSize[0]) && near(idle.last.anchor.capsule.live[3], slotSize[1]), 'the same size at rest');
 
     pill.send(state('thinking', { query: QUERY }));
@@ -120,10 +120,10 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     const rest = await watch(pill, want, 'idle again');
     assert.equal(rest.last.state, 'idle');
 
-    // The drawn pixels agree: the robot is painted inside its slot.
+    // The drawn pixels agree: the pill is painted inside its slot.
     const shot = await snapshot(pill);
-    const robot = centroid(shot, shot.slot, (px) => px[3] > 8);
-    assert.ok(robot.n > 0, 'the robot is drawn inside its slot');
+    const drawn = centroid(shot, shot.slot, (px) => px[3] > 8);
+    assert.ok(drawn.n > 0, 'the pill is drawn inside its slot');
   });
 });
 
@@ -181,10 +181,10 @@ test('the window frame, the pill anchor and the card are applied in one step wit
   assert.match(panel, /pub fn end_layout\(&self, moved: bool\) \{\s*CATransaction::commit\(\);\s*if moved \{ CATransaction::flush\(\); \}/);
   assert.match(panel, /pub fn set_frame[^}]*setDisableActions\(true\);[^}]*setFrame_display[^}]*self\.root\.setFrame\(size\);\s*self\.canvas\.setFrame\(size\);/);
   const pill = source('pill_layers.rs');
-  assert.match(pill, /CATransaction::setDisableActions\(true\);\s*self\.robot\.root\(\)\.setBounds\(rect\(0\.0, 0\.0, slot\.2, slot\.3\)\);\s*self\.robot\.root\(\)\.setPosition\(CGPoint::new\(cx, cy\)\);/, 'the robot center is set with animations off');
-  assert.match(pill, /self\.robot\.root\(\)\.setBounds\(rect\(0\.0, 0\.0, slot\.2, slot\.3\)\)/, 'the robot always fills its slot; it does not grow');
-  assert.doesNotMatch(pill, /robot\.root\(\)\.setFrame/, 'the robot position never rides along with a size animation');
-  assert.ok(pill.includes('root.addSublayer(robot.root())'), 'the robot holder is the one child of the canvas');
-  assert.doesNotMatch(pill, /root\.addSublayer\(&(dash|label)\)/, 'no loose mark is parented to the canvas');
+  assert.match(pill, /CATransaction::setDisableActions\(true\);\s*self\.view\.apply\(look\(p, is_solid\(ctrl\)\), \(slot\.0, slot\.1\)\);/, 'the pill is placed with animations off');
+  const draw = source('rest_pill/pill_draw.rs');
+  assert.match(draw, /self\.body\.setFrame\(rect\(at\.0, at\.1, PILL_W, PILL_H\)\)/, 'the pill always fills its 60 x 24 slot; it does not grow');
+  assert.ok(draw.includes('PillView::new(parent: &CALayer') || draw.includes('pub fn new(parent: &CALayer'), 'the pill is one body layer added to the canvas');
+  assert.doesNotMatch(pill + draw, /addSublayer\(&(dash|label|bars)\)/, 'no loose mark is parented to the canvas');
   assert.match(source('card_layers.rs'), /if entering \{ slide_in\(&self\.card,/, 'the card entrance is its own explicit animation');
 });

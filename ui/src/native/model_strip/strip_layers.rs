@@ -206,7 +206,7 @@ mod tests {
     use crate::native::model_strip::strip_lists::ModelChoice;
     use crate::native::model_strip::models_icons::icon_art::{even_odd, outline, tint, ICONS};
     use crate::native::model_strip::strip_lists::Icon;
-    use crate::native::robot_art::path_data::bounds;
+    use crate::native::icon_paths::path_data::bounds;
     use objc2_core_graphics::CGColor;
     use serde_json::json;
 

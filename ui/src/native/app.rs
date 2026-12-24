@@ -11,7 +11,7 @@ use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
 use super::pill_layers::PillLayers;
 use super::{emit, inside, next_wake, now_ms, support_dir, takes_clicks, write_action, Rect};
-use crate::card::{COMPACT_W, SLOT_H};
+use super::rest_pill::pill_sizes::{PILL_H, PILL_W};
 use crate::daily_driver::poll::{spawn_poll_thread, PollSignal};
 use crate::move_mode;
 use crate::timer_poll::read_config;
@@ -92,18 +92,15 @@ impl App {
         self.visible.iter().copied().min_by(|a, b| dist(a).total_cmp(&dist(b))).unwrap_or((0.0, 25.0, 1440.0, 875.0))
     }
 
-    /// The robot in global coordinates: the whole slot.
-    fn capsule(&self) -> Rect { self.slot }
-
     /// The screen is about to show a picture `lead` ms from now: the one step of a moving list for it.
     fn on_frame(&mut self, lead: f64) { self.ticks.begin(now_ms(), lead); self.refresh(); self.ticks.end(); }
 
-    fn save(&self) { let _ = move_mode::save(&self.position_path, move_mode::slot_window(self.slot)); }
+    fn save(&self) { let _ = move_mode::save(&self.position_path, self.slot); }
 
     fn route_posts(&mut self) {
         for action in self.ctrl.take_posts() {
             match action.as_str() {
-                "hover_on" | "hover_off" | "check" => emit(&action),
+                "check" => emit(&action),
                 a if a.starts_with("card_") => {}
                 a => write_action(a),
             }
@@ -135,7 +132,7 @@ impl App {
         if moved { self.panel.set_frame(win, self.primary_h); self.win = win; }
         let scale = self.panel.scale();
         if scale != self.scale { self.scale = scale; self.pill.set_scale(scale); self.card.set_scale(scale); }
-        let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, COMPACT_W, SLOT_H);
+        let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, PILL_W, PILL_H);
         self.pill.render(&mut self.ctrl, self.palette, local_slot, now);
         match card {
             Some(c) => self.card.render(&self.ctrl.card, &self.ctrl.thread, self.palette, c.0 - win.0, c.1 - win.1, local_slot.1, now),
@@ -154,7 +151,7 @@ impl App {
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
         self.card.hot_thumb(over);
         self.card.hot_term(over, &self.palette);
-        panel::point_hand(inside(self.capsule(), p) || hand, p, self.primary_h);
+        panel::point_hand(hand, p, self.primary_h);
         self.sync_outside_watch();
         self.ctrl.scroll_busy = self.card.gliding(now) || self.ctrl.footer.dictating;
         self.route_posts();
@@ -193,7 +190,6 @@ impl App {
     }
 
     fn hover(&mut self, p: (f64, f64), now: f64) {
-        self.ctrl.set_hover(inside(self.slot, p));
         if self.ctrl.card.visible() {
             let hit = self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu);
             self.ctrl.set_card_hover(hit != CardHit::Outside, now);
@@ -226,7 +222,7 @@ impl App {
             swallow = true;
             let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
             if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
-            if inside(self.capsule(), p) {
+            if inside(self.slot, p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
                 self.bar_press(hit, lp, p, now);

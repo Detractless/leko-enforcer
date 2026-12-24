@@ -96,13 +96,7 @@ pub fn size_folder_dash_and_protected_path_rules() {
         let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
         assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
     }
-    // Only the strip's renamed drawing file (from an earlier piece) may be gone, and only while its new home exists.
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
-    for line in status.lines().filter(|l| l.starts_with('D')) {
-        let gone = line[1..].trim();
-        let kept = gone == "ui/src/native/thread/corner_capsule.rs" && root.join("ui/src/native/model_strip/strip_layers.rs").is_file();
-        assert!(kept, "a file was deleted: {gone}");
-    }
+    super::pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
     let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();

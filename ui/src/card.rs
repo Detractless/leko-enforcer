@@ -1,4 +1,4 @@
-/// The robot slot is 74 x 97 points; the compact window adds `CAPSULE_INSET` above and below.
+/// The old pill slot is 74 x 97 points, kept as the anchor math for the saved spot; the compact window adds `CAPSULE_INSET` above and below.
 pub const COMPACT_W: f64 = 74.0;
 pub const COMPACT_H: f64 = SLOT_H + 2.0 * CAPSULE_INSET;
 pub const EXPANDED_W: f64 = 380.0;

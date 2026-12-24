@@ -59,7 +59,7 @@ impl Controller {
         if was_open { self.post("thread_end"); }
     }
 
-    /// A left click on the robot, once the mouse is released without a drag. It opens the card, empty
+    /// A left click on the pill, once the mouse is released without a drag. It opens the card, empty
     /// with the composer showing when there is no turn yet, or closes it. It never starts dictation.
     pub fn click_down(&mut self, now: f64) {
         if self.card.active { self.close_thread(now); return; }

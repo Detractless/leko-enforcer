@@ -67,8 +67,7 @@ test('a_hold_during_thinking_stops_her_listens_at_once_and_ignores_stale_message
     at(1400), { t: 1500, op: 'up' },
   ]);
   assert.equal(out[0].visual, 'thinking');
-  assert.deepEqual([out[1].state, out[1].posts, out[1].bars], ['held', ['stop', 'ptt_start'], 7], 'stop goes out first, then the new turn');
-  assert.ok(out[3].bar_heights.some((h) => h > 2.5), 'the bars follow the mic during the hold');
+  assert.deepEqual([out[1].state, out[1].posts], ['held', ['stop', 'ptt_start']], 'stop goes out first, then the new turn');
   assert.equal(out[4].state, 'held', 'a stale idle is ignored');
   assert.equal(out[5].state, 'held', 'a stale speaking is ignored');
   assert.deepEqual([out[6].state, out[6].hold], ['held', true], 'still holding 1.3 s later');
@@ -136,13 +135,13 @@ test('a_press_without_a_drag_is_a_click_that_opens_the_card_and_never_talks', ()
   assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'a click never starts dictation');
 });
 
-test('a_drag_past_four_points_moves_the_robot_and_never_toggles_the_card', () => {
+test('a_drag_past_four_points_moves_the_pill_and_never_toggles_the_card', () => {
   const slot = replayOps([{ t: 0, op: 'noop' }])[0].slot;
   const mid = { x: slot[0] + slot[2] / 2, y: slot[1] + slot[3] / 2 };
   const out = replayOps([
     { t: 0, op: 'mouse', ...mid }, { t: 10, op: 'down' }, { t: 20, op: 'mouse', x: mid.x - 80, y: mid.y }, { t: 30, op: 'up' },
   ]);
-  assert.equal(out[2].slot[0], slot[0] - 80, 'the robot follows the pointer');
+  assert.equal(out[2].slot[0], slot[0] - 80, 'the pill follows the pointer');
   assert.equal(out[3].card.active, false, 'a drag never toggles the card');
   assert.ok(!posts(out).some((a) => a.startsWith('ptt_')), 'a drag never talks');
   const wiggle = replayOps([{ t: 0, op: 'mouse', ...mid }, { t: 10, op: 'down' }, { t: 20, op: 'mouse', x: mid.x + 3, y: mid.y }, { t: 30, op: 'up' }]);
@@ -162,9 +161,9 @@ test('spoken_pill_rests_when_speech_ends_and_card_stays_open', () => {
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
     at(30_000), at(30_600), at(30_900),
   ]);
-  assert.deepEqual([out[2].size, out[2].bars, out[2].card.active], [[54, 16], 0, true], 'the pill rests after speech while the card stays');
+  assert.deepEqual([out[2].size, out[2].word, out[2].card.active], [[60, 24], 'Leko', true], 'the pill rests after speech while the card stays');
   assert.equal(out[3].card.active, true, 'and the card stays open for 30 s');
-  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [54, 16]], 'then the card fades and the pill is idle');
+  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [false, true, [60, 24]], 'then the card fades and the pill is idle');
   assert.equal(out[5].card.visible, false, 'the card is gone 300 ms later');
 });
 
@@ -173,7 +172,7 @@ test('spoken_pill_shrinks_when_reply_card_is_closed_manually', () => {
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
     { t: 600, op: 'close' }, at(950),
   ]);
-  assert.deepEqual([out[3].card.fading, out[3].size, out[3].state], [true, [54, 16], 'idle']);
+  assert.deepEqual([out[3].card.fading, out[3].size, out[3].state], [true, [60, 24], 'idle']);
   assert.ok(!out[3].posts.includes('stop'), 'closing after the speech stops nothing');
   assert.equal(out[4].card.visible, false);
 });

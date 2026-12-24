@@ -30,7 +30,7 @@ test('v2 status produces one spoken reply card', () => {
   assert.equal(posts(out).length, 0);
 });
 
-test('block speech audio levels animate waveform bars', () => {
+test('block speech audio levels leave the pill as it was', () => {
   const text = 'youtube.com is blocked by your always-on schedule.';
   const out = replayOps([
     card(1000, text), speak(1000, text),
@@ -39,9 +39,7 @@ test('block speech audio levels animate waveform bars', () => {
     msg(1040, { type: 'audio_level', level: 0 }),
     { t: 1400, op: 'query' },
   ]);
-  const peak = Math.max(...out[3].bar_heights);
-  assert.ok(peak > 2.5, `expected animated bars, got ${peak}`);
-  const settled = Math.max(...out[5].bar_heights);
-  assert.ok(settled < peak, `expected bars to settle, got ${settled}`);
+  assert.deepEqual([out[3].size, out[5].size], [[60, 24], [60, 24]], 'the pill keeps its size while speaking');
+  assert.equal('bar_heights' in out[3], false, 'the pill draws no bars');
   assert.equal(out[5].state, 'speaking');
 });

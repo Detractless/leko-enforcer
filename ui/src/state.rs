@@ -46,7 +46,6 @@ pub struct Machine {
     pub blocked_until: f64,
     pub stopped_until: f64,
     pub quiet_timer: bool,
-    pub hovering: bool,
     pub card: CardState,
 }
 
@@ -59,7 +58,6 @@ impl Machine {
             blocked_until: 0.0,
             stopped_until: 0.0,
             quiet_timer,
-            hovering: false,
             card: CardState::default(),
         }
     }
@@ -120,8 +118,6 @@ impl Machine {
                 self.timer.clear();
                 self.state = PillState::Idle;
             }
-            "hover_on" => self.hovering = true,
-            "hover_off" => self.hovering = false,
             "reply_card" => {
                 self.card.apply_reply(value);
                 if matches!(self.state, PillState::Held | PillState::Listening | PillState::Thinking) {
@@ -171,17 +167,17 @@ impl Machine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let (text, width, height, bars, dash, state) = match self.state {
-            PillState::Blocked => (self.rule_label.as_str(), 92, 28, 0, false, "blocked"),
-            PillState::Error => ("Error", 92, 28, 0, false, "error"),
-            PillState::Stopped => ("", 112, 30, 7, false, "stopped"),
-            PillState::Timer => (self.timer.as_str(), 68, 24, 0, false, "timer"),
-            PillState::Listening | PillState::Held => ("", 112, 30, 7, false,
-                if self.state == PillState::Held { "held" } else { "listening" }),
-            PillState::Thinking => ("", 82, 28, 0, false, "thinking"),
-            PillState::Speaking => ("", 112, 30, 7, false, "speaking"),
-            PillState::Idle => ("", if self.hovering { 72 } else { 54 },
-                if self.hovering { 24 } else { 16 }, 0, true, "idle"),
+        use crate::native::rest_pill::pill_sizes::{PILL_H, PILL_W};
+        let (width, height, bars, dash) = (PILL_W as u32, PILL_H as u32, 0, false);
+        let (text, state) = match self.state {
+            PillState::Blocked => (self.rule_label.as_str(), "blocked"),
+            PillState::Error => ("Error", "error"),
+            PillState::Stopped => ("", "stopped"),
+            PillState::Timer => (self.timer.as_str(), "timer"),
+            PillState::Listening | PillState::Held => ("", if self.state == PillState::Held { "held" } else { "listening" }),
+            PillState::Thinking => ("", "thinking"),
+            PillState::Speaking => ("", "speaking"),
+            PillState::Idle => ("", "idle"),
         };
         let (card_width, card_height) = self.card.desired_size();
         Snapshot {

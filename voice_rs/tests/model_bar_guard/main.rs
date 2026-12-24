@@ -6,6 +6,7 @@ use std::process::Command;
 
 mod download_rules;
 mod local_pick_rules;
+mod pill_rules;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -60,16 +61,8 @@ fn the_model_strip_keeps_every_size_folder_dash_and_protected_path_rule() {
         assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
     }
 
-    // No file is deleted. One file was renamed and rewritten: the capsule's drawing file became
-    // the strip's drawing file. Its old path is the only one that may be gone, and only while its
-    // new home exists.
-    let moved = [("ui/src/native/thread/corner_capsule.rs", "ui/src/native/model_strip/strip_layers.rs")];
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
-    for line in status.lines().filter(|l| l.starts_with('D')) {
-        let gone = line[1..].trim();
-        let home = moved.iter().find(|(old, _)| *old == gone).map(|(_, new)| root.join(new));
-        assert!(home.is_some_and(|h| h.is_file()), "a file was deleted: {gone}");
-    }
+    // No file is deleted but the ones the one list in `pill_rules` names.
+    pill_rules::only_listed_files_are_gone();
 
     // Cargo.lock gains no package.
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
@@ -111,13 +104,7 @@ fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
         let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
         assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
     }
-    // Only the strip's renamed drawing file may be gone, and only while its new home exists.
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
-    for line in status.lines().filter(|l| l.starts_with('D')) {
-        let gone = line[1..].trim();
-        let kept = gone == "ui/src/native/thread/corner_capsule.rs" && root.join("ui/src/native/model_strip/strip_layers.rs").is_file();
-        assert!(kept, "a file was deleted: {gone}");
-    }
+    pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
     let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
@@ -177,13 +164,7 @@ fn the_models_page_keeps_every_size_folder_dash_and_protected_path_rule() {
         let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
         assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
     }
-    // Only the strip's renamed drawing file may be gone, and only while its new home exists.
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
-    for line in status.lines().filter(|l| l.starts_with('D')) {
-        let gone = line[1..].trim();
-        let kept = gone == "ui/src/native/thread/corner_capsule.rs" && root.join("ui/src/native/model_strip/strip_layers.rs").is_file();
-        assert!(kept, "a file was deleted: {gone}");
-    }
+    pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
     let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
@@ -257,12 +238,7 @@ fn the_settings_rows_keep_every_size_folder_dash_and_protected_path_rule() {
         let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
         assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
     }
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
-    for line in status.lines().filter(|l| l.starts_with('D')) {
-        let gone = line[1..].trim();
-        let kept = gone == "ui/src/native/thread/corner_capsule.rs" && root.join("ui/src/native/model_strip/strip_layers.rs").is_file();
-        assert!(kept, "a file was deleted: {gone}");
-    }
+    pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
     let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();

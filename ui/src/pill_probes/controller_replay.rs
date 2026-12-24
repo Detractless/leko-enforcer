@@ -5,6 +5,7 @@
 
 use crate::move_mode;
 use crate::native::controller::{Controller, Source};
+use crate::native::rest_pill::pill_sizes::{PILL_H, PILL_W, WORD};
 use crate::native::{inside, next_wake, takes_clicks, Rect};
 use serde_json::{json, Value};
 use std::io::BufRead;
@@ -50,7 +51,7 @@ impl Sim {
                 self.mouse = false;
                 match self.press.release() {
                     move_mode::Release::Click => c.click_down(now),
-                    move_mode::Release::Dragged => { if let Some(path) = &self.path { let _ = move_mode::save(path, move_mode::slot_window(self.slot)); } }
+                    move_mode::Release::Dragged => { if let Some(path) = &self.path { let _ = move_mode::save(path, self.slot); } }
                     move_mode::Release::Idle => c.global_up(now),
                 }
             }
@@ -66,7 +67,6 @@ impl Sim {
             "model" => c.model_toggle(),
             "menu_row" => c.menu_row(v.get("row").and_then(Value::as_u64).unwrap_or(0) as usize, now),
             "mute_setting" => c.thread.menu.muted = on,
-            "hover" => c.set_hover(on),
             "card_hover" => c.set_card_hover(on, now),
             "screens" => {
                 self.screens = v.get("screens").and_then(Value::as_array).into_iter().flatten().filter_map(rect_of).collect();
@@ -74,8 +74,6 @@ impl Sim {
             "mouse" => {
                 self.point = (v.get("x").and_then(Value::as_f64).unwrap_or(0.0), v.get("y").and_then(Value::as_f64).unwrap_or(0.0));
                 if let Some(slot) = self.press.moved(self.point, &self.screens) { self.slot = slot; }
-                let hovered = inside(self.slot, self.point);
-                self.ctrl.set_hover(hovered);
             }
             "restart" => self.restart(v.get("anchor").and_then(Value::as_str).unwrap_or("bottom-center")),
             _ => {}
@@ -92,12 +90,10 @@ impl Sim {
     fn report(&mut self) -> Value {
         let clicks = takes_clicks(inside(self.slot, self.point), self.ctrl.hold_active(), self.press.pressed(), false);
         let c = &mut self.ctrl;
-        let (w, h) = c.size();
         let posts = c.take_posts();
         let out = json!({
-            "t": self.now, "state": c.state, "visual": c.visual_state(), "size": [w, h],
-            "label": c.label(), "bars": c.bar_count(), "bar_heights": c.bars.clone().step(self.now, c.reactive()).heights, "dash": c.dash(), "hold": c.hold_active(),
-            "hovered": c.hovered, "posts": posts, "wakes": self.wakes,
+            "t": self.now, "state": c.state, "visual": c.visual_state(), "size": [PILL_W, PILL_H], "word": WORD, "hold": c.hold_active(),
+            "posts": posts, "wakes": self.wakes,
             "next_wake": next_wake(c, self.now), "slot": [self.slot.0, self.slot.1, self.slot.2, self.slot.3],
             "click_through": !clicks,
             "thread": {

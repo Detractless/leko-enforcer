@@ -5,13 +5,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ROOT, msg, render, replay, sleep, startPill, state, waitFor } from '../pill-probe.mjs';
 
-const maxHeight = (report) => Math.max(...report.bar_heights);
+const SAME = [60, 24];
 
-test('every pill state has the same size, marks and timing as the web pill', () => {
+test('every pill state is the same 60x24 pill saying Leko, with the same timing as before', () => {
   const out = replay([
     { t: 0, op: 'msg', msg: state('idle') },
-    { t: 10, op: 'hover', on: true },
-    { t: 20, op: 'hover', on: false },
+    { t: 10, op: 'mouse', x: 5, y: 5 },
+    { t: 20, op: 'mouse', x: 6, y: 6 },
     msg(100, state('timer', { timer: '04:59' })),
     msg(200, state('listening')),
     { t: 300, op: 'hotkey_down' },
@@ -30,24 +30,24 @@ test('every pill state has the same size, marks and timing as the web pill', () 
     { t: 9210, op: 'query' },
   ]);
   const at = (i) => out[i];
-  assert.deepEqual([at(0).size, at(0).bars, at(0).dash, at(0).label], [[54, 16], 0, true, ''], 'idle is a tiny textless capsule');
+  for (const [i, r] of out.entries()) {
+    assert.deepEqual([r.size, r.word], [SAME, 'Leko'], `step ${i} (${r.state}): the same size and the same word`);
+    for (const old of ['bars', 'bar_heights', 'dash', 'label', 'hovered']) assert.equal(old in r, false, `step ${i}: no ${old} any more`);
+  }
   assert.equal(at(0).next_wake, null, 'idle books no wake');
-  assert.deepEqual(at(1).size, [72, 24], 'hover grows idle to 72x24');
-  assert.deepEqual(at(2).size, [54, 16]);
-  assert.deepEqual(at(3).size, [68, 24]);
-  assert.match(at(3).label, /^\d{2}:\d{2}$/, 'the quiet timer shows mm:ss');
-  assert.deepEqual([at(4).state, at(4).size, at(4).bars], ['listening', [112, 30], 7]);
-  assert.deepEqual([at(5).state, at(5).bars, at(5).posts], ['held', 7, ['ptt_start']]);
-  assert.deepEqual([at(6).state, at(6).size, at(6).bars, at(6).label], ['thinking', [82, 28], 0, '']);
-  assert.deepEqual([at(7).state, at(7).bars], ['speaking', 7]);
-  assert.ok(maxHeight(at(8)) > maxHeight(at(9)) + 1, `bars follow audio_level: ${maxHeight(at(8))} vs ${maxHeight(at(9))}`);
-  assert.deepEqual([at(10).state, at(10).bars], ['stopped', 7]);
+  assert.deepEqual(at(1).posts.concat(at(2).posts), [], 'the pointer sends no word');
+  assert.equal(at(3).state, 'timer');
+  assert.equal(at(4).state, 'listening');
+  assert.deepEqual([at(5).state, at(5).posts], ['held', ['ptt_start']]);
+  assert.equal(at(6).state, 'thinking');
+  assert.equal(at(7).state, 'speaking');
+  assert.equal(at(10).state, 'stopped');
   assert.equal(at(11).state, 'stopped', 'stopped holds for 1.2 s');
   assert.equal(at(12).state, 'idle', 'then idle');
-  assert.deepEqual([at(13).state, at(13).size, at(13).label], ['error', [92, 28], 'Error']);
+  assert.equal(at(13).state, 'error');
   assert.equal(at(14).state, 'error', 'error holds for 2.2 s');
   assert.equal(at(15).state, 'idle');
-  assert.deepEqual([at(16).state, at(16).size, at(16).label], ['blocked', [92, 28], 'Rule is on']);
+  assert.equal(at(16).state, 'blocked');
   assert.equal(at(17).state, 'blocked', 'blocked holds for 2.2 s');
   assert.equal(at(18).state, 'idle');
   assert.equal(at(18).next_wake, null, 'back at idle nothing is scheduled');
@@ -58,7 +58,6 @@ function scenes(theme) {
   let t = 0;
   const add = (extra) => { list.push({ theme, t, ...extra }); };
   add({ msgs: [state('idle')] });
-  add({ hover: true });
   for (const name of ['listening', 'speaking']) {
     t += 1000; add({ msgs: [state(name)] });
     for (let i = 0; i < 8; i += 1) { t += 30; add({ msgs: [{ type: 'audio_level', level: 1 }] }); }
@@ -80,19 +79,19 @@ test('light and dark palettes are pure gray and follow the settings file', async
   for (const hex of ['0x11', '0xFF', '0xD6', '0xB4', '0x74', '0x44']) assert.ok(source.includes(`hex(${hex})`), `dark uses ${hex}`);
   assert.doesNotMatch(source, /rgb\(|Color::from|srgb/i, 'no colored constructors');
 
-  // The robot is colored on purpose (it keeps the same look in both themes); gray is still the
-  // rule for the chat column and the message bar, which follow the theme: column fill and bar line.
+  // Everything is gray: the pill (fill, edge and word), the chat column and the message bar, which
+  // follow the theme: pill fill and word, column fill and bar line.
   const expect = {
-    dark: { column: '#1B1B1B', line: '#444444' },
-    light: { column: '#E8E8E8', line: '#B0B0B0' },
+    dark: { column: '#1B1B1B', line: '#444444', fill: '#111111', ink: '#F2F2F2' },
+    light: { column: '#E8E8E8', line: '#B0B0B0', fill: '#F0F0F0', ink: '#141414' },
   };
   for (const theme of ['dark', 'light']) {
     const out = render(scenes(theme));
     const want = expect[theme];
     for (const r of out) {
       assert.ok(r.render.painted > 0, `${theme} ${r.state} draws something`);
-      assert.ok(r.render.non_gray > 0, `${theme} ${r.state}: the robot is colored on purpose`);
-      assert.ok(has(r, '#FEFEFE'), `${theme} ${r.state}: the robot keeps its white parts`);
+      assert.equal(r.render.non_gray, 0, `${theme} ${r.state}: every pixel has r = g = b, the pill included`);
+      if (!r.card) assert.ok(has(r, want.fill) || has(r, want.ink), `${theme} ${r.state}: the pill wears the bar's fill (or the word's color when solid)`);
       assert.equal(r.render.column_non_gray === undefined, !r.card, `${theme} ${r.state}: the column report is there exactly when the column shows`);
       if (r.card) assert.equal(r.render.column_non_gray, 0, `${theme} ${r.state}: every column pixel has r = g = b`);
     }

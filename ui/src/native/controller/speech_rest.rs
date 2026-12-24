@@ -41,8 +41,6 @@ fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
     assert!(c.card.speech_done);
     assert_eq!(c.visual_state(), "idle", "the pill rests");
     assert!(!c.animating(), "no 30 fps animation once speech ends");
-    assert_eq!(c.size(), (54.0, 16.0));
-    assert_eq!(c.bar_count(), 0);
     // The dismiss fade still works: the card fades for 300 ms, then the dismiss goes out.
     c.take_posts();
     c.handle_message(&json!({"type": "card_dismiss"}), 3000.0);
@@ -58,14 +56,14 @@ fn the_native_pill_flashes_the_same_for_blocked_and_enforced() {
     let shown = |state: &str| {
         let mut c = Controller::new(false);
         c.handle_message(&json!({"state": state, "rule_name": "Study"}), 1000.0);
-        (c.state.clone(), c.size(), c.label())
+        (c.state.clone(), c.rule_label.clone())
     };
     assert_eq!(shown("blocked"), shown("enforced"));
-    assert_eq!(shown("enforced"), ("blocked".to_string(), (92.0, 28.0), "Study is on".to_string()));
+    assert_eq!(shown("enforced"), ("blocked".to_string(), "Study is on".to_string()));
 }
 
 #[test]
-fn a_left_click_on_the_robot_toggles_the_empty_card_and_never_dictates() {
+fn a_left_click_on_the_pill_toggles_the_empty_card_and_never_dictates() {
     let mut c = Controller::new(false);
     c.click_down(1000.0);
     c.pointer_up(1050.0);

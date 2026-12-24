@@ -5,7 +5,7 @@ use crate::native::model_strip::strip_lists::Icon;
 use crate::native::model_strip::strip_sizes::ICON_W;
 use crate::native::palette::Palette;
 use crate::native::pill_layers::{as_path, cg, rect};
-use crate::native::robot_art::path_data::{bounds, parse_path};
+use crate::native::icon_paths::path_data::{bounds, parse_path};
 use objc2_core_foundation::{CFRetained, CGAffineTransform};
 use objc2_core_graphics::{CGColor, CGMutablePath};
 use objc2_quartz_core::{kCAFillRuleEvenOdd, kCAFillRuleNonZero, CAShapeLayer};

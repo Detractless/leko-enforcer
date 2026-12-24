@@ -97,24 +97,8 @@ pub const LIGHT: Palette = Palette {
     bot_border: tint(0.0, 0.08),
 };
 
-/// Robot color overrides set in code: an svg color name (such as `antenna-cap`) and its red, green, blue.
-/// Empty means the robot uses the colors written in `ui/assets/robot.svg`.
-pub const ROBOT_COLORS: &[(&str, [u8; 3])] = &[];
-
 pub fn palette(theme: &str) -> &'static Palette {
     if theme == "light" { &LIGHT } else { &DARK }
-}
-
-/// Colors of the pill body for one visual state: (fill, border, mark color).
-pub fn pill_colors(p: &Palette, state: &str, hovered: bool) -> (Gray, Gray, Gray) {
-    let fill = if hovered { p.hover } else { p.fill };
-    match state {
-        "listening" | "held" => (fill, p.listen_border, p.listen),
-        "thinking" => (fill, p.think_border, p.think),
-        "speaking" => (fill, p.speak_border, p.speak),
-        "stopped" => (fill, p.stop_border, p.stop),
-        _ => (fill, p.border, p.ink),
-    }
 }
 
 const WEIGHTS_7: [f64; 7] = [0.56, 0.81, 0.92, 1.0, 0.92, 0.81, 0.56];

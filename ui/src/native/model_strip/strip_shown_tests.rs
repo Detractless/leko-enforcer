@@ -186,7 +186,7 @@ fn an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots() {
     assert_eq!(super::models_icons::icon_art::tint(Icon::Cube), None, "the cube takes the bar's gray ink");
     #[cfg(target_os = "macos")]
     {
-        use crate::native::{model_strip::strip_sizes::ICON_W, robot_art::path_data::bounds};
+        use crate::native::{model_strip::strip_sizes::ICON_W, icon_paths::path_data::bounds};
         let (_, _, w, h) = bounds(crate::native::pill_layers::as_path(&super::models_icons::icon_art::outline(Icon::Cube)));
         assert!((w.max(h) - ICON_W).abs() < 0.01, "the cube fills its box: {w} by {h}");
     }

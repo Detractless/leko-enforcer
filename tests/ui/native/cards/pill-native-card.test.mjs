@@ -92,7 +92,7 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
   assert.ok(small.content_h > small.card_h, 'the rest of the text is reachable by scrolling');
   assert.equal(out[6].layout.scroll, small.content_h - small.card_h + 6, 'scrolling reaches the last line');
   assert.ok(out[7].layout.card_h <= 640, `the column is never taller than 640 pt, however large the screen: ${out[7].layout.card_h}`);
-  // The robot is colored on purpose; the column itself paints only neutral grays.
+  // The pill is gray too; the column itself paints only neutral grays.
   for (const r of out) assert.equal(r.render.column_non_gray, 0);
 });
 

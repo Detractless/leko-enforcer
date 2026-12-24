@@ -67,6 +67,7 @@ impl Controller {
         if std::mem::take(&mut self.card.fading) { self.card.reset_reply(); }
         self.card.active = true;
         self.card.generation += 1;
+        self.caret_asked = true;
     }
 
     /// The voice reported an error: the card goes and the voice resets its context quietly.
@@ -178,13 +179,12 @@ impl Controller {
         }
     }
 
-    /// "Exit": the card and the page close and the one word `app_exit` goes to the voice service,
-    /// which ends the app. A second tap finds the card closed and sends nothing.
+    /// "Exit": the page and the bar shut and the pill shows, on the path Esc uses (`stop` when a
+    /// reply still runs, then `thread_end`). The app keeps running; a second tap sends nothing.
     fn exit_tap(&mut self, now: f64) {
         if !self.card.active { return; }
-        self.dismiss_card(now);
         self.thread.menu.close();
-        self.post("app_exit");
+        self.close_thread(now);
     }
 
     /// "Mute voice": the switch flips, one word goes out and the page stays open.

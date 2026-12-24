@@ -142,11 +142,7 @@ mod tests {
         assert_eq!(detect_changes(&after, &typo).corner, Some(Corner::BottomRight));
         assert_eq!(detect_changes(&before, &typo).corner, None);
 
-        let pill = (500.0, 20.0, 200.0, 40.0);
-        let usable = (0.0, 0.0, 1200.0, 800.0);
-        let right = crate::corner_column::placement::column_rect(Corner::BottomRight, pill, usable, 300.0);
-        let left = crate::corner_column::placement::column_rect(Corner::BottomLeft, pill, usable, 300.0);
-        assert_ne!(right, left, "an open column moves when the corner changes");
+        // The change is still detected and saved; where the bar opens no longer reads it.
         std::fs::remove_dir_all(dir).unwrap();
     }
 

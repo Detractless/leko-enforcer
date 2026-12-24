@@ -52,6 +52,9 @@ impl PillView {
         self.word.setContentsScale(scale);
     }
 
+    /// The pill is drawn at rest and not at all while the bar is open.
+    pub fn show(&self, shown: bool) { self.body.setHidden(!shown); }
+
     /// Puts the pill with its top-left corner at `at`, in `look`'s colors.
     pub fn apply(&self, look: Look, at: (f64, f64)) {
         self.body.setFrame(rect(at.0, at.1, PILL_W, PILL_H));

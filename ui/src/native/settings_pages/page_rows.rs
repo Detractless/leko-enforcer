@@ -110,13 +110,11 @@ mod tests {
     }
 
     #[test]
-    fn exit_sends_app_exit_once_and_closes_the_card() {
+    fn exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit() {
         let mut c = open_page();
         c.menu_row(2, 10.0);
-        let posts = c.take_posts();
-        assert_eq!(posts.iter().filter(|p| *p == "app_exit").count(), 1, "one word: {posts:?}");
-        assert!(posts.iter().all(|p| p != "stop" && p != "thread_end"), "not the old Close words: {posts:?}");
-        assert!(!c.card.active && !c.thread.menu.is_open(), "the card and the page are closed");
+        assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"], "the words Esc sends (card_dismiss stays in the app)");
+        assert!(!c.card.visible() && !c.thread.menu.is_open(), "the bar and the page are shut, so the pill shows");
         c.menu_row(2, 11.0);
         assert!(c.take_posts().is_empty(), "a second tap sends nothing more");
         // Return on the lit Exit row does the same, once.
@@ -124,7 +122,15 @@ mod tests {
         c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(2);
         assert_eq!(c.page_key(36, 20.0), Some(true));
         assert_eq!(c.page_key(36, 21.0), None, "the page is shut, so the key is no longer taken");
-        assert_eq!(c.take_posts().iter().filter(|p| *p == "app_exit").count(), 1);
-        assert!(!c.card.active);
+        assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"]);
+        assert!(!c.card.visible());
+        // A reply still running is stopped first, then the thread ends, once each.
+        let mut c = open_page();
+        c.state = "speaking".into();
+        c.menu_row(2, 30.0);
+        assert_eq!(c.take_posts(), ["card_dismiss", "stop", "thread_end"]);
+        c.menu_row(2, 31.0);
+        assert!(c.take_posts().is_empty());
+        println!("exit shuts the bar to the pill and sends no app exit: ok");
     }
 }

@@ -239,9 +239,9 @@ mod tests {
         c.thread.menu.hold.press(3000.0, at);
         c.hold_tick(3800.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "a hold with the model list open swaps to the menu");
-        // Exit ends the app: the column goes and the one word is sent.
+        // Exit shuts the bar to the pill: the bar goes and the one word is sent.
         c.menu_row(2, 4000.0);
-        assert!(!c.card.active && c.take_posts().contains(&"app_exit".to_string()));
+        assert!(!c.card.active && c.take_posts().contains(&"thread_end".to_string()));
         c.thread.menu.hold.press(5000.0, at);
         c.hold_tick(5800.0, at, true);
         c.open_menu();

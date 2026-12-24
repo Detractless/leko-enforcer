@@ -174,11 +174,11 @@ mod tests {
         // Any other key is swallowed and does nothing.
         for code in [0u16, 12, 51, 123, 124] { assert_eq!(c.page_key(code, 8.0), Some(true), "key {code}"); }
         assert!(c.take_posts().is_empty() && lit(&c) == Hot::Row(0));
-        // Return on Exit sends the one word and closes the card.
+        // Return on Exit shuts the bar to the pill: the one word Esc sends, nothing that ends the app.
         c.page_key(125, 8.5);
         c.page_key(125, 9.0);
         c.page_key(76, 10.0);
-        assert_eq!(c.take_posts().iter().filter(|p| *p == "app_exit").count(), 1);
+        assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"]);
         assert!(!c.card.active);
         // With nothing lit Return does nothing; Esc is not taken, so it goes on to shut the page.
         let (mut c, _) = open_page();

@@ -4,7 +4,7 @@
 //! and the button watchdog runs only while a hold is active.
 
 use super::card_layers::{CardHit, CardLayers};
-use crate::corner_column::{placement, Corner};
+use crate::corner_column::{open_in_place, placement};
 use super::thread::corner_menu::Hot;
 use super::controller::{key_word, Controller, Source};
 use super::palette::{palette, Palette};
@@ -60,8 +60,6 @@ pub struct App {
     visible: Vec<Rect>,
     primary_h: f64,
     card_win: Option<Rect>,
-    /// The screen corner the chat column stands in, from the saved settings.
-    corner: Corner,
     /// Test hook (LEKO_PILL_DEBUG=1 only): debug commands on stdin and a pointer override.
     debug: bool,
     pointer: Option<(f64, f64)>,
@@ -86,11 +84,7 @@ impl App {
     }
 
     /// The visible frame (no menu bar or Dock) of the screen nearest `r`.
-    fn visible_for(&self, r: Rect) -> Rect {
-        let c = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-        let dist = |s: &Rect| { let k = move_mode::clamp((c.0, c.1, 0.0, 0.0), *s); (k.0 - c.0).powi(2) + (k.1 - c.1).powi(2) };
-        self.visible.iter().copied().min_by(|a, b| dist(a).total_cmp(&dist(b))).unwrap_or((0.0, 25.0, 1440.0, 875.0))
-    }
+    fn visible_for(&self, r: Rect) -> Rect { open_in_place::screen_of(r, &self.visible) }
 
     /// The screen is about to show a picture `lead` ms from now: the one step of a moving list for it.
     fn on_frame(&mut self, lead: f64) { self.ticks.begin(now_ms(), lead); self.refresh(); self.ticks.end(); }
@@ -116,17 +110,16 @@ impl App {
         let at = self.ticks.step_time(now);
         self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
         if let Some(t) = at { self.ctrl.thread.menu.step(t); }
-        if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, placement::tallest(self.corner, self.slot, screen)); }
-        // The column stands in its screen corner, as tall as its parts; the window is the
-        // smallest one that holds the pill and the column.
-        let card = visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h));
+        if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, open_in_place::tallest(screen)); }
+        // The bar stands on the pill's spot, as tall as its parts; the window is the bar's alone.
+        let card = visible.then(|| open_in_place::bar_rect(self.slot, screen, self.card.card_h));
         let entering = card.is_some() && self.card_win.is_none();
         self.card_win = card;
         self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));
         // One layout step with implicit animations off: the window frame, the pill anchor and
         // the card change together, so the pill's screen center never drifts. While a list moves
         // the window already has the room of its tallest point, so it is not resized per step.
-        let win = placement::window(move_mode::panel_window(self.slot), visible.then(|| placement::column_rect(self.corner, self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above())));
+        let win = placement::window(move_mode::panel_window(self.slot), visible.then(|| open_in_place::bar_rect(self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above())));
         let moved = win != self.win;
         self.panel.begin_layout();
         if moved { self.panel.set_frame(win, self.primary_h); self.win = win; }
@@ -145,7 +138,7 @@ impl App {
         self.sync_footer(visible, entering, now);
         let p = self.mouse();
         // Clicks land only on the pill and inside the column; the rest of the window lets them through.
-        let interactive = takes_clicks(inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p));
+        let interactive = takes_clicks(!visible && inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };
@@ -222,7 +215,7 @@ impl App {
             swallow = true;
             let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
             if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
-            if inside(self.slot, p) {
+            if !self.ctrl.card.visible() && inside(self.slot, p) {
                 self.press.press(p, self.slot);
             } else if self.ctrl.card.visible() {
                 self.bar_press(hit, lp, p, now);
@@ -288,7 +281,6 @@ impl App {
                 self.ctrl.quiet = config.quiet;
                 if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; }
                 if let Some(m) = update.models { self.ctrl.thread.menu.lists.follow(m); }
-                if let Some(corner) = update.corner { self.corner = corner; }
                 if let Some(anchor) = update.anchor {
                     self.anchor = anchor;
                     self.reload_screens();
@@ -325,7 +317,7 @@ pub fn run() {
     };
     let app = App {
         mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
-        anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None, corner: config.thread_corner,
+        anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };

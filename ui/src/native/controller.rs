@@ -38,6 +38,9 @@ pub struct Controller {
     pub footer: FooterState,
     /// Set by the view while the scroll glides, so frames run until it lands.
     pub scroll_busy: bool,
+    /// True when a click on the pill opened the bar: the typing line asks for the caret once.
+    /// A bar opened by a spoken message never sets it, so the app in front keeps its keys.
+    pub caret_asked: bool,
     local: Option<(f64, Local)>,
     pressed_at: f64,
     local_pressed: bool,
@@ -96,6 +99,7 @@ impl Controller {
     fn dismiss_card(&mut self, now: f64) {
         let mut p = Vec::new();
         (self.card.dismiss(now, &mut p), self.posts.extend(p), self.thread.clear(), self.footer.clear());
+        self.caret_asked = false;
     }
 
     pub fn release_hold(&mut self, force: bool, now: f64) {

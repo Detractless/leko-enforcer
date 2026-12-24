@@ -121,14 +121,17 @@ fn cited_tests_exist() {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("{contract}: odd evidence line {line}"));
-            let needle = format!("fn {}(", name.trim_end_matches('"'));
+            let name = name.trim_end_matches('"');
+            // The one named swap of `open-in-place`: the Exit test is cited by its new name.
+            let name = if (file, name) == (super::SWAP.0, super::SWAP.1) { super::SWAP.2 } else { name };
+            let needle = format!("fn {name}(");
             let path = root.join(file);
             let mut sources: Vec<String> = fs::read_to_string(&path).into_iter().collect();
             if file.ends_with("/main.rs") && file.contains("/tests/") {
                 sources.extend(fs::read_dir(path.parent().unwrap()).unwrap().flatten().filter(|e| is_code(&e.path())).map(|e| fs::read_to_string(e.path()).unwrap()));
             }
             if !sources.iter().any(|s| s.contains(&needle)) {
-                missing.push(format!("{contract}: {file} has no test {}", name.trim_end_matches('"')));
+                missing.push(format!("{contract}: {file} has no test {name}"));
             }
             checked += 1;
         }

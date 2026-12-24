@@ -9,7 +9,7 @@
     "open-in-place",
     "pill-grow"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "/contract queue open leko-pill",
     "date": "2026-12-24",
@@ -307,9 +307,16 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-pill --lib && $C test --locked -p leko-voice --test model_bar_guard && $C test --locked -p leko-core --test banned_words",
       "time": "2026-12-24T06:10:58.715Z",
       "criteria": 17
+    },
+    "open-in-place": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-pill --lib && $C test --locked -p leko-voice --test app_exit --test model_bar_guard && $C test --locked -p leko-core --test banned_words",
+      "time": "2026-12-24T06:24:18.515Z",
+      "criteria": 17
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "pill-at-rest": "cd4decdf23aa2df2b8091c645dfb881f4a1a6b85"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

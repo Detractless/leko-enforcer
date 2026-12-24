@@ -5,7 +5,7 @@
 
 use super::png_writer::{straight_alpha, write_png};
 use crate::native::rest_pill::pill_sizes::{PILL_H, PILL_W};
-use crate::corner_column::{placement, Corner};
+use crate::corner_column::{open_in_place, placement};
 use crate::move_mode::panel_window;
 use crate::native::card_layers::CardLayers;
 use crate::native::controller::Controller;
@@ -206,17 +206,16 @@ impl Scene {
             if let Some(ms) = v.get("hold_ms").and_then(Value::as_f64) { ctrl.thread.menu.hold.press(t - ms, (0.0, 0.0)); }
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             let visible = ctrl.card.visible();
-            // A pill low on a large screen, unless the scene places it; the column stands in its corner.
-            let corner = Corner::parse(v.get("corner").and_then(Value::as_str));
+            // A pill low on a large screen, unless the scene places it; the bar opens on its spot.
             let spot = |i: usize, or: f64| v.get("pill").and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(or);
             let (screen, slot) = ((0.0, 0.0, 1600.0, 1200.0), (spot(0, 720.0), spot(1, 1000.0), PILL_W, PILL_H));
-            let room = placement::tallest(corner, slot, screen);
+            let room = open_in_place::tallest(screen);
             let max_h = v.get("max_h").and_then(Value::as_f64).map_or(room, |h| h.min(room));
             let footer = v.get("footer").and_then(Value::as_bool).unwrap_or(false);
             ctrl.fit_bar();
             if ctrl.card.active { card.footer_h = if footer { ctrl.footer.height() } else { 0.0 }; card.layout(&ctrl.card, &ctrl.thread, p, max_h); }
             if let Some(dy) = v.get("scroll").and_then(Value::as_f64) { card.scroll_by(dy); }
-            let at = visible.then(|| placement::column_rect(corner, slot, screen, card.card_h));
+            let at = visible.then(|| open_in_place::bar_rect(slot, screen, card.card_h));
             let win = placement::window(panel_window(slot), at);
             ctrl.thread.menu.pointer_in = v.get("pointer_in").and_then(Value::as_bool).unwrap_or(ctrl.thread.menu.hot != Hot::None);
             let (w, h) = (win.2, win.3);

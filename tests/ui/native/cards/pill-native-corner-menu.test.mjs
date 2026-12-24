@@ -327,7 +327,7 @@ test('mute voice silences the reply at once and the row keeps its name and flips
   }, { muteVoice: true });
 });
 
-test('the Exit row sends app_exit once and closes the card, and a row past it does nothing', { timeout: 60_000 }, async () => {
+test('the Exit row shuts the bar to the pill, sends no app_exit, and a row past it does nothing', { timeout: 60_000 }, async () => {
   const start = [msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }), { t: 500, op: 'menu' }];
   const past = replay([...start, { t: 510, op: 'menu_row', row: 3 }]).at(-1);
   assert.equal(past.card.active, true, 'a row past the three rows leaves the card open');
@@ -335,7 +335,7 @@ test('the Exit row sends app_exit once and closes the card, and a row past it do
   assert.ok(!past.posts.some((a) => a === 'app_exit' || a === 'thread_end' || a.startsWith('move_')), 'and it exits nothing and starts no move');
   const shut = replay([...start, { t: 510, op: 'menu_row', row: 2 }]).at(-1);
   assert.equal(shut.card.active, false, 'the Exit row closes the card');
-  assert.deepEqual(shut.posts.filter((a) => a === 'app_exit' || a === 'thread_end'), ['app_exit'], 'it sends the one word app_exit');
+  assert.deepEqual(shut.posts.filter((a) => a === 'app_exit' || a === 'thread_end'), ['thread_end'], 'it sends thread_end once and no app_exit');
   // The live pill: right-click, then the Exit row.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
@@ -344,6 +344,6 @@ test('the Exit row sends app_exit once and closes the card, and a row past it do
     await click(pill, corner(await openMenu(pill, corner(rest).barPt), 'settings').rowPt(2));
     await sleep(500);
     assert.equal((await debug(pill, { debug: 'snapshot' })).card, null, 'live: the card is gone');
-    assert.deepEqual(actionsFrom(pill, sent), ['app_exit'], 'live: the one word app_exit is sent');
+    assert.deepEqual(actionsFrom(pill, sent), ['thread_end'], 'live: thread_end is sent and the app keeps running');
   });
 });

@@ -1,4 +1,8 @@
 {
-  "status": "draft",
-  "created": "2026-12-24"
+  "status": "done",
+  "created": "2026-12-24",
+  "opened": "2026-12-24",
+  "authorizedBy": "/contract queue open leko-pill",
+  "done": "2026-12-24",
+  "archive": "pending"
 }

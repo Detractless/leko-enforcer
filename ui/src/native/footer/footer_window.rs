@@ -50,7 +50,10 @@ impl App {
                     let above = self.card_win.is_some_and(|c| c.1 < self.slot.1);
                     let rise = field_rise(entering, above, ENTER_RISE);
                     self.typer.on_edit = Some(text_edited);
-                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 2.5, false, rise);
+                    // A click on the pill asked for the caret (typing and Esc work at once); a spoken message did not.
+                    let caret = std::mem::take(&mut self.ctrl.caret_asked);
+                    if caret { panel::allow_key_focus(true); }
+                    self.typer.open(&self.panel.window, self.win.3, at, self.palette, BODY_FONT_PT + 2.5, caret, rise);
                 } else {
                     self.typer.set_frame(self.win.3, at);
                     // Back from the settings look: the keys go back to where they were before it.
@@ -207,9 +210,11 @@ impl App {
             BoxKey::Send => { self.footer_submit(); Some(true) }
             BoxKey::NewLine => { refresh_soon(); Some(!focused) }
             BoxKey::Leave => {
-                self.end_note(false);
-                panel::allow_key_focus(false);
-                self.panel.resign();
+                // Esc ends an open note first; otherwise it shuts one thing: a list, else the bar.
+                // The keys stay while the bar stays, so the next Esc shuts the next thing.
+                let noted = self.end_note(false);
+                if !noted { self.ctrl.key("cancel", crate::native::now_ms()); }
+                if noted || !self.ctrl.card.visible() { panel::allow_key_focus(false); self.panel.resign(); }
                 Some(true)
             }
             BoxKey::Pass => { refresh_soon(); Some(false) }

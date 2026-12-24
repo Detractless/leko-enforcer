@@ -202,6 +202,7 @@ impl PillLayers {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.view.apply(look(p, is_solid(ctrl)), (slot.0, slot.1));
+        self.view.show(!ctrl.card.visible());
         CATransaction::commit();
     }
 

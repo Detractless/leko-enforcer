@@ -254,7 +254,7 @@ test('a quick tap, the close half and the idle timeout all close and reset', { t
     assert.ok(last.card, 'live: the card is open again');
     await closeByMenu(pill);
     await sleep(400);
-    assert.deepEqual(acts(pill, mark), ['app_exit'], 'live: the Exit row sends app_exit');
+    assert.deepEqual(acts(pill, mark), ['thread_end'], 'live: the Exit row sends thread_end, not app_exit');
     assert.equal((await snapshot(pill)).card, null, 'live: and the card is gone');
   });
 });

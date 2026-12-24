@@ -102,15 +102,15 @@ pub fn clear_saved_position(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::corner_column::{placement::{column_rect, window}, Corner};
+    use crate::corner_column::{open_in_place::bar_rect, placement::window};
     #[test]
     fn movement_clamps_and_anchors_card() {
         let slot = clamp((-100.0, 850.0, 60.0, 24.0), (0.0, 0.0, 1000.0, 900.0));
         assert_eq!(slot, (0.0, 850.0, 60.0, 24.0));
-        let card = column_rect(Corner::BottomLeft, slot, (0.0, 25.0, 1000.0, 875.0), 260.0);
+        let card = bar_rect(slot, (0.0, 25.0, 1000.0, 875.0), 260.0);
         let panel = window(panel_window(slot), Some(card));
-        assert_eq!((card.0, card.1 + card.3), (16.0, slot.1 - 8.0), "a pill in the column's corner lifts the column above it");
-        assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= slot.1 + slot.3, "the panel holds card and pill");
+        assert_eq!((card.0 + 12.0, card.1 + card.3), (16.0, slot.1 + slot.3), "a pill at the left edge: the bar stands on its spot, 16 in from the edge");
+        assert!(panel.0 <= card.0 - 16.0 && panel.1 + panel.3 >= card.1 + card.3, "the panel holds the bar");
     }
     #[test]
     fn visible_pill_has_equal_side_and_bottom_gaps_without_moving_top() {
@@ -140,17 +140,15 @@ mod tests {
     }
 
     #[test]
-    fn card_opens_above_by_default_and_below_only_near_the_top() {
-        // The column stands in the bottom-right corner. A pill in its span and in the lower half
-        // lifts it, so it opens above the pill; near the top the column stays below the pill.
+    fn card_opens_on_the_pill_and_goes_down_only_near_the_top() {
+        // The bar stands on the pill's spot and grows upward; near the top it has no room above.
         let visible = (0.0, 25.0, 1000.0, 875.0);
         for y in [700.0, 600.0, 500.0] {
-            let card = column_rect(Corner::BottomRight, (800.0, y, 74.0, 97.0), visible, 292.0);
-            assert_eq!((card.0 + card.2, card.1 + card.3, card.3), (984.0, y - 8.0, 292.0));
+            let card = bar_rect((500.0, y, 60.0, 24.0), visible, 292.0);
+            assert_eq!((card.0 + card.2 / 2.0, card.1 + card.3, card.3), (530.0, y + 24.0, 292.0));
         }
-        let card = column_rect(Corner::BottomRight, (800.0, 60.0, 74.0, 97.0), visible, 292.0);
-        assert_eq!((card.1, card.1 + card.3), (884.0 - 292.0, 884.0));
-        assert!(card.1 >= 60.0 + 97.0 + 8.0, "below the pill");
+        let card = bar_rect((500.0, 60.0, 60.0, 24.0), visible, 292.0);
+        assert_eq!((card.1, card.1 + card.3), (41.0, 41.0 + 292.0), "no room above: it goes down to 16 under the menu bar");
     }
     #[test]
     fn legacy_position_preserves_pill_location() {
@@ -199,17 +197,15 @@ mod tests {
     #[test]
     fn card_stays_inside_the_visible_frame() {
         let visible = (0.0, 25.0, 1000.0, 875.0);
-        for corner in [Corner::BottomRight, Corner::BottomLeft] {
-            for pill in [(-20.0, 200.0, 74.0, 97.0), (900.0, 860.0, 74.0, 97.0), (420.0, 60.0, 74.0, 97.0)] {
-                for wanted in [400.0, 900.0] {
-                    let card = column_rect(corner, pill, visible, wanted);
-                    assert!(card.0 >= 0.0 && card.0 + card.2 <= 1000.0 && card.1 >= 25.0 && card.1 + card.3 <= 900.0, "{corner:?} {pill:?} {card:?}");
-                }
+        for pill in [(0.0, 200.0, 60.0, 24.0), (940.0, 860.0, 60.0, 24.0), (420.0, 40.0, 60.0, 24.0)] {
+            for wanted in [400.0, 900.0] {
+                let card = bar_rect(pill, visible, wanted);
+                assert!(card.0 + 12.0 >= 16.0 && card.0 + card.2 - 12.0 <= 984.0 && card.1 >= 41.0 && card.1 + card.3 <= 884.0, "{pill:?} {card:?}");
             }
         }
-        // Too tall for its room: it stops at 640 pt and still ends 8 pt above the pill.
-        let card = column_rect(Corner::BottomRight, (900.0, 860.0, 74.0, 97.0), visible, 900.0);
-        assert_eq!((card.0 + card.2, card.1 + card.3, card.3), (984.0, 852.0, 640.0));
+        // Too tall for its room: it stops at 640 pt and ends 16 pt above the foot.
+        let card = bar_rect((940.0, 860.0, 60.0, 24.0), visible, 900.0);
+        assert_eq!((card.0 + card.2 - 12.0, card.1 + card.3, card.3), (984.0, 884.0, 640.0));
     }
     #[test]
     fn saved_position_restores_on_available_display() {

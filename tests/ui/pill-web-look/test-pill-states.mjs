@@ -273,7 +273,7 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   const cardRs = src('native/card_layers.rs');
   assert.match(cardRs + src('corner_column/mod.rs'), /CARD_W: f64 = crate::corner_column::COLUMN_W;[^]*COLUMN_W: f64 = 372\.0/);
   assert.match(src('native/thread/corner_menu.rs'), /TOP_MARGIN: f64 = 6\.0/);
-  assert.match(src('native/app.rs'), /placement::column_rect\(self\.corner, self\.slot, screen, self\.card\.card_h\)/, 'the thread is a column in its screen corner');
+  assert.match(src('native/app.rs'), /open_in_place::bar_rect\(self\.slot, screen, self\.card\.card_h\)/, 'the bar opens on the pill');
   assert.match(src('native/thread/bubble_layers.rs'), /user_bubble/);
   assert.match(src('native/model_strip/strip_layers.rs'), /Hot::Row\(i\)/);
   const palette = src('native/palette.rs');

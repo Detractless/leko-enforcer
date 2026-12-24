@@ -119,21 +119,29 @@ fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
     assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
 }
 
-/// AC-013 of `settings-rows`: every test name the finished bar contracts cite as evidence still exists.
+/// The one named swap (file, cited name, name that replaces it): "Exit" no longer sends `app_exit`.
+const SWAP: (&str, &str, &str) = ("ui/src/native/settings_pages/page_rows.rs", "exit_sends_app_exit_once_and_closes_the_card", "exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit");
+
+/// AC-013 of `settings-rows` and AC-016 of `open-in-place`: every test name the finished bar
+/// contracts cite as evidence still exists, with the one named swap above.
 #[test]
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
-    let mut checked = 0;
+    let (mut checked, mut swapped) = (0, 0);
     for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows"] {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("{contract}: odd evidence line {line}"));
             let name = name.trim_end_matches('"');
             let source = fs::read_to_string(root.join(file)).unwrap_or_else(|_| panic!("{contract}: {file} is gone"));
-            assert!(source.contains(&format!("fn {name}(")), "{contract}: {file} no longer has the test {name}");
+            let swap = (file, name) == (SWAP.0, SWAP.1);
+            let wanted = if swap { SWAP.2 } else { name };
+            assert!(source.contains(&format!("fn {wanted}(")), "{contract}: {file} no longer has the test {wanted}");
+            if swap { assert!(!source.contains(&format!("fn {name}(")), "the old name {name} must not stay on a test that checks the opposite"); swapped += 1; }
             checked += 1;
         }
     }
+    assert_eq!(swapped, 1, "the one named swap was used once");
     assert!(checked >= 38, "only {checked} evidence lines were found");
 }
 

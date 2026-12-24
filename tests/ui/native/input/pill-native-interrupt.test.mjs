@@ -156,13 +156,11 @@ test('the pointer is a hand over the pill and the model button, and an arrow eve
       assert.equal(s.hand, false, `${where}: no hand before the pointer arrives`);
       const cap = mid(s.capsule);
       const spots = [
-        ['the pill', cap, true, false],
         ['the card body', mid(s.card), false, false],
         ['the model button', corner(s).modelPt, true, false],
         ['the empty part of the strip', { x: corner(s).cap.x + 180, y: corner(s).cap.y + 16 }, false, false],
         ['the right end of the strip, where the X used to be', { x: corner(s).cap.x + 333, y: corner(s).cap.y + 16 }, false, false],
-        ['the pill again', cap, true, false],
-        // The window holds the pill's slot and the column plus a 16 pt clear margin around the column.
+        // While the bar is open the window is only the bar plus a 16 pt clear margin; the pill is not drawn.
         ['the clear window margin beside the column', { x: s.card[0] - 8, y: mid(s.card).y }, false, true],
         ['far away', { x: cap.x + 300, y: cap.y + (where === 'top' ? 300 : -300) }, false, true],
       ];

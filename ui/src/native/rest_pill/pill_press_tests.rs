@@ -1,9 +1,9 @@
 //! What the pill does under the pointer and the mouse: it never changes size or word, it ignores
-//! the pointer resting on it, it never listens to a press, a click opens or shuts the bar, and the
-//! window around it takes clicks only on the pill itself.
+//! the pointer resting on it, it never listens to a press, a click opens the bar (which hides it and
+//! takes its place), and the window around it takes clicks only on the pill itself.
 
 use super::pill_sizes::{pill_at, PILL_H, PILL_W, WORD};
-use crate::corner_column::placement::takes_point;
+use crate::corner_column::{open_in_place::bar_rect, placement::takes_point};
 use crate::move_mode::{panel_window, PressDrag, Release};
 use crate::native::card_layers::CardHit;
 use crate::native::controller::{Controller, Source};
@@ -168,8 +168,8 @@ fn a_click_on_the_pill_opens_the_bar_and_never_listens() {
     assert!(c.card.active && c.card.visible(), "the click opens the bar");
     assert!(!c.hold_active() && c.state == "idle", "it does not listen");
     assert!(no_dictation(&c.take_posts()), "and sends no ptt word");
-    c.click_down(2000.0);
-    assert!(!c.card.active, "a second click shuts the bar");
+    c.escape(2000.0);
+    assert!(!c.card.active, "Esc shuts the bar: the pill is hidden while it is open, so it is no click target");
     assert!(no_dictation(&c.take_posts()), "still no ptt word");
     let mut press = PressDrag::default();
     press.press((10.0, 10.0), pill_at(0.0, 0.0));
@@ -188,4 +188,104 @@ fn a_click_just_outside_the_pill_goes_to_what_is_under_it() {
         assert!(!takes(outside), "{outside:?} passes through");
     }
     println!("a click just outside the pill goes to what is under it: ok");
+}
+
+fn open_bar() -> Controller {
+    let mut c = Controller::new(false);
+    c.click_down(1000.0);
+    c.take_posts();
+    c
+}
+
+#[test]
+fn the_pill_is_hidden_while_the_bar_is_open_and_comes_back_to_the_same_spot() {
+    let mut rig = Rig::new();
+    let mut c = Controller::new(false);
+    let (rest, _) = rig.show(&mut c, &DARK);
+    assert!(!rig.layers.view().body.isHidden(), "drawn at rest");
+    c.click_down(1000.0);
+    rig.show(&mut c, &DARK);
+    assert!(rig.layers.view().body.isHidden(), "not drawn while the bar is open");
+    let slot = pill_at(0.0, 300.0);
+    let bar = bar_rect(slot, (0.0, 25.0, 1440.0, 805.0), 200.0);
+    assert!(!takes_point(slot, Some(bar), (1.0, 312.0)), "the pill takes no click while the bar is open");
+    c.escape(2000.0);
+    let (back, _) = rig.show(&mut c, &DARK);
+    assert!(!rig.layers.view().body.isHidden() && back == rest, "the same pill is back");
+    assert!(takes_point(slot, None, (1.0, 312.0)), "and takes its click again");
+    // Opening and shutting never move or save the spot: only a drag does.
+    let app = include_str!("../app.rs");
+    assert_eq!(app.matches("self.save()").count(), 1, "one save, on a drag");
+    assert!(app.contains("Release::Dragged => self.save()") && app.contains("!self.ctrl.card.visible() && inside(self.slot, p)"));
+    println!("the pill is hidden while the bar is open and comes back to the same spot: ok");
+}
+
+#[test]
+fn a_click_on_the_pill_asks_for_the_caret_and_a_spoken_message_does_not() {
+    let mut c = Controller::new(false);
+    assert!(!c.caret_asked);
+    c.click_down(1000.0);
+    assert!(c.card.active && c.caret_asked, "a click asks for the caret");
+    c.escape(1500.0);
+    assert!(!c.caret_asked, "shutting clears it");
+    c.handle_message(&serde_json::json!({"type": "reply_card", "text": "Hello there."}), 3000.0);
+    assert!(c.card.active && !c.caret_asked, "a spoken message opens the bar without asking for the keys");
+    let window = include_str!("../footer/footer_window.rs");
+    assert!(window.contains("take(&mut self.ctrl.caret_asked)") && window.contains("BODY_FONT_PT + 2.5, caret, rise"), "the typing line reads the fact");
+    println!("a click on the pill asks for the caret and a spoken message does not: ok");
+}
+
+#[test]
+fn esc_and_a_quick_shortcut_tap_each_shut_the_bar_to_the_pill() {
+    let mut c = open_bar();
+    c.open_menu();
+    c.models_needed();
+    assert_eq!(c.thread.menu.lists.page, crate::native::model_strip::strip_lists::Page::Models);
+    c.take_posts();
+    c.key("cancel", 2000.0);
+    assert!(c.card.active && c.thread.menu.lists.settings() && c.thread.menu.lists.page != crate::native::model_strip::strip_lists::Page::Models, "first the Models page");
+    c.key("cancel", 2100.0);
+    assert!(c.card.active && !c.thread.menu.is_open(), "then the Settings page");
+    assert!(c.take_posts().is_empty(), "nothing is sent yet");
+    c.key("cancel", 2200.0);
+    assert!(!c.card.visible(), "then the bar: the pill shows");
+    assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"], "card_dismiss stays inside the app; the voice hears thread_end once");
+    c.key("cancel", 2300.0);
+    assert!(c.take_posts().is_empty(), "Esc on the pill does nothing");
+    // A tap of the shortcut of 200 ms or less shuts the bar, once.
+    let mut c = open_bar();
+    c.pointer_down(Source::Hotkey, 5000.0);
+    c.global_up(5150.0);
+    let posts = c.take_posts();
+    assert!(!c.card.visible(), "the tap shut the bar");
+    assert_eq!(posts.iter().filter(|p| *p == "thread_end").count(), 1, "{posts:?}");
+    println!("esc and a quick shortcut tap each shut the bar to the pill: ok");
+}
+
+#[test]
+fn a_click_elsewhere_folds_a_list_and_leaves_the_bar_open() {
+    let mut c = open_bar();
+    c.open_menu();
+    assert!(c.thread.menu.is_open());
+    c.outside_click(2000.0);
+    assert!(!c.thread.menu.is_open() && c.card.active, "the list folds and the bar stays");
+    c.outside_click(2100.0);
+    c.handle_message(&serde_json::json!({"state": "outside_click"}), 2200.0);
+    assert!(c.card.active && c.take_posts().is_empty(), "more clicks elsewhere close nothing and send nothing");
+    println!("a click elsewhere folds a list and leaves the bar open: ok");
+}
+
+#[test]
+fn after_exit_a_click_or_a_spoken_message_opens_the_bar_again() {
+    let exit = |c: &mut Controller| { c.open_menu(); c.menu_row(2, 3000.0); c.take_posts(); };
+    let mut c = open_bar();
+    exit(&mut c);
+    assert!(!c.card.visible());
+    c.click_down(4000.0);
+    assert!(c.card.active && c.card.body().is_empty() && c.thread.turns.is_empty(), "a click opens an empty bar");
+    exit(&mut c);
+    c.handle_message(&serde_json::json!({"type": "reply_card", "text": "Hello there."}), 5000.0);
+    let shown: String = c.card.tokens.iter().map(|t| t.text.as_str()).collect();
+    assert!(c.card.active && shown.contains("Hello there."), "a spoken message opens it with that message: {shown:?}");
+    println!("after exit a click or a spoken message opens the bar again: ok");
 }

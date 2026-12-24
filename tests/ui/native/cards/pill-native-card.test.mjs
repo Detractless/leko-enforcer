@@ -128,11 +128,12 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       const [c, v] = [s.card, s.visible];
       assert.deepEqual(s.slot, slot, 'the pill stays where it was saved');
       assert.ok(inside(c, v), `column ${c} stays inside the screen ${v}`);
-      // The pill sits mid screen here, so the column keeps its corner wherever the pill is.
-      const edges = [c[2], v[0] + v[2] - (c[0] + c[2]), v[1] + v[3] - (c[1] + c[3])];
-      assert.ok(edges.every((e, i) => Math.abs(e - [372, 16, 16][i]) < 0.01), `pill near the ${where}: a 372 pt column 16 pt from the right and bottom edges (${edges})`);
+      // The bar opens on the pill: centred on it, lower edges level (or the shortest move to stay 16 pt inside the screen), growing upward.
+      const pillMid = s.slot[0] + s.slot[2] / 2;
+      assert.ok(Math.abs(c[0] + c[2] / 2 - pillMid) < 0.51, `the column is centred on the pill (${c[0] + c[2] / 2} vs ${pillMid})`);
+      assert.equal(c[2], 372, 'a 372 pt column');
+      assert.ok(Math.abs(c[1] + c[3] - Math.min(s.slot[1] + s.slot[3], v[1] + v[3] - 16)) < 0.51, `${where}: the lower edge is level with the pill's, or 16 pt off the screen bottom`);
       assert.ok(c[3] <= 640, `the column is at most 640 pt tall (${c[3]})`);
-      assert.ok(apart(c, s.capsule), 'the column never covers the pill');
       for (const [x, y] of [[c[0] + 5, mid(c).y], [c[0] + c[2] - 5, mid(c).y], [c[0] + 30, c[1] + 12]]) {
         assert.equal(s.at(x, y)[3], 0, `no box is drawn behind the thread: ${x - c[0]}, ${y - c[1]} is clear`);
       }
@@ -155,11 +156,11 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       const inColumn = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + 5, y: mid(c).y });
       assert.equal(inColumn.through, false, 'the gaps of the column take the mouse too');
 
-      // The bar has no X: the card is closed from the menu's Exit row, which sends the one word app_exit.
-      const exits = outputLines(pill).filter((l) => l.action === 'app_exit').length;
+      // The bar has no X: the card is closed from the menu's Exit row, which sends thread_end (never app_exit).
+      const exits = outputLines(pill).filter((l) => l.action === 'thread_end').length;
       await closeByMenu(pill);
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Exit row closes the card');
-      assert.equal(outputLines(pill).filter((l) => l.action === 'app_exit').length, exits + 1, 'and sends app_exit once');
+      assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, exits + 1, 'and sends thread_end once');
       await sleep(1400);
     }
   });

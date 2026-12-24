@@ -10,11 +10,13 @@
     "model-remove",
     "model-row-options"
   ],
-  "position": 2,
+  "position": 3,
   "approval": {
     "words": "/contract queue open model-list-look",
     "date": "2026-12-24",
-    "branch": "feat/model-list-look"
+    "branch": "feat/model-list-look",
+    "resumeWords": "/contract queue resume model-list-look",
+    "resumed": "2026-12-24"
   },
   "snapshots": {
     "local-cloud-look": {
@@ -386,15 +388,24 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_remove --test model_list --test local_model_pick --test model_bar_guard && /Users/calibro/.cargo/bin/cargo test --locked -p leko-core --test banned_words",
       "time": "2026-12-24T13:01:08.413Z",
       "criteria": 15
+    },
+    "model-row-options": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_bar_guard && /Users/calibro/.cargo/bin/cargo test --locked -p leko-core --test banned_words && LEKO_PILL_BIN=/Users/calibro/.t3/scratch/2026-12-18-how-do-i-use-this-e691c99d/track-a-worktree/target/ladder/debug/leko-pill node --test tests/ui/native/cards/pill-native-model-options.test.mjs",
+      "time": "2026-12-24T14:08:37.670Z",
+      "criteria": 17
     }
   },
   "checkpoints": {
     "local-cloud-look": "5f4a96c9b2d1fa1744e08690138e8accbb60c551",
-    "settings-back-arrow": "40da348218c33a6f961b3f0c1057aa9b97c7229e"
+    "settings-back-arrow": "40da348218c33a6f961b3f0c1057aa9b97c7229e",
+    "model-remove": "4161d15bb05a6915adde24de3e287304ce10deea"
   },
   "amendments": {
     "model-remove": [
       "Decision was added: Addition after the re-probe that followed piece 2: the Trash call r..."
+    ],
+    "model-row-options": [
+      "AC-017: breaker is now \"`app.rs` (347 lines after piece 2) or `pill_probes/render_check.rs`...\""
     ]
   },
   "pause": null,

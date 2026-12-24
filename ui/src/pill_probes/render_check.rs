@@ -159,6 +159,8 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
         ctrl.thread.menu.lists.show_models_page();
         ctrl.thread.menu.lists.show_add_page();
     }
+    // "one_model" or "one_model_info" draws a model's own page or its info page.
+    for (key, info) in [("one_model", false), ("one_model_info", true)] { if v.get(key).and_then(Value::as_bool) == Some(true) { crate::native::settings_pages::one_model::scene(&mut ctrl.thread.menu.lists, info); } }
     // "muted": true draws the Settings page with its switch on.
     if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }
     // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.

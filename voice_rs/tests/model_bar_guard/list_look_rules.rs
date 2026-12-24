@@ -24,7 +24,7 @@ fn changed_code() -> Vec<String> {
 }
 
 /// The text of every code file in a folder, for a test whose `main.rs` lists module files beside it.
-fn sources_beside(dir: &Path) -> Vec<String> {
+pub fn sources_beside(dir: &Path) -> Vec<String> {
     let (mut out, mut todo) = (Vec::new(), vec![dir.to_path_buf()]);
     while let Some(p) = todo.pop() {
         if p.is_dir() {
@@ -58,6 +58,16 @@ pub fn model_remove_rules() {
     piece_rules("model-remove", &[
         "removal/mod.rs", "removal/removed_list.rs", "removal/folder_move.rs", "model_choice/model_actions.rs", "model_choice/model_list.rs",
         "downloads/mod.rs", "tests/model_remove/main.rs", "macos/src/trash_move.rs", "model_bar_guard/list_look_rules.rs", "model_bar_guard/main.rs",
+    ]);
+}
+
+/// Piece 4, `model-row-options`: the same rules, with the files its work changes.
+pub fn model_row_options_rules() {
+    piece_rules("model-row-options", &[
+        "settings_pages/one_model/mod.rs", "settings_pages/one_model/option_rows.rs", "settings_pages/one_model/info_lines.rs",
+        "settings_pages/one_model/option_layers.rs", "settings_pages/page_stack.rs", "settings_pages/add_model/add_rows.rs",
+        "controller/thread_actions.rs", "pill_probes/page_scenes.rs", "cards/pill-native-model-options.test.mjs",
+        "model_bar_guard/list_look_rules.rs", "model_bar_guard/main.rs",
     ]);
 }
 
@@ -142,7 +152,9 @@ fn piece_rules(contract: &str, needed: &[&str]) {
     for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
         // A line naming a file and a line number (no test name) is a text check, not a test.
         let Some((file, name)) = line.split_once(" \"") else { continue };
-        let needle = format!("fn {}(", name.trim_end_matches('"'));
+        // A test in a `.mjs` file is found by its quoted title, a Rust test by its function name.
+        let name = name.trim_end_matches('"');
+        let needle = if file.ends_with(".mjs") { format!("'{name}'") } else { format!("fn {name}(") };
         let path = root.join(file);
         let mut sources = vec![fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} is gone"))];
         if file.ends_with("/main.rs") && file.contains("/tests/") {

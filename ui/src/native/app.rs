@@ -244,7 +244,7 @@ impl App {
         } else if kind == NSEventType::LeftMouseDown {
             self.ctrl.outside_click(now);
         } else if kind == NSEventType::RightMouseDown && local && self.ctrl.card.visible() && self.card.on_bar(lp.0, lp.1) {
-            swallow = true; self.ctrl.open_menu();
+            swallow = true; self.ctrl.right_click(if let CardHit::Row(i) = self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) { Some(i) } else { None });
         } else if kind == NSEventType::LeftMouseUp {
             self.ctrl.thread.menu.hold.release(now);
             match self.press.release() {

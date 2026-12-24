@@ -203,10 +203,12 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
   const models = rows && typeof rows === 'object' ? rows.models : 0;
-  const page = rows === 'settings' ? 151 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
-  const grow = rows === 'settings' ? 75 : models ? page - 76 : rows ? rows * 32 + 9 : 0;
+  // `{ one: 'model' }` is a model's own page (119 pt: Get info at 36, a line, Remove at 77); `{ one: 'info' }` is its info page (109 pt, three quiet lines).
+  const one = rows && typeof rows === 'object' ? rows.one : '';
+  const page = one ? (one === 'info' ? 109 : 119) : rows === 'settings' ? 151 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
+  const grow = rows === 'settings' ? 75 : models || one ? page - 76 : rows ? rows * 32 + 9 : 0;
   // Settings: Mute voice (0) at 36, Models (1) at 68, a 9 pt line, Exit (2) at 109. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
-  const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
+  const rowTop = (i) => (one ? [36, 77][i] ?? 77 : models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {

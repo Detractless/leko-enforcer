@@ -168,6 +168,7 @@ impl Controller {
     /// A click on row `row` of the open list. In the model list it picks that model and sends its
     /// word; on the Settings page the row list says what the row does.
     pub fn menu_row(&mut self, row: usize, now: f64) {
+        if now < self.thread.menu.lists.one.quiet_until { return; } // just after "Remove": a double click reaches nothing
         match self.thread.menu.lists.open {
             Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } }
             Open::Menu if row == BACK_ROW => { if !self.thread.menu.lists.back() { self.thread.menu.close(); } self.thread.menu.hot = Hot::None; }
@@ -178,10 +179,28 @@ impl Controller {
                 Some(Action::Entry(i)) => { if let Some(word) = self.thread.menu.lists.tap_entry(i) { self.post(&word); } }
                 Some(Action::AddModel) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.show_add_page(); }
                 Some(Action::AddEntry(i)) => { if let Some(word) = self.thread.menu.lists.tap_add(i) { self.thread.menu.hot = Hot::None; self.post(&word); } }
+                Some(Action::GetInfo) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.open_info(); }
+                Some(Action::Remove) => self.remove_tap(now),
                 _ => {}
             },
             Open::Folded => {}
         }
+    }
+
+    /// A right-click, with the row under it if any: on a model row of the Models page it opens that
+    /// model's own page and sends nothing; anywhere else it does what it always did.
+    pub fn right_click(&mut self, row: Option<usize>) {
+        if row.is_some_and(|i| self.thread.menu.lists.open_one(i)) { self.thread.menu.hot = Hot::None; } else { self.open_menu(); }
+    }
+
+    /// "Remove" on a model's page: one word for the page's model, then back to the Models page.
+    /// The last ready and shown model is not removed.
+    fn remove_tap(&mut self, now: f64) {
+        let lists = &mut self.thread.menu.lists;
+        if lists.remove_dimmed() { return; }
+        let Some(id) = lists.leave_one(now) else { return };
+        self.thread.menu.hot = Hot::None;
+        self.post(&format!("remove_model_{id}"));
     }
 
     /// "Exit": the page and the bar shut and the pill shows, on the path Esc uses (`stop` when a

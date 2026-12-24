@@ -8,6 +8,8 @@ use crate::native::model_strip::strip_sizes::{Rect, StripHit, BAR_W, CLOSED_H, I
 /// The room a line takes between two rows, and the line itself, 4 pt down inside it.
 pub const LINE_H: f64 = 9.0;
 pub const LINE_PT: f64 = 1.0;
+/// One quiet line of the info page: 12 pt words in a 21 pt room.
+pub const QUIET_H: f64 = 21.0;
 const LINE_TOP: f64 = 4.0;
 /// The room under the last part. Nothing is drawn in it, so the bar's lower edge stays whole.
 pub const FOOT: f64 = 10.0;
@@ -24,7 +26,7 @@ pub fn title_x() -> f64 { TITLE_X + BACK_W + ICON_GAP + 2.0 }
 fn parts_of(rows: &[PageRow]) -> Vec<(f64, f64, PageRow)> {
     let mut y = STRIP_H + LIST_PAD;
     rows.iter().map(|r| {
-        let h = if matches!(r, PageRow::Item(_)) { ROW_H } else { LINE_H };
+        let h = match r { PageRow::Item(_) => ROW_H, PageRow::Line => LINE_H, PageRow::Quiet(_) => QUIET_H };
         y += h;
         (y - h, h, *r)
     }).collect()
@@ -75,6 +77,11 @@ pub fn line_rects_of(rows: &[PageRow]) -> Vec<Rect> {
 }
 
 pub fn line_rects() -> Vec<Rect> { line_rects_of(&ROWS) }
+
+/// Where each quiet line of words sits: as wide as the rows, with no click area.
+pub fn quiet_rects_of(rows: &[PageRow]) -> Vec<Rect> {
+    parts_of(rows).into_iter().filter(|p| matches!(p.2, PageRow::Quiet(_))).map(|p| (ROWS_X, p.0, BAR_W - 2.0 * ROWS_X, p.1)).collect()
+}
 
 fn inside(r: Rect, x: f64, y: f64) -> bool { x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 }
 

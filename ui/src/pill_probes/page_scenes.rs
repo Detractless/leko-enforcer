@@ -205,6 +205,66 @@ fn the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light() {
     }
 }
 
+/// The page of one model (`key` "one_model") or its info page ("one_model_info"): the answer, the
+/// bar's rect (window points) and the page's rows.
+fn one_model_scene(scene: &mut Scene, theme: &str, key: &str, hot: Option<&str>, extra: Value) -> (Value, (f64, f64, f64, f64), Vec<PageRow>) {
+    use crate::native::settings_pages::one_model;
+    let mut s = scene_line(theme, hot, "menu");
+    s[key] = json!(true);
+    if let (Some(to), Some(from)) = (s.as_object_mut(), extra.as_object()) { to.extend(from.clone()); }
+    let out = scene.play(&s);
+    let (x, y, w, _) = bar_in_window(&out, scene);
+    let rows = one_model::rows(if key == "one_model" { crate::native::model_strip::strip_lists::Page::One } else { crate::native::model_strip::strip_lists::Page::Info });
+    (out, (x, y, w, page_h_of(&rows)), rows)
+}
+
+#[test]
+fn the_model_page_is_gray_except_the_red_remove_row_in_dark_and_light() {
+    let mut scene = started();
+    for (theme, red) in [("dark", [0xFF, 0x62, 0x59]), ("light", [0xC4, 0x26, 0x1D])] {
+        for hot in [None, Some("row0"), Some("row1")] {
+            let (out, (bx, by, bw, bh), rows) = one_model_scene(&mut scene, theme, "one_model", hot, json!({}));
+            assert_eq!((out["layout"]["bar"]["rows"].as_u64(), bh), (Some(2), 119.0), "{theme}: {out}");
+            let win = &out["layout"]["window"];
+            let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+            let r = row_rect_of(&rows, 1).unwrap();
+            let remove = (bx + r.0, by + r.1, r.2, r.3);
+            for (name, part) in [("above", (bx, by, bw, r.1)), ("below", (bx, by + r.1 + r.3, bw, bh - r.1 - r.3))] {
+                assert_eq!(tinted_in(&buf, pw, SCALE, part), 0, "{theme} {hot:?}: {name} the Remove row is neutral gray");
+            }
+            let tinted: Vec<[u8; 3]> = painted(&buf, pw, remove).into_iter().filter(|p| p[0] != p[1] || p[1] != p[2]).collect();
+            assert!(tinted.len() > 20 && tinted.iter().all(|p| p[0] > p[1] && p[0] > p[2]), "{theme} {hot:?}: Remove is drawn in red, got {}", tinted.len());
+            assert!(tinted.iter().any(|p| p.iter().zip(red).all(|(a, b)| a.abs_diff(b) <= 24)), "{theme} {hot:?}: some pixel is the red {red:?}");
+            assert!(painted(&buf, pw, arrow_box(bx, by)).len() > 5, "{theme} {hot:?}: the back arrow is drawn");
+        }
+        // The info page has no red: three quiet gray lines.
+        let (out, (bx, by, bw, bh), _) = one_model_scene(&mut scene, theme, "one_model_info", None, json!({}));
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        assert_eq!((out["layout"]["bar"]["rows"].as_u64(), bh), (Some(0), 109.0), "{theme}: {out}");
+        assert_eq!(tinted_in(&buf, pw, SCALE, (bx, by, bw, bh)), 0, "{theme}: the info page is neutral gray");
+    }
+}
+
+#[test]
+fn scene_key_one_model_draws_the_model_page_and_the_info_page() {
+    let dir = std::env::temp_dir().join(format!("leko-one-model-scenes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut scene = started();
+    let mut shots = Vec::new();
+    for key in ["one_model", "one_model_info"] {
+        let file = dir.join(format!("{key}.png"));
+        let (out, _, _) = one_model_scene(&mut scene, "dark", key, None, json!({ "png": file.to_str().unwrap() }));
+        assert_eq!(out["layout"]["bar"]["list"], json!("Menu"), "{out}");
+        assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
+        shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
+    }
+    assert_eq!(shots[0].0 - shots[1].0, 10.0, "the model page is 119 pt tall and the info page 109 pt");
+    assert_ne!(shots[0].1, shots[1].1, "the two pages look different");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_bar_list_with_an_added_model_is_gray_in_dark_and_light() {
     use crate::native::settings_pages::page_rows::{Action, PageRow::{Item, Line}};

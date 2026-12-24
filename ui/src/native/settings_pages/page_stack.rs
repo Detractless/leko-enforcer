@@ -27,6 +27,7 @@ impl Controller {
                 self.thread.menu.lists.reveal_row(to);
             }
             KEY_RETURN | KEY_ENTER | KEY_SPACE => { if let Some(i) = lit { self.menu_row(i, now); } }
+            123 | 124 => self.side_key(code, lit), // Left steps back from a model's pages; Right opens the lit model's page
             53 => return None,
             _ => {}
         }
@@ -211,6 +212,59 @@ mod tests {
             c.hold_tick(3800.0, at, true);
             assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings), "the next hold opens Settings, outside {outside}");
         }
+    }
+
+    #[test]
+    fn the_model_page_steps_back_to_models_and_the_info_page_steps_back_to_the_model() {
+        use crate::native::settings_pages::one_model::fixtures::{mixed, models_page as fixture};
+        let mut c = fixture(mixed());
+        let page = |c: &Controller| c.thread.menu.lists.page;
+        for x in [ROWS_X + 3.0, title_x() + 4.0] {
+            c.thread.menu.lists.scroll = 0.0;
+            c.right_click(Some(1));
+            c.menu_row(0, 10.0);
+            assert_eq!(page(&c), Page::Info);
+            c.menu_row(BACK_ROW, 11.0);
+            assert_eq!(page(&c), Page::One, "back from the info page lands on the model's page");
+            assert_eq!(c.thread.menu.lists.page_hit(x, 15.0), Some(StripHit::Row(BACK_ROW)), "the arrow and the title are the back area");
+            c.menu_row(BACK_ROW, 12.0);
+            assert_eq!(page(&c), Page::Models, "back from the model's page lands on Models, not Settings");
+        }
+        for which in [Page::One, Page::Info] {
+            c.right_click(Some(1));
+            if which == Page::Info { c.menu_row(0, 30.0); }
+            let before = (shown(&c), c.thread.menu.lists.scroll);
+            press(&mut c, 1.0, 60.0, 3000.0);
+            c.thread.menu.hold.release(3050.0);
+            assert_eq!((shown(&c), c.thread.menu.lists.scroll), before, "{which:?}: an empty spot changes nothing");
+            let top = (BAR_W - 20.0, 15.0);
+            c.thread.menu.hold.press(5000.0, top);
+            c.hold_tick(9000.0, top, true);
+            assert_eq!(shown(&c).0, Open::Folded, "{which:?}: a hold shuts every page");
+            c.thread.menu.lists.show_models_page();
+            c.right_click(Some(1));
+            c.outside_click(9.0);
+            assert_eq!(shown(&c).0, Open::Folded, "{which:?}: a click in another app shuts every page");
+            c.thread.menu.lists.show_models_page();
+        }
+    }
+
+    #[test]
+    fn the_right_arrow_opens_the_model_page_and_the_keys_reach_get_info_and_remove() {
+        let (mut c, _) = models_page();
+        let (page, lit) = (|c: &Controller| c.thread.menu.lists.page, |c: &Controller| c.thread.menu.hot);
+        assert_eq!((c.page_key(124, 1.0), page(&c)), (Some(true), Page::Models), "Right with no row lit opens nothing");
+        for (code, t) in [(125, 2.0), (125, 3.0), (124, 4.0)] { c.page_key(code, t); }
+        assert_eq!((page(&c), lit(&c)), (Page::One, Hot::None), "Right on the lit row opens that model's page");
+        for (code, t) in [(125, 5.0), (125, 6.0)] { c.page_key(code, t); }
+        assert_eq!(lit(&c), Hot::Row(1), "Down moves from Get info to Remove");
+        for (code, t) in [(126, 7.0), (36, 8.0)] { c.page_key(code, t); }
+        assert_eq!(page(&c), Page::Info, "Return on Get info opens the info page");
+        c.page_key(123, 9.0);
+        assert_eq!(page(&c), Page::One, "Left steps back from the info page");
+        c.page_key(126, 10.0);
+        c.page_key(49, 11.0);
+        assert_eq!((c.take_posts().last().cloned(), page(&c)), (Some("remove_model_claude".to_string()), Page::Models), "Space acts on Remove");
     }
 
     #[test]

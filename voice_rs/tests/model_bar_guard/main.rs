@@ -138,13 +138,15 @@ fn current_name<'a>(file: &str, name: &'a str) -> &'a str {
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
     let (mut checked, mut swapped) = (0, 0);
-    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows", "local-cloud-look", "settings-back-arrow"] {
+    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows", "local-cloud-look", "settings-back-arrow", "model-remove"] {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             // A line naming a file and a line number (no test name) is a text check, not a test.
             let Some((file, name)) = line.split_once(" \"") else { continue };
             let name = name.trim_end_matches('"');
-            let source = fs::read_to_string(root.join(file)).unwrap_or_else(|_| panic!("{contract}: {file} is gone"));
+            let mut source = fs::read_to_string(root.join(file)).unwrap_or_else(|_| panic!("{contract}: {file} is gone"));
+            // A test named for the `main.rs` of a test folder may sit in a module file beside it.
+            if file.ends_with("/main.rs") && file.contains("/tests/") { source += &list_look_rules::sources_beside(root.join(file).parent().unwrap()).join("\n"); }
             let wanted = current_name(file, name);
             assert!(source.contains(&format!("fn {wanted}(")), "{contract}: {file} no longer has the test {wanted}");
             if wanted != name { assert!(!source.contains(&format!("fn {name}(")), "the old name {name} must not stay on a test that checks the opposite"); swapped += 1; }
@@ -152,7 +154,7 @@ fn every_test_named_by_the_finished_bar_contracts_still_exists() {
         }
     }
     assert_eq!(swapped, 2, "each of the two named swaps was used once");
-    assert_eq!(checked, 18 + 16 + 4 + 14 + 10 + 10, "the six finished contracts name 72 tests");
+    assert_eq!(checked, 18 + 16 + 4 + 14 + 10 + 10 + 15, "the seven finished contracts name 87 tests");
 }
 
 /// AC-028 of `models-page`: the Models page keeps the same size, folder, dash and protected path
@@ -286,6 +288,12 @@ fn the_settings_back_arrow_keeps_every_size_folder_dash_and_protected_path_rule(
 #[test]
 fn the_model_remove_keeps_every_size_folder_dash_and_protected_path_rule() {
     list_look_rules::model_remove_rules();
+}
+
+/// AC-017 of `model-row-options`: size, folder, dash, lock file, protected paths and cited tests.
+#[test]
+fn the_model_row_options_keep_every_size_folder_dash_and_protected_path_rule() {
+    list_look_rules::model_row_options_rules();
 }
 
 /// AC-013 of `model-remove`: no remove test touches the real Trash or the real models folder.

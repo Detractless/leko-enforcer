@@ -3,16 +3,16 @@
 
 use super::strip_sizes::{self, Rect, StripHit, CLOSED_H, ROWS_X, STRIP_H};
 use crate::native::settings_pages::page_rows::{Action, PageRow, ROWS};
-use crate::native::settings_pages::{add_model::add_rows, model_rows, page_sizes};
+use crate::native::settings_pages::{add_model::add_rows, model_rows, one_model::{self, OneModel}, page_sizes};
 
 pub use super::model_states::{Model, ModelChoice, ALL};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Open { #[default] Folded, Models, Menu }
 
-/// Which page the open menu shows: Settings, or Models on top of it.
+/// Which page the open menu shows: Settings, Models on top of it, then Add model or one model's page and its info.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Page { #[default] Settings, Models, Add }
+pub enum Page { #[default] Settings, Models, Add, One, Info }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon { Bolt, Claude, Gemini, Codex, Cube }
@@ -38,6 +38,8 @@ pub struct StripLists {
     pub(in crate::native::model_strip) picked: Option<Model>,
     /// The same for an added model, by its id.
     pub(in crate::native::model_strip) picked_id: Option<String>,
+    /// The model whose own page is open, by id, and what it needs to step back.
+    pub(crate) one: OneModel,
 }
 
 impl StripLists {
@@ -51,6 +53,7 @@ impl StripLists {
         let fetch = std::mem::take(&mut self.config.fetch);
         (self.config, self.picked, self.picked_id, self.config.fetch) = (config, None, None, fetch);
         self.scroll = self.scroll.min(self.max_scroll());
+        self.one_follow();
     }
 
     /// How many rows the open list has; none when folded.
@@ -74,11 +77,11 @@ impl StripLists {
         self.open = if self.open == list { Open::Folded } else { list };
     }
 
-    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); }
+    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); self.one = OneModel::default(); }
 
     /// The rows of the page the menu shows now, top to bottom.
     pub fn page_rows(&self) -> Vec<PageRow> {
-        match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec() }
+        match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec(), Page::One | Page::Info => one_model::rows(self.page) }
     }
 
     /// How many rows of the page can be tapped.
@@ -95,15 +98,15 @@ impl StripLists {
     /// The height the page adds to the closed bar.
     pub fn page_extra(&self) -> f64 { page_sizes::page_h_of(&self.page_rows()) - CLOSED_H }
 
-    /// The bold word at the top of the page now shown.
+    /// The bold word of a page that has a fixed one; a model's own page is titled by `title`.
     pub fn page_title(&self) -> &'static str {
-        match self.page { Page::Settings => "Settings", Page::Models => "Models", Page::Add => "Add model" }
+        match self.page { Page::Settings => "Settings", Page::Models => "Models", Page::Add => "Add model", Page::One => "", Page::Info => "Info" }
     }
 
     /// The back button of the page now shown: the whole top row, from the rows' left edge to
     /// `BACK_PAD` past the end of the title word, which is measured like the model name.
     pub fn back_area(&self) -> Rect {
-        (ROWS_X, 0.0, page_sizes::title_x() + strip_sizes::name_width(self.page_title()) + page_sizes::BACK_PAD - ROWS_X, STRIP_H)
+        (ROWS_X, 0.0, page_sizes::title_x() + strip_sizes::name_width(&self.title()) + page_sizes::BACK_PAD - ROWS_X, STRIP_H)
     }
 
     /// What a bar point is over on the page now shown. The back button is `Row(BACK_ROW)`; any
@@ -129,10 +132,15 @@ impl StripLists {
     /// Brings tappable row `i` into view (the lit row of a key press).
     pub fn reveal_row(&mut self, i: usize) { self.scroll = page_sizes::reveal(&self.page_rows(), self.scroll, i); }
 
-    /// One page back: Add to Models, Models to Settings; false on the Settings page.
+    /// One page back: Info to the model's page, that and Add to Models (at its old scroll place),
+    /// Models to Settings; false on the Settings page.
     pub fn back(&mut self) -> bool {
         let on = self.open == Open::Menu && self.page != Page::Settings;
-        if on { (self.page, self.scroll) = (if self.page == Page::Add { Page::Models } else { Page::Settings }, 0.0); }
+        if on {
+            let to = match self.page { Page::Info => (Page::One, 0.0), Page::One => (Page::Models, self.one.back_scroll), Page::Add => (Page::Models, 0.0), _ => (Page::Settings, 0.0) };
+            (self.page, self.scroll) = to;
+            self.scroll = self.scroll.min(self.max_scroll());
+        }
         on
     }
 }
@@ -249,6 +257,8 @@ mod tests {
         c.open_menu();
         c.open_menu();
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "a right-click opens it, and a second one leaves it open");
+        for p in [Page::Models, Page::One, Page::Info] { c.thread.menu.lists.page = p; c.right_click(None); assert_eq!(c.thread.menu.lists.page, p, "a right-click off the model rows leaves {p:?}"); }
+        c.thread.menu.lists.page = Page::Settings;
         c.model_toggle();
         c.thread.menu.hold.press(3000.0, at);
         c.hold_tick(3800.0, at, true);

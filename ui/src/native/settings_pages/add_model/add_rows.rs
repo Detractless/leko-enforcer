@@ -13,10 +13,11 @@ pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
 }
 
 /// A tap on row `i`: the download starts (the model gets its row with the ring) and the word to
-/// send comes back. A tap on the note row does nothing.
+/// send comes back. A tap on the note row does nothing. A removed built-in model has no size and
+/// nothing to download, so it gets no ring: its word alone asks the voice to bring it back.
 pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
     let add = choice.add_models.get(i)?.clone();
-    choice.start_fetch(&add.id, &add.name);
+    if !add.size.is_empty() { choice.start_fetch(&add.id, &add.name); }
     Some(format!("get_model_{}", add.id))
 }
 
@@ -94,6 +95,25 @@ mod tests {
         assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "nothing is sent and the page stays");
         let mut none = ModelChoice::default();
         assert_eq!(tap(&mut none, 0), None);
+    }
+
+    #[test]
+    fn a_removed_built_in_is_listed_with_no_size_and_a_tap_brings_it_back_with_no_ring() {
+        use crate::native::model_strip::strip_lists::Icon;
+        use crate::native::settings_pages::{add_model::fetch_state::side_text, model_rows::{entry_of, icon_of}};
+        let gone = json!([{"id": "claude", "name": "Claude"}, {"id": "tiny", "name": "Tiny", "size": "850 MB"}]);
+        let mut c = add_page(gone);
+        let choice = c.thread.menu.lists.choice();
+        assert_eq!(c.thread.menu.lists.page_rows(), [PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))], "the removed model is listed");
+        assert_eq!((choice.add_models[0].name.as_str(), choice.add_models[0].size.as_str()), ("Claude", ""), "its name and no size");
+        assert_eq!((side_text(choice, Action::AddEntry(0)), side_text(choice, Action::AddEntry(1))), (String::new(), "850 MB".to_string()), "no '0 MB' and no percent");
+        assert_eq!(entry_of(choice, Action::AddEntry(0)).and_then(|e| icon_of(&e)), Some(Icon::Claude), "its own icon");
+        c.menu_row(0, 3.0);
+        assert_eq!(c.take_posts(), ["get_model_claude"], "one word");
+        assert_eq!(c.thread.menu.lists.page, Page::Models, "back on the Models page");
+        let choice = c.thread.menu.lists.choice();
+        assert!(choice.fetch.percent("claude").is_none() && choice.fetch.hint("claude").is_none(), "no ring and no percent");
+        assert!(choice.entries().iter().all(|e| e.state == crate::native::model_strip::model_states::State::Ready), "no row was made up for it");
     }
 
     #[test]

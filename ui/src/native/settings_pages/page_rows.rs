@@ -5,9 +5,10 @@
 
 /// What a tappable row does. `Entry` is a model row of the Models page (its place in the written
 /// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file,
-/// 2: nothing to add). `AddModel` opens the Add model page, `AddEntry` is a row of it.
+/// 2: nothing to add). `AddModel` opens the Add model page, `AddEntry` is a row of it. `GetInfo`
+/// and `Remove` are the two rows of one model's own page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize) }
+pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove }
 
 impl Action {
     /// The row's words; a model row has its name in the list instead.
@@ -18,6 +19,8 @@ impl Action {
             Action::Exit => "Exit",
             Action::Entry(_) | Action::AddEntry(_) => "",
             Action::AddModel => "Add model",
+            Action::GetInfo => "Get info",
+            Action::Remove => "Remove",
             Action::Note(2) => "No models to add",
             Action::Note(0) => "No models",
             Action::Note(_) => "Can't read settings",
@@ -25,9 +28,9 @@ impl Action {
     }
 }
 
-/// One part of the page under its title.
+/// One part of the page under its title. `Quiet` is a small line of words with no click (the info page).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PageRow { Item(Action), Line }
+pub enum PageRow { Item(Action), Line, Quiet(u8) }
 
 /// The page, top to bottom.
 pub const ROWS: [PageRow; 4] = [PageRow::Item(Action::Mute), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)];

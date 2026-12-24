@@ -69,7 +69,7 @@ Verify-Timeout: 1800
   - breaker: Adding two pages to the page list renames a test of the finished `models-page` contract.
 - AC-017: Every code file this piece adds or changes has at most 349 lines, no folder it touches holds more than 8 code files, no em dash or en dash appears in them, no file is deleted, `Cargo.lock` gains no package, and nothing under the protected paths is changed.
   - evidence: voice_rs/tests/model_bar_guard/main.rs "the_model_row_options_keep_every_size_folder_dash_and_protected_path_rule"
-  - breaker: `app.rs` (345 lines) or `pill_probes/render_check.rs` (331 lines) grows past the limit, or `settings_pages/` gets a ninth code file.
+  - breaker: `app.rs` (347 lines after piece 2) or `pill_probes/render_check.rs` (331 lines) grows past the limit, or `settings_pages/` gets a ninth code file.
 
 ## Checklist coverage
 - UI-1 -> criterion:AC-005

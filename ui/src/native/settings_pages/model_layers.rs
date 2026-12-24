@@ -9,6 +9,7 @@ use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, labe
 use super::page_rows::{Action, PageRow};
 use super::page_sizes::{line_rects_of, row_rect_of, title_x, view_h_of, LINE_H};
 use super::state_icons::{set_glyph, Glyph, ICON_BOX};
+use super::one_model::option_layers::OneLayers;
 use super::page_layers::PageLayers;
 use crate::native::model_strip::model_states::ModelChoice;
 use crate::native::model_strip::models_icons::icon_art::set_icon;
@@ -26,30 +27,31 @@ use objc2_quartz_core::{CALayer, CAShapeLayer, CATextLayer};
 /// The parts of whichever page is open: Settings or Models, never both. Each is built when its page
 /// opens and dropped when the page shuts or the other one takes its place.
 #[derive(Default)]
-pub struct Pages { settings: Option<PageLayers>, models: Option<ModelLayers> }
+pub struct Pages { settings: Option<PageLayers>, models: Option<ModelLayers>, one: Option<OneLayers> }
 
 impl Pages {
     /// Draws the page the lists name. A page that is folding away (`shown` false) keeps the page it had.
     pub fn render(&mut self, parent: &CALayer, scale: f64, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
-        let models = if shown { menu.lists.page != Page::Settings } else { self.models.is_some() };
-        if models {
-            if let Some(page) = self.settings.take() { page.remove(); }
-            self.models.get_or_insert_with(|| ModelLayers::new(parent, scale)).render(menu, p, full, shown);
-        } else {
-            if let Some(page) = self.models.take() { page.remove(); }
-            self.settings.get_or_insert_with(|| PageLayers::new(parent, scale)).render(menu, p, full, shown);
-        }
+        let one = if shown { matches!(menu.lists.page, Page::One | Page::Info) } else { self.one.is_some() };
+        let models = if shown { menu.lists.page != Page::Settings && !one } else { self.models.is_some() };
+        if !models { if let Some(page) = self.models.take() { page.remove(); } }
+        if !one { if let Some(page) = self.one.take() { page.remove(); } }
+        if models || one { if let Some(page) = self.settings.take() { page.remove(); } }
+        if one { self.one.get_or_insert_with(|| OneLayers::new(parent, scale)).render(menu, p, full, shown); }
+        else if models { self.models.get_or_insert_with(|| ModelLayers::new(parent, scale)).render(menu, p, full, shown); }
+        else { self.settings.get_or_insert_with(|| PageLayers::new(parent, scale)).render(menu, p, full, shown); }
     }
 
     /// Takes every page's parts off the strip.
     pub fn drop_all(&mut self) {
         if let Some(page) = self.settings.take() { page.remove(); }
         if let Some(page) = self.models.take() { page.remove(); }
+        if let Some(page) = self.one.take() { page.remove(); }
     }
 
     /// How many layers the open page holds, or none when no page is open.
     pub fn part_count(&self) -> Option<usize> {
-        self.settings.as_ref().map(PageLayers::part_count).or_else(|| self.models.as_ref().map(ModelLayers::part_count))
+        self.settings.as_ref().map(PageLayers::part_count).or_else(|| self.models.as_ref().map(ModelLayers::part_count)).or_else(|| self.one.as_ref().map(OneLayers::part_count))
     }
 
     pub fn models_open(&self) -> bool { self.models.is_some() }
@@ -89,7 +91,7 @@ pub struct ModelLayers {
 }
 
 /// Every layer under `layer`, itself included.
-fn count(layer: &CALayer) -> usize { 1 + unsafe { layer.sublayers() }.map_or(0, |s| s.iter().map(|l| count(&l)).sum()) }
+pub(super) fn count(layer: &CALayer) -> usize { 1 + unsafe { layer.sublayers() }.map_or(0, |s| s.iter().map(|l| count(&l)).sum()) }
 
 impl ModelLayers {
     /// Builds the fixed parts inside `parent`, the strip's group; the rows come with the first draw.

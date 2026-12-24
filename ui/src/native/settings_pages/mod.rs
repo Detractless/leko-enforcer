@@ -3,6 +3,7 @@
 
 pub mod add_model;
 pub mod model_rows;
+pub mod one_model;
 pub mod page_rows;
 pub mod page_sizes;
 pub mod page_stack;

@@ -39,8 +39,8 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     assert.equal(page.menu.open, true, 'the page is open');
     assert.equal(page.menu.rows.length, 5, 'one tappable row per model and the Add model row');
     assert.equal(page.card[3], rest.card[3] + 148, 'the page is 224 pt tall: 148 pt taller than the closed bar');
-    // The title press steps back to Settings: three rows again, 75 pt taller than the closed bar.
-    await click(pill, corner(page, { models: 4 }).modelPt, 40);
+    // A click on the back arrow steps back to Settings: three rows again, 75 pt taller than the closed bar.
+    await click(pill, corner(page, { models: 4 }).backPt, 40);
     await sleep(400);
     const back = await snapshot(pill);
     assert.deepEqual([back.menu.open, back.menu.rows.length, back.card[3]], [true, 3, rest.card[3] + 75], 'the title steps back to Settings and the page stays open');

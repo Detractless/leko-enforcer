@@ -120,30 +120,39 @@ fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
     assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
 }
 
-/// The one named swap (file, cited name, name that replaces it): "Exit" no longer sends `app_exit`.
-const SWAP: (&str, &str, &str) = ("ui/src/native/settings_pages/page_rows.rs", "exit_sends_app_exit_once_and_closes_the_card", "exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit");
+/// The two named swaps (file, cited name, name that replaces it): "Exit" no longer sends
+/// `app_exit`, and a press off the rows no longer shuts a page (a hold on the top row does).
+const SWAPS: [(&str, &str, &str); 2] = [
+    ("ui/src/native/settings_pages/page_rows.rs", "exit_sends_app_exit_once_and_closes_the_card", "exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit"),
+    ("ui/src/native/settings_pages/page_stack.rs", "a_press_off_the_rows_shuts_the_page_and_holding_it_does_not_open_it_again", "a_hold_on_the_top_row_shuts_the_pages_once_and_a_longer_hold_does_not_open_them_again"),
+];
 
-/// AC-013 of `settings-rows` and AC-016 of `open-in-place`: every test name the finished bar
-/// contracts cite as evidence still exists, with the one named swap above.
+/// The name a finished contract's cited test has now: the new name for a swapped one, else the same.
+fn current_name<'a>(file: &str, name: &'a str) -> &'a str {
+    SWAPS.iter().find(|s| (s.0, s.1) == (file, name)).map_or(name, |s| s.2)
+}
+
+/// AC-013 of `settings-rows`, AC-016 of `open-in-place` and AC-009 of `settings-back-arrow`: every
+/// test name the finished bar contracts cite as evidence still exists, with the two named swaps above.
 #[test]
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
     let (mut checked, mut swapped) = (0, 0);
-    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows"] {
+    for contract in ["model-strip", "model-choice", "pill-probes-png", "settings-rows", "local-cloud-look"] {
         let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
-            let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("{contract}: odd evidence line {line}"));
+            // A line naming a file and a line number (no test name) is a text check, not a test.
+            let Some((file, name)) = line.split_once(" \"") else { continue };
             let name = name.trim_end_matches('"');
             let source = fs::read_to_string(root.join(file)).unwrap_or_else(|_| panic!("{contract}: {file} is gone"));
-            let swap = (file, name) == (SWAP.0, SWAP.1);
-            let wanted = if swap { SWAP.2 } else { name };
+            let wanted = current_name(file, name);
             assert!(source.contains(&format!("fn {wanted}(")), "{contract}: {file} no longer has the test {wanted}");
-            if swap { assert!(!source.contains(&format!("fn {name}(")), "the old name {name} must not stay on a test that checks the opposite"); swapped += 1; }
+            if wanted != name { assert!(!source.contains(&format!("fn {name}(")), "the old name {name} must not stay on a test that checks the opposite"); swapped += 1; }
             checked += 1;
         }
     }
-    assert_eq!(swapped, 1, "the one named swap was used once");
-    assert!(checked >= 38, "only {checked} evidence lines were found");
+    assert_eq!(swapped, 2, "each of the two named swaps was used once");
+    assert_eq!(checked, 18 + 16 + 4 + 14 + 10, "the five finished contracts name 62 tests");
 }
 
 /// AC-028 of `models-page`: the Models page keeps the same size, folder, dash and protected path
@@ -265,4 +274,10 @@ fn the_settings_rows_keep_every_size_folder_dash_and_protected_path_rule() {
 #[test]
 fn the_local_cloud_look_keeps_every_size_folder_dash_and_protected_path_rule() {
     list_look_rules::size_folder_dash_and_protected_path_rules();
+}
+
+/// AC-010 of `settings-back-arrow`: size, folder, dash, lock file, protected paths and cited tests.
+#[test]
+fn the_settings_back_arrow_keeps_every_size_folder_dash_and_protected_path_rule() {
+    list_look_rules::settings_back_arrow_rules();
 }

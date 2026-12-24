@@ -1,7 +1,7 @@
 //! Which list the bar has open (the models, the menu or none), the rows each list holds, and
 //! what a tap on a row does. Plain state with no drawing, so every rule runs in a fast test.
 
-use super::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
+use super::strip_sizes::{self, Rect, StripHit, CLOSED_H, ROWS_X, STRIP_H};
 use crate::native::settings_pages::page_rows::{Action, PageRow, ROWS};
 use crate::native::settings_pages::{add_model::add_rows, model_rows, page_sizes};
 
@@ -95,10 +95,23 @@ impl StripLists {
     /// The height the page adds to the closed bar.
     pub fn page_extra(&self) -> f64 { page_sizes::page_h_of(&self.page_rows()) - CLOSED_H }
 
-    /// What a bar point is over on the page now shown. A press on the Models page's title row is the back arrow.
+    /// The bold word at the top of the page now shown.
+    pub fn page_title(&self) -> &'static str {
+        match self.page { Page::Settings => "Settings", Page::Models => "Models", Page::Add => "Add model" }
+    }
+
+    /// The back button of the page now shown: the whole top row, from the rows' left edge to
+    /// `BACK_PAD` past the end of the title word, which is measured like the model name.
+    pub fn back_area(&self) -> Rect {
+        (ROWS_X, 0.0, page_sizes::title_x() + strip_sizes::name_width(self.page_title()) + page_sizes::BACK_PAD - ROWS_X, STRIP_H)
+    }
+
+    /// What a bar point is over on the page now shown. The back button is `Row(BACK_ROW)`; any
+    /// other empty spot, the rest of the top row included, stays `Empty`.
     pub fn page_hit(&self, x: f64, y: f64) -> Option<StripHit> {
         let hit = page_sizes::hit_at(&self.page_rows(), self.scroll, x, y);
-        if self.page != Page::Settings && hit == Some(StripHit::Empty) && y < STRIP_H { Some(StripHit::Row(BACK_ROW)) } else { hit }
+        let b = self.back_area();
+        if hit == Some(StripHit::Empty) && x >= b.0 && x < b.0 + b.2 && y >= b.1 && y < b.1 + b.3 { Some(StripHit::Row(BACK_ROW)) } else { hit }
     }
 
     /// The Models page opens on top of the open menu, from its first row.

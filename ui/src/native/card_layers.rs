@@ -30,7 +30,7 @@ mod inline_hooks;
 pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
+pub enum CardHit { Outside, Card, Bar, Page, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
 
 impl CardHit {
     /// Whether the cursor shows a pointing hand here (the footer decides its own).
@@ -296,8 +296,8 @@ impl CardLayers {
             return match on {
                 Some(StripHit::Model) => CardHit::Model,
                 Some(StripHit::Row(i)) => CardHit::Row(i),
-                // On the Settings page a press off the rows shuts it at once and starts no hold.
-                Some(StripHit::Empty) if settings => CardHit::Card,
+                // On a page the empty top row starts the shutting hold; any other empty spot does nothing.
+                Some(StripHit::Empty) if settings => if bar.1 < strip_sizes::STRIP_H { CardHit::Bar } else { CardHit::Page },
                 Some(StripHit::Empty) => CardHit::Bar,
                 None => CardHit::Footer(cx, fy),
             };

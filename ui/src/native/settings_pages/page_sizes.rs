@@ -3,7 +3,7 @@
 //! bar's top-left corner is 0, 0. The title sits in the top 32 pt, and the page has no typing line.
 
 use super::page_rows::{PageRow, ROWS};
-use crate::native::model_strip::strip_sizes::{Rect, StripHit, BAR_W, CLOSED_H, LIST_PAD, ROWS_X, ROW_H, STRIP_H};
+use crate::native::model_strip::strip_sizes::{Rect, StripHit, BAR_W, CLOSED_H, ICON_GAP, LIST_PAD, ROWS_X, ROW_H, STRIP_H, TITLE_X};
 
 /// The room a line takes between two rows, and the line itself, 4 pt down inside it.
 pub const LINE_H: f64 = 9.0;
@@ -11,6 +11,14 @@ pub const LINE_PT: f64 = 1.0;
 const LINE_TOP: f64 = 4.0;
 /// The room under the last part. Nothing is drawn in it, so the bar's lower edge stays whole.
 pub const FOOT: f64 = 10.0;
+
+/// The back arrow is this wide; every page's title word starts one gap and 2 pt after it.
+pub const BACK_W: f64 = 6.0;
+/// The back button reaches this far past the end of the title word.
+pub const BACK_PAD: f64 = 8.0;
+
+/// Where the title word starts on every page, so it does not move when the page changes.
+pub fn title_x() -> f64 { TITLE_X + BACK_W + ICON_GAP + 2.0 }
 
 /// The top of every part of `rows`, with the part and its height, from just under the title.
 fn parts_of(rows: &[PageRow]) -> Vec<(f64, f64, PageRow)> {

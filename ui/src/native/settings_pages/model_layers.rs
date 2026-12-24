@@ -7,7 +7,7 @@
 use super::add_model::{add_layers::RowExtra, fetch_state::side_text};
 use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
 use super::page_rows::{Action, PageRow};
-use super::page_sizes::{line_rects_of, row_rect_of, view_h_of, LINE_H};
+use super::page_sizes::{line_rects_of, row_rect_of, title_x, view_h_of, LINE_H};
 use super::state_icons::{set_glyph, Glyph, ICON_BOX};
 use super::page_layers::PageLayers;
 use crate::native::model_strip::model_states::ModelChoice;
@@ -98,8 +98,7 @@ impl ModelLayers {
         named(&holder, "models-page");
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
-        let x = TITLE_X + Glyph::Back.size().0 + ICON_GAP + 2.0;
-        (set_text(&title, "Models"), title.setFrame(rect(x, (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
+        (set_text(&title, "Models"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
         let back = round_stroke(&holder, 1.5);
         let view = CALayer::new();
         view.setMasksToBounds(true);
@@ -114,6 +113,10 @@ impl ModelLayers {
 
     /// Takes the whole page off the strip.
     pub fn remove(&self) { self.holder.removeFromSuperlayer(); }
+
+    /// The title word's and the back arrow's frames, for the tests that compare the pages.
+    #[cfg(test)]
+    pub(super) fn top_frames(&self) -> (objc2_core_foundation::CGRect, objc2_core_foundation::CGRect) { (self.title.frame(), self.back.frame()) }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
     fn build(&mut self, rows: &[PageRow], choice: &ModelChoice) {
@@ -173,7 +176,7 @@ impl ModelLayers {
             let key = format!("{:?}", (&rows, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
             if key != self.key {
                 self.build(&rows, choice);
-                set_text(&self.title, if menu.lists.page == Page::Add { "Add model" } else { "Models" });
+                set_text(&self.title, menu.lists.page_title());
                 self.key = key;
             }
             (self.choice, self.offset) = (choice.clone(), menu.lists.scroll);

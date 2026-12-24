@@ -90,8 +90,8 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     await sleep(900);
     assert.equal((await look()).menu.open, false, 'a drag ends the hold');
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.barPt });
-    // Held all the way, on the strip and on the typing line: the Settings page opens with its two rows; a press on its title row, off the rows, shuts it.
-    for (const [name, p, shut] of [['the strip', c.barPt, 'barPt'], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 54 }, 'barPt']]) {
+    // Held all the way, on the strip and on the typing line: the Settings page opens with its two rows; a click on its back arrow shuts it.
+    for (const [name, p, shut] of [['the strip', c.barPt, 'backPt'], ['the typing line', { x: c.cap.x + 120, y: c.cap.y + 54 }, 'backPt']]) {
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
@@ -137,14 +137,14 @@ test('a right-click opens the menu inside the card with its two rows and the pil
         const over = await debug(pill, { debug: 'mouse', kind: 'moved', ...o.rowPt(i) });
         assert.equal(over.through, false, `row ${i} takes the mouse instead of passing it through`);
       }
-      // Where the model button was there is now the title: a click there shuts the page and opens no model list.
-      await click(pill, o.modelPt, 40);
+      // Where the model button was there is now the back arrow: a click there shuts the page and opens no model list.
+      await click(pill, o.backPt, 40);
       await sleep(300);
       const title = await snapshot(pill);
-      assert.deepEqual([title.menu.open, title.menu.top_h], [false, 32], 'a click on the title shuts the Settings page and opens no model list');
-      await click(pill, corner(await openMenu(pill, corner(title).barPt), 'settings').barPt);
+      assert.deepEqual([title.menu.open, title.menu.top_h], [false, 32], 'a click on the arrow shuts the Settings page and opens no model list');
+      await click(pill, corner(await openMenu(pill, corner(title).barPt), 'settings').backPt);
       const back = (await sleep(300), await snapshot(pill));
-      assert.ok(!back.menu.open && back.menu.top_h === 32 && back.card, 'a press off the rows shuts it again and the card stays');
+      assert.ok(!back.menu.open && back.menu.top_h === 32 && back.card, 'the arrow shuts it again and the card stays');
       assert.deepEqual([back.anchor.capsule, same(back.slot, closed.slot)], [null, true], `${where}: the pill is still not drawn and its spot has not moved`);
     });
   }

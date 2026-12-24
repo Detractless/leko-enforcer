@@ -6,8 +6,9 @@ use super::render_check::{draw, tinted_in, Scene};
 use crate::corner_column::SIDE;
 use crate::native::model_strip::strip_sizes::BAR_W;
 use crate::native::model_strip::strip_lists::ModelChoice;
-use crate::native::model_strip::strip_sizes::{BUTTON_PAD, ICON_W, ROW_H};
+use crate::native::model_strip::strip_sizes::{BUTTON_PAD, DIVIDER_H, ICON_W, ROW_H, STRIP_H, TITLE_X};
 use crate::native::settings_pages::model_rows;
+use crate::native::settings_pages::state_icons::Glyph;
 use crate::native::settings_pages::page_rows::PageRow;
 use crate::native::settings_pages::page_sizes::{page_h, page_h_of, row_rect, row_rect_of};
 use objc2::rc::autoreleasepool;
@@ -35,6 +36,12 @@ fn started() -> Scene {
     let mut scene = Scene::new();
     scene.play(&json!({ "t": 0.0, "msgs": [{ "type": "reply_card", "text": "Two items.", "query": "What is on my list?" }], "footer": true }));
     scene
+}
+
+/// The back arrow's box on a page whose bar starts at (`bx`, `by`): the same place on every page.
+fn arrow_box(bx: f64, by: f64) -> (f64, f64, f64, f64) {
+    let (w, h) = Glyph::Back.size();
+    (bx + TITLE_X, by + (STRIP_H - DIVIDER_H - h) / 2.0, w, h)
 }
 
 /// Each drawn pixel in `r` (window points) as [r, g, b], alpha not zero.
@@ -66,6 +73,10 @@ fn the_settings_page_is_gray_except_the_red_exit_row_in_dark_and_light() {
             assert!(tinted.iter().all(|p| p[0] > p[1] && p[0] > p[2]), "{theme} {hot:?}: every colored pixel leans red");
             let near = |p: &[u8; 3]| p.iter().zip(red).all(|(a, b)| a.abs_diff(b) <= 24);
             assert!(tinted.iter().any(near), "{theme} {hot:?}: some pixel is the red {red:?}");
+            // The back arrow is drawn in the top row, and it is neutral gray, never the red of Exit.
+            let arrow = arrow_box(bx, by);
+            assert!(painted(&buf, pw, arrow).len() > 5, "{theme} {hot:?}: the back arrow is drawn");
+            assert_eq!(tinted_in(&buf, pw, SCALE, arrow), 0, "{theme} {hot:?}: the arrow is neutral gray");
         }
     }
 }
@@ -88,6 +99,11 @@ fn scene_key_menu_draws_the_settings_page_with_each_row_lit() {
         assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
         let grow = out["layout"]["card_h"].as_f64().unwrap() - closed["layout"]["card_h"].as_f64().unwrap();
         assert_eq!(grow, 75.0, "the card grows 75 pt over the closed bar");
+        // The picture shows the back arrow before the title word, as the Models page does.
+        let (bx, by, _, _) = bar_in_window(&out, &scene);
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        assert!(painted(&buf, pw, arrow_box(bx, by)).len() > 5, "the menu scene draws the back arrow, hot {hot:?}");
         shots.push(std::fs::read(&file).unwrap());
     }
     for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i], shots[j], "rows {i} and {j} look the same"); } }

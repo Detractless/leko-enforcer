@@ -120,8 +120,8 @@ test('the pill stays on its exact spot while the thread and menu change the card
           await openMenu(pill, corner(last).barPt);
           const opened = await check('with the menu open');
           assert.equal(opened.menu.open, true);
-          // The Settings page is 75 pt taller than the closed bar, so its top row moved up. A press on it, off the rows, shuts it.
-          await click(pill, corner(opened, 'settings').barPt);
+          // The Settings page is 75 pt taller than the closed bar, so its top row moved up. A click on its back arrow shuts it.
+          await click(pill, corner(opened, 'settings').backPt);
           await sleep(150);
           assert.equal((await check('after the menu closed')).menu.open, false);
         }

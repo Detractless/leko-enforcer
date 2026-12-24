@@ -4,7 +4,7 @@
 //! gray except the "Exit" word and its icon.
 
 use super::page_rows::{self, Action};
-use super::page_sizes::{line_rects, row_rect, LINE_H};
+use super::page_sizes::{line_rects, row_rect, title_x, LINE_H};
 use super::state_icons::{set_exit_icon, set_glyph, Glyph, ICON_BOX, STROKE};
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
@@ -37,6 +37,8 @@ struct Item {
 pub struct PageLayers {
     holder: Retained<CALayer>,
     title: Retained<CATextLayer>,
+    /// The back arrow before the title, drawn as on the Models page.
+    back: Retained<CAShapeLayer>,
     items: Vec<Item>,
     lines: Vec<Retained<CALayer>>,
 }
@@ -48,7 +50,8 @@ impl PageLayers {
         named(&holder, "settings-page");
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
-        (set_text(&title, "Settings"), title.setFrame(rect(TITLE_X, (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
+        (set_text(&title, "Settings"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
+        let back = round_stroke(&holder, 1.5);
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
         let items = (0..page_rows::item_count()).filter_map(|i| Some((i, page_rows::action(i)?))).map(|(i, action)| {
             let (group, r) = (CALayer::new(), row_rect(i));
@@ -76,7 +79,7 @@ impl PageLayers {
             holder.addSublayer(&line);
             line
         }).collect();
-        PageLayers { holder, title, items, lines }
+        PageLayers { holder, title, back, items, lines }
     }
 
     /// How many layers the page holds, its own holder included.
@@ -92,7 +95,9 @@ impl PageLayers {
     pub fn render(&self, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
         self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
         self.title.setHidden(!shown);
+        self.back.setHidden(!shown);
         self.title.setForegroundColor(Some(&cg(p.ink)));
+        set_glyph(&self.back, Glyph::Back, &cg(p.muted), TITLE_X, (STRIP_H - DIVIDER_H) / 2.0);
         let red = exit_red(p);
         let solid = |level| cg(Gray { level, alpha: 1.0 });
         for (i, item) in self.items.iter().enumerate() {
@@ -134,8 +139,8 @@ mod tests {
                 let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
                 menu.lists.toggle(Open::Menu);
                 strip.render(&menu, p, 50.0);
-                // The holder, the title, three row groups with their parts, and the line.
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 3 + (3 + 3 + 3) + 1)), "cycle {cycle}: built on open");
+                // The holder, the title, the back arrow, three row groups with their parts, and the line.
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 1 + 3 + (3 + 3 + 3) + 1)), "cycle {cycle}: built on open");
                 menu.close();
                 strip.render(&menu, p, 50.0);
                 assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "cycle {cycle}: dropped on shut, no growth");
@@ -154,6 +159,34 @@ mod tests {
             menu.step(1000.0 + LIST_MS);
             strip.render(&menu, &DARK, 50.0);
             assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "dropped when the fold ends");
+        });
+    }
+
+    #[test]
+    fn the_settings_title_has_the_back_arrow_and_starts_where_the_models_title_starts() {
+        use super::super::model_layers::ModelLayers;
+        use super::super::page_sizes::{page_h, title_x};
+        objc2::rc::autoreleasepool(|_| {
+            for p in [&DARK, &LIGHT] {
+                let mut menu = CornerMenu::default();
+                menu.lists.toggle(Open::Menu);
+                let settings = PageLayers::new(&CALayer::new(), 2.0);
+                settings.render(&menu, p, page_h(), true);
+                menu.lists.show_models_page();
+                let mut models = ModelLayers::new(&CALayer::new(), 2.0);
+                models.render(&menu, p, page_h(), true);
+                let (st, sb, (mt, mb)) = (settings.title.frame(), settings.back.frame(), models.top_frames());
+                assert!(!settings.back.isHidden(), "the arrow is shown");
+                assert_eq!((sb.origin.x, sb.origin.y, sb.size.width, sb.size.height), (mb.origin.x, mb.origin.y, mb.size.width, mb.size.height), "the same arrow in the same place as on Models");
+                assert_eq!((st.origin.x, st.origin.y, st.size.height), (mt.origin.x, mt.origin.y, mt.size.height), "the title does not jump when the page changes");
+                assert_eq!(st.origin.x, title_x());
+                assert!(sb.origin.x + sb.size.width < st.origin.x, "the arrow is before the word, not on it");
+                assert!(st.size.width >= name_width("Settings") &&st.origin.x + st.size.width <= BAR_W, "no word is cut off and nothing is at the top right");
+                assert_eq!((page_h(), settings.holder.frame().size.height), (151.0, 151.0), "the page is still 151 points tall");
+                let right = (sb.origin.x + sb.size.width).max(st.origin.x + name_width("Settings"));
+                assert!(settings.items.iter().all(|i| i.group.frame().origin.y >= STRIP_H), "no row reaches into the top row, so nothing sits right of the word");
+                assert!(right < BAR_W - 20.0, "the top right is empty");
+            }
         });
     }
 

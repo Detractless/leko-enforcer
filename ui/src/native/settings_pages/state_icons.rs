@@ -35,7 +35,7 @@ impl Glyph {
 
     /// The picture's box: 16 by 16, or the arrow's own size.
     pub fn size(self) -> (f64, f64) {
-        match self { Glyph::RowArrow => (5.0, 9.0), Glyph::Back => (6.0, 10.0), _ => (ICON_BOX, ICON_BOX) }
+        match self { Glyph::RowArrow => (5.0, 9.0), Glyph::Back => (super::page_sizes::BACK_W, 10.0), _ => (ICON_BOX, ICON_BOX) }
     }
 }
 

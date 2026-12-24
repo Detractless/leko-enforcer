@@ -211,9 +211,10 @@ export function corner(s, rows = 0) {
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
-    // right-click opens it at once; on the Settings page a press there, off its rows, shuts it. Row 0 is
+    // right-click opens it at once; on a page a click there does nothing and a hold shuts every page. `backPt` is
+    // the back arrow: a click steps back one page (from Settings it shuts the page). Row 0 is
     // Mute voice, row 1 is Models and row 2 is Exit (the line before Exit is no row).
-    cap, modelPt: { x: cap.x + 45, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
+    cap, modelPt: { x: cap.x + 45, y: top + 16 }, backPt: { x: cap.x + 12, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
     rowPt: (i) => ({ x: cap.x + 174, y: top + rowTop(i) + 16 }),
     rowRect: (i) => [cap.x + 5, top + rowTop(i), 338, 32],
   };

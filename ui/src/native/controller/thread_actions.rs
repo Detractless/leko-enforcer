@@ -96,9 +96,11 @@ impl Controller {
     pub fn open_menu(&mut self) { if self.thread.menu.lists.open != Open::Menu { self.menu_toggle(); } }
 
     /// The bar's hold, checked at every redraw with the pointer at `at` and the button `down` or up.
-    /// A hold gone all the way round opens the menu, or folds it when it is the open list.
+    /// A hold gone all the way round opens the menu; on an open page it shuts every page instead,
+    /// once (the hold is spent), so holding on opens nothing again.
     pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
-        if self.thread.menu.hold.step(now, at, down) { self.menu_toggle(); }
+        if !self.thread.menu.hold.step(now, at, down) { return; }
+        if self.thread.menu.lists.settings() { self.thread.menu.close(); } else { self.menu_toggle(); }
     }
 
     /// Sizes the bar for this draw: what sits above the typing line, and whether it shows the
@@ -150,9 +152,12 @@ impl Controller {
         reply_ratings::rate(&mut self.thread, live, block, up, reply_ratings::wall_ms())
     }
 
-    /// A press on the card body, on the bar's empty top row, or on the Settings page anywhere
-    /// off its rows: it folds the open list and nothing more.
+    /// A press on the card body: it folds the open list and nothing more.
     pub fn close_menu(&mut self) { self.thread.menu.close(); }
+
+    /// A press on the bar's empty top row folds an open model list; an open page ignores it
+    /// (only a hold shuts a page from there).
+    pub fn bar_click(&mut self) { if !self.thread.menu.lists.settings() { self.thread.menu.close(); } }
 
     /// Esc: the menu first, then the card.
     pub fn escape(&mut self, now: f64) {
@@ -165,7 +170,7 @@ impl Controller {
     pub fn menu_row(&mut self, row: usize, now: f64) {
         match self.thread.menu.lists.open {
             Open::Models => { if let Some(word) = self.thread.menu.lists.pick(row) { self.post(word); } }
-            Open::Menu if row == BACK_ROW => { self.thread.menu.lists.back(); self.thread.menu.hot = Hot::None; }
+            Open::Menu if row == BACK_ROW => { if !self.thread.menu.lists.back() { self.thread.menu.close(); } self.thread.menu.hot = Hot::None; }
             Open::Menu => match self.thread.menu.lists.page_action(row) {
                 Some(Action::Mute) => self.mute_tap(now),
                 Some(Action::Exit) => self.exit_tap(now),

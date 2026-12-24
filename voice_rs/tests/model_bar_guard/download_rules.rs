@@ -122,8 +122,8 @@ fn cited_tests_exist() {
         for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
             let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("{contract}: odd evidence line {line}"));
             let name = name.trim_end_matches('"');
-            // The one named swap of `open-in-place`: the Exit test is cited by its new name.
-            let name = if (file, name) == (super::SWAP.0, super::SWAP.1) { super::SWAP.2 } else { name };
+            // The two named swaps: a swapped test is cited by its new name.
+            let name = super::current_name(file, name);
             let needle = format!("fn {name}(");
             let path = root.join(file);
             let mut sources: Vec<String> = fs::read_to_string(&path).into_iter().collect();

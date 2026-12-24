@@ -1,5 +1,6 @@
-//! AC-011 of `local-cloud-look`: the local and cloud look of the bar list keeps the size, folder,
-//! dash, deleted file, lock file and protected path rules, and every test the contract cites exists.
+//! The queue `model-list-look`: each piece (`local-cloud-look`, `settings-back-arrow`) keeps the
+//! size, folder, dash, deleted file, lock file and protected path rules, and every test its
+//! contract cites exists. The checks are written once in `piece_rules`.
 
 use super::{git, is_code, lock_packages, root};
 use std::fs;
@@ -35,15 +36,30 @@ fn sources_beside(dir: &Path) -> Vec<String> {
     out
 }
 
-/// The size, folder, dash, deleted file, lock file, protected path and cited test rules.
+/// Piece 1, `local-cloud-look`: the size, folder, dash, deleted file, lock file, protected path and cited test rules.
 pub fn size_folder_dash_and_protected_path_rules() {
-    let root = root();
-    let files = changed_code();
-    for needed in [
+    piece_rules("local-cloud-look", &[
         "model_strip/strip_lists.rs", "model_strip/strip_sizes.rs", "model_strip/strip_layers.rs", "model_strip/local_pick/bar_rows.rs",
         "model_strip/strip_shown_tests.rs", "daily_driver/settings_refresh.rs", "pill_probes/page_scenes.rs",
         "model_choice/model_list.rs", "tests/model_list/turn_tests.rs", "model_bar_guard/list_look_rules.rs",
-    ] {
+    ]);
+}
+
+/// Piece 2, `settings-back-arrow`: the same rules, with the files its work changes.
+pub fn settings_back_arrow_rules() {
+    piece_rules("settings-back-arrow", &[
+        "model_strip/strip_lists.rs", "settings_pages/page_layers.rs", "settings_pages/page_stack.rs", "pill_probes/page_scenes.rs",
+        "controller/thread_actions.rs", "model_bar_guard/list_look_rules.rs", "model_bar_guard/main.rs",
+    ]);
+}
+
+/// The rules every piece of the queue keeps: `needed` names files the piece must have touched,
+/// and the piece's own contract names the tests that must exist. A later piece adds a few lines
+/// that call this with its contract name and its files.
+fn piece_rules(contract: &str, needed: &[&str]) {
+    let root = root();
+    let files = changed_code();
+    for needed in needed {
         assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
     }
     for file in &files {
@@ -82,7 +98,7 @@ pub fn size_folder_dash_and_protected_path_rules() {
         assert!(now <= was, "{file} grew from {was} to {now} lines");
     }
     // Every test this piece's contract cites exists, in its file or in a module file beside a test `main.rs`.
-    let text = fs::read_to_string(root.join(".agent/contracts/local-cloud-look.md")).unwrap();
+    let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
     let mut checked = 0;
     for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
         // A line naming a file and a line number (no test name) is a text check, not a test.
@@ -93,8 +109,8 @@ pub fn size_folder_dash_and_protected_path_rules() {
         if file.ends_with("/main.rs") && file.contains("/tests/") {
             sources.extend(sources_beside(path.parent().unwrap()));
         }
-        assert!(sources.iter().any(|s| s.contains(&needle)), "local-cloud-look: {file} no longer has the test {line}");
+        assert!(sources.iter().any(|s| s.contains(&needle)), "{contract}: {file} no longer has the test {line}");
         checked += 1;
     }
-    assert!(checked >= 1, "the contract names no tests");
+    assert!(checked >= 1, "{contract} names no tests");
 }

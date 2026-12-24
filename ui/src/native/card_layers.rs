@@ -4,7 +4,7 @@
 
 use super::card_flow::CardFlow;
 use super::footer::footer_layers::FooterLayers;
-use super::footer::layout::{card_height, view_height, CHIPS_H};
+use super::footer::layout::{column_height, view_height, CHIPS_H};
 use super::footer::mode::FooterState;
 use super::inline_rules::Hit;
 use super::palette::{Gray, Palette};
@@ -146,7 +146,7 @@ impl CardLayers {
     }
 
     fn fit(&mut self, max_h: f64) -> f64 {
-        self.card_h = card_height(TOP_MARGIN, self.content_h, self.footer_h, max_h, 60.0);
+        self.card_h = column_height(TOP_MARGIN, self.content_h, self.footer_h, max_h, 60.0);
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         self.card_h
     }

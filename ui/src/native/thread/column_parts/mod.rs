@@ -44,7 +44,7 @@ pub fn thumbs_owner(earlier: &[bool], live_finished: bool, live_blank: bool) -> 
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod drawn_column;
+pub(crate) mod drawn_column;
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {

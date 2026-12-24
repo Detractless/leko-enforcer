@@ -51,6 +51,11 @@ pub struct Block {
     pub icon: Option<String>,
 }
 
+/// True when the turn puts anything on screen: a question, a reply, a table, a rule card, an icon or thumbs.
+fn draws(b: &Block) -> bool {
+    !b.query.is_empty() || !b.reply.is_empty() || !b.rows.is_empty() || b.icon.is_some() || b.thumbs.is_some() || b.inline.as_ref().is_some_and(|v| !v.is_empty())
+}
+
 /// A usage card's sentence with its time in bold: the lead, the time and the tail in one line.
 fn headline(parts: &[String; 3], ink: Gray) -> Retained<NSMutableAttributedString> {
     rich(&[(&parts[0], 0.0), (&parts[1], 0.4), (&parts[2], 0.0)], 12.0, ink)
@@ -114,7 +119,8 @@ impl BubbleLayers {
             if let Some(rating) = b.thumbs { y = self.thumbs.add(&self.content, i, y, rating, b.tag, p, scale); }
             y += TURN_GAP;
         }
-        built.content_h = y - TURN_GAP + PAD_BOTTOM;
+        // A thread that draws nothing has no height, so the column is the bar alone.
+        built.content_h = if blocks.iter().any(draws) { y - TURN_GAP + PAD_BOTTOM } else { 0.0 };
         self.last_body = String::from("\u{0}");
         built
     }

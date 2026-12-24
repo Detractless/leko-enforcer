@@ -1,7 +1,7 @@
 // AC-006: the reply card reveals words on time, lays out tables, wraps, scrolls and closes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { centroid, closeByMenu, debug, inside, mid, msg, outputLines, place, render, replay, sleep, snapshot, state, waitFor, withDebugPill } from '../pill-probe.mjs';
+import { centroid, click, closeByMenu, debug, inside, mid, msg, outputLines, place, render, replay, sleep, snapshot, state, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const words = (body) => body.trim().split(/\s+/).filter(Boolean).length;
 const card = (text, extra = {}) => ({ type: 'reply_card', text, ...extra });
@@ -174,6 +174,49 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       assert.ok(shut.anchor.shape.live[3] <= 151.01 && shut.anchor.shape.live[2] <= 348.01, `${where}: the shrinking shape is never larger than the page: ${shut.anchor.shape.live}`);
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Exit row closes the card');
       assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, exits + 1, 'and sends thread_end once');
+      await sleep(1400);
+    }
+  });
+});
+
+/** Where anything at all is drawn in the window across column `c`: the first row's top and the last row's foot. */
+function drawnSpan(s, c) {
+  const rows = [];
+  for (let y = s.win[1]; y < s.win[1] + s.win[3]; y += 0.5) if (count(s, [c[0], y, c[2], 0.5], (p) => p[3] > 0)) rows.push(y);
+  return [rows[0], rows.at(-1) + 0.5];
+}
+
+test('the bar a click on the pill opens is the bar alone: 16 pt under the screen top or level with the pill, with no unseen room around it', async () => {
+  await withDebugPill(async (pill) => {
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    for (const where of ['top', 'bottom']) {
+      const slot = await place(pill, where);
+      await click(pill, mid(slot));
+      assert.ok(await waitFor(async () => (await snapshot(pill)).card !== null, 1500), `${where}: a click on the pill opens the bar`);
+      await sleep(700);
+      const s = await snapshot(pill);
+      const [c, v] = [s.card, s.visible];
+      const lower = Math.min(slot[1] + slot[3], v[1] + v[3] - 16);
+      const top = Math.max(lower - 76, v[1] + 16);
+      // With no chat the column that is placed and takes clicks is the 76 pt bar itself, not a taller one with the bar at its foot.
+      assert.ok(Math.abs(c[1] - top) < 0.51 && Math.abs(c[3] - 76) < 0.01, `${where}: the column is the 76 pt bar at ${top}, got ${c}`);
+      assert.ok(sameBox(s.anchor.shape.model, barBox(c, 76)), `${where}: the grow ends as the bar ${barBox(c, 76)}, got ${s.anchor.shape.model}`);
+      const [first, last] = drawnSpan(s, c);
+      assert.ok(near(first, top) && near(last, top + 76), `${where}: the bar is drawn from ${top} to ${top + 76}, got ${first} to ${last}`);
+      if (where === 'top') assert.ok(near(first - v[1], 16), `the drawn bar starts 16 pt under the screen top, not ${first - v[1]}`);
+      else assert.ok(near(last, slot[1] + slot[3]), `the drawn bar's foot is level with the pill's (${last} vs ${slot[1] + slot[3]})`);
+
+      const through = async (y) => (await debug(pill, { debug: 'mouse', kind: 'moved', x: mid(c).x, y })).through;
+      assert.deepEqual([await through(top + 38), await through(top - 30), await through(top + 106)], [false, true, true], `${where}: the bar takes the mouse; 30 pt above it and 30 pt below it do not`);
+
+      // Settings is one taller bar on the same spot: near the top it grows down from the same line, near the foot it grows up.
+      const page = await closeByMenu(pill);
+      const pageTop = Math.max(lower - 151, v[1] + 16);
+      assert.ok(Math.abs(page.card[1] - pageTop) < 0.51 && Math.abs(page.card[3] - 151) < 0.51, `${where}: Settings is the 151 pt bar at ${pageTop}, got ${page.card}`);
+      const [pageFirst, pageLast] = drawnSpan(page, page.card);
+      assert.ok(near(pageFirst, pageTop) && near(pageLast, pageTop + 151), `${where}: Settings is drawn from ${pageTop} to ${pageTop + 151}, got ${pageFirst} to ${pageLast}`);
+      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 151)), `${where}: with Settings open the shape is the page ${barBox(page.card, 151)}, got ${page.anchor.shape.model}`);
+      assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), `${where}: the Exit row closes the bar`);
       await sleep(1400);
     }
   });

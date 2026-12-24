@@ -146,3 +146,40 @@ impl Column {
         [px[10 * 4 + 3], px[((rows - 1) * w + 10) * 4 + 3]]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The column for one thread under the plain bar: its height, the bar's top in it, how many
+    /// rows above the bar draw anything, and the room the thread gets.
+    fn shown(fill: &dyn Fn(&mut Column)) -> (f64, f64, usize, f64) {
+        let (mut c, mut state) = (Column::new("dark"), FooterState::default());
+        fill(&mut c);
+        let (_, bar) = c.bar(&mut state, &CornerMenu::default(), 640.0);
+        let pic = c.picture();
+        let above = (0..(bar.1 * 2.0) as usize).filter(|y| (0..pic.w).any(|x| pic.pixel(x, *y) > 0)).count();
+        (c.card.card_h, bar.1, above, c.card.report()["view_h"].as_f64().unwrap())
+    }
+
+    #[test]
+    fn a_thread_that_draws_nothing_leaves_the_column_as_the_bar_alone() {
+        objc2::rc::autoreleasepool(|_| {
+            // Nothing to draw: the column is the 76 pt bar, with no empty room held above it.
+            assert_eq!(shown(&|_| {}), (76.0, 0.0, 0, 0.0), "the plain bar stands under unseen room");
+            // Any one thing to draw brings the thread's room back, and it is drawn in that room.
+            // The shortest chat is already taller than the 60 pt the column used to hold back.
+            let cases: [(&str, &dyn Fn(&mut Column)); 4] = [
+                ("a reply", &|c| c.say("", "Hello.", &[], &[])),
+                ("a question", &|c| c.flow.open_query("Why?", None)),
+                ("a table", &|c| c.say("", "", &["App", "Time"], &[vec!["Mail", "2 h"]])),
+                ("a question and a reply", &|c| c.say("Hi", "Hello.", &[], &[])),
+            ];
+            for (name, fill) in cases {
+                let (h, bar_top, above, view) = shown(fill);
+                assert!(h > 60.0 + 76.0 && bar_top == h - 76.0 && above > 0 && view > 0.0, "{name}: column {h}, bar at {bar_top}, {above} rows drawn, room {view}");
+            }
+        });
+        println!("a thread that draws nothing leaves the column as the bar alone: ok");
+    }
+}

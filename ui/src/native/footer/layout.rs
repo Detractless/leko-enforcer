@@ -89,6 +89,13 @@ pub fn card_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor:
     (strip + content_h + footer_h).min(max_h).max(floor + footer_h)
 }
 
+/// The column's height. A thread that draws nothing (`content_h` 0) gets no room: the column is
+/// the footer alone, so the box that is placed and takes clicks is the bar that is seen.
+/// With anything drawn it is `card_height`.
+pub fn column_height(strip: f64, content_h: f64, footer_h: f64, max_h: f64, floor: f64) -> f64 {
+    if content_h <= 0.0 { footer_h.min(max_h) } else { card_height(strip, content_h, footer_h, max_h, floor) }
+}
+
 /// The thread viewport's height: what the card leaves after the strip and the footer.
 pub fn view_height(card_h: f64, strip: f64, footer_h: f64) -> f64 { (card_h - strip - footer_h).max(0.0) }
 

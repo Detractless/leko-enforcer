@@ -164,4 +164,64 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         println!("the corner setting no longer moves the bar: ok");
     }
+
+    /// The app's own steps on the real column: size the bar, lay the thread out, place the column
+    /// on `pill`, then read the bar from the layer that draws it. Returns the column and that bar
+    /// on the screen, and the thread's own height.
+    #[cfg(target_os = "macos")]
+    fn drawn(pill: Rect, settings: bool, chat: bool) -> (Rect, Rect, f64) {
+        use crate::native::thread::{column_parts::drawn_column::Column, corner_menu::CornerMenu};
+        let (mut c, mut state, mut menu) = (Column::new("dark"), crate::native::footer::mode::FooterState::default(), CornerMenu::default());
+        if settings { menu.lists.open = crate::native::model_strip::strip_lists::Open::Menu; }
+        if chat { c.say("", "Hello.", &[], &[]); }
+        let (_, bar) = c.bar(&mut state, &menu, tallest(SCREEN));
+        let column = bar_rect(pill, SCREEN, c.card.card_h);
+        (column, (column.0 + bar.0, column.1 + bar.1, bar.2, bar.3), c.card.report()["content_h"].as_f64().unwrap())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_bar_as_drawn_keeps_sixteen_points_from_every_edge_with_no_chat() {
+        use crate::corner_column::placement::takes_point;
+        use crate::native::footer::layout::card_height;
+        objc2::rc::autoreleasepool(|_| {
+            let (top, foot) = (SCREEN.1 + 16.0, SCREEN.1 + SCREEN.3 - 16.0);
+            let sizes = [(false, 76.0), (true, 151.0)];
+            // Near the top: the top middle, both top corners, and 26 points lower. Settings grows down.
+            for (x, y) in [(690.0, 32.0), (1370.0, 32.0), (0.0, 25.0), (1370.0, 58.0)] {
+                for (settings, tall) in sizes {
+                    let (column, bar, _) = drawn(pill_at(x, y), settings, false);
+                    assert_eq!((bar.1, bar.3), (top, tall), "{x} {y}: the drawn bar is not 16 under the menu bar");
+                    assert_eq!(column, (bar.0 - SIDE, bar.1, COLUMN_W, bar.3), "{x} {y}: unseen room above the bar");
+                    assert!(inside_by_16(bar, SCREEN), "{x} {y}: {bar:?}");
+                }
+            }
+            // On the foot the lower edge is 16 inside; mid-screen it is level with the pill's and Settings grows up.
+            for (x, y, lower) in [(690.0, 806.0, foot), (1370.0, 806.0, foot), (690.0, 400.0, 424.0)] {
+                for (settings, tall) in sizes {
+                    let (_, bar, _) = drawn(pill_at(x, y), settings, false);
+                    assert_eq!((bar.1 + bar.3, bar.3), (lower, tall), "{x} {y}");
+                    assert!(inside_by_16(bar, SCREEN), "{x} {y}: {bar:?}");
+                }
+            }
+            // With a chat nothing moved: the column has the height it always had, its top is what
+            // stays 16 inside, and the bar is its foot.
+            let (column, bar, content) = drawn(pill_at(690.0, 32.0), false, true);
+            assert_eq!(column.3, card_height(6.0, content, 76.0, 640.0, 60.0));
+            assert!(content > 0.0 && column.3 > 60.0 + 76.0, "a one-line chat is taller than the old minimum: {column:?}");
+            assert_eq!((column.1, bar.1 + bar.3, bar.3), (top, top + column.3, 76.0));
+            // Clicks: 30 points above the plain bar belong to the app behind. Above the bar of a
+            // chat they are the thread's, gaps between bubbles included.
+            let pill = pill_at(690.0, 400.0);
+            let (plain, bar, _) = drawn(pill, false, false);
+            assert!(!takes_point(pill, Some(plain), (bar.0 + 100.0, bar.1 - 30.0)), "unseen room over the plain bar takes clicks");
+            assert!(takes_point(pill, Some(plain), (bar.0 + 100.0, bar.1 + 30.0)));
+            let (chat, bar, _) = drawn(pill, false, true);
+            assert!(takes_point(pill, Some(chat), (bar.0 + 100.0, bar.1 - 30.0)));
+        });
+        // The steps above are the app's: it places and takes clicks by the column's own height.
+        assert!(include_str!("../native/app.rs").contains("open_in_place::bar_rect(self.slot, screen, self.card.card_h)"));
+        assert!(include_str!("../native/rest_pill/grow_layers.rs").contains("take: big.then_some(held.bar)"));
+        println!("the bar as drawn keeps sixteen points from every edge with no chat: ok");
+    }
 }

@@ -119,3 +119,19 @@ fn the_footer_stays_visible_at_the_smallest_and_largest_card() {
     assert_eq!(BODY_FONT_PT, 12.0);
     println!("the footer stays visible at the smallest and largest card: ok");
 }
+
+#[test]
+fn a_thread_that_draws_nothing_adds_no_height_to_the_column() {
+    // Nothing drawn: the column is the footer alone, whatever the floor says.
+    for footer in [76.0, 151.0, 240.0] {
+        assert_eq!(column_height(6.0, 0.0, footer, 640.0, 60.0), footer, "{footer}");
+        assert_eq!(view_height(footer, 6.0, footer), 0.0, "the thread has no room");
+    }
+    assert_eq!(column_height(6.0, 0.0, 700.0, 640.0, 60.0), 640.0, "still capped");
+    // Anything drawn: the height it always had, the floor included.
+    for content in [1.0, 43.0, 58.0, 300.0, 50_000.0] {
+        assert_eq!(column_height(6.0, content, 76.0, 640.0, 60.0), card_height(6.0, content, 76.0, 640.0, 60.0), "{content}");
+    }
+    assert_eq!(column_height(6.0, 1.0, 76.0, 640.0, 60.0), 136.0, "a short thread keeps the floor");
+    println!("a thread that draws nothing adds no height to the column: ok");
+}

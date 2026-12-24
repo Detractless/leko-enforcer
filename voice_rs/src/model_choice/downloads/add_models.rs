@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use leko_core::model_catalog::{self, size_text, Catalog};
+use leko_core::model_catalog::{size_text, Catalog};
 use serde_json::{json, Value};
 
 use crate::model_choice::model_list::device_ready;
@@ -54,7 +54,8 @@ impl ListExtras {
     /// The extras of the running service: the built-in list, the real folder, the shared activity.
     pub fn live() -> ListExtras {
         let activity = live_activity().lock().map(|a| a.clone()).unwrap_or_default();
-        ListExtras::build(model_catalog::built_in(), &model_catalog::models_dir(), &activity)
+        let place = crate::model_choice::picked_model::here();
+        ListExtras::build(&place.catalog, &place.models_dir, &activity)
     }
 
     /// The saved list with the extra rows placed right after Instant (the first entry).

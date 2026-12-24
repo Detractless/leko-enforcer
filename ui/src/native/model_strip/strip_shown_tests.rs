@@ -128,3 +128,129 @@ fn with_no_model_ready_the_strip_shows_the_download_icon_and_opens_the_models_pa
     assert_eq!((c.thread.menu.lists.page, c.visual_state() != "error"), (Page::Models, true));
     assert!(c.card.active, "the column stays");
 }
+
+/// A written list with the tool first, then Instant, then the added models given as (id, name, state).
+fn with_added(chosen: &str, added: &[(&str, &str, &str)], hidden: &[&str]) -> ModelChoice {
+    let mut list = vec![entry("claude", "tool", "ready"), entry("instant", "device", "ready")];
+    list.extend(added.iter().map(|(id, name, state)| json!({"id": id, "name": name, "group": "device", "state": state})));
+    list.push(entry("gemini", "tool", "connect"));
+    ModelChoice::from_value(&json!({"chosenModel": chosen, "hiddenModels": hidden, "modelList": list}))
+}
+
+fn open_with(choice: ModelChoice) -> Controller {
+    let mut c = Controller::new(false);
+    c.click_down(0.0);
+    c.thread.menu.lists.follow(choice);
+    c
+}
+
+/// AC-001: "the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name"
+#[test]
+fn the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name() {
+    let mut lists = StripLists::default();
+    lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "missing")], &[]));
+    assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "on-device first, then tools; a model that is not ready is not offered");
+    assert_eq!(lists.model_rows().iter().map(|r| r.word).collect::<Vec<_>>(), ["model_qwen-4", "model_claude"]);
+    lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "ready")], &["tiny-2"]));
+    assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "a hidden added model is not offered");
+    // The added model in use is the shown one and leaves the rows; Instant takes its place in them.
+    lists.follow(with_added("qwen-4", &[("qwen-4", "Qwen 4", "ready")], &[]));
+    assert_eq!((lists.shown_name(), labels(&lists)), ("Qwen 4", vec!["Instant", "Claude"]));
+    // A pick that is gone falls back to the first built-in model that is ready.
+    lists.follow(with_added("qwen-4", &[("qwen-4", "Qwen 4", "missing")], &[]));
+    assert_eq!((lists.shown_name(), labels(&lists)), ("Instant", vec!["Claude"]));
+    // With Instant missing, the added model alone is shown, with no list.
+    lists.follow(ModelChoice::from_value(&json!({"chosenModel": "instant", "modelList": [entry("instant", "device", "missing"), json!({"id": "qwen-4", "name": "Qwen 4", "group": "device", "state": "ready"})]})));
+    assert_eq!(lists.shown_name(), "Qwen 4");
+    assert!(lists.choice().lone() && !lists.choice().none_ready());
+}
+
+/// AC-002: "an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots"
+#[test]
+fn an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots() {
+    use super::strip_lists::Icon;
+    let long = "Qwen Coder Large Instruct 7B";
+    let mut lists = StripLists::default();
+    lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("big", long, "ready")], &[]));
+    let rows = lists.model_rows();
+    assert_eq!((rows[0].icon, rows[1].icon), (Some(Icon::Cube), Some(Icon::Cube)));
+    assert_eq!(rows[0].label, "Qwen 4", "a short name is shown whole");
+    assert!(rows[1].label.ends_with("...") && rows[1].label.chars().count() <= 14 && long.starts_with(rows[1].label.trim_end_matches("...")), "{:?}", rows[1].label);
+    lists.follow(with_added("big", &[("big", long, "ready")], &[]));
+    assert_eq!(lists.shown_icon(), Icon::Cube);
+    assert!(lists.shown_name().ends_with("...") && lists.shown_name().chars().count() <= 14);
+    let b = super::strip_sizes::button_rect(lists.shown_name());
+    assert!(b.0 + b.2 <= super::strip_sizes::BAR_W / 2.0, "the long name keeps the button in the left half");
+    assert_eq!(super::strip_lists::Model::Claude.icon(), Icon::Claude, "the built-in icons stay");
+    #[cfg(target_os = "macos")]
+    assert_eq!(super::models_icons::icon_art::tint(Icon::Cube), None, "the cube takes the bar's gray ink");
+    #[cfg(target_os = "macos")]
+    {
+        use crate::native::{model_strip::strip_sizes::ICON_W, robot_art::path_data::bounds};
+        let (_, _, w, h) = bounds(crate::native::pill_layers::as_path(&super::models_icons::icon_art::outline(Icon::Cube)));
+        assert!((w.max(h) - ICON_W).abs() < 0.01, "the cube fills its box: {w} by {h}");
+    }
+}
+
+/// AC-003: "a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it"
+#[test]
+fn a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it() {
+    let mut c = open_with(with_added("instant", &[("qwen-4", "Qwen 4", "ready")], &[]));
+    c.model_toggle();
+    c.menu_row(0, 10.0);
+    assert_eq!(c.take_posts(), ["model_qwen-4"], "exactly one word");
+    assert_eq!((c.thread.menu.lists.shown_name(), c.thread.menu.lists.shown_icon()), ("Qwen 4", super::strip_lists::Icon::Cube));
+    assert_eq!(c.thread.menu.lists.open_rows(), None, "the list folds");
+    c.menu_row(0, 11.0);
+    assert!(c.take_posts().is_empty(), "a quick second tap sends nothing more");
+    // The settings read later win; once the voice wrote the pick the strip keeps showing it.
+    c.thread.menu.lists.follow(with_added("qwen-4", &[("qwen-4", "Qwen 4", "ready")], &[]));
+    assert_eq!(c.thread.menu.lists.shown_name(), "Qwen 4");
+    c.thread.menu.lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready")], &[]));
+    assert_eq!(c.thread.menu.lists.shown_name(), "Instant", "the strip follows the file when the voice refused");
+    // A built-in model is still sent as before, and takes the strip back from an added one.
+    c.model_toggle();
+    c.menu_row(0, 12.0);
+    c.take_posts();
+    c.model_toggle();
+    c.menu_row(1, 13.0);
+    assert_eq!(c.take_posts(), ["model_claude"]);
+    assert_eq!(c.thread.menu.lists.shown(), Model::Claude);
+    assert_eq!(c.thread.menu.lists.shown_name(), "Claude");
+}
+
+/// AC-004: "the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before"
+#[test]
+fn the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before() {
+    use crate::native::model_strip::strip_sizes::{list_extra, ROW_H};
+    use crate::native::settings_pages::page_sizes::MAX_ROWS;
+    let names: Vec<(String, String)> = (1..=10).map(|i| (format!("m{i}"), format!("Model {i}"))).collect();
+    let added: Vec<(&str, &str, &str)> = names.iter().map(|(i, n)| (i.as_str(), n.as_str(), "ready")).collect();
+    let mut c = open_with(with_added("instant", &added, &[]));
+    c.model_toggle();
+    let lists = &c.thread.menu.lists;
+    assert_eq!((lists.model_rows().len(), lists.open_rows()), (11, Some(MAX_ROWS)), "ten added models and Claude: 8 rows are shown");
+    assert_eq!(list_extra(MAX_ROWS), 8.0 * ROW_H + 9.0, "the list is 8 rows tall");
+    assert_eq!((lists.max_scroll(), lists.list_offset()), (3.0 * ROW_H, 0));
+    c.thread.menu.lists.scroll_by(2.0 * ROW_H);
+    c.thread.menu.lists.scroll_by(10_000.0);
+    assert_eq!(c.thread.menu.lists.list_offset(), 3, "the list stops at its end");
+    c.thread.menu.lists.scroll_by(-ROW_H);
+    assert_eq!(c.thread.menu.lists.list_offset(), 2);
+    c.menu_row(0, 10.0);
+    assert_eq!(c.take_posts(), ["model_m3"], "row 0 of the scrolled list is the third row");
+    // Eight rows and fewer do not scroll.
+    let few: Vec<(&str, &str, &str)> = added[..7].to_vec();
+    let c = open_with(with_added("instant", &few, &[]));
+    let mut lists = c.thread.menu.lists.clone();
+    lists.toggle(Open::Models);
+    assert_eq!((lists.model_rows().len(), lists.max_scroll(), lists.scroll_by(5.0)), (8, 0.0, false));
+    // Four built-in models give the same rows in the same order as before.
+    for (chosen, want) in [("instant", vec!["Claude", "Gemini", "Codex"]), ("claude", vec!["Instant", "Gemini", "Codex"]), ("codex", vec!["Instant", "Claude", "Gemini"])] {
+        let mut l = StripLists::default();
+        l.follow(written(chosen, ["ready", "ready", "ready", "ready"], &[]));
+        l.toggle(Open::Models);
+        assert_eq!((labels(&l), l.open_rows(), l.max_scroll()), (want, Some(3), 0.0), "{chosen}");
+        assert_eq!(l.shown_name(), l.shown().name());
+    }
+}

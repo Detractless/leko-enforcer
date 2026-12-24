@@ -19,6 +19,7 @@ fn drawing(icon: Icon) -> &'static str {
         Icon::Claude => include_str!("../../../../assets/model-icons/claude.svg"),
         Icon::Gemini => include_str!("../../../../assets/model-icons/gemini.svg"),
         Icon::Codex => include_str!("../../../../assets/model-icons/codex.svg"),
+        Icon::Cube => include_str!("../../../../assets/model-icons/cube.svg"),
     }
 }
 
@@ -51,13 +52,16 @@ fn fitted(icon: Icon) -> CFRetained<CGMutablePath> {
     out
 }
 
+/// Every drawing, the cube of an added model last.
+const DRAWN: [Icon; 5] = [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex, Icon::Cube];
+
 thread_local! {
     /// Each drawing is read once per run.
-    static OUTLINES: [CFRetained<CGMutablePath>; 4] = ICONS.map(fitted);
+    static OUTLINES: [CFRetained<CGMutablePath>; 5] = DRAWN.map(fitted);
 }
 
 pub fn outline(icon: Icon) -> CFRetained<CGMutablePath> {
-    OUTLINES.with(|all| all[ICONS.iter().position(|i| *i == icon).unwrap_or(0)].clone())
+    OUTLINES.with(|all| all[DRAWN.iter().position(|i| *i == icon).unwrap_or(0)].clone())
 }
 
 /// Puts `icon` on `layer` with its left edge at `x`, centered on `center_y`: a mark in its own

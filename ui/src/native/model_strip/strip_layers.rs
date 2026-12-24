@@ -6,7 +6,7 @@ use super::strip_lists::{ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, lines, named, rect, round_stroke, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer};
-use crate::native::settings_pages::{model_layers::Pages, page_sizes::FOOT, state_icons::{set_glyph, Glyph}};
+use crate::native::settings_pages::{model_layers::Pages, page_sizes::{FOOT, MAX_ROWS}, state_icons::{set_glyph, Glyph}};
 use super::models_icons::icon_art::set_icon;
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -25,6 +25,26 @@ struct Row {
     hint: Retained<CATextLayer>,
 }
 
+/// One list row's layers at row place `i`, drawn at the strip's current scale.
+fn new_row(group: &CALayer, i: usize, scale: f64) -> Row {
+    let (name_font, hint_font) = (NSFont::systemFontOfSize_weight(NAME_PT, 0.0), NSFont::systemFontOfSize_weight(HINT_PT, 0.0));
+    let g = CALayer::new();
+    let r = row_rect(i);
+    g.setFrame(rect(r.0, r.1, r.2, r.3));
+    group.addSublayer(&g);
+    let bg = shape(&g);
+    bg.setLineWidth(0.0);
+    bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
+    let icon = shape(&g);
+    icon.setLineWidth(0.0);
+    let label = line_text(&g, &name_font, scale, false);
+    let hint = line_text(&g, &hint_font, scale, true);
+    hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 15.0) / 2.0, HINT_W, 15.0));
+    g.setHidden(true);
+    for t in [&label, &hint] { t.setContentsScale(scale); }
+    Row { group: g, bg, icon, label, hint }
+}
+
 pub struct StripLayers {
     group: Retained<CALayer>,
     dividers: [Retained<CALayer>; 2],
@@ -35,9 +55,10 @@ pub struct StripLayers {
     pub shade: Retained<CALayer>,
     /// What the shade was last drawn from, and the stretch the screen is drawing: its end and start.
     shade_key: ((f64, f64, f64), Option<(f64, f64)>),
-    rows: [Row; MODEL_ROWS],
+    /// Three rows to start with; more are made when a longer list opens, up to the 8 a list shows.
+    rows: Vec<Row>,
     /// How strong each row is drawn once it is fully uncovered.
-    strength: [f32; MODEL_ROWS],
+    strength: Vec<f32>,
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
     /// The Settings page's parts, built when the page opens and dropped when it shuts.
@@ -53,32 +74,26 @@ impl StripLayers {
         card.addSublayer(&group);
         let dividers = [(); 2].map(|_| { let d = CALayer::new(); group.addSublayer(&d); d });
         let name_font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
-        let hint_font = NSFont::systemFontOfSize_weight(HINT_PT, 0.0);
         let icon = shape(&group);
         icon.setLineWidth(0.0);
         let name = line_text(&group, &name_font, scale, false);
         let arrow = round_stroke(&group, 1.5);
         let shade = sweep_layer(card);
         (named(&shade, "hold-shade"), shade.setHidden(true));
-        let rows = [0, 1, 2].map(|i| {
-            let g = CALayer::new();
-            let r = row_rect(i);
-            g.setFrame(rect(r.0, r.1, r.2, r.3));
-            group.addSublayer(&g);
-            let bg = shape(&g);
-            bg.setLineWidth(0.0);
-            bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
-            let icon = shape(&g);
-            icon.setLineWidth(0.0);
-            let label = line_text(&g, &name_font, scale, false);
-            let hint = line_text(&g, &hint_font, scale, true);
-            hint.setFrame(rect(r.2 - BUTTON_PAD - HINT_W, (ROW_H - 15.0) / 2.0, HINT_W, 15.0));
-            Row { group: g, bg, icon, label, hint }
-        });
+        let rows = (0..MODEL_ROWS).map(|i| new_row(&group, i, scale)).collect();
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: [1.0; MODEL_ROWS], arrow_up: false, page: Pages::default(), scale, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: vec![1.0; MODEL_ROWS], arrow_up: false, page: Pages::default(), scale, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
+    }
+
+    /// Makes the rows a longer list needs: row layers are added until there are `n`.
+    fn grow_rows(&mut self, n: usize) {
+        while self.rows.len() < n.min(MAX_ROWS) {
+            let row = new_row(&self.group, self.rows.len(), self.scale);
+            self.rows.push(row);
+            self.strength.push(1.0);
+        }
     }
 
     pub fn set_scale(&mut self, scale: f64) {
@@ -120,7 +135,7 @@ impl StripLayers {
         self.key = Some(key);
         let lists: &StripLists = &menu.lists;
         // The settings page has no typing line: its rows run down to the room at the bar's foot.
-        let (shown, settings) = (lists.shown(), lists.settings());
+        let (shown, shown_icon, settings) = (lists.shown_name(), lists.shown_icon(), lists.settings());
         let full = edge + if settings { TYPING_H - FOOT } else { 0.0 };
         (CATransaction::begin(), CATransaction::setDisableActions(true));
         self.group.setHidden(false);
@@ -135,11 +150,11 @@ impl StripLayers {
             d.setBackgroundColor(Some(&cg(p.close_border)));
         }
         // The model button is never lit: no fill, and only its arrow turns over while the list is open.
-        let b = button_rect(shown.name());
-        set_icon(&self.icon, shown.icon(), p, b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
+        let b = button_rect(shown);
+        set_icon(&self.icon, shown_icon, p, b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
         let name_x = b.0 + BUTTON_PAD + ICON_W + ICON_GAP;
-        self.name.setFrame(rect(name_x, b.1 + (b.3 - 18.0) / 2.0, name_width(shown.name()), 18.0));
-        set_text(&self.name, shown.name());
+        self.name.setFrame(rect(name_x, b.1 + (b.3 - 18.0) / 2.0, name_width(shown), 18.0));
+        set_text(&self.name, shown);
         self.name.setForegroundColor(Some(&cg(p.ink)));
         let up = lists.open == Open::Models;
         self.arrow_up = up;
@@ -147,11 +162,13 @@ impl StripLayers {
         if none {
             set_glyph(&self.arrow, Glyph::Download, &cg(p.ink), b.0 + BUTTON_PAD, b.1 + b.3 / 2.0);
         } else {
-            self.arrow.setFrame(rect(name_x + name_width(shown.name()) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
+            self.arrow.setFrame(rect(name_x + name_width(shown) + ICON_GAP, b.1 + (b.3 - 5.0) / 2.0, ARROW_W, 5.0));
             self.arrow.setPath(Some(as_path(&lines(&[&[(0.5, top), (4.0, bottom), (7.5, top)]]))));
             self.arrow.setStrokeColor(Some(&cg(p.muted)));
         }
-        let list: Vec<ListRow> = if lists.open == Open::Models { lists.model_rows() } else { Vec::new() };
+        // Past 8 rows the list scrolls: the 8 rows from the scrolled place are drawn.
+        let list: Vec<ListRow> = if lists.open == Open::Models { lists.model_rows().into_iter().skip(lists.list_offset()).take(MAX_ROWS).collect() } else { Vec::new() };
+        self.grow_rows(list.len());
         // A folding list keeps the rows it had until it is shut; so does the page, which is built as it opens.
         let keep = lists.open == Open::Folded && menu.moving();
         if settings || keep {

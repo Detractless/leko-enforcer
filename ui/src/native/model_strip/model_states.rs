@@ -55,6 +55,8 @@ pub struct AddModel { pub id: String, pub name: String, pub size: String }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModelChoice {
     pub chosen: Model,
+    /// A saved pick that is not one of the four built-in models: the id of an added model.
+    pub chosen_id: Option<String>,
     pub tools: Vec<Model>,
     /// The written list; none in an older file.
     pub list: Option<Vec<Entry>>,
@@ -78,7 +80,8 @@ impl ModelChoice {
         let hidden = value.get("hiddenModels").and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let add_models = value.get("addModels").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(add_of).collect()).unwrap_or_default();
-        ModelChoice { chosen, tools, list, hidden, unreadable: false, add_models, fetch: Fetches::default() }
+        let chosen_id = value.get("chosenModel").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && Model::parse(s).is_none()).map(str::to_string);
+        ModelChoice { chosen, chosen_id, tools, list, hidden, unreadable: false, add_models, fetch: Fetches::default() }
     }
 
     /// Every entry: the written list, or one built from the tools for an older file.
@@ -112,7 +115,13 @@ impl ModelChoice {
     pub fn none_ready(&self) -> bool { self.list.is_some() && !self.entries().iter().any(|e| self.is_id_offered(&e.id)) }
 
     /// At most one model is shown (never true for an older file), so the strip has no list to open.
-    pub fn lone(&self) -> bool { self.offered().len() <= 1 }
+    pub fn lone(&self) -> bool { self.offered().len() + self.added_offered().len() <= 1 }
+
+    /// The added models the bar may offer: on-device entries that are not built in, ready and not hidden.
+    pub fn added_offered(&self) -> Vec<&Entry> {
+        let Some(list) = &self.list else { return Vec::new() };
+        list.iter().filter(|e| e.device && ALL.iter().all(|m| m.id() != e.id) && self.is_id_offered(&e.id)).collect()
+    }
 
     /// `want` when it is offered, else the first model that is, else Instant.
     pub fn resolve(&self, want: Model) -> Model {

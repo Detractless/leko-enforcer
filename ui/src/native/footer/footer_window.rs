@@ -221,7 +221,7 @@ impl App {
     pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
         // The Models page scrolls its own rows; the title stays and the thread does not move.
         let lists = &mut self.ctrl.thread.menu.lists;
-        if lists.settings() && lists.page == crate::native::model_strip::strip_lists::Page::Models {
+        if (lists.settings() && lists.page == crate::native::model_strip::strip_lists::Page::Models) || lists.open == crate::native::model_strip::strip_lists::Open::Models {
             lists.scroll_by(-event.scrollingDeltaY() * step);
             refresh_soon();
             return true;

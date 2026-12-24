@@ -57,6 +57,26 @@ pub fn validate(key: &str, raw: &str) -> Result<Value, String> {
     }
 }
 
+/// The ready on-device ids of the saved model list, for `chosenModel`.
+fn listed_ready_ids(value: &Value) -> Vec<String> {
+    let rows = value.get("modelList").and_then(Value::as_array).cloned().unwrap_or_default();
+    rows.iter()
+        .filter(|r| r.get("group").and_then(Value::as_str) == Some("device") && r.get("state").and_then(Value::as_str) == Some("ready"))
+        .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect()
+}
+
+fn listed_ready(value: &Value, raw: &str) -> Result<Value, String> {
+    let ready = listed_ready_ids(value);
+    if !raw.is_empty() && ready.iter().any(|id| id == raw) {
+        return Ok(Value::String(raw.to_string()));
+    }
+    let mut names: Vec<String> = CHOSEN_MODELS.iter().map(|s| s.to_string()).collect();
+    names.extend(ready.into_iter().filter(|id| !CHOSEN_MODELS.contains(&id.as_str())));
+    let (last, rest) = names.split_last().expect("four built-in names");
+    Err(format!("Invalid model {}. Use {} or {}.", raw, rest.join(", "), last))
+}
+
 pub fn read(path: &Path) -> (Value, bool) {
     let Ok(text) = fs::read_to_string(path) else {
         return (defaults(), false);
@@ -77,8 +97,12 @@ pub fn read(path: &Path) -> (Value, bool) {
 }
 
 pub fn update(path: &Path, key: &str, raw: &str) -> Result<Update, String> {
-    let valid = validate(key, raw)?;
     let (mut value, corrupt) = read(path);
+    let valid = if key == "chosenModel" && !CHOSEN_MODELS.contains(&raw) {
+        listed_ready(&value, raw)?
+    } else {
+        validate(key, raw)?
+    };
     let old_anchor = value.get("anchor").and_then(|v| v.as_str()).unwrap_or("").to_string();
     if let Some(object) = value.as_object_mut() {
         object.insert(key.to_string(), valid);
@@ -186,6 +210,29 @@ mod tests {
             assert_eq!((disk["theme"].as_str(), disk["muteVoice"].as_bool(), disk["custom"].as_str()), (Some("light"), Some(true), Some("keep")));
             assert!(!update(&path, "chosenModel", name).unwrap().changed, "{name} twice");
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn chosen_model_accepts_a_ready_listed_model_and_refuses_any_other_id() {
+        let dir = root("listed");
+        let path = dir.join("pill-config.json");
+        let old = r#"{"theme":"light","custom":"keep","modelList":[{"id":"qwen-4","name":"Qwen 4","group":"device","state":"ready"},{"id":"gone-1","name":"Gone","group":"device","state":"missing"},{"id":"claude","name":"Claude","group":"tool","state":"ready"}]}"#;
+        fs::write(&path, old).unwrap();
+        for bad in ["gone-1", "nope", "", "Qwen 4"] {
+            let err = update(&path, "chosenModel", bad).unwrap_err();
+            for word in ["instant", "claude", "gemini", "codex", "qwen-4"] {
+                assert!(err.contains(word), "{err}");
+            }
+            assert!(!err.contains("gone-1,") && !err.contains("or gone-1"), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        }
+        let saved = update(&path, "chosenModel", "qwen-4").unwrap();
+        assert!(saved.changed);
+        let disk: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((disk["chosenModel"].as_str(), disk["custom"].as_str(), disk["theme"].as_str()), (Some("qwen-4"), Some("keep"), Some("light")));
+        assert_eq!(disk["modelList"].as_array().map(Vec::len), Some(3));
+        assert!(!update(&path, "chosenModel", "qwen-4").unwrap().changed);
         fs::remove_dir_all(dir).unwrap();
     }
 

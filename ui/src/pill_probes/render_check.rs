@@ -133,7 +133,9 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
         ctrl.thread.menu.lists.follow(ModelChoice::from_value(&json!({ "chosenModel": name, "modelTools": tools })));
     }
     let list = v.get("list").and_then(Value::as_str).or_else(|| v.get("menu").and_then(Value::as_bool).filter(|on| *on).map(|_| "menu"));
-    ctrl.thread.menu.lists.open = match list { Some("models") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
+    // "added" and "nine" draw the bar's list over a written list with an added model, or with 9 rows.
+    if let Some(kind) = list.filter(|k| super::local_pick::is_added_list(k)) { super::local_pick::fill(&mut ctrl.thread.menu.lists, kind); }
+    ctrl.thread.menu.lists.open = match list { Some("models" | "added" | "nine") => Open::Models, Some("menu") => Open::Menu, _ => Open::Folded };
     ctrl.thread.menu.lists.page = Default::default();
     // "models": "none", "mixed" or "nine" draws the Models page over that written list, "page_scroll" moves its rows.
     if let Some(state) = v.get("models").and_then(Value::as_str) {
@@ -241,7 +243,7 @@ impl Scene {
                 None => json!({ "error": "no bitmap" }),
             };
             let menu = &ctrl.thread.menu;
-            let bar = json!({ "model": menu.lists.shown().name(), "list": format!("{:?}", menu.lists.open), "rows": menu.rows_open(), "top": menu.top_h() });
+            let bar = json!({ "model": menu.lists.shown_name(), "list": format!("{:?}", menu.lists.open), "rows": menu.rows_open(), "top": menu.top_h() });
             let layout = json!({ "layers": card.report(), "card_h": card.card_h, "content_h": card.content_h, "scroll": card.scroll, "column": at, "window": win, "bar": bar });
             json!({ "state": ctrl.visual_state(), "card": visible, "layout": layout, "render": out })
         })

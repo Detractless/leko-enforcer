@@ -9,6 +9,7 @@ pub mod model_list;
 pub mod model_setup;
 pub mod model_tools;
 pub mod model_turn;
+pub mod picked_model;
 
 use std::path::Path;
 use std::process::Child;
@@ -23,6 +24,22 @@ pub fn is_word(word: &str) -> bool {
     matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_") || model_actions::is_action(word) || downloads::is_word(word)
 }
 
+/// A `model_<name>` word. One of the four built-in names is picked as before; any other id is
+/// picked only when it is a ready listed model. A word that picks nothing changes nothing and
+/// returns its one line.
+pub fn pick_word(word: &str, pill_config: &Path) -> Result<(), String> {
+    if let Some(name) = chosen_model::word_choice(word) {
+        model_tools::pick(pill_config, name);
+        model_list::refresh(pill_config);
+        picked_model::sync(pill_config);
+        Ok(())
+    } else if let Some(id) = word.strip_prefix("model_") {
+        picked_model::pick(pill_config, id)
+    } else {
+        Ok(())
+    }
+}
+
 /// Carries out a mute word, a model word or `app_exit` (which ends the app). A model word that is
 /// not one of the four is ignored.
 pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_cancel: &AtomicBool, exit: (&mut TurnRunner, &BarSink, &mut Option<Child>)) {
@@ -32,9 +49,8 @@ pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_can
         downloads::apply(word, exit.1, pill_config);
     } else if model_actions::is_action(word) {
         model_actions::apply(word, pill_config);
-    } else if let Some(name) = chosen_model::word_choice(word) {
-        model_tools::pick(pill_config, name);
-        model_list::refresh(pill_config);
+    } else if word.starts_with("model_") {
+        let _ = pick_word(word, pill_config);
     } else if matches!(word, "mute_on" | "mute_off") {
         conv.set_muted(word == "mute_on", pill_config);
         if conv.muted() {

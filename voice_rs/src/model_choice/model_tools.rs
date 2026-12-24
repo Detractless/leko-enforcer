@@ -83,6 +83,7 @@ pub fn start_with(path: &Path, look: &dyn Fn(&str) -> bool) {
 pub fn start(path: &Path) {
     start_with(path, &|tool| find_tool(tool).is_some());
     super::model_list::refresh(path);
+    super::picked_model::settle(path);
 }
 
 #[cfg(test)]

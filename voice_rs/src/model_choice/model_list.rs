@@ -101,7 +101,7 @@ pub fn refresh_with_extras(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool,
 
 /// `refresh_with` for the real folder and the real tool search.
 pub fn refresh(path: &Path) -> Vec<Entry> {
-    refresh_with(path, &device_dir(), &|tool| find_tool(tool).is_some())
+    refresh_with(path, &super::picked_model::here().instant_dir, &|tool| find_tool(tool).is_some())
 }
 
 /// The ids of the models that are ready and not hidden, in list order.

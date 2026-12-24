@@ -15,11 +15,11 @@ pub enum Open { #[default] Folded, Models, Menu }
 pub enum Page { #[default] Settings, Models, Add }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Icon { Bolt, Claude, Gemini, Codex }
+pub enum Icon { Bolt, Claude, Gemini, Codex, Cube }
 
-/// One row of an open list.
+/// One row of an open list; `word` is what a tap on it sends (`model` is none for an added model).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListRow { pub label: &'static str, pub hint: String, pub icon: Option<Icon>, pub dim: bool, pub model: Option<Model> }
+pub struct ListRow { pub label: &'static str, pub hint: String, pub icon: Option<Icon>, pub dim: bool, pub model: Option<Model>, pub word: &'static str }
 
 /// The row number a press on the Models page's title answers with: the back arrow.
 pub const BACK_ROW: usize = usize::MAX;
@@ -35,7 +35,9 @@ pub struct StripLists {
     pub scroll: f64,
     pub(crate) config: ModelChoice,
     /// A model picked in the strip, shown at once until the next read of the settings.
-    picked: Option<Model>,
+    pub(in crate::native::model_strip) picked: Option<Model>,
+    /// The same for an added model, by its id.
+    pub(in crate::native::model_strip) picked_id: Option<String>,
 }
 
 impl StripLists {
@@ -47,13 +49,13 @@ impl StripLists {
     /// The settings were read: they win over any earlier pick.
     pub fn follow(&mut self, config: ModelChoice) {
         let fetch = std::mem::take(&mut self.config.fetch);
-        (self.config, self.picked, self.config.fetch) = (config, None, fetch);
+        (self.config, self.picked, self.picked_id, self.config.fetch) = (config, None, None, fetch);
         self.scroll = self.scroll.min(self.max_scroll());
     }
 
     /// How many rows the open list has; none when folded.
     pub fn open_rows(&self) -> Option<usize> {
-        match self.open { Open::Folded => None, Open::Models => Some(self.model_rows().len()), Open::Menu => Some(self.page_items()) }
+        match self.open { Open::Folded => None, Open::Models => Some(self.model_rows().len().min(page_sizes::MAX_ROWS)), Open::Menu => Some(self.page_items()) }
     }
 
     pub fn is_open(&self) -> bool { self.open != Open::Folded }
@@ -74,27 +76,6 @@ impl StripLists {
 
     pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); }
 
-    /// The three other models in the fixed order, with their hints. After a list is written only
-    /// the models that are ready and not hidden are listed.
-    pub fn model_rows(&self) -> Vec<ListRow> {
-        let (shown, legacy) = (self.shown(), self.config.list.is_none());
-        ALL.into_iter().filter(|m| *m != shown && (legacy || self.config.is_set_up(*m))).map(|m| {
-            let ready = self.config.is_set_up(m);
-            let hint = if !m.is_tool() { "on this Mac".to_string() } else if ready { format!("sends your message to {}", m.name()) } else { "not set up".to_string() };
-            ListRow { label: m.name(), hint, icon: Some(m.icon()), dim: !ready, model: Some(m) }
-        }).collect()
-    }
-
-    /// A tap on model row `row`: the model goes into the strip at once, the list folds and the
-    /// plain word to send comes back. A row that is not set up does nothing.
-    pub fn pick(&mut self, row: usize) -> Option<&'static str> {
-        if self.open != Open::Models { return None; }
-        let model = self.model_rows().get(row).filter(|r| !r.dim).and_then(|r| r.model)?;
-        self.picked = Some(model);
-        self.open = Open::Folded;
-        Some(model.word())
-    }
-
     /// The rows of the page the menu shows now, top to bottom.
     pub fn page_rows(&self) -> Vec<PageRow> {
         match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec() }
@@ -108,8 +89,8 @@ impl StripLists {
         self.page_rows().into_iter().filter_map(|r| if let PageRow::Item(a) = r { Some(a) } else { None }).nth(i)
     }
 
-    /// How far the page's rows can scroll: nothing up to 8 rows.
-    pub fn max_scroll(&self) -> f64 { page_sizes::max_offset(&self.page_rows()) }
+    /// How far the open rows can scroll (the bar list or the page): nothing up to 8 rows.
+    pub fn max_scroll(&self) -> f64 { if self.open == Open::Models { self.list_max_scroll() } else { page_sizes::max_offset(&self.page_rows()) } }
 
     /// The height the page adds to the closed bar.
     pub fn page_extra(&self) -> f64 { page_sizes::page_h_of(&self.page_rows()) - CLOSED_H }

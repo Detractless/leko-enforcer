@@ -124,6 +124,8 @@ struct ChildHandle {
     child: Child,
     stdin: Option<std::process::ChildStdin>,
     stdout: Option<BufReader<std::process::ChildStdout>>,
+    /// The model folder it was started with; none means the default one.
+    dir: Option<PathBuf>,
 }
 
 /// Exits-when-idle `glide-eval-cli` worker that pre-spawns on `ptt_start`.
@@ -170,7 +172,16 @@ impl GlideWorker {
             worker_log: Arc::new(Mutex::new(Vec::new())),
         });
         w.trigger_warm();
+        crate::model_choice::picked_model::watch(Arc::downgrade(&w));
         w
+    }
+
+    /// Stops the running worker when it holds another model than `want`, so only one is ever loaded.
+    pub fn stop_unless(&self, want: &Option<PathBuf>) {
+        let other = self.handle.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|h| &h.dir != want);
+        if other {
+            self.stop();
+        }
     }
 
     /// Bind the active turn's cancel token so an in-flight Glide call aborts on stop.
@@ -197,11 +208,13 @@ impl GlideWorker {
 
     pub fn ensure_started(&self) -> Result<(), DecisionError> {
         let mut guard = self.handle.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.is_some() {
-            return Ok(());
-        }
-        let mut child = Command::new(&self.bin)
-            .args(["--ep", &self.ep, "--no-sha"])
+        let want = crate::model_choice::picked_model::wanted();
+        if let Some(mut old) = guard.take_if(|h| h.dir != want) { let _ = old.child.kill(); let _ = old.child.wait(); self.exits.fetch_add(1, Ordering::Relaxed); }
+        if guard.is_some() { return Ok(()); }
+        let mut cmd = Command::new(&self.bin);
+        cmd.args(["--ep", &self.ep, "--no-sha"]);
+        if let Some(dir) = &want { cmd.arg("--model-dir").arg(dir); }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -213,7 +226,7 @@ impl GlideWorker {
         }
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().map(BufReader::new);
-        *guard = Some(ChildHandle { child, stdin, stdout });
+        *guard = Some(ChildHandle { child, stdin, stdout, dir: want });
         self.last_used_ms.store(now_ms(), Ordering::Release);
         Ok(())
     }
@@ -237,6 +250,7 @@ impl GlideWorker {
 
     /// Unload the child worker if it has been idle longer than `self.idle_timeout`.
     pub fn maybe_unload_if_idle(&self) {
+        self.stop_unless(&crate::model_choice::picked_model::wanted());
         if !self.is_running() || self.idle_timeout.is_zero() {
             return;
         }

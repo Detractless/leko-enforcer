@@ -54,11 +54,11 @@ fn shown(tool: &str) -> &'static str {
     }
 }
 
-/// The one line that starts the reply when the tool did not do its part.
-fn lead_line(tool: &str, why: &str) -> Option<String> {
+/// The one line that starts the reply when the tool did not do its part; `by` is the model that answered.
+fn lead_line(tool: &str, why: &str, by: &str) -> Option<String> {
     match why {
-        "timeout" => Some(format!("{} took too long, so Instant answered.", shown(tool))),
-        "failed" => Some(format!("{} did not answer, so Instant answered.", shown(tool))),
+        "timeout" => Some(format!("{} took too long, so {by} answered.", shown(tool))),
+        "failed" => Some(format!("{} did not answer, so {by} answered.", shown(tool))),
         _ => None,
     }
 }
@@ -126,16 +126,26 @@ pub fn decide(
 ) -> Result<Decided, DecisionError> {
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let asked = ask_tool(ctx, text, pill_config, rules_path, cancel)?;
-    let (mut lead, mut engine, by_tool) = (None, "glide", !matches!(asked, Asked::NotUsed));
+    let (mut lead, mut engine, by_tool) = (None, "glide".to_string(), !matches!(asked, Asked::NotUsed));
+    // The on-device model that answers when no tool does: the picked one, Instant, or the first ready.
+    let device = super::picked_model::choose_device(pill_config, &super::picked_model::here());
+    let by = device.as_ref().map_or("Instant", |d| d.name.as_str()).to_string();
     let (active_text, out) = match asked {
         Asked::Route(route, tool) => {
-            engine = tool;
+            engine = tool.to_string();
             (route.sentence.clone(), playbook::route_outcome(&route))
         }
         other => {
             if let Asked::Back(tool, why) = other {
-                lead = lead_line(tool, why);
+                lead = lead_line(tool, why, &by);
                 log.extra.push(("model_fallback".to_string(), json!(why)));
+            }
+            // The worker runs on the folder of the model that decides; Instant uses its own.
+            if let Some(d) = &device {
+                super::picked_model::set_wanted(d.dir.clone());
+                if d.dir.is_some() {
+                    engine = d.id.clone();
+                }
             }
             let front = turn_steps::before_route(&mut ctx.dialog.frame, before).or_else(|| pick_answer(&mut ctx.dialog.frame, before));
             if let Some(reply) = front {
@@ -158,7 +168,7 @@ pub fn decide(
                 }
                 _ => {
                     // The router is the on-device model: with none ready the user is told where to get one.
-                    if super::model_list::device_missing(pill_config) {
+                    if device.is_none() {
                         return Ok(Decided::Done { predicted: "inspect_state".to_string(), speech: Some(super::model_list::NEEDS_MODEL.to_string()) });
                     }
                     (text.to_string(), ctx.dialog.route_in(scorer, text, None)?)

@@ -188,3 +188,32 @@ fn the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light() {
         assert_eq!(tinted_in(&buf, pw, SCALE, (x, y, w, page_h_of(&add_rows))), 0, "{theme}: the Add model page is neutral gray");
     }
 }
+
+#[test]
+fn the_bar_list_with_an_added_model_is_gray_in_dark_and_light() {
+    use crate::native::model_strip::strip_sizes::row_rect as bar_row;
+    let mut scene = started();
+    for theme in ["dark", "light"] {
+        // "added": the added model is row 0 and Claude, with its own color, is row 1.
+        let out = scene.play(&scene_line(theme, None, "added"));
+        let (bx, by, _, _) = bar_in_window(&out, &scene);
+        assert_eq!((out["layout"]["bar"]["list"].as_str(), out["layout"]["bar"]["rows"].as_u64()), (Some("Models"), Some(2)), "{theme}: {out}");
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        let row = |i: usize| { let r = bar_row(i); (bx + r.0, by + r.1, r.2, r.3) };
+        let cube = { let r = row(0); (r.0 + BUTTON_PAD, r.1 + (ROW_H - ICON_W) / 2.0, ICON_W, ICON_W) };
+        assert!(painted(&buf, pw, cube).len() > 20, "{theme}: the cube is drawn in the added model's row");
+        assert_eq!(tinted_in(&buf, pw, SCALE, row(0)), 0, "{theme}: the added model's row is neutral gray");
+        assert!(tinted_in(&buf, pw, SCALE, row(1)) > 20, "{theme}: Claude keeps its color, so a colored row would show");
+        // "nine": 9 rows are listed, 8 are drawn, and none of them is colored (Claude is scrolled out).
+        let out = scene.play(&scene_line(theme, None, "nine"));
+        let (bx, by, _, _) = bar_in_window(&out, &scene);
+        assert_eq!(out["layout"]["bar"]["rows"].as_u64(), Some(8), "{theme}: the list stays 8 rows tall: {out}");
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        for i in 0..8 {
+            let r = bar_row(i);
+            assert_eq!(tinted_in(&buf, pw, SCALE, (bx + r.0, by + r.1, r.2, r.3)), 0, "{theme}: row {i} of the 9 is neutral gray");
+        }
+    }
+}

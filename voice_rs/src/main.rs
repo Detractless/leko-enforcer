@@ -1,9 +1,8 @@
-use std::fs;
+use std::{fs, thread};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use leko_voice::audio::MicCapture;

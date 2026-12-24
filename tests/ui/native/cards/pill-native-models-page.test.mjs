@@ -10,6 +10,16 @@ const MIXED = [entry('instant', 'device', 'ready'), entry('claude', 'tool', 'rea
 /** The keys the page takes, by key code, through the debug pill. */
 const KEY = { down: 125, up: 126, enter: 36, space: 49, esc: 53 };
 const press = (pill, code) => debug(pill, { debug: 'footer_key', code });
+/** Presses Down until row `want` is lit, at most `most` times; returns the row lit at the end. */
+async function lightRow(pill, want, most) {
+  let hot = (await snapshot(pill)).menu.hot;
+  for (let i = 0; i < most && hot !== want; i += 1) {
+    await press(pill, KEY.down);
+    await sleep(60);
+    hot = (await snapshot(pill)).menu.hot;
+  }
+  return hot;
+}
 
 /** Opens Settings with a right-click on the bar, then the Models page with a tap on the "Models" row. */
 async function openModels(pill, rest, count) {
@@ -27,8 +37,8 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     const rest = await reply(pill, SHORT, QUERY);
     const { page } = await openModels(pill, rest, 4);
     assert.equal(page.menu.open, true, 'the page is open');
-    assert.equal(page.menu.rows.length, 4, 'one tappable row per model');
-    assert.equal(page.card[3], rest.card[3] + 107, 'the page is 183 pt tall: 107 pt taller than the closed bar');
+    assert.equal(page.menu.rows.length, 5, 'one tappable row per model and the Add model row');
+    assert.equal(page.card[3], rest.card[3] + 148, 'the page is 224 pt tall: 148 pt taller than the closed bar');
     // The title press steps back to Settings: three rows again, 75 pt taller than the closed bar.
     await click(pill, corner(page, { models: 4 }).modelPt, 40);
     await sleep(400);
@@ -59,7 +69,7 @@ test('a tap on a ready model switch sends one hide word, a tap on a connect mark
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
     const { c } = await openModels(pill, rest, 4);
-    // Rows in order: Instant (0), Claude (1), Gemini (2), Codex (3).
+    // Rows in order: Instant (0), Claude (1), Gemini (2), Codex (3), Add model (4).
     let sent = actionCount(pill);
     await click(pill, c.rowPt(1));
     await sleep(300);
@@ -68,39 +78,37 @@ test('a tap on a ready model switch sends one hide word, a tap on a connect mark
     await click(pill, c.rowPt(2));
     await sleep(300);
     assert.deepEqual(actionsFrom(pill, sent), ['connect_model_gemini'], 'the connect mark sends one word');
-    // Keys: Down lights the next row, Return does what a tap on it does.
+    // Keys: Down lights the next row (and wraps), Return does what a tap on the lit row does.
     sent = actionCount(pill);
-    await press(pill, KEY.down);
-    await press(pill, KEY.down);
-    await press(pill, KEY.down);
+    assert.equal(await lightRow(pill, 'row3', 6), 'row3', 'Down reaches the Codex row');
     await press(pill, KEY.enter);
     await sleep(300);
-    assert.equal(actionsFrom(pill, sent).length, 1, 'Return on a lit row sends one word');
+    assert.deepEqual(actionsFrom(pill, sent), ['hide_model_codex'], 'Return on a lit row sends one word');
     assert.equal((await snapshot(pill)).menu.open, true, 'the page stays open');
   }, { modelList: MIXED, hiddenModels: [] });
 });
 
-test('a page of nine rows stays eight rows tall and its rows scroll with the keys so the ninth can be tapped', { timeout: 60_000 }, async () => {
+test('a page of nine models stays eight rows tall and its rows scroll with the keys so the ninth can be tapped', { timeout: 60_000 }, async () => {
   const nine = [entry('instant', 'device', 'ready'), ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((x) => entry(`tool${x}`, 'tool', 'ready'))];
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
     const { page, c } = await openModels(pill, rest, 9);
-    assert.equal(page.menu.rows.length, 9, 'nine tappable rows');
-    // 8 rows and the line show at once: 36 + 265 + 10 = 311 pt, 235 pt taller than the closed bar.
-    assert.equal(page.card[3], rest.card[3] + 235, 'the page stays 8 rows tall');
+    assert.equal(page.menu.rows.length, 10, 'nine models and the Add model row are tappable');
+    // 8 rows and both lines show at once: 36 + 274 + 10 = 320 pt, 244 pt taller than the closed bar.
+    assert.equal(page.card[3], rest.card[3] + 244, 'the page stays 8 rows tall');
     const top = await snapshot(pill);
-    for (let i = 0; i < 8; i += 1) await press(pill, KEY.down);
+    assert.equal(await lightRow(pill, 'row9', 12), 'row9', 'Down reaches the last row, Add model');
     await sleep(300);
     const end = await snapshot(pill);
     assert.equal(end.card[3], top.card[3], 'scrolling does not change the height');
-    assert.equal(end.menu.hot, 'row8', 'the ninth row is lit');
     // The title row does not move while the rows do.
     assert.deepEqual(end.card.slice(0, 3), top.card.slice(0, 3));
+    // Scrolled to the end the rows stand 2 rows (64 pt) higher, so the ninth model is in reach just above Add model.
     const sent = actionCount(pill);
-    await click(pill, c.rowPt(7));
+    const ninth = c.rowPt(8);
+    await click(pill, { x: ninth.x, y: ninth.y - 64 });
     await sleep(300);
-    const words = actionsFrom(pill, sent);
-    assert.ok(words.length === 1 && words[0].startsWith('hide_model_tool'), `a tap on the last visible row sends one word (${words})`);
+    assert.deepEqual(actionsFrom(pill, sent), ['hide_model_toolh'], 'a tap on the ninth model sends one word');
   }, { modelList: nine, hiddenModels: [] });
 });

@@ -198,15 +198,15 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
  *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open,
  *  or 'settings' for the Settings page: one 151 pt bar with a title row, Mute voice, Models, a line, Exit and no typing line.
- *  A number `n` of rows (one more row for `n > 1`) is the model list; `{ models: n }` is the Models page with n rows and a line
- *  after the first (at most 8 show at once). */
+ *  A number `n` of rows (one more row for `n > 1`) is the model list; `{ models: n }` is the Models page with n models: a line
+ *  after the first, then a line and the "Add model" row, which is row n (at most 8 rows show at once). */
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
   const models = rows && typeof rows === 'object' ? rows.models : 0;
-  const page = rows === 'settings' ? 151 : models ? 46 + Math.min(models, 8) * 32 + 9 : 0;
+  const page = rows === 'settings' ? 151 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
   const grow = rows === 'settings' ? 75 : models ? page - 76 : rows ? rows * 32 + 9 : 0;
-  // Settings: Mute voice (0) at 36, Models (1) at 68, a 9 pt line, Exit (2) at 109. Models page: rows 32 pt apart, a line after row 0.
-  const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
+  // Settings: Mute voice (0) at 36, Models (1) at 68, a 9 pt line, Exit (2) at 109. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
+  const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {

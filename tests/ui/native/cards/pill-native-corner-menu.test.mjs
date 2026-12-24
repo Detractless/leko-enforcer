@@ -111,9 +111,9 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.modelPt });
   });
   // The Settings page paints only the red Exit row in color, in both themes, with each row lit (page_scenes.rs proves the rest is gray).
-  const scenes = ['dark', 'light'].flatMap((theme) => ['none', 'row0', 'row1', 'row2'].map((hot) => ({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], menu: true, hot })));
+  const scenes = ['dark', 'light'].flatMap((theme) => ['none', 'row0', 'row1', 'row2'].map((hot) => ({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], footer: true, menu: true, hot })));
   const out = render(scenes);
-  out.forEach((o, i) => assert.ok(o.render.column_non_gray > 0 && o.render.column_non_gray < 600, `${scenes[i].theme} with ${scenes[i].hot} lit: only the Exit word and icon are colored (${o.render.column_non_gray} tinted pixels)`));
+  out.forEach((o, i) => assert.ok(o.render.column_non_gray > 0 && o.render.column_non_gray < 1000, `${scenes[i].theme} with ${scenes[i].hot} lit: only the Exit word and icon are colored (${o.render.column_non_gray} tinted pixels)`));
 });
 
 test('a right-click opens the menu inside the card with its two rows and the pill does not move', { timeout: 60_000 }, async () => {

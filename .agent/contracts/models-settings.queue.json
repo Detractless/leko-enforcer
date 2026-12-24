@@ -10,7 +10,7 @@
     "model-download",
     "local-model-pick"
   ],
-  "position": 1,
+  "position": 2,
   "approval": {
     "words": "/contract queue open models-settings",
     "date": "2026-12-23",
@@ -512,12 +512,23 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib --test model_list --test model_bar_guard",
       "time": "2026-12-24T02:29:52.518Z",
       "criteria": 28
+    },
+    "model-download": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-core --lib model_catalog && $C test --locked -p leko-daemon --test model_fetch && $C test --locked -p leko-voice --test model_fetch_run --test model_bar_guard && $C test --locked -p leko-pill --lib",
+      "time": "2026-12-24T03:25:07.796Z",
+      "criteria": 29
     }
   },
   "checkpoints": {
-    "settings-rows": "883a1553ae6c25272a3fc1f5bb3145fd3b79fb6e"
+    "settings-rows": "883a1553ae6c25272a3fc1f5bb3145fd3b79fb6e",
+    "models-page": "51638ccf3b78468c1362f5c3edfff00f93dc33ca"
   },
-  "amendments": {},
+  "amendments": {
+    "model-download": [
+      "AC-025: evidence is now ui/src/native/settings_pages/add_page/add_rows.rs \"the_add_model_page_lists_each_missing_model_with_its_size_or_one_plain_row\"",
+      "AC-026: evidence is now ui/src/native/settings_pages/add_page/add_rows.rs \"a_tap_on_add_starts_the_download_and_steps_back_to_models\""
+    ]
+  },
   "pause": null,
   "drop": null
 }

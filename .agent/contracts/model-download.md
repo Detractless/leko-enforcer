@@ -94,10 +94,10 @@ Verify-Timeout: 1800
   - evidence: ui/src/native/settings_pages/model_rows.rs "a_download_goes_on_after_the_page_shuts_and_the_ring_is_back_on_reopen"
   - breaker: Shutting settings stops a 1 GB download at 90%.
 - AC-025: The Models page ends with a line and the row "Add model" with a plus icon, which opens the "Add model" page: a back arrow, the title, and one row for each listed model that is not on this Mac, with its icon, its name, its size and a download mark; with nothing to add it shows one dimmed row, "No models to add".
-  - evidence: ui/src/native/settings_pages/add_rows.rs "the_add_model_page_lists_each_missing_model_with_its_size_or_one_plain_row"
+  - evidence: ui/src/native/settings_pages/add_model/add_rows.rs "the_add_model_page_lists_each_missing_model_with_its_size_or_one_plain_row"
   - breaker: A model already on this Mac is offered again, or an empty list shows a blank page.
 - AC-026: A tap on a row of the "Add model" page starts its download and steps back to the Models page, where that model now has a row with the ring; Up, Down, Return, Space and Esc work on the page as on the others; sizes read as whole MB under 1 GB and as GB with one decimal from there.
-  - evidence: ui/src/native/settings_pages/add_rows.rs "a_tap_on_add_starts_the_download_and_steps_back_to_models"
+  - evidence: ui/src/native/settings_pages/add_model/add_rows.rs "a_tap_on_add_starts_the_download_and_steps_back_to_models"
   - breaker: The download starts and the user is left on a page that shows nothing of it.
 - AC-027: The ring, the percent, the plus icon, the sizes and the hints are neutral gray in the dark and the light theme, and the picture probe has a scene key `add` and a ring state for the key `models`.
   - evidence: ui/src/pill_probes/page_scenes.rs "the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light"

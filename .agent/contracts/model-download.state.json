@@ -1,4 +1,8 @@
 {
-  "status": "draft",
-  "created": "2026-12-23"
+  "status": "done",
+  "created": "2026-12-23",
+  "opened": "2026-12-24",
+  "authorizedBy": "/contract queue resume models-settings",
+  "done": "2026-12-24",
+  "archive": "archived"
 }

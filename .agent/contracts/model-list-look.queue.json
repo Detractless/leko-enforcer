@@ -10,7 +10,7 @@
     "model-remove",
     "model-row-options"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "/contract queue open model-list-look",
     "date": "2026-12-24",
@@ -376,9 +376,16 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_list --test model_bar_guard && /Users/calibro/.cargo/bin/cargo test --locked -p leko-core --test banned_words",
       "time": "2026-12-24T12:28:57.010Z",
       "criteria": 11
+    },
+    "settings-back-arrow": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_bar_guard",
+      "time": "2026-12-24T12:42:26.437Z",
+      "criteria": 10
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "local-cloud-look": "5f4a96c9b2d1fa1744e08690138e8accbb60c551"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

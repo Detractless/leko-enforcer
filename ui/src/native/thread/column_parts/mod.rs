@@ -277,6 +277,40 @@ mod tests {
     }
 
     #[test]
+    fn the_grow_shape_ends_as_the_bar_as_drawn_and_nothing_more() {
+        use crate::native::model_strip::{model_states::ModelChoice, strip_lists::Open};
+        let models = json!({ "modelList": [{ "id": "instant", "name": "Instant", "group": "device", "state": "ready" }, { "id": "claude", "name": "Claude", "group": "tool", "state": "ready" }] });
+        autoreleasepool(|_| {
+            let mut tall = Vec::new();
+            for case in ["no chat", "settings", "models page", "model list", "chips", "tall chat"] {
+                let (mut c, mut state) = (Column::new("dark"), FooterState::default());
+                let mut menu = crate::native::thread::corner_menu::CornerMenu::default();
+                match case {
+                    "settings" => menu.lists.open = Open::Menu,
+                    "models page" => { menu.lists.follow(ModelChoice::from_value(&models)); menu.lists.show_models_page(); }
+                    "model list" => { menu.lists.follow(ModelChoice::from_value(&models)); menu.lists.open = Open::Models; }
+                    "chips" => { c.say("Both?", "Which one?", &[], &[]); state.on_reply(&json!({ "footer": { "node": "q", "options": [{ "id": "a", "label": "Yes" }] } })); }
+                    "tall chat" => c.say("Tell me more", &[LONG; 14].join(" "), &[], &[]),
+                    _ => {}
+                }
+                let (shape, bar) = c.bar(&mut state, &menu, if case == "tall chat" { 300.0 } else { 640.0 });
+                assert_eq!(shape, bar, "{case}: the shape does not end as the bar that is drawn");
+                assert_eq!((bar.0, bar.2, bar.1 + bar.3), (SIDE, 348.0, c.card.card_h), "{case}: the bar stands at the column's foot");
+                // From the drawn picture: the bar fills every row of the shape's end box, and with
+                // no chat above it nothing at all is drawn over the box.
+                let (pic, top) = (c.picture(), (bar.1 * 2.0) as usize);
+                assert!((top..pic.rows).all(|y| pic.pixel(pic.w / 2, y) == 255), "{case}: a row of the shape's end box is not filled");
+                let above = (0..top).filter(|y| (0..pic.w).any(|x| pic.pixel(x, *y) > 0)).count();
+                assert_eq!(above == 0, !matches!(case, "chips" | "tall chat"), "{case}: {above} drawn rows above the box");
+                tall.push(bar.3);
+            }
+            assert_eq!((tall[0], tall[1], tall[4], tall[5]), (76.0, 151.0, 76.0, 76.0), "the plain bar and the settings page, with or without a chat");
+            assert!(tall[2] > 76.0 && tall[3] > 76.0, "an open page or list is part of the bar: {tall:?}");
+        });
+        assert!(include_str!("../../app.rs").contains("seen: self.card.bar_box(bar, &self.ctrl.footer)"), "the app hands the grow the bar as drawn");
+    }
+
+    #[test]
     fn thumbs_show_under_the_last_finished_reply_only() {
         assert_eq!((thumbs_owner(&[], true, false), thumbs_owner(&[true, true], true, false)), (Some(0), Some(2)));
         assert_eq!(thumbs_owner(&[true, true], false, false), None, "a newer turn is still being answered");

@@ -116,7 +116,7 @@ impl App {
         // alone until the shrink ends, and the pill is drawn only when it has.
         let bar = open_in_place::bar_rect(self.slot, screen, self.card.card_h);
         let room = open_in_place::bar_rect(self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above());
-        let step = self.grow.step(self.ctrl.card.active, now, Placed { pill: self.slot, bar, room });
+        let step = self.grow.step(self.ctrl.card.active, now, Placed { pill: self.slot, bar, room, seen: self.card.bar_box(bar, &self.ctrl.footer) });
         let (card, entering, visible) = (step.card, step.entering(), step.card.is_some());
         self.card_win = step.take;
         self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));

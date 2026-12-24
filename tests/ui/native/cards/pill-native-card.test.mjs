@@ -118,6 +118,10 @@ function tableLines(s) {
   return out;
 }
 
+/** The bar as drawn, `h` tall at the foot of column `c` without its unseen 12 pt sides. */
+const barBox = (c, h) => [c[0] + 12, c[1] + c[3] - h, 348, h];
+const sameBox = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.01);
+
 const apart = (a, b) => a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
 
 test('the thread is a clear column in the bottom right corner, read top to bottom with the message bar and its top strip at the bottom', async () => {
@@ -135,6 +139,9 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       const lower = Math.min(s.slot[1] + s.slot[3], v[1] + v[3] - 16);
       assert.ok(Math.abs(c[1] - Math.max(lower - c[3], v[1] + 16)) < 0.51, `${where}: the bar's lower edge is level with the pill's (or 16 pt off the screen bottom), pushed down to 16 pt under the screen top when it is too tall`);
       assert.ok(c[3] <= 640, `the column is at most 640 pt tall (${c[3]})`);
+      // The shape that grows out of the pill ends as the bar that is drawn: not the taller unseen column the chat stands in.
+      assert.ok(c[3] > 76 + 60, `a chat stands above the bar (${c[3]})`);
+      assert.ok(sameBox(s.anchor.shape.model, barBox(c, 76)), `${where}: the grow ends as the 76 pt bar ${barBox(c, 76)}, got ${s.anchor.shape.model}`);
       for (const [x, y] of [[c[0] + 5, mid(c).y], [c[0] + c[2] - 5, mid(c).y], [c[0] + 30, c[1] + 12]]) {
         assert.equal(s.at(x, y)[3], 0, `no box is drawn behind the thread: ${x - c[0]}, ${y - c[1]} is clear`);
       }
@@ -159,7 +166,12 @@ test('the thread is a clear column in the bottom right corner, read top to botto
 
       // The bar has no X: the card is closed from the menu's Exit row, which sends thread_end (never app_exit).
       const exits = outputLines(pill).filter((l) => l.action === 'thread_end').length;
-      await closeByMenu(pill);
+      const page = await closeByMenu(pill);
+      // The shrink starts as the Settings page that was showing (151 pt), whatever stood above it.
+      const shut = await snapshot(pill);
+      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 151)), `${where}: with Settings open the shape is the page ${barBox(page.card, 151)}, got ${page.anchor.shape.model}`);
+      assert.ok(sameBox(shut.anchor.shape.model, barBox(page.card, 151)), `${where}: the shrink starts as the page ${barBox(page.card, 151)}, got ${shut.anchor.shape.model}`);
+      assert.ok(shut.anchor.shape.live[3] <= 151.01 && shut.anchor.shape.live[2] <= 348.01, `${where}: the shrinking shape is never larger than the page: ${shut.anchor.shape.live}`);
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Exit row closes the card');
       assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, exits + 1, 'and sends thread_end once');
       await sleep(1400);

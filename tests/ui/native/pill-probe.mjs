@@ -227,8 +227,9 @@ export async function openMenu(pill, p) {
   return snapshot(pill);
 }
 
-/** Closes the card the way a user does: the menu, then its Exit row. */
+/** Closes the card the way a user does: the menu, then its Exit row. Returns the snapshot of the page Exit was pressed on. */
 export async function closeByMenu(pill) {
   const open = await openMenu(pill, corner(await snapshot(pill)).barPt);
   await click(pill, corner(open, 'settings').rowPt(2));
+  return open;
 }

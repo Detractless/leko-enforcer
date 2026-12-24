@@ -4,7 +4,7 @@
 //! seconds on the grow's own clock (0 to `SECS`) unless a name ends in `_ms`.
 
 use super::pill_sizes::CORNER;
-use crate::corner_column::{placement::Rect, SIDE};
+use crate::corner_column::placement::Rect;
 
 /// How long the grow takes, and the shrink.
 pub const SECS: f64 = 0.24;
@@ -41,10 +41,8 @@ pub struct Frame { pub rect: Rect, pub corner: f64, pub contents: f64 }
 /// How much of the contents shows `g` seconds into the grow.
 pub fn contents_at(g: f64) -> f64 { ((g - FADE_DELAY) / FADE_SECS).clamp(0.0, 1.0) }
 
-/// The seen part of a bar's column rect: without the unseen room at each side.
-pub fn seen(column: Rect) -> Rect { (column.0 + SIDE, column.1, column.2 - 2.0 * SIDE, column.3) }
-
-/// The shape `g` seconds into the grow, from the pill's rect to the bar's.
+/// The shape `g` seconds into the grow, from the pill's rect to `bar`: the bar as drawn
+/// (`CardLayers::bar_box`), never the unseen column it stands in.
 pub fn grow_at(pill: Rect, bar: Rect, g: f64) -> Frame {
     let k = curve(CURVE, (g / SECS).clamp(0.0, 1.0));
     Frame { rect: (lerp(pill.0, bar.0, k), lerp(pill.1, bar.1, k), lerp(pill.2, bar.2, k), lerp(pill.3, bar.3, k)), corner: lerp(CORNER, BAR_CORNER, k), contents: contents_at(g) }
@@ -118,7 +116,11 @@ mod tests {
 
     const SCREEN: Rect = (0.0, 25.0, 1440.0, 805.0);
 
-    fn bar_for(pill: Rect, h: f64) -> Rect { seen(bar_rect(pill, SCREEN, h)) }
+    /// A drawn bar `h` tall at the foot of the pill's column, without the unseen room at each side.
+    fn bar_for(pill: Rect, h: f64) -> Rect {
+        let (c, side) = (bar_rect(pill, SCREEN, h), crate::corner_column::SIDE);
+        (c.0 + side, c.1, c.2 - 2.0 * side, c.3)
+    }
     fn drive(g: &mut Grow, c: &Controller, now: f64) -> Event { g.sync(c.card.active, now) }
     fn settle(g: &mut Grow, c: &Controller, now: f64) { drive(g, c, now); }
 
@@ -175,6 +177,24 @@ mod tests {
         c.escape(600.0);
         assert_eq!(drive(&mut g, &c, 600.0), Event::Shrink { from: SECS });
         println!("the shrink is the grow played backward from any bar height: ok");
+    }
+
+    #[test]
+    fn a_grow_or_a_shrink_is_never_larger_than_the_bar_as_drawn() {
+        // The plain bar, the Settings page and a long list, from a pill in the middle, at an edge and at the foot.
+        for (x, y) in [(690.0, 700.0), (1374.0, 400.0), (690.0, 820.0)] {
+            for h in [76.0, 151.0, 300.0] {
+                let (pill, bar) = (pill_at(x, y), bar_for(pill_at(x, y), h));
+                for i in 0..=48 {
+                    let t = SECS * i as f64 / 48.0;
+                    for f in [grow_at(pill, bar, t), shrink_at(pill, bar, t)] {
+                        assert!(f.rect.2 <= bar.2 && f.rect.3 <= bar.3, "never wider or taller than the {h} bar at step {i}: {:?}", f.rect);
+                        assert!(f.rect.1 >= bar.1.min(pill.1) - 1e-9, "never above the bar's top at step {i}: {:?}", f.rect);
+                    }
+                }
+            }
+        }
+        println!("a grow or a shrink is never larger than the bar as drawn: ok");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! The shape's own model is always hidden: only a running grow, or a shrink held at its end,
 //! shows it. An open bar at rest has no box behind its parts, as before this piece.
 
-use super::grow_steps::{grow_at, seen, Event, Grow, Phase, BACK_CURVE, BAR_CORNER, CURVE, FADE_DELAY, FADE_SECS, SECS};
+use super::grow_steps::{grow_at, Event, Grow, Phase, BACK_CURVE, BAR_CORNER, CURVE, FADE_DELAY, FADE_SECS, SECS};
 use super::pill_sizes::CORNER;
 use crate::corner_column::placement::Rect;
 use crate::native::inside;
@@ -132,9 +132,10 @@ impl GrowLayers {
     pub fn layer(&self) -> &CALayer { &self.shape }
 }
 
-/// Where the pill and the bar stand, in global points: the bar's column, and the window's room.
+/// Where the pill and the bar stand, in global points: the bar's column, the window's room, and
+/// `seen`, the bar as drawn. The shape runs between the pill and `seen`, never the whole column.
 #[derive(Clone, Copy, Debug)]
-pub struct Placed { pub pill: Rect, pub bar: Rect, pub room: Rect }
+pub struct Placed { pub pill: Rect, pub bar: Rect, pub room: Rect, pub seen: Rect }
 
 /// What one refresh must draw.
 #[derive(Clone, Copy, Debug)]
@@ -169,7 +170,7 @@ impl Grower {
     pub fn paint(&mut self, step: &Step, origin: (f64, f64), p: &Palette, contents: &CALayer) {
         let Some(last) = self.last else { return };
         let local = |r: Rect| (r.0 - origin.0, r.1 - origin.1, r.2, r.3);
-        let (pill, bar) = (local(last.pill), local(seen(last.bar)));
+        let (pill, bar) = (local(last.pill), local(last.seen));
         self.layers.place(p, bar);
         match step.event {
             Event::Grow { at } => self.layers.grow(pill, bar, at, contents),
@@ -187,7 +188,7 @@ impl Grower {
     /// A press at `p` is on the shape while it shrinks (the pill's own press is the app's).
     pub fn on_shape(&self, p: (f64, f64), now: f64) -> bool {
         let Some(last) = self.last else { return false };
-        self.state.phase() == Phase::Shrinking && inside(grow_at(last.pill, seen(last.bar), self.state.at(now)).rect, p)
+        self.state.phase() == Phase::Shrinking && inside(grow_at(last.pill, last.seen, self.state.at(now)).rect, p)
     }
 
     pub fn layers(&self) -> &GrowLayers { &self.layers }
@@ -219,10 +220,14 @@ mod tests {
 
         fn show(&mut self, now: f64) -> Step {
             let pill = pill_at(690.0, 600.0);
-            let at = Placed { pill, bar: bar_rect(pill, SCREEN, 300.0), room: bar_rect(pill, SCREEN, 340.0) };
+            // Sized the way the app sizes it, so the shape's far end is the bar this state really draws.
+            if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h = self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, &DARK, 640.0); }
+            let bar = bar_rect(pill, SCREEN, self.card.card_h);
+            let at = Placed { pill, bar, room: bar_rect(pill, SCREEN, self.card.card_h + 40.0), seen: self.card.bar_box(bar, &self.ctrl.footer) };
             let step = self.grow.step(self.ctrl.card.active, now, at);
             self.pill.held_back = !step.pill;
             self.pill.render(&mut self.ctrl, &DARK, pill, now);
+            if step.card.is_none() { self.card.clear(); }
             self.grow.paint(&step, (0.0, 0.0), &DARK, self.card.contents_layer());
             step
         }
@@ -262,7 +267,7 @@ mod tests {
                 assert_eq!(basic(shape, key).duration(), 0.24, "{key} takes 0.24 s");
             }
             assert_eq!(size_of(&basic(shape, SIZE), true), (60.0, 24.0), "the size starts as the pill");
-            assert_eq!(size_of(&basic(shape, SIZE), false), (348.0, 300.0), "and ends as the bar");
+            assert_eq!(size_of(&basic(shape, SIZE), false), (348.0, 76.0), "and ends as the bar as drawn, with or without a reply above it");
             let corner = |from: bool| { let a = basic(shape, CORNER_KEY); let v = if from { a.fromValue() } else { a.toValue() }.unwrap(); v.downcast::<NSNumber>().ok().unwrap().as_f64() };
             assert_eq!((corner(true), corner(false)), (12.0, 22.0), "the corner goes 12 to 22");
             rig.show(100.0);
@@ -297,7 +302,7 @@ mod tests {
         let shape = rig.grow.layers().layer();
         assert!(matches!(step.event, Event::Shrink { .. }) && step.card.is_none(), "the shrink starts and the contents are gone");
         for key in [SIZE, PLACE, CORNER_KEY] { assert_eq!(basic(shape, key).duration(), 0.24); }
-        assert_eq!((size_of(&basic(shape, SIZE), true), size_of(&basic(shape, SIZE), false)), ((348.0, 300.0), (60.0, 24.0)), "from the bar to the pill");
+        assert_eq!((size_of(&basic(shape, SIZE), true), size_of(&basic(shape, SIZE), false)), ((348.0, 76.0), (60.0, 24.0)), "from the bar as drawn to the pill");
         for now in [401.0, 500.0, 639.0] {
             let step = rig.show(now);
             assert!(rig.pill_hidden() && step.room.is_some() && step.take.is_some() && !step.pill, "at {now} the pill stays undrawn and the window keeps the bar's size");

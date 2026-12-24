@@ -277,6 +277,13 @@ impl CardLayers {
         self.footer_h > 0.0 && bx >= 0.0 && bx < strip_sizes::BAR_W && by >= 0.0 && y - self.card_y < self.card_h
     }
 
+    /// The bar as drawn for `state` in a column at `column`: the strip, an open list or page and
+    /// the typing line. Not the chat above it, the chip row, or the unseen room at each side.
+    pub fn bar_box(&self, column: (f64, f64, f64, f64), state: &FooterState) -> (f64, f64, f64, f64) {
+        let h = self.footer_h - if state.count() > 0 { CHIPS_H } else { 0.0 };
+        (column.0 + crate::corner_column::SIDE, column.1 + self.card_h - h, strip_sizes::BAR_W, h)
+    }
+
     /// What a window-local point is over.
     pub fn hit(&self, x: f64, y: f64, menu: &CornerMenu) -> CardHit {
         let (cx, cy) = (x - self.card_x, y - self.card_y);

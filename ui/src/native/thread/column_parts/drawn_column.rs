@@ -4,9 +4,11 @@
 use crate::corner_column::COLUMN_W;
 use crate::native::card_flow::CardFlow;
 use crate::native::card_layers::CardLayers;
+use crate::native::footer::mode::FooterState;
 use crate::native::palette::palette;
 use crate::native::pill_layers::{canvas, rect};
-use crate::native::thread::{turns::Turn, Thread};
+use crate::native::rest_pill::grow_layers::{Grower, Placed};
+use crate::native::thread::{corner_menu::CornerMenu, turns::Turn, Thread};
 use crate::pill_probes::render_check::draw;
 use objc2::rc::Retained;
 use objc2_foundation::NSString;
@@ -85,6 +87,22 @@ impl Column {
         self.root.setFrame(rect(0.0, 0.0, COLUMN_W, h));
         self.top.setFrame(rect(0.0, 0.0, COLUMN_W, h));
         self.card.render(&self.flow, &self.thread, p, 0.0, 0.0, now);
+    }
+
+    /// Draws the bar for `state` and `menu` under the thread, sized the way the app sizes it, and
+    /// plays a grow to it. Returns where the grow's shape ends, and the bar as drawn.
+    pub fn bar(&mut self, state: &mut FooterState, menu: &CornerMenu, max_h: f64) -> (Area, Area) {
+        (state.top, state.settings) = (menu.top_h(), menu.lists.settings());
+        self.card.footer_h = state.height();
+        self.show(max_h, 0.0);
+        let p = palette(self.theme);
+        self.card.render_footer(state, menu, p, false, 0.0);
+        let column = (0.0, 0.0, COLUMN_W, self.card.card_h);
+        let pill = (150.0, self.card.card_h - 24.0, 60.0, 24.0);
+        let mut grow = Grower::new(&CALayer::new());
+        let step = grow.step(true, 0.0, Placed { pill, bar: column, room: column, seen: self.card.bar_box(column, state) });
+        grow.paint(&step, (0.0, 0.0), p, self.card.contents_layer());
+        (area(grow.layers().layer()), self.named("composer-box")[0])
     }
 
     /// Every shown layer with this name, as its frame in its parent's points.

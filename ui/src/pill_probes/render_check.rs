@@ -72,8 +72,8 @@ fn in_root(layer: Retained<CALayer>) -> CGRect {
     r
 }
 
-/// The window, capsule and card in global top-left points. `model` is where a layer
-/// rests; `live` is where it is drawn right now, part way through any animation.
+/// The window, capsule, card and the grow's shape in global top-left points. `model` is where a
+/// layer rests; `live` is where it is drawn right now, part way through any animation.
 /// `inside` names the capsule's own sublayers and `moving` lists the noted animations.
 pub fn anchor_report(window: &NSPanel, root: &CALayer, primary_h: f64) -> Value {
     let f = window.frame();
@@ -86,7 +86,7 @@ pub fn anchor_report(window: &NSPanel, root: &CALayer, primary_h: f64) -> Value 
         .map(|subs| subs.iter().filter_map(|s| s.name().map(|n| n.to_string())).collect()).unwrap_or_default();
     let moving: Vec<String> = MOVING.with(|m| std::mem::take(&mut *m.borrow_mut())).into_iter().collect();
     json!({ "window": [f.origin.x, primary_h - (f.origin.y + f.size.height), f.size.width, f.size.height],
-        "capsule": place("capsule"), "card": place("card"), "inside": inside, "moving": moving })
+        "capsule": place("capsule"), "card": place("card"), "shape": place("grow-shape"), "inside": inside, "moving": moving })
 }
 
 fn summarize(buf: &[u8]) -> Value {

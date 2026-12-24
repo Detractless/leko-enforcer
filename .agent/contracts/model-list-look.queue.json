@@ -10,7 +10,7 @@
     "model-remove",
     "model-row-options"
   ],
-  "position": 1,
+  "position": 2,
   "approval": {
     "words": "/contract queue open model-list-look",
     "date": "2026-12-24",
@@ -381,12 +381,22 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_bar_guard",
       "time": "2026-12-24T12:42:26.437Z",
       "criteria": 10
+    },
+    "model-remove": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_remove --test model_list --test local_model_pick --test model_bar_guard && /Users/calibro/.cargo/bin/cargo test --locked -p leko-core --test banned_words",
+      "time": "2026-12-24T13:01:08.413Z",
+      "criteria": 15
     }
   },
   "checkpoints": {
-    "local-cloud-look": "5f4a96c9b2d1fa1744e08690138e8accbb60c551"
+    "local-cloud-look": "5f4a96c9b2d1fa1744e08690138e8accbb60c551",
+    "settings-back-arrow": "40da348218c33a6f961b3f0c1057aa9b97c7229e"
   },
-  "amendments": {},
+  "amendments": {
+    "model-remove": [
+      "Decision was added: Addition after the re-probe that followed piece 2: the Trash call r..."
+    ]
+  },
   "pause": null,
   "drop": null
 }

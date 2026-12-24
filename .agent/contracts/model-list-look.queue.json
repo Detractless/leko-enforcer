@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "model-list-look",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-24",
   "minFreeMb": 1000,
   "contracts": [
@@ -398,7 +398,8 @@
   "checkpoints": {
     "local-cloud-look": "5f4a96c9b2d1fa1744e08690138e8accbb60c551",
     "settings-back-arrow": "40da348218c33a6f961b3f0c1057aa9b97c7229e",
-    "model-remove": "4161d15bb05a6915adde24de3e287304ce10deea"
+    "model-remove": "4161d15bb05a6915adde24de3e287304ce10deea",
+    "model-row-options": "8cdc8258f5101e99a0e29128f52fea63939c4f67"
   },
   "amendments": {
     "model-remove": [

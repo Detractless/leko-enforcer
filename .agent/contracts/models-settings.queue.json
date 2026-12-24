@@ -10,11 +10,13 @@
     "model-download",
     "local-model-pick"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "/contract queue open models-settings",
     "date": "2026-12-23",
-    "branch": "feat/models-settings"
+    "branch": "feat/models-settings",
+    "resumeWords": "/contract queue resume models-settings",
+    "resumed": "2026-12-24"
   },
   "snapshots": {
     "settings-rows": {
@@ -505,9 +507,16 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test app_exit --test model_bar_guard",
       "time": "2026-12-23T16:52:09.923Z",
       "criteria": 14
+    },
+    "models-page": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib --test model_list --test model_bar_guard",
+      "time": "2026-12-24T02:29:52.518Z",
+      "criteria": 28
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "settings-rows": "883a1553ae6c25272a3fc1f5bb3145fd3b79fb6e"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

@@ -129,7 +129,7 @@ pub fn device_missing(path: &Path) -> bool {
 }
 
 /// The one plain reply for a turn that needs the on-device model while none is ready.
-pub const NEEDS_MODEL: &str = "That needs a model on this Mac. Open Models to get one.";
+pub const NEEDS_MODEL: &str = "That needs a local model. Open Models to get one.";
 
 /// For a spoken message: the one `models_needed` event when no model is ready, else None.
 pub fn spoken_gate(path: &Path) -> Option<Value> {

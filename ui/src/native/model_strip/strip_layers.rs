@@ -6,7 +6,7 @@ use super::strip_lists::{ListRow, Open, StripLists, MODEL_ROWS};
 use super::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, lines, named, rect, round_stroke, rounded_path, run_width, set_sweep, set_text, shape, sweep_layer};
-use crate::native::settings_pages::{model_layers::Pages, page_sizes::{FOOT, MAX_ROWS}, state_icons::{set_glyph, Glyph}};
+use crate::native::settings_pages::{model_layers::Pages, page_sizes::{FOOT, LINE_H, LINE_PT, MAX_ROWS}, state_icons::{set_glyph, Glyph}};
 use super::models_icons::icon_art::set_icon;
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part, BAR_RADIUS};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -59,6 +59,8 @@ pub struct StripLayers {
     rows: Vec<Row>,
     /// How strong each row is drawn once it is fully uncovered.
     strength: Vec<f32>,
+    /// The line between the local and the cloud rows; made when a list first shows both.
+    line: Option<Retained<CALayer>>,
     /// True while the model list is open: the arrow points up.
     pub arrow_up: bool,
     /// The Settings page's parts, built when the page opens and dropped when it shuts.
@@ -82,7 +84,7 @@ impl StripLayers {
         (named(&shade, "hold-shade"), shade.setHidden(true));
         let rows = (0..MODEL_ROWS).map(|i| new_row(&group, i, scale)).collect();
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: vec![1.0; MODEL_ROWS], arrow_up: false, page: Pages::default(), scale, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: vec![1.0; MODEL_ROWS], line: None, arrow_up: false, page: Pages::default(), scale, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
@@ -168,6 +170,8 @@ impl StripLayers {
         }
         // Past 8 rows the list scrolls: the 8 rows from the scrolled place are drawn.
         let list: Vec<ListRow> = if lists.open == Open::Models { lists.model_rows().into_iter().skip(lists.list_offset()).take(MAX_ROWS).collect() } else { Vec::new() };
+        let (ys, line_y) = lists.list_places();
+        let row_x = row_rect(0);
         self.grow_rows(list.len());
         // A folding list keeps the rows it had until it is shut; so does the page, which is built as it opens.
         let keep = lists.open == Open::Folded && menu.moving();
@@ -177,9 +181,11 @@ impl StripLayers {
         } else { self.drop_page(); }
         for (i, row) in self.rows.iter().enumerate() {
             // A row is as strong as the part of it the edge has uncovered.
-            let seen = ((full - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32;
-            if keep { row.group.setOpacity(self.strength[i] * seen); continue; }
+            let seen = |row: &Row| ((full - row.group.frame().origin.y) / ROW_H).clamp(0.0, 1.0) as f32;
+            if keep { row.group.setOpacity(self.strength[i] * seen(row)); continue; }
             let Some(item) = list.get(i) else { row.group.setHidden(true); continue };
+            row.group.setFrame(rect(row_x.0, ys[i], row_x.2, ROW_H));
+            let seen = seen(row);
             let lit = menu.hot == Hot::Row(i) && !item.dim;
             self.strength[i] = if item.dim { DIM_OPACITY } else { 1.0 };
             row.group.setHidden(false);
@@ -195,7 +201,21 @@ impl StripLayers {
             set_text(&row.hint, &item.hint);
             row.hint.setForegroundColor(Some(&cg(p.muted)));
         }
+        if !keep { self.place_line(line_y, p); }
+        if let Some(line) = &self.line { line.setOpacity(((full - line.frame().origin.y) / LINE_H).clamp(0.0, 1.0) as f32); }
         CATransaction::commit();
+    }
+
+    /// The 1 pt line between the local rows and the cloud rows, in the Settings page's gray. It is
+    /// made the first time it is needed, and hidden when no list shows both kinds of row.
+    fn place_line(&mut self, y: Option<f64>, p: &Palette) {
+        let Some(y) = y else { if let Some(l) = &self.line { l.setHidden(true); } return };
+        let group = &self.group;
+        let line = self.line.get_or_insert_with(|| { let l = CALayer::new(); group.addSublayer(&l); l });
+        let r = row_rect(0);
+        line.setFrame(rect(r.0, y, r.2, LINE_PT));
+        line.setBackgroundColor(Some(&cg(p.close_border)));
+        line.setHidden(false);
     }
 }
 

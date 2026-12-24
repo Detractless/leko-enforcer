@@ -191,15 +191,30 @@ fn the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light() {
 
 #[test]
 fn the_bar_list_with_an_added_model_is_gray_in_dark_and_light() {
-    use crate::native::model_strip::strip_sizes::row_rect as bar_row;
+    use crate::native::settings_pages::page_rows::{Action, PageRow::{Item, Line}};
+    use crate::native::settings_pages::page_sizes::line_rects_of;
     let mut scene = started();
     for theme in ["dark", "light"] {
-        // "added": the added model is row 0 and Claude, with its own color, is row 1.
+        // "added": the added model is row 0 and Claude, with its own color, is row 1, the line between them.
         let out = scene.play(&scene_line(theme, None, "added"));
         let (bx, by, _, _) = bar_in_window(&out, &scene);
         assert_eq!((out["layout"]["bar"]["list"].as_str(), out["layout"]["bar"]["rows"].as_u64()), (Some("Models"), Some(2)), "{theme}: {out}");
         let win = &out["layout"]["window"];
         let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        let parts = [Item(Action::Entry(0)), Line, Item(Action::Entry(1))];
+        let bar_row = |i: usize| row_rect_of(&parts, i).unwrap();
+        let line = line_rects_of(&parts)[0];
+        let line_px = painted(&buf, pw, (bx + line.0, by + line.1, line.2, line.3));
+        assert!(line_px.len() > 100, "{theme}: the line is drawn between the groups");
+        assert_eq!(tinted_in(&buf, pw, SCALE, (bx + line.0, by + line.1 - 4.0, line.2, 9.0)), 0, "{theme}: the line and its band are neutral gray");
+        // It is the gray of the line on the Settings page, in this theme.
+        let menu = scene.play(&scene_line(theme, None, "menu"));
+        let (mx, my, _, _) = bar_in_window(&menu, &scene);
+        let mwin = &menu["layout"]["window"];
+        let (mbuf, mpw, _) = autoreleasepool(|_| draw(&scene.root, mwin[2].as_f64().unwrap(), mwin[3].as_f64().unwrap())).expect("a bitmap");
+        let page_line = crate::native::settings_pages::page_sizes::line_rects()[0];
+        let page_px = painted(&mbuf, mpw, (mx + page_line.0, my + page_line.1, page_line.2, page_line.3));
+        assert_eq!((line_px[0], line_px.len()), (page_px[0], page_px.len()), "{theme}: the same gray and the same length as the Settings line");
         let row = |i: usize| { let r = bar_row(i); (bx + r.0, by + r.1, r.2, r.3) };
         let cube = { let r = row(0); (r.0 + BUTTON_PAD, r.1 + (ROW_H - ICON_W) / 2.0, ICON_W, ICON_W) };
         assert!(painted(&buf, pw, cube).len() > 20, "{theme}: the cube is drawn in the added model's row");
@@ -211,8 +226,10 @@ fn the_bar_list_with_an_added_model_is_gray_in_dark_and_light() {
         assert_eq!(out["layout"]["bar"]["rows"].as_u64(), Some(8), "{theme}: the list stays 8 rows tall: {out}");
         let win = &out["layout"]["window"];
         let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        // Eight added rows, the line under them and Claude below it (out of view).
+        let nine: Vec<_> = (0..8).map(|i| Item(Action::Entry(i))).chain([Line, Item(Action::Entry(8))]).collect();
         for i in 0..8 {
-            let r = bar_row(i);
+            let r = row_rect_of(&nine, i).unwrap();
             assert_eq!(tinted_in(&buf, pw, SCALE, (bx + r.0, by + r.1, r.2, r.3)), 0, "{theme}: row {i} of the 9 is neutral gray");
         }
     }

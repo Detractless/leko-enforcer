@@ -4,6 +4,7 @@
 
 use crate::corner_column::CONTENT_W;
 use crate::native::footer::layout::{BODY_FONT_PT, COMPOSER_H};
+use crate::native::settings_pages::{page_rows::PageRow, page_sizes};
 
 pub type Rect = (f64, f64, f64, f64);
 
@@ -103,6 +104,24 @@ pub fn divider_ys(open_rows: Option<usize>) -> Vec<f64> {
 }
 
 fn inside(r: Rect, x: f64, y: f64) -> bool { x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 }
+
+/// The height an open model list adds, worked out from its one row list: the rows (8 at most
+/// shown) and the 9 pt band of the line between the groups, with the same pads and divider.
+pub fn list_extra_of(parts: &[PageRow]) -> f64 {
+    if parts.is_empty() { 0.0 } else { page_sizes::view_h_of(parts) + 2.0 * LIST_PAD + DIVIDER_H }
+}
+
+/// What the point is over while the model list is open and scrolled by `first` rows: a click
+/// area comes from the same row list as the height, and the line and the pads take no click.
+/// A row's number counts from the first row shown.
+pub fn list_hit(parts: &[PageRow], first: usize, x: f64, y: f64, name: &str) -> Option<StripHit> {
+    if x < 0.0 || x >= BAR_W || y < 0.0 || y >= STRIP_H + list_extra_of(parts) { return None; }
+    if y >= STRIP_H {
+        let on = page_sizes::hit_at(parts, first as f64 * ROW_H, x, y);
+        if let Some(StripHit::Row(i)) = on { return Some(StripHit::Row(i.saturating_sub(first))); }
+    }
+    Some(if inside(button_rect(name), x, y) { StripHit::Model } else { StripHit::Empty })
+}
 
 /// What the point is over, or none when it is under the strip and its list (the typing line).
 pub fn hit(x: f64, y: f64, open_rows: Option<usize>, name: &str) -> Option<StripHit> {
@@ -248,6 +267,45 @@ mod tests {
         for i in 0..n { let r = row_rect(i); assert_eq!(hit(r.0 + 40.0, r.1 + 15.0, Some(n), "Claude"), Some(StripHit::Row(i))); }
         assert_eq!(hit(50.0, STRIP_H - 1.0, Some(n), "Claude"), Some(StripHit::Empty));
         assert_eq!(hit(50.0, top_height(Some(n)) + 1.0, Some(n), "Claude"), None);
+    }
+
+    #[test]
+    fn the_list_height_and_every_click_area_count_the_group_line() {
+        use crate::native::model_strip::strip_lists::{ModelChoice, Open, StripLists};
+        use crate::native::thread::corner_menu::CornerMenu;
+        let entry = |id: &str, group: &str| serde_json::json!({"id": id, "name": id, "group": group, "state": "ready"});
+        let list = [entry("instant", "device"), entry("qwen", "device"), entry("claude", "tool"), entry("gemini", "tool"), entry("codex", "tool")];
+        let mut lists = StripLists::default();
+        lists.follow(ModelChoice::from_value(&serde_json::json!({"chosenModel": "instant", "modelList": list})));
+        lists.toggle(Open::Models);
+        // The rows are qwen, Claude, Gemini, Codex with one 9 pt line band above Claude.
+        assert_eq!(lists.open_rows(), Some(4));
+        assert_eq!(lists.list_extra(), list_extra(4) + 9.0, "the list is 4 rows and the 9 pt band taller");
+        let mut menu = CornerMenu::default();
+        menu.lists = lists.clone();
+        assert_eq!(menu.top_h(), STRIP_H + list_extra(4) + 9.0, "the bar grows by the same");
+        let (ys, line) = lists.list_places();
+        let tops = [STRIP_H + 4.0, STRIP_H + 4.0 + 32.0 + 9.0, STRIP_H + 4.0 + 64.0 + 9.0, STRIP_H + 4.0 + 96.0 + 9.0];
+        assert_eq!((ys.clone(), line), (tops.to_vec(), Some(STRIP_H + 4.0 + 32.0 + 4.0)), "rows below the line are drawn 9 pt lower");
+        assert_eq!(tops[3] + ROW_H + LIST_PAD + DIVIDER_H, menu.top_h(), "the last row is whole, with its pad and divider under it");
+        // Every row's click area is where the row is drawn: its first and last point pick that row, and
+        // the line's band and the pads pick nothing.
+        for (i, top) in tops.iter().enumerate() {
+            for y in [*top, top + 1.0, top + ROW_H / 2.0, top + ROW_H - 0.5] { assert_eq!(lists.bar_hit(100.0, y), Some(StripHit::Row(i)), "row {i} at {y}"); }
+        }
+        for y in [tops[0] + ROW_H, tops[0] + ROW_H + 4.0, tops[1] - 0.5, STRIP_H + 1.0, menu.top_h() - 1.0] { assert_eq!(lists.bar_hit(100.0, y), Some(StripHit::Empty), "the line band, the pads and the divider take no click: {y}"); }
+        assert_eq!((lists.bar_hit(100.0, menu.top_h()), lists.bar_hit(-1.0, tops[0])), (None, None), "under the list is the typing line");
+        // A click on Gemini picks Gemini, not Codex.
+        let on_gemini = lists.bar_hit(100.0, tops[2] + ROW_H - 2.0);
+        assert_eq!(on_gemini, Some(StripHit::Row(2)));
+        assert_eq!(lists.pick(2), Some("model_gemini"));
+        // Without a line nothing moves: the old numbers still hold for a list of one kind.
+        let mut tools = StripLists::default();
+        tools.follow(ModelChoice::from_value(&serde_json::json!({"chosenModel": "instant", "modelTools": ["claude"]})));
+        tools.toggle(Open::Models);
+        assert_eq!((tools.list_extra(), tools.list_places().1, tools.bar_hit(100.0, STRIP_H + 4.0 + 64.0 + 5.0)), (list_extra(3), None, Some(StripHit::Row(2))));
+        tools.follow(ModelChoice::from_value(&serde_json::json!({"chosenModel": "claude", "modelTools": ["claude"]})));
+        assert_eq!((tools.list_extra(), tools.list_places().1), (list_extra(3) + 9.0, Some(STRIP_H + 4.0 + 32.0 + 4.0)), "Instant over two tools: one line");
     }
 
     #[test]

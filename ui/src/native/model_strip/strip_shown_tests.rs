@@ -151,6 +151,10 @@ fn the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name() {
     lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "missing")], &[]));
     assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "on-device first, then tools; a model that is not ready is not offered");
     assert_eq!(lists.model_rows().iter().map(|r| r.word).collect::<Vec<_>>(), ["model_qwen-4", "model_claude"]);
+    // An added model says "Local" like Instant does, and the tool says "Cloud via CLI": one set of words.
+    assert_eq!(lists.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local", "Cloud via CLI"]);
+    lists.follow(with_added("qwen-4", &[("qwen-4", "Qwen 4", "ready")], &[]));
+    assert_eq!(lists.model_rows().iter().map(|r| (r.label, r.hint.as_str())).collect::<Vec<_>>(), [("Instant", "Local"), ("Claude", "Cloud via CLI")]);
     lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "ready")], &["tiny-2"]));
     assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "a hidden added model is not offered");
     // The added model in use is the shown one and leaves the rows; Instant takes its place in them.
@@ -222,7 +226,8 @@ fn a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it() {
 /// AC-004: "the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before"
 #[test]
 fn the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before() {
-    use crate::native::model_strip::strip_sizes::{list_extra, ROW_H};
+    use crate::native::model_strip::strip_sizes::{list_extra, DIVIDER_H, LIST_PAD, ROW_H, STRIP_H};
+    use crate::native::settings_pages::page_rows::PageRow;
     use crate::native::settings_pages::page_sizes::MAX_ROWS;
     let names: Vec<(String, String)> = (1..=10).map(|i| (format!("m{i}"), format!("Model {i}"))).collect();
     let added: Vec<(&str, &str, &str)> = names.iter().map(|(i, n)| (i.as_str(), n.as_str(), "ready")).collect();
@@ -230,11 +235,20 @@ fn the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before(
     c.model_toggle();
     let lists = &c.thread.menu.lists;
     assert_eq!((lists.model_rows().len(), lists.open_rows()), (11, Some(MAX_ROWS)), "ten added models and Claude: 8 rows are shown");
-    assert_eq!(list_extra(MAX_ROWS), 8.0 * ROW_H + 9.0, "the list is 8 rows tall");
+    assert_eq!(list_extra(MAX_ROWS), 8.0 * ROW_H + 9.0, "a list of 8 rows with no line");
+    assert_eq!(lists.list_extra(), 8.0 * ROW_H + 9.0 + 9.0, "8 rows and the 9 pt line band, however far it is scrolled");
     assert_eq!((lists.max_scroll(), lists.list_offset()), (3.0 * ROW_H, 0));
+    assert_eq!(lists.list_places().1, None, "the line is under the 8 rows shown: out of view");
     c.thread.menu.lists.scroll_by(2.0 * ROW_H);
     c.thread.menu.lists.scroll_by(10_000.0);
     assert_eq!(c.thread.menu.lists.list_offset(), 3, "the list stops at its end");
+    // At the end the line has moved up with the rows, and the last row ends inside the list: not cut off.
+    let end = &c.thread.menu.lists;
+    let (ys, line) = end.list_places();
+    let view_end = STRIP_H + LIST_PAD + end.list_extra() - 2.0 * LIST_PAD - DIVIDER_H;
+    assert_eq!((ys.len(), line.is_some()), (8, true));
+    assert!(ys[7] + ROW_H <= view_end && line.is_some_and(|y| y < ys[7]), "the last row is whole: {ys:?} in {view_end}");
+    assert_eq!(end.list_parts().iter().filter(|p| **p == PageRow::Line).count(), 1, "never more than one line");
     c.thread.menu.lists.scroll_by(-ROW_H);
     assert_eq!(c.thread.menu.lists.list_offset(), 2);
     c.menu_row(0, 10.0);
@@ -251,6 +265,9 @@ fn the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before(
         l.follow(written(chosen, ["ready", "ready", "ready", "ready"], &[]));
         l.toggle(Open::Models);
         assert_eq!((labels(&l), l.open_rows(), l.max_scroll()), (want, Some(3), 0.0), "{chosen}");
+        // Tools only look as before; Instant over two tools adds the one 9 pt line.
+        let (line, band) = if chosen == "instant" { (false, 0.0) } else { (true, 9.0) };
+        assert_eq!((l.list_parts().contains(&PageRow::Line), l.list_extra()), (line, list_extra(3) + band), "{chosen}");
         assert_eq!(l.shown_name(), l.shown().name());
     }
 }

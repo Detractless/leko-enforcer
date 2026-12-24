@@ -152,12 +152,12 @@ mod tests {
         let names = |l: &StripLists| l.model_rows().iter().map(|r| r.label).collect::<Vec<_>>();
         assert_eq!(names(&lists), ["Claude", "Gemini", "Codex"], "Instant is in use and is not listed again");
         let hints: Vec<String> = lists.model_rows().into_iter().map(|r| r.hint).collect();
-        assert_eq!(hints, ["sends your message to Claude", "not set up", "sends your message to Codex"]);
+        assert_eq!(hints, ["Cloud via CLI", "not set up", "Cloud via CLI"]);
         lists.follow(choice("claude", &["claude"]));
         assert_eq!(lists.shown(), Model::Claude);
         assert_eq!(names(&lists), ["Instant", "Gemini", "Codex"], "the order does not change with the choice");
         let rows = lists.model_rows();
-        assert_eq!((rows[0].hint.as_str(), rows[0].icon), ("on this Mac", Some(Icon::Bolt)));
+        assert_eq!((rows[0].hint.as_str(), rows[0].icon), ("Local", Some(Icon::Bolt)));
         assert_eq!((rows[1].icon, rows[2].icon), (Some(Icon::Gemini), Some(Icon::Codex)));
         assert_eq!(ALL.map(Model::icon), [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex], "every model has its own icon");
         for m in ALL {
@@ -165,6 +165,7 @@ mod tests {
             l.follow(choice(m.name(), &["claude", "gemini", "codex"]));
             assert_eq!(l.model_rows().len(), MODEL_ROWS, "{m:?} in use leaves exactly 3 rows");
             assert!(l.model_rows().iter().all(|r| r.label != l.shown().name()), "no name shows twice");
+            assert!(l.model_rows().iter().all(|r| ["Local", "Cloud via CLI"].contains(&r.hint.as_str()) && !r.hint.contains(r.label)), "{m:?}: only the new words, and no hint names its tool");
         }
     }
 
@@ -196,7 +197,7 @@ mod tests {
         c.model_toggle();
         let rows = c.thread.menu.lists.model_rows();
         assert_eq!(rows.iter().map(|r| (r.label, r.dim, r.hint.as_str())).collect::<Vec<_>>(),
-            [("Claude", false, "sends your message to Claude"), ("Gemini", true, "not set up"), ("Codex", true, "not set up")]);
+            [("Claude", false, "Cloud via CLI"), ("Gemini", true, "not set up"), ("Codex", true, "not set up")]);
         c.menu_row(1, 10.0);
         c.menu_row(2, 11.0);
         assert!(c.take_posts().is_empty(), "no line is sent");

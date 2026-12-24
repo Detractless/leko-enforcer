@@ -110,7 +110,7 @@
     "models": ["Instant", "Claude", "Gemini", "Codex"],
     "config_keys": ["chosenModel", "modelTools"],
     "actions": ["model_instant", "model_claude", "model_gemini", "model_codex", "mute_on", "mute_off"],
-    "hints": ["on this Mac", "sends your message to Claude", "sends your message to Gemini", "sends your message to Codex", "not set up"],
+    "hints": ["Local", "Cloud via CLI", "not set up"],
     "rows": ["Mute voice"]
   }
 }

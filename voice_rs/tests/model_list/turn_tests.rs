@@ -114,7 +114,8 @@ pub fn a_turn_that_needs_an_on_device_model_gets_one_plain_reply_when_none_is_re
     lab.raw_out("");
     lab.exit_code(1);
     assert_eq!(say(&mut lab, UNSUPPORTED), NEEDS_MODEL);
-    assert_eq!(NEEDS_MODEL, "That needs a model on this Mac. Open Models to get one.");
+    assert_eq!(NEEDS_MODEL, "That needs a local model. Open Models to get one.");
+    assert!(!NEEDS_MODEL.contains("on this Mac"), "one name for one thing: the list says Local");
     // Instant picked with nothing behind it gets the same reply.
     let mut bare = lab_with_list("instant", Some(list("missing", "connect")));
     assert_eq!(say(&mut bare, UNSUPPORTED), NEEDS_MODEL);

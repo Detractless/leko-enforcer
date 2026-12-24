@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod download_rules;
+mod list_look_rules;
 mod local_pick_rules;
 mod pill_rules;
 
@@ -259,4 +260,9 @@ fn the_settings_rows_keep_every_size_folder_dash_and_protected_path_rule() {
     let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
     let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
     assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+}
+
+#[test]
+fn the_local_cloud_look_keeps_every_size_folder_dash_and_protected_path_rule() {
+    list_look_rules::size_folder_dash_and_protected_path_rules();
 }

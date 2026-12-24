@@ -2,7 +2,7 @@
 //! choice and the open list. The column has no floating capsule; it keeps a 6 pt top margin.
 
 use crate::native::model_strip::strip_lists::StripLists;
-use crate::native::model_strip::strip_sizes::{list_extra, STRIP_H};
+use crate::native::model_strip::strip_sizes::STRIP_H;
 use crate::native::settings_pages::page_rows;
 
 /// The column's width; a test below pins it to the one the layers use.
@@ -152,7 +152,7 @@ impl CornerMenu {
     pub fn rows_open(&self) -> Option<usize> { self.lists.open_rows() }
 
     /// The height the open list adds once it stands still.
-    fn list_h(&self) -> f64 { if self.lists.settings() { self.lists.page_extra() } else { list_extra(self.rows_open().unwrap_or(0)) } }
+    fn list_h(&self) -> f64 { if self.lists.settings() { self.lists.page_extra() } else { self.lists.list_extra() } }
 
     /// The strip's height plus the list as drawn right now: what sits above the typing line.
     pub fn top_h(&self) -> f64 { STRIP_H + if self.motion.moving { self.motion.at } else { self.list_h() } }

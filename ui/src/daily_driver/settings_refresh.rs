@@ -158,7 +158,7 @@ mod tests {
         let first = read();
         let mut strip = StripLists::default();
         strip.follow(first.models.clone());
-        assert_eq!((strip.shown(), strip.model_rows()[0].hint.as_str(), strip.model_rows()[1].hint.as_str()), (Model::Instant, "sends your message to Claude", "not set up"));
+        assert_eq!((strip.shown(), strip.model_rows()[0].hint.as_str(), strip.model_rows()[1].hint.as_str()), (Model::Instant, "Cloud via CLI", "not set up"));
         assert_eq!(detect_changes(&first, &read()).models, None, "nothing changed");
         // The file now chooses Claude and sets up Gemini: both show without a restart.
         std::fs::write(&path, r#"{"chosenModel":"claude","modelTools":["claude","gemini"]}"#).unwrap();
@@ -167,12 +167,13 @@ mod tests {
         assert_eq!(update.models.as_ref(), Some(&second.models));
         strip.follow(update.models.unwrap());
         assert_eq!(strip.shown(), Model::Claude);
-        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["on this Mac", "sends your message to Gemini", "not set up"]);
+        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local", "Cloud via CLI", "not set up"]);
         // The tool goes away while the app runs: the strip falls back to Instant.
         std::fs::write(&path, r#"{"chosenModel":"claude","modelTools":[]}"#).unwrap();
         let third = read();
         strip.follow(detect_changes(&second, &third).models.expect("a change"));
         assert_eq!(strip.shown(), Model::Instant);
+        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["not set up"; 3], "the open list shows the new words at once");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

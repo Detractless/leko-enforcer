@@ -292,7 +292,7 @@ impl CardLayers {
             let fy = cy - (self.card_h - self.footer_h);
             let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
             let settings = menu.lists.settings();
-            let on = if settings { menu.lists.page_hit(bar.0, bar.1) } else { strip_sizes::hit(bar.0, bar.1, menu.rows_open(), menu.lists.shown_name()) };
+            let on = if settings { menu.lists.page_hit(bar.0, bar.1) } else { menu.lists.bar_hit(bar.0, bar.1) };
             return match on {
                 Some(StripHit::Model) => CardHit::Model,
                 Some(StripHit::Row(i)) => CardHit::Row(i),

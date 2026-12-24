@@ -4,7 +4,8 @@
 //! inside it as the page scrolls; the title does not move. Every color is neutral gray but the
 //! Claude and Gemini icons. The parts are built when the page opens and dropped when it shuts.
 
-use super::model_rows::{entry_of, fit_name, icon_of, label_room, label_x, mark_of, Mark};
+use super::add_model::{add_layers::RowExtra, fetch_state::side_text};
+use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
 use super::page_rows::{Action, PageRow};
 use super::page_sizes::{line_rects_of, row_rect_of, view_h_of, LINE_H};
 use super::state_icons::{set_glyph, Glyph, ICON_BOX};
@@ -30,7 +31,7 @@ pub struct Pages { settings: Option<PageLayers>, models: Option<ModelLayers> }
 impl Pages {
     /// Draws the page the lists name. A page that is folding away (`shown` false) keeps the page it had.
     pub fn render(&mut self, parent: &CALayer, scale: f64, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
-        let models = if shown { menu.lists.page == Page::Models } else { self.models.is_some() };
+        let models = if shown { menu.lists.page != Page::Settings } else { self.models.is_some() };
         if models {
             if let Some(page) = self.settings.take() { page.remove(); }
             self.models.get_or_insert_with(|| ModelLayers::new(parent, scale)).render(menu, p, full, shown);
@@ -62,6 +63,10 @@ struct Item {
     icon: Option<Retained<CAShapeLayer>>,
     label: Retained<CATextLayer>,
     mark: MarkLayer,
+    /// The ring and the words beside the mark, on the rows a download can touch.
+    extra: Option<RowExtra>,
+    /// The words last drawn beside the mark; the name is cut again when they change.
+    side: String,
     action: Action,
     /// The row's place among the tappable rows, which is its number for the lit row.
     number: usize,
@@ -130,10 +135,15 @@ impl ModelLayers {
             let entry = entry_of(choice, action);
             let icon = entry.as_ref().and_then(icon_of).map(|_| { let s = shape(&group); s.setLineWidth(0.0); s });
             let label = line_text(&group, &font, self.scale, false);
-            let (x, room) = entry.as_ref().map_or((BUTTON_PAD, r.2 - 2.0 * BUTTON_PAD), |e| (label_x(e), label_room(e)));
+            let plus = action == Action::AddModel;
+            let (x, room) = entry.as_ref().map_or((if plus { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD }, r.2 - 2.0 * BUTTON_PAD), |e| (label_x(e), label_room(e)));
             label.setFrame(rect(x, (ROW_H - 18.0) / 2.0, room, 18.0));
             set_text(&label, &entry.as_ref().map_or_else(|| action.label().to_string(), |e| fit_name(&e.name, room)));
-            let mark = match entry.as_ref().map(|e| mark_of(choice, e)) {
+            let kind = entry.as_ref().map(|e| mark_of(choice, e));
+            let extra = matches!(kind, Some(Mark::Download | Mark::Ring(_))).then(|| RowExtra::new(&group, self.scale));
+            let mark = match kind {
+                _ if plus => MarkLayer::Glyph(round_stroke(&group, 1.5), Glyph::Plus),
+                Some(Mark::Ring(_)) => MarkLayer::None,
                 Some(Mark::Switch(_)) => {
                     let (sw, s) = (shape(&group), switch_rect());
                     (sw.setLineWidth(0.0), sw.setCornerRadius(SWITCH_H / 2.0), sw.setFrame(rect(s.0, s.1, s.2, s.3)));
@@ -143,7 +153,7 @@ impl ModelLayers {
                 Some(Mark::Connect) => MarkLayer::Glyph(round_stroke(&group, 1.5), Glyph::Connect),
                 None => MarkLayer::None,
             };
-            Some(Item { group, bg, icon, label, mark, action, number: n })
+            Some(Item { group, bg, icon, label, mark, extra, side: String::new(), action, number: n })
         }).collect();
         self.lines = line_rects_of(rows).into_iter().map(|l| {
             let line = CALayer::new();
@@ -159,8 +169,13 @@ impl ModelLayers {
     pub fn render(&mut self, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
         if shown {
             let (rows, choice) = (menu.lists.page_rows(), menu.lists.choice());
-            let key = format!("{:?}", (&rows, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable));
-            if key != self.key { self.build(&rows, choice); self.key = key; }
+            let rings: Vec<bool> = choice.entries().iter().map(|e| matches!(mark_of(choice, e), Mark::Ring(_))).collect();
+            let key = format!("{:?}", (&rows, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
+            if key != self.key {
+                self.build(&rows, choice);
+                set_text(&self.title, if menu.lists.page == Page::Add { "Add model" } else { "Models" });
+                self.key = key;
+            }
             (self.choice, self.offset) = (choice.clone(), menu.lists.scroll);
         }
         self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
@@ -172,7 +187,7 @@ impl ModelLayers {
         self.title.setForegroundColor(Some(&cg(p.ink)));
         set_glyph(&self.back, Glyph::Back, &cg(p.muted), TITLE_X, (STRIP_H - DIVIDER_H) / 2.0);
         let solid = |level| cg(Gray { level, alpha: 1.0 });
-        for item in &self.items {
+        for item in &mut self.items {
             let y = row_rect_of(&self.rows, item.number).map_or(0.0, |r| r.1 - self.offset);
             let dim = matches!(item.action, Action::Note(_));
             item.group.setOpacity(((full - y) / ROW_H).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
@@ -188,8 +203,21 @@ impl ModelLayers {
                     (sw.setBackgroundColor(Some(&solid(track))), sw.setFillColor(Some(&solid(knob))));
                     sw.setPath(Some(as_path(&rounded_path(knob_x(on), 2.0, KNOB, KNOB, [KNOB / 2.0; 4]))));
                 }
-                MarkLayer::Glyph(layer, glyph) => set_glyph(layer, *glyph, &cg(p.muted), switch_rect().0 + SWITCH_W - ICON_BOX, ROW_H / 2.0),
+                MarkLayer::Glyph(layer, glyph) => {
+                    let x = if *glyph == Glyph::Plus { BUTTON_PAD } else { switch_rect().0 + SWITCH_W - ICON_BOX };
+                    set_glyph(layer, *glyph, &cg(p.muted), x, ROW_H / 2.0);
+                }
                 MarkLayer::None => {}
+            }
+            if let Some(extra) = &item.extra {
+                let side = side_text(&self.choice, item.action);
+                let ring = if let Some(Mark::Ring(v)) = entry.as_ref().map(|e| mark_of(&self.choice, e)) { Some(v) } else { None };
+                extra.set(&side, ring, p, switch_rect().0 + SWITCH_W - ICON_BOX);
+                if let (Some(e), true) = (&entry, side != item.side) {
+                    let room = if side.is_empty() { label_room(e) } else { hint_room(e, &side) };
+                    (item.label.setFrame(rect(label_x(e), (ROW_H - 18.0) / 2.0, room, 18.0)), set_text(&item.label, &fit_name(&e.name, room)));
+                    item.side = side;
+                }
             }
         }
         for line in &self.lines {

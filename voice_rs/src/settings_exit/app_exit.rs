@@ -53,6 +53,7 @@ fn live_uid() -> Option<String> {
 /// The whole Exit: stop the turn, the speech and the tool, end the bar, unload last, end the service.
 pub fn run(conv: &mut Conversation, runner: &mut TurnRunner, speech_cancel: &AtomicBool, sink: &BarSink, bar: &mut Option<Child>) {
     silence(Silence::Stop, conv, runner, speech_cancel, crate::bluetooth_output::live());
+    crate::model_choice::downloads::stop_live();
     let uid = live_uid().unwrap_or_default();
     let mut stderr = std::io::stderr();
     if uid.is_empty() {

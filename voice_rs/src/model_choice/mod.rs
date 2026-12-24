@@ -3,6 +3,7 @@
 //! the mute choice or the model.
 
 pub mod chosen_model;
+pub mod downloads;
 pub mod model_actions;
 pub mod model_list;
 pub mod model_setup;
@@ -19,7 +20,7 @@ use crate::ui_bridge::TurnRunner;
 
 /// True for the words `apply` handles.
 pub fn is_word(word: &str) -> bool {
-    matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_") || model_actions::is_action(word)
+    matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_") || model_actions::is_action(word) || downloads::is_word(word)
 }
 
 /// Carries out a mute word, a model word or `app_exit` (which ends the app). A model word that is
@@ -27,6 +28,8 @@ pub fn is_word(word: &str) -> bool {
 pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_cancel: &AtomicBool, exit: (&mut TurnRunner, &BarSink, &mut Option<Child>)) {
     if word == "app_exit" {
         crate::settings_exit::app_exit::run(conv, exit.0, speech_cancel, exit.1, exit.2);
+    } else if downloads::is_word(word) {
+        downloads::apply(word, exit.1, pill_config);
     } else if model_actions::is_action(word) {
         model_actions::apply(word, pill_config);
     } else if let Some(name) = chosen_model::word_choice(word) {

@@ -141,11 +141,21 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
         let list: Vec<Value> = match state {
             "none" => vec![e("instant", "device", "missing"), e("claude", "tool", "connect"), e("gemini", "tool", "connect"), e("codex", "tool", "connect")],
             "nine" => ["instant", "tiny", "small"].iter().map(|n| e(n, "device", "ready")).chain(["claude", "gemini", "codex", "tool-7", "tool-8", "tool-9"].iter().map(|n| e(n, "tool", "ready"))).collect(),
+            "ring" => vec![e("instant", "device", "loading"), e("tiny", "device", "missing"), e("claude", "tool", "ready"), e("gemini", "tool", "connect")],
             _ => vec![e("instant", "device", "missing"), e("claude", "tool", "ready"), e("gemini", "tool", "connect"), e("codex", "tool", "ready")],
         };
         ctrl.thread.menu.lists.follow(ModelChoice::from_value(&json!({ "modelList": list })));
+        // "ring": Instant is at 40 percent and Tiny failed with the hint "Offline".
+        if state == "ring" { for ev in [json!({ "id": "instant", "percent": 40 }), json!({ "id": "tiny", "status": "offline" })] { ctrl.thread.menu.lists.progress(&ev); } }
         ctrl.thread.menu.lists.show_models_page();
         if let Some(dy) = v.get("page_scroll").and_then(Value::as_f64) { ctrl.thread.menu.lists.scroll_by(dy); }
+    }
+    // "add": true draws the Add model page over a list with two models to add.
+    if v.get("add").and_then(Value::as_bool) == Some(true) {
+        let e = |id: &str, size: &str| json!({ "id": id, "name": id, "size": size });
+        ctrl.thread.menu.lists.follow(ModelChoice::from_value(&json!({ "modelList": [{ "id": "instant", "name": "Instant", "group": "device", "state": "ready" }], "addModels": [e("tiny", "850 MB"), e("small", "1.5 GB")] })));
+        ctrl.thread.menu.lists.show_models_page();
+        ctrl.thread.menu.lists.show_add_page();
     }
     // "muted": true draws the Settings page with its switch on.
     if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }

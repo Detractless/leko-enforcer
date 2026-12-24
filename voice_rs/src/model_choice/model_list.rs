@@ -10,6 +10,7 @@ use leko_glide::{validate_model_dir_for, ExecutionProvider};
 use serde_json::{json, Value};
 
 use super::chosen_model::{read_object, write_key};
+use super::downloads::add_models::{ListExtras, ADD_KEY};
 use super::model_tools::{self, find_tool};
 
 pub const KEY: &str = "modelList";
@@ -77,11 +78,20 @@ pub fn config_ok(path: &Path) -> bool {
 /// Looks at every model again, saves `modelTools` and `modelList` by temp file and rename (every
 /// other key stays) and returns the list. A broken file is left alone.
 pub fn refresh_with(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    refresh_with_extras(path, dir, look, &ListExtras::live())
+}
+
+/// `refresh_with` that also saves the listed models that can be downloaded: their rows in
+/// `modelList` (after Instant) and the key `addModels` (written when it has entries or the file
+/// already holds the key).
+pub fn refresh_with_extras(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool, extras: &ListExtras) -> Vec<Entry> {
     let signed_out = read_object(path).map(|c| ids_of(&c, SIGNED_OUT)).unwrap_or_default();
     let entries = build(dir, look, &signed_out);
     if config_ok(path) {
         let tools = model_tools::found_with(&|t| look(t));
-        let saved = write_key(path, model_tools::KEY, json!(tools)).and_then(|()| write_key(path, KEY, to_json(&entries)));
+        let has_add = read_object(path).is_some_and(|c| c.get(ADD_KEY).is_some());
+        let mut saved = write_key(path, model_tools::KEY, json!(tools)).and_then(|()| write_key(path, KEY, extras.merged(to_json(&entries))));
+        if saved.is_ok() && (has_add || !extras.add.is_empty()) { saved = write_key(path, ADD_KEY, Value::Array(extras.add.clone())); }
         if let Err(why) = saved {
             eprintln!("[leko-voice] model: {} was not saved: {why}", path.display());
         }

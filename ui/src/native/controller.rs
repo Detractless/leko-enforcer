@@ -199,6 +199,7 @@ impl Controller {
             return;
         }
         if kind == Some("models_needed") { self.models_needed(); return; }
+        if kind == Some("model_progress") { self.thread.menu.lists.progress(event); return; }
         // Dictated words for the card's box: kept for it, no bubble, no state change, no post.
         if kind == Some("transcript") {
             if let Some(text) = event.get("text").and_then(Value::as_str) { self.footer.add_transcript(text); }

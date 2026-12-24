@@ -1,0 +1,16 @@
+# The models that can be downloaded: one fixed list, built into the app.
+# No Hugging Face address has been given yet, so the list is empty and "Add model" shows
+# "No models to add". An entry looks like this (every field is needed):
+#
+# [[model]]
+# id = "tiny"                       # lowercase letters, digits, - and _
+# name = "Tiny"                     # what the bar shows
+# repo = "owner/repository"         # the Hugging Face repository
+# revision = "<40 character commit id>"   # a commit id, never a branch name
+# folder = "tiny-route"             # the folder under the models folder
+# kind = "route"
+#
+# [[model.file]]
+# name = "model.onnx"
+# bytes = 123456
+# sha256 = "<64 hex characters>"

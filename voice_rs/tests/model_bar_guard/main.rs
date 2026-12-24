@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod download_rules;
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
@@ -208,6 +210,18 @@ fn the_models_page_keeps_every_size_folder_dash_and_protected_path_rule() {
         checked += 1;
     }
     assert_eq!(checked, 28, "the contract names 28 tests");
+}
+
+/// AC-028 of `model-download`: no test reaches the internet or the real models folder.
+#[test]
+fn no_download_test_reaches_the_internet_or_the_real_models_folder() {
+    download_rules::no_outside_address_or_real_folder();
+}
+
+/// AC-029 of `model-download`: size, folder, dash, lock file, protected paths and cited tests.
+#[test]
+fn the_model_download_keeps_every_size_folder_dash_and_protected_path_rule() {
+    download_rules::size_folder_dash_and_protected_path_rules();
 }
 
 /// AC-014 of `settings-rows`: the Settings rows keep the same size, folder, dash and protected path rules.

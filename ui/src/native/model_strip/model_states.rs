@@ -4,6 +4,7 @@
 //! model is shown and its rows are built from `modelTools` until the first list arrives.
 
 use super::strip_lists::Icon;
+pub use crate::native::settings_pages::add_model::fetch_state::Fetches;
 
 /// A model the strip can show. Instant answers on this Mac; the other three are outside tools.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,11 +41,15 @@ impl Model {
 
 /// How one model stands: ready to use, its files not on this Mac, or its tool not found or signed out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State { Ready, Missing, Connect }
+pub enum State { Ready, Missing, Connect, Loading }
 
 /// One entry of the written list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry { pub id: String, pub name: String, pub device: bool, pub state: State }
+
+/// A listed model with no row yet, as `addModels` names it; `size` is the text to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddModel { pub id: String, pub name: String, pub size: String }
 
 /// What `pill-config.json` says about the models.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,6 +61,9 @@ pub struct ModelChoice {
     pub hidden: Vec<String>,
     /// The settings file could not be read, so the page says so and shows no switch.
     pub unreadable: bool,
+    /// The listed models that can be added, and what the bar knows of each download.
+    pub add_models: Vec<AddModel>,
+    pub fetch: Fetches,
 }
 
 impl ModelChoice {
@@ -69,7 +77,8 @@ impl ModelChoice {
         let list = value.get("modelList").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(entry_of).collect());
         let hidden = value.get("hiddenModels").and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-        ModelChoice { chosen, tools, list, hidden, unreadable: false }
+        let add_models = value.get("addModels").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(add_of).collect()).unwrap_or_default();
+        ModelChoice { chosen, tools, list, hidden, unreadable: false, add_models, fetch: Fetches::default() }
     }
 
     /// Every entry: the written list, or one built from the tools for an older file.
@@ -117,6 +126,12 @@ impl ModelChoice {
 fn entry_of(v: &serde_json::Value) -> Option<Entry> {
     let id = v.get("id")?.as_str()?.to_string();
     let name = v.get("name").and_then(|n| n.as_str()).unwrap_or(&id).to_string();
-    let state = match v.get("state").and_then(|s| s.as_str()) { Some("ready") => State::Ready, Some("connect") => State::Connect, _ => State::Missing };
+    let state = match v.get("state").and_then(|s| s.as_str()) { Some("ready") => State::Ready, Some("connect") => State::Connect, Some("loading") => State::Loading, _ => State::Missing };
     Some(Entry { name, device: v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id })
+}
+
+fn add_of(v: &serde_json::Value) -> Option<AddModel> {
+    let text = |key: &str| v.get(key).and_then(|s| s.as_str()).map(str::to_string);
+    let id = text("id")?;
+    Some(AddModel { name: text("name").unwrap_or_else(|| id.clone()), size: text("size").unwrap_or_default(), id })
 }

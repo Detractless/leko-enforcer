@@ -13,14 +13,20 @@ path = "src/lib.rs"
 name = "leko-daemon"
 path = "src/main.rs"
 
+[[bin]]
+name = "leko-model-fetch"
+path = "src/model_fetch/main.rs"
+
 [dependencies]
 axum = "0.8"
 chrono = { version = "0.4", features = ["std", "clock"] }
 chrono-tz = "0.10"
 leko-core = { path = "../core" }
 leko-glide = { path = "../glide" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
 url = "2"
@@ -28,6 +34,4 @@ url = "2"
 [dev-dependencies]
 leko-cli = { path = "../cli" }
 leko-voice = { path = "../voice_rs" }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-sha2 = "0.10"
 tempfile = "3"

@@ -170,6 +170,8 @@ impl Controller {
                 Some(Action::Exit) => self.exit_tap(now),
                 Some(Action::Models) => self.open_models_page(),
                 Some(Action::Entry(i)) => { if let Some(word) = self.thread.menu.lists.tap_entry(i) { self.post(&word); } }
+                Some(Action::AddModel) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.show_add_page(); }
+                Some(Action::AddEntry(i)) => { if let Some(word) = self.thread.menu.lists.tap_add(i) { self.thread.menu.hot = Hot::None; self.post(&word); } }
                 _ => {}
             },
             Open::Folded => {}

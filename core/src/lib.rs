@@ -13,6 +13,7 @@ pub mod countdowns {
 pub mod enforcement;
 pub mod error;
 pub mod io;
+pub mod model_catalog;
 pub mod models;
 pub mod services;
 pub mod store;

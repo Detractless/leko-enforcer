@@ -10,10 +10,10 @@ use crate::native::model_strip::strip_sizes::{name_width, BUTTON_PAD, BAR_W, ICO
 
 /// The one mark at a row's right end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mark { Switch(bool), Download, Connect }
+pub enum Mark { Switch(bool), Download, Connect, Ring(u8) }
 
-/// The page's rows: the on-device models, a line, then the tools. A line is drawn only between
-/// the two kinds.
+/// The page's rows: the on-device models, a line, then the tools, then a line and "Add model". A
+/// line is drawn only between the two kinds.
 pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
     if choice.unreadable { return vec![PageRow::Item(Action::Note(1))]; }
     let entries = choice.entries();
@@ -21,12 +21,16 @@ pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
     let pick = |device: bool| entries.iter().enumerate().filter(move |(_, e)| e.device == device).map(|(i, _)| PageRow::Item(Action::Entry(i))).collect::<Vec<_>>();
     let (device, tools) = (pick(true), pick(false));
     let line = if device.is_empty() || tools.is_empty() { vec![] } else { vec![PageRow::Line] };
-    [device, line, tools].concat()
+    [device, line, tools, vec![PageRow::Line, PageRow::Item(Action::AddModel)]].concat()
 }
 
-/// The entry behind `action`, if it is a model row.
+/// The entry behind `action`, if it is a model row (a row of the Add model page counts, as a model with no files).
 pub fn entry_of(choice: &ModelChoice, action: Action) -> Option<Entry> {
-    if let Action::Entry(i) = action { choice.entries().get(i).cloned() } else { None }
+    match action {
+        Action::Entry(i) => choice.entries().get(i).cloned(),
+        Action::AddEntry(i) => choice.add_models.get(i).map(|a| Entry { id: a.id.clone(), name: a.name.clone(), device: true, state: State::Missing }),
+        _ => None,
+    }
 }
 
 /// The mark for `entry`: a switch when it is ready (on while it is shown), the download icon when
@@ -34,7 +38,8 @@ pub fn entry_of(choice: &ModelChoice, action: Action) -> Option<Entry> {
 pub fn mark_of(choice: &ModelChoice, entry: &Entry) -> Mark {
     match entry.state {
         State::Ready => Mark::Switch(!choice.hidden.contains(&entry.id)),
-        State::Missing => Mark::Download,
+        State::Missing => choice.fetch.percent(&entry.id).map_or(Mark::Download, Mark::Ring),
+        State::Loading => Mark::Ring(choice.fetch.percent(&entry.id).unwrap_or(0)),
         State::Connect => Mark::Connect,
     }
 }
@@ -46,14 +51,15 @@ pub fn icon_of(entry: &Entry) -> Option<Icon> {
 
 /// A tap on model row `i`. A switch flips at once and its word comes back (the last shown ready
 /// model cannot be turned off, so a tap on it sends nothing); a connect mark asks to connect;
-/// a download mark does nothing in this piece.
+/// a download mark starts the download (`get_model_`) and a ring stops it (`stop_model_`).
 pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
     if choice.unreadable { return None; }
     let entry = choice.entries().get(i)?.clone();
-    match entry.state {
-        State::Missing => None,
-        State::Connect => Some(format!("connect_model_{}", entry.id)),
-        State::Ready => {
+    match mark_of(choice, &entry) {
+        Mark::Download => { choice.start_fetch(&entry.id, &entry.name); Some(format!("get_model_{}", entry.id)) }
+        Mark::Ring(_) => { choice.stop_fetch(&entry.id); Some(format!("stop_model_{}", entry.id)) }
+        Mark::Connect => Some(format!("connect_model_{}", entry.id)),
+        Mark::Switch(_) => {
             if let Some(at) = choice.hidden.iter().position(|h| *h == entry.id) {
                 choice.hidden.remove(at);
                 return Some(format!("show_model_{}", entry.id));
@@ -69,6 +75,9 @@ pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
 pub fn label_x(entry: &Entry) -> f64 { if icon_of(entry).is_some() { BUTTON_PAD + ICON_W + ICON_GAP } else { BUTTON_PAD } }
 
 pub fn label_room(entry: &Entry) -> f64 { BAR_W - 2.0 * ROWS_X - BUTTON_PAD - SWITCH_W - ICON_GAP - label_x(entry) }
+
+/// The room a name has when a hint sits between it and the mark.
+pub fn hint_room(entry: &Entry, hint: &str) -> f64 { label_room(entry) - name_width(hint) - ICON_GAP }
 
 /// `name` as it is drawn: in full when it fits `room`, else cut with three dots on the end.
 pub fn fit_name(name: &str, room: f64) -> String {
@@ -110,21 +119,21 @@ mod tests {
     #[test]
     fn the_models_page_lists_on_device_models_a_line_and_the_tools_in_the_bar_order() {
         use PageRow::{Item, Line};
-        assert_eq!(rows(&mixed()), [Item(Action::Entry(0)), Line, Item(Action::Entry(1)), Item(Action::Entry(2)), Item(Action::Entry(3))]);
+        assert_eq!(rows(&mixed()), [Item(Action::Entry(0)), Line, Item(Action::Entry(1)), Item(Action::Entry(2)), Item(Action::Entry(3)), Line, Item(Action::AddModel)]);
         let names: Vec<String> = rows(&mixed()).iter().filter_map(|r| if let Item(a) = r { entry_of(&mixed(), *a) } else { None }).map(|e| e.name).collect();
         assert_eq!(names, ["Instant", "Claude", "Gemini", "Codex"]);
-        // The height is the one row-list rule: 32 + 4 + 4 rows of 32 + the line's 9 + 10.
+        // The height is the one row-list rule: 32 + 4 + 5 rows of 32 + 2 lines of 9 + 10.
         let c = page(mixed());
-        assert_eq!(c.thread.menu.lists.page_extra() + 76.0, 32.0 + 4.0 + 4.0 * 32.0 + 9.0 + 10.0);
+        assert_eq!(c.thread.menu.lists.page_extra() + 76.0, 32.0 + 4.0 + 5.0 * 32.0 + 2.0 * 9.0 + 10.0);
         // The title is a back arrow and the bold word, and nothing sits at the top right.
         #[cfg(target_os = "macos")]
         assert_eq!(super::super::state_icons::Glyph::Back.size(), (6.0, 10.0));
-        assert_eq!(c.thread.menu.lists.page_items(), 4);
+        assert_eq!(c.thread.menu.lists.page_items(), 5, "four models and Add model");
         // An older file has no list: rows come from the tools until the first list arrives.
         let old = ModelChoice::from_value(&json!({"chosenModel": "claude", "modelTools": ["claude"]}));
         let marks: Vec<Mark> = old.entries().iter().map(|e| mark_of(&old, e)).collect();
         assert_eq!(marks, [Mark::Switch(true), Mark::Switch(true), Mark::Connect, Mark::Connect]);
-        assert_eq!(rows(&old).len(), 5, "four rows and the line");
+        assert_eq!(rows(&old).len(), 7, "four rows, the line, a line and Add model");
     }
 
     #[test]
@@ -176,13 +185,17 @@ mod tests {
         assert_eq!(c.thread.menu.lists.page_items(), 1);
     }
 
+    fn mark_at(c: &Controller, i: usize) -> Mark {
+        let choice = c.thread.menu.lists.choice();
+        mark_of(choice, &choice.entries()[i])
+    }
+
+    // Cited by the model-choice contract under this name; a download mark starts a download now.
     #[test]
     fn a_tap_on_a_download_mark_does_nothing_in_this_piece() {
         let mut c = page(mixed());
-        let before = c.thread.menu.lists.choice().clone();
         c.menu_row(0, 10.0);
-        assert!(c.take_posts().is_empty(), "nothing is sent and nothing is fetched");
-        assert_eq!(c.thread.menu.lists.choice(), &before, "the row stays as it was");
+        assert_eq!(c.take_posts(), ["get_model_instant"], "the download is asked for, once");
         // A switch flips and sends one word; connect sends its word.
         c.menu_row(1, 11.0);
         assert_eq!(c.take_posts(), ["hide_model_claude"]);
@@ -190,5 +203,86 @@ mod tests {
         assert_eq!(c.take_posts(), ["show_model_claude"]);
         c.menu_row(2, 13.0);
         assert_eq!(c.take_posts(), ["connect_model_gemini"]);
+    }
+
+    #[test]
+    fn a_tap_on_the_download_mark_starts_one_download_and_shows_the_ring_and_percent() {
+        let mut c = page(mixed());
+        assert_eq!(mark_at(&c, 0), Mark::Download);
+        c.menu_row(0, 10.0);
+        assert_eq!(c.take_posts(), ["get_model_instant"], "exactly one word");
+        assert_eq!(mark_at(&c, 0), Mark::Ring(0), "the ring starts at 0");
+        c.handle_message(&json!({"type": "model_progress", "id": "instant", "percent": 42}), 11.0);
+        assert_eq!(mark_at(&c, 0), Mark::Ring(42), "the percent follows the events");
+        // A read of the settings file keeps the ring at the latest percent.
+        let mut read = mixed();
+        read.list.as_mut().unwrap()[0].state = State::Loading;
+        c.thread.menu.lists.follow(read);
+        assert_eq!(mark_at(&c, 0), Mark::Ring(42));
+        // Return on the lit row asks the same, once.
+        let mut c = page(mixed());
+        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(0);
+        assert_eq!(c.page_key(36, 20.0), Some(true));
+        assert_eq!(c.take_posts(), ["get_model_instant"]);
+    }
+
+    #[test]
+    fn a_tap_on_the_ring_stops_the_download() {
+        let mut c = page(mixed());
+        c.menu_row(0, 10.0);
+        c.handle_message(&json!({"type": "model_progress", "id": "instant", "percent": 30}), 11.0);
+        c.take_posts();
+        c.menu_row(0, 12.0);
+        assert_eq!(c.take_posts(), ["stop_model_instant"], "exactly one word");
+        assert_eq!(mark_at(&c, 0), Mark::Download, "the row is back to its download mark");
+        c.handle_message(&json!({"type": "model_progress", "id": "instant", "status": "stopped"}), 13.0);
+        assert_eq!((mark_at(&c, 0), c.thread.menu.lists.choice().fetch.hint("instant")), (Mark::Download, None), "a stop shows no hint");
+    }
+
+    #[test]
+    fn a_failed_download_shows_one_short_hint_and_the_download_mark() {
+        let hints = [("no_space", "No space"), ("offline", "Offline"), ("failed", "Failed"), ("unavailable", "Unavailable")];
+        for (status, hint) in hints {
+            let mut c = page(mixed());
+            c.menu_row(0, 10.0);
+            c.take_posts();
+            c.handle_message(&json!({"type": "model_progress", "id": "instant", "status": status}), 11.0);
+            assert_eq!(mark_at(&c, 0), Mark::Download, "{status}: the download mark is back");
+            assert_eq!(c.thread.menu.lists.choice().fetch.hint("instant"), Some(hint));
+            // It stays over a read of the settings file, and goes with the next tap.
+            c.thread.menu.lists.follow(mixed());
+            assert_eq!(c.thread.menu.lists.choice().fetch.hint("instant"), Some(hint), "{status}: it stays");
+            c.menu_row(0, 12.0);
+            assert_eq!(c.thread.menu.lists.choice().fetch.hint("instant"), None, "{status}: the next tap clears it");
+            // Or it goes when the page shuts.
+            c.handle_message(&json!({"type": "model_progress", "id": "instant", "status": status}), 13.0);
+            c.thread.menu.lists.fold();
+            assert_eq!(c.thread.menu.lists.choice().fetch.hint("instant"), None, "{status}: the page shut");
+        }
+        // With a hint and a 24 character name the name ends in dots and nothing overlaps.
+        let e = Entry { id: "long".into(), name: "ABCDEFGHIJKLMNOPQRSTUVWX".into(), device: true, state: State::Missing };
+        for (_, hint) in hints {
+            let room = hint_room(&e, hint);
+            let shown = fit_name(&e.name, room);
+            assert!(shown.ends_with("..."), "{shown}");
+            assert!(label_x(&e) + name_width(&shown) + ICON_GAP + name_width(hint) <= label_x(&e) + label_room(&e), "{hint} fits beside {shown}");
+        }
+    }
+
+    #[test]
+    fn a_download_goes_on_after_the_page_shuts_and_the_ring_is_back_on_reopen() {
+        let mut c = page(mixed());
+        c.menu_row(0, 10.0);
+        c.handle_message(&json!({"type": "model_progress", "id": "instant", "percent": 55}), 11.0);
+        c.take_posts();
+        c.close_menu();
+        assert!(!c.thread.menu.lists.is_open());
+        assert!(c.take_posts().iter().all(|p| !p.starts_with("stop_model_")), "shutting the page stops nothing");
+        c.handle_message(&json!({"type": "model_progress", "id": "instant", "percent": 90}), 12.0);
+        c.thread.menu.lists.follow(mixed());
+        c.menu_toggle();
+        c.menu_row(1, 13.0);
+        assert_eq!(c.thread.menu.lists.page, Page::Models);
+        assert_eq!(mark_at(&c, 0), Mark::Ring(90), "the ring shows the latest percent");
     }
 }

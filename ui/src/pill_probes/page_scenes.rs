@@ -134,7 +134,7 @@ fn scene_key_models_draws_the_models_page_in_each_state() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut scene = started();
     let mut shots = Vec::new();
-    for (state, scroll, items) in [("none", 0.0, 4), ("mixed", 0.0, 4), ("nine", 0.0, 9), ("nine", 64.0, 9)] {
+    for (state, scroll, items) in [("none", 0.0, 5), ("mixed", 0.0, 5), ("nine", 0.0, 10), ("nine", 64.0, 10)] {
         let file = dir.join(format!("models-{state}-{scroll}.png"));
         let (out, _, _) = models_scene(&mut scene, "dark", state, None, json!({ "page_scroll": scroll, "png": file.to_str().unwrap() }));
         assert_eq!(out["layout"]["bar"]["list"], json!("Menu"), "{out}");
@@ -142,8 +142,49 @@ fn scene_key_models_draws_the_models_page_in_each_state() {
         assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
         shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
     }
-    assert_eq!(shots[0].0, shots[1].0, "four rows are as tall in either state");
+    assert_eq!(shots[0].0, shots[1].0, "the same rows are as tall in either state");
     assert!(shots[2].0 > shots[1].0 && shots[2].0 == shots[3].0, "nine rows stay eight rows tall, scrolled or not");
     for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light() {
+    use crate::native::settings_pages::page_rows::Action;
+    use crate::native::settings_pages::state_icons::ICON_BOX;
+    use std::collections::HashSet;
+    let mut scene = started();
+    for theme in ["dark", "light"] {
+        // The Models page with a ring at 40 percent, a hint and the plus icon: Instant (0), Tiny (1), Claude (2), Gemini (3), Add model (4).
+        let (out, (bx, by, _, _), rows) = {
+            let mut s = scene_line(theme, None, "menu");
+            s["models"] = json!("ring");
+            let out = scene.play(&s);
+            let (x, y, w, _) = bar_in_window(&out, &scene);
+            let e = |id: &str, name: &str, group: &str, st: &str| json!({ "id": id, "name": name, "group": group, "state": st });
+            let list = json!({ "modelList": [e("instant", "Instant", "device", "loading"), e("tiny", "Tiny", "device", "missing"), e("claude", "Claude", "tool", "ready"), e("gemini", "Gemini", "tool", "connect")] });
+            let rows = model_rows::rows(&ModelChoice::from_value(&list));
+            (out, (x, y, w, page_h_of(&rows)), rows)
+        };
+        assert_eq!(out["layout"]["bar"]["rows"], json!(5), "{theme}: {out}");
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        let row = |i: usize| { let r = row_rect_of(&rows, i).unwrap(); (bx + r.0, by + r.1, r.2, r.3) };
+        for i in [0, 1, 4] { assert_eq!(tinted_in(&buf, pw, SCALE, row(i)), 0, "{theme}: row {i} (ring, hint, plus icon) is neutral gray"); }
+        let mark = |i: usize| { let r = row(i); (r.0 + r.2 - crate::native::model_strip::strip_sizes::BUTTON_PAD - ICON_BOX, r.1 + (ROW_H - ICON_BOX) / 2.0, ICON_BOX, ICON_BOX) };
+        let colors = |r| painted(&buf, pw, r).into_iter().collect::<HashSet<_>>().len();
+        assert!(colors(mark(0)) > 1, "{theme}: the ring is drawn over the row");
+        let hint = { let m = mark(1); (m.0 - 60.0, m.1, 56.0, ICON_BOX) };
+        assert!(colors(hint) > 1, "{theme}: the hint is drawn beside the download mark");
+        // The Add model page: a back arrow, the title, two rows with their sizes.
+        let mut s = scene_line(theme, None, "menu");
+        s["add"] = json!(true);
+        let out = scene.play(&s);
+        let (x, y, w, _) = bar_in_window(&out, &scene);
+        let add_rows = vec![PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))];
+        let win = &out["layout"]["window"];
+        let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
+        assert_eq!(out["layout"]["bar"]["rows"], json!(2), "{theme}: {out}");
+        assert_eq!(tinted_in(&buf, pw, SCALE, (x, y, w, page_h_of(&add_rows))), 0, "{theme}: the Add model page is neutral gray");
+    }
 }

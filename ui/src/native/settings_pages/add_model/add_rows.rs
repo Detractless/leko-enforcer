@@ -1,0 +1,131 @@
+//! The "Add model" page's row list and what a tap on a row does. Plain state with no drawing: one
+//! row for each listed model that has no row on the Models page yet (`addModels`), each with its
+//! name, its size and a download mark. With nothing to add the page holds one dimmed note row.
+
+use crate::native::model_strip::model_states::ModelChoice;
+use crate::native::model_strip::strip_lists::{Page, StripLists};
+use crate::native::settings_pages::page_rows::{Action, PageRow};
+
+/// The page's rows, top to bottom.
+pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
+    if choice.add_models.is_empty() { return vec![PageRow::Item(Action::Note(2))]; }
+    (0..choice.add_models.len()).map(|i| PageRow::Item(Action::AddEntry(i))).collect()
+}
+
+/// A tap on row `i`: the download starts (the model gets its row with the ring) and the word to
+/// send comes back. A tap on the note row does nothing.
+pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
+    let add = choice.add_models.get(i)?.clone();
+    choice.start_fetch(&add.id, &add.name);
+    Some(format!("get_model_{}", add.id))
+}
+
+impl StripLists {
+    /// The "Add model" row of the Models page opens this page from its first row.
+    pub fn show_add_page(&mut self) { (self.page, self.scroll) = (Page::Add, 0.0); }
+
+    /// A tap on row `i` of the Add model page: the download starts, the page steps back to Models
+    /// and the word to send comes back.
+    pub fn tap_add(&mut self, i: usize) -> Option<String> {
+        let word = tap(&mut self.config, i)?;
+        (self.page, self.scroll) = (Page::Models, 0.0);
+        Some(word)
+    }
+
+    /// A `model_progress` event for the ring or the hint of a row; true when it was one.
+    pub fn progress(&mut self, event: &serde_json::Value) -> bool { self.config.apply_progress(event) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::controller::Controller;
+    use crate::native::model_strip::strip_lists::Open;
+    use crate::native::settings_pages::model_rows::{mark_of, Mark};
+    use crate::native::thread::corner_menu::Hot;
+    use serde_json::json;
+
+    fn entry(id: &str, group: &str, state: &str) -> serde_json::Value { json!({"id": id, "name": id, "group": group, "state": state}) }
+
+    fn choice(add: serde_json::Value) -> ModelChoice {
+        ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready"), entry("claude", "tool", "ready")], "addModels": add}))
+    }
+
+    /// The bar with the Models page open, then a tap on its last row, "Add model".
+    fn add_page(add: serde_json::Value) -> Controller {
+        let mut c = Controller::new(false);
+        c.click_down(0.0);
+        c.thread.menu.lists.follow(choice(add));
+        c.menu_toggle();
+        c.menu_row(1, 1.0);
+        assert_eq!(c.thread.menu.lists.page, Page::Models);
+        c.take_posts();
+        let last = c.thread.menu.lists.page_items() - 1;
+        assert_eq!(c.thread.menu.lists.page_action(last), Some(Action::AddModel));
+        c.menu_row(last, 2.0);
+        c
+    }
+
+    fn two() -> serde_json::Value {
+        json!([{"id": "tiny", "name": "Tiny", "size": "850 MB"}, {"id": "big", "name": "Big", "size": "1.5 GB"}])
+    }
+
+    #[test]
+    fn the_add_model_page_lists_each_missing_model_with_its_size_or_one_plain_row() {
+        use PageRow::{Item, Line};
+        // The Models page ends with a line and the row "Add model".
+        let rows_of_models = crate::native::settings_pages::model_rows::rows(&choice(two()));
+        assert_eq!(rows_of_models[rows_of_models.len() - 2..], [Line, Item(Action::AddModel)]);
+        assert_eq!(Action::AddModel.label(), "Add model");
+        // The page lists one row for each model that is not on this Mac, with its size.
+        let c = add_page(two());
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Add));
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddEntry(0)), Item(Action::AddEntry(1))]);
+        let sizes: Vec<(&str, &str)> = c.thread.menu.lists.choice().add_models.iter().map(|a| (a.name.as_str(), a.size.as_str())).collect();
+        assert_eq!(sizes, [("Tiny", "850 MB"), ("Big", "1.5 GB")]);
+        // A model already on this Mac (it has a row) is not offered again.
+        let listed = ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready")], "addModels": [{"id": "tiny", "name": "Tiny", "size": "850 MB"}]}));
+        assert_eq!(rows(&listed).len(), 1);
+        // With nothing to add the page shows one dimmed row and a tap on it does nothing.
+        let mut c = add_page(json!([]));
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::Note(2))]);
+        assert_eq!(Action::Note(2).label(), "No models to add");
+        c.menu_row(0, 3.0);
+        assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "nothing is sent and the page stays");
+        let mut none = ModelChoice::default();
+        assert_eq!(tap(&mut none, 0), None);
+    }
+
+    #[test]
+    fn a_tap_on_add_starts_the_download_and_steps_back_to_models() {
+        let mut c = add_page(two());
+        c.menu_row(1, 3.0);
+        assert_eq!(c.take_posts(), ["get_model_big"], "exactly one word");
+        assert_eq!(c.thread.menu.lists.page, Page::Models, "the page steps back to Models");
+        let choice = c.thread.menu.lists.choice();
+        let at = choice.entries().iter().position(|e| e.id == "big").expect("the model has a row now");
+        assert_eq!(mark_of(choice, &choice.entries()[at]), Mark::Ring(0), "the row shows the ring");
+        assert_eq!(choice.add_models.len(), 1, "it is no longer offered to add");
+        c.handle_message(&json!({"type": "model_progress", "id": "big", "percent": 7}), 4.0);
+        let choice = c.thread.menu.lists.choice();
+        assert_eq!(mark_of(choice, &choice.entries()[at]), Mark::Ring(7));
+        // Up, Down, Return, Space and Esc work on the page as on the others.
+        let mut c = add_page(two());
+        c.page_key(125, 5.0);
+        assert_eq!(c.thread.menu.hot, Hot::Row(0));
+        c.page_key(125, 6.0);
+        assert_eq!(c.thread.menu.hot, Hot::Row(1));
+        c.page_key(126, 7.0);
+        c.page_key(36, 8.0);
+        assert_eq!((c.take_posts(), c.thread.menu.lists.page), (vec!["get_model_tiny".to_string()], Page::Models), "Return on the lit row");
+        let mut c = add_page(two());
+        c.page_key(126, 5.0);
+        c.page_key(49, 6.0);
+        assert_eq!((c.take_posts(), c.thread.menu.lists.page), (vec!["get_model_big".to_string()], Page::Models), "Space too");
+        let mut c = add_page(two());
+        assert_eq!(c.page_key(53, 9.0), None, "Esc is passed on");
+        c.key("cancel", 10.0);
+        assert_eq!(c.thread.menu.lists.page, Page::Models, "Esc steps back one page");
+        assert!(c.take_posts().is_empty());
+    }
+}

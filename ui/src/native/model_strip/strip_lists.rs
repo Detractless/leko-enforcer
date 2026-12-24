@@ -3,7 +3,7 @@
 
 use super::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
 use crate::native::settings_pages::page_rows::{Action, PageRow, ROWS};
-use crate::native::settings_pages::{model_rows, page_sizes};
+use crate::native::settings_pages::{add_model::add_rows, model_rows, page_sizes};
 
 pub use super::model_states::{Model, ModelChoice, ALL};
 
@@ -12,7 +12,7 @@ pub enum Open { #[default] Folded, Models, Menu }
 
 /// Which page the open menu shows: Settings, or Models on top of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Page { #[default] Settings, Models }
+pub enum Page { #[default] Settings, Models, Add }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon { Bolt, Claude, Gemini, Codex }
@@ -33,7 +33,7 @@ pub struct StripLists {
     /// The page the open menu shows, and how far its rows are scrolled up, in points.
     pub page: Page,
     pub scroll: f64,
-    config: ModelChoice,
+    pub(crate) config: ModelChoice,
     /// A model picked in the strip, shown at once until the next read of the settings.
     picked: Option<Model>,
 }
@@ -45,7 +45,11 @@ impl StripLists {
     pub fn shown(&self) -> Model { self.config.resolve(self.picked.unwrap_or(self.config.chosen)) }
 
     /// The settings were read: they win over any earlier pick.
-    pub fn follow(&mut self, config: ModelChoice) { self.config = config; self.picked = None; self.scroll = self.scroll.min(self.max_scroll()); }
+    pub fn follow(&mut self, config: ModelChoice) {
+        let fetch = std::mem::take(&mut self.config.fetch);
+        (self.config, self.picked, self.config.fetch) = (config, None, fetch);
+        self.scroll = self.scroll.min(self.max_scroll());
+    }
 
     /// How many rows the open list has; none when folded.
     pub fn open_rows(&self) -> Option<usize> {
@@ -68,7 +72,7 @@ impl StripLists {
         self.open = if self.open == list { Open::Folded } else { list };
     }
 
-    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); }
+    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); }
 
     /// The three other models in the fixed order, with their hints. After a list is written only
     /// the models that are ready and not hidden are listed.
@@ -93,7 +97,7 @@ impl StripLists {
 
     /// The rows of the page the menu shows now, top to bottom.
     pub fn page_rows(&self) -> Vec<PageRow> {
-        if self.page == Page::Models { model_rows::rows(&self.config) } else { ROWS.to_vec() }
+        match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec() }
     }
 
     /// How many rows of the page can be tapped.
@@ -113,7 +117,7 @@ impl StripLists {
     /// What a bar point is over on the page now shown. A press on the Models page's title row is the back arrow.
     pub fn page_hit(&self, x: f64, y: f64) -> Option<StripHit> {
         let hit = page_sizes::hit_at(&self.page_rows(), self.scroll, x, y);
-        if self.page == Page::Models && hit == Some(StripHit::Empty) && y < STRIP_H { Some(StripHit::Row(BACK_ROW)) } else { hit }
+        if self.page != Page::Settings && hit == Some(StripHit::Empty) && y < STRIP_H { Some(StripHit::Row(BACK_ROW)) } else { hit }
     }
 
     /// The Models page opens on top of the open menu, from its first row.
@@ -131,10 +135,10 @@ impl StripLists {
     /// Brings tappable row `i` into view (the lit row of a key press).
     pub fn reveal_row(&mut self, i: usize) { self.scroll = page_sizes::reveal(&self.page_rows(), self.scroll, i); }
 
-    /// Back from the Models page to Settings; false on any other page.
+    /// One page back: Add to Models, Models to Settings; false on the Settings page.
     pub fn back(&mut self) -> bool {
-        let on = self.open == Open::Menu && self.page == Page::Models;
-        if on { (self.page, self.scroll) = (Page::Settings, 0.0); }
+        let on = self.open == Open::Menu && self.page != Page::Settings;
+        if on { (self.page, self.scroll) = (if self.page == Page::Add { Page::Models } else { Page::Settings }, 0.0); }
         on
     }
 }

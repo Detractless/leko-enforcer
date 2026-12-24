@@ -11,6 +11,7 @@ use super::palette::{palette, Palette};
 use super::panel::{self, Panel};
 use super::pill_layers::PillLayers;
 use super::{emit, inside, next_wake, now_ms, support_dir, takes_clicks, write_action, Rect};
+use super::rest_pill::grow_layers::{Grower, Placed};
 use super::rest_pill::pill_sizes::{PILL_H, PILL_W};
 use crate::daily_driver::poll::{spawn_poll_thread, PollSignal};
 use crate::move_mode;
@@ -49,6 +50,7 @@ pub struct App {
     panel: Panel,
     pill: PillLayers,
     card: CardLayers,
+    grow: Grower,
     typer: super::footer::type_field::TypeField,
     ctrl: Controller,
     palette: &'static Palette,
@@ -105,32 +107,36 @@ impl App {
     fn refresh(&mut self) {
         let now = now_ms();
         self.route_posts();
-        let visible = self.ctrl.card.visible();
         let screen = self.visible_for(self.slot);
         let at = self.ticks.step_time(now);
         self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
         if let Some(t) = at { self.ctrl.thread.menu.step(t); }
         if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, open_in_place::tallest(screen)); }
-        // The bar stands on the pill's spot, as tall as its parts; the window is the bar's alone.
-        let card = visible.then(|| open_in_place::bar_rect(self.slot, screen, self.card.card_h));
-        let entering = card.is_some() && self.card_win.is_none();
-        self.card_win = card;
+        // The bar grows out of the pill's spot and shrinks back into it; the window is the bar's
+        // alone until the shrink ends, and the pill is drawn only when it has.
+        let bar = open_in_place::bar_rect(self.slot, screen, self.card.card_h);
+        let room = open_in_place::bar_rect(self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above());
+        let step = self.grow.step(self.ctrl.card.active, now, Placed { pill: self.slot, bar, room });
+        let (card, entering, visible) = (step.card, step.entering(), step.card.is_some());
+        self.card_win = step.take;
         self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));
         // One layout step with implicit animations off: the window frame, the pill anchor and
         // the card change together, so the pill's screen center never drifts. While a list moves
         // the window already has the room of its tallest point, so it is not resized per step.
-        let win = placement::window(move_mode::panel_window(self.slot), visible.then(|| open_in_place::bar_rect(self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above())));
+        let win = placement::window(move_mode::panel_window(self.slot), step.room);
         let moved = win != self.win;
         self.panel.begin_layout();
         if moved { self.panel.set_frame(win, self.primary_h); self.win = win; }
         let scale = self.panel.scale();
         if scale != self.scale { self.scale = scale; self.pill.set_scale(scale); self.card.set_scale(scale); }
         let local_slot = (self.slot.0 - win.0, self.slot.1 - win.1, PILL_W, PILL_H);
+        self.pill.held_back = !step.pill;
         self.pill.render(&mut self.ctrl, self.palette, local_slot, now);
         match card {
-            Some(c) => self.card.render(&self.ctrl.card, &self.ctrl.thread, self.palette, c.0 - win.0, c.1 - win.1, local_slot.1, now),
+            Some(c) => self.card.render(&self.ctrl.card, &self.ctrl.thread, self.palette, c.0 - win.0, c.1 - win.1, now),
             None => self.card.clear(),
         }
+        self.grow.paint(&step, (win.0, win.1), self.palette, self.card.contents_layer());
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
         let on = self.panel.sync_frames(self.ctrl.thread.menu.moving(), |lead| with_app(|app| app.on_frame(lead)));
@@ -163,7 +169,7 @@ impl App {
     }
 
     fn schedule(&mut self, now: f64) {
-        let Some(at) = next_wake(&self.ctrl, now) else { self.wake = None; return };
+        let Some(at) = next_wake(&self.ctrl, now).into_iter().chain(self.grow.wake()).min_by(f64::total_cmp) else { self.wake = None; return };
         if let Some((w, _)) = self.wake { if w <= at && w > now { return; } }
         self.wake_gen += 1;
         let gen = self.wake_gen; self.wake = Some((at, gen));
@@ -217,6 +223,8 @@ impl App {
             if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
             if !self.ctrl.card.visible() && inside(self.slot, p) {
                 self.press.press(p, self.slot);
+            } else if self.grow.on_shape(p, now) || !self.ctrl.card.active && inside(self.slot, p) {
+                self.press.press(p, self.slot); // a click on the shrinking shape opens the bar again
             } else if self.ctrl.card.visible() {
                 self.bar_press(hit, lp, p, now);
                 match hit {
@@ -306,7 +314,7 @@ pub fn run() {
     let win = move_mode::panel_window(slot);
     let panel = Panel::new(mtm, win, primary_h);
     let pill = PillLayers::new(&panel.canvas);
-    let card = CardLayers::new(&panel.canvas);
+    let (card, grow) = (CardLayers::new(&panel.canvas), Grower::new(&panel.canvas));
     let visible = panel::visible_screens(mtm, primary_h);
     let monitors = panel::install_monitors(
         |event| with_app(|app| { app.on_event(event, false); }),
@@ -316,7 +324,7 @@ pub fn run() {
         move_mode::Hotkeys::register(on_hotkey).map_err(|e| eprintln!("[leko-pill] hotkeys unavailable: {e}")).ok()
     };
     let app = App {
-        mtm, panel, pill, card, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
+        mtm, panel, pill, card, grow, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,

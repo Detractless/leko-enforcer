@@ -1,6 +1,10 @@
 //! The pill at rest: one 60 by 24 pill saying "Leko", the same in every state, that opens the
-//! bar on a click and moves on a drag. Its measures, its picture and its saved spot live here.
+//! bar on a click and moves on a drag. Its measures, its picture and its saved spot live here,
+//! and so does the grow that turns the pill into the bar and back.
 
+#[cfg(target_os = "macos")]
+pub mod grow_layers;
+pub mod grow_steps;
 #[cfg(target_os = "macos")]
 pub mod pill_draw;
 pub mod pill_sizes;

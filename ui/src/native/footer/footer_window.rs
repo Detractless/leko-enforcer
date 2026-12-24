@@ -3,9 +3,8 @@
 
 use super::*;
 use crate::native::{emit, emit_line};
-use crate::native::card_layers::ENTER_RISE;
 use crate::native::footer::app_discovery;
-use crate::native::footer::layout::{composer_layout_top, field_rise, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
+use crate::native::footer::layout::{composer_layout_top, needs_scroll, text_grow, wants_hand, ComposerHit, ComposerLayout, BODY_FONT_PT};
 use crate::native::footer::mode::{box_key, fill_text, Action, BoxKey};
 use crate::native::footer::upload_panel;
 use crate::native::thread::reply_thumbs::{reply_notes, reply_ratings};
@@ -47,8 +46,7 @@ impl App {
             if let Some(cell) = self.card.footer.input {
                 let at = (self.card.card_x + cell.0, self.card.card_y + cell.1, cell.2, cell.3);
                 if !self.typer.is_open() {
-                    let above = self.card_win.is_some_and(|c| c.1 < self.slot.1);
-                    let rise = field_rise(entering, above, ENTER_RISE);
+                    let rise = entering.then_some(0.0);
                     self.typer.on_edit = Some(text_edited);
                     // A click on the pill asked for the caret (typing and Esc work at once); a spoken message did not.
                     let caret = std::mem::take(&mut self.ctrl.caret_asked);

@@ -8,7 +8,7 @@ use super::footer::layout::{card_height, view_height, CHIPS_H};
 use super::footer::mode::FooterState;
 use super::inline_rules::Hit;
 use super::palette::{Gray, Palette};
-use super::pill_layers::{cg, named, rect, slide_in};
+use super::pill_layers::{cg, named, rect};
 use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
 use super::model_strip::{strip_layers::StripLayers, strip_sizes::{self, StripHit}};
@@ -28,8 +28,6 @@ mod inline_hooks;
 
 /// The chat column's width. It has no height of its own: it is as tall as its parts.
 pub const CARD_W: f64 = crate::corner_column::COLUMN_W;
-/// How far from its resting place a new card starts, on the pill's side.
-pub const ENTER_RISE: f64 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CardHit { Outside, Card, Bar, Model, Row(usize), Query, Footer(f64, f64), Thumb(usize, bool), Term(usize), Inline(Hit) }
@@ -188,9 +186,12 @@ impl CardLayers {
         }
     }
 
+    /// The card's own layer: its contents fade in while the bar grows out of the pill.
+    pub fn contents_layer(&self) -> &CALayer { &self.card }
+
     /// Updates the visible card. `card_x`, `card_y` are the card's top-left in window
-    /// coordinates and `slot_y` is the pill slot's top: a new card slides in from the pill's side.
-    pub fn render(&mut self, flow: &CardFlow, thread: &Thread, p: &'static Palette, card_x: f64, card_y: f64, slot_y: f64, now: f64) {
+    /// coordinates. The grow out of the pill is played by `rest_pill::grow_layers`.
+    pub fn render(&mut self, flow: &CardFlow, thread: &Thread, p: &'static Palette, card_x: f64, card_y: f64, now: f64) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         (self.card_x, self.card_y) = (card_x, card_y);
@@ -220,7 +221,6 @@ impl CardLayers {
         CATransaction::setAnimationDuration(0.3);
         self.card.setOpacity(if flow.fading { 0.0 } else { 1.0 });
         CATransaction::commit();
-        if entering { slide_in(&self.card, if card_y < slot_y { ENTER_RISE } else { -ENTER_RISE }); }
     }
 
     /// Draws the always-on composer and optional quick-reply chips along the card's bottom edge.

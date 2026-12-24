@@ -5,7 +5,7 @@
 
 use super::layout::field_frame;
 use crate::native::palette::{Gray, Palette};
-use crate::native::pill_layers::slide_in;
+use crate::native::rest_pill::grow_layers::fade_in;
 use block2::RcBlock;
 use core::ptr::NonNull;
 use objc2_quartz_core::CALayer;
@@ -56,8 +56,8 @@ impl TypeField {
     /// One line of the box's font.
     pub fn line_h(&self) -> f64 { self.line_h }
 
-    /// Opens the input over `cell` (x, y, w, h in window top-left points). `enter` is the slide
-    /// distance (window y-up points) when the card is entering, so the box slides and fades with it.
+    /// Opens the input over `cell` (x, y, w, h in window top-left points). `enter` is how many seconds
+    /// into the grow the bar is when it is entering, so the box fades in with the bar's contents.
     /// Only takes key focus when `auto_focus` is true so a passive card never steals focus.
     pub fn open(&mut self, window: &NSPanel, win_h: f64, cell: (f64, f64, f64, f64), p: &Palette, font_pt: f64, auto_focus: bool, enter: Option<f64>) {
         self.close(window);
@@ -106,11 +106,11 @@ impl TypeField {
                 let name = NSString::from_str("NSTextDidChangeNotification");
                 self.watch = msg_send![&*center, addObserverForName: &*name, object: &*field, queue: None::<&AnyObject>, usingBlock: &*block];
             }
-            // A layer-backed box can slide and fade with the card, like the card layers do.
-            if let Some(rise) = enter {
+            // A layer-backed box fades in with the bar's contents; `enter` is how far into the grow it is.
+            if let Some(at) = enter {
                 let _: () = msg_send![&*scroll, setWantsLayer: Bool::YES];
                 let layer: Option<Retained<CALayer>> = msg_send![&*scroll, layer];
-                if let Some(layer) = layer { slide_in(&layer, rise); }
+                if let Some(layer) = layer { fade_in(&layer, at); }
             }
         }
         (self.scroll, self.field, self.font, self.overflow) = (Some(scroll), Some(field), Some(font), false);

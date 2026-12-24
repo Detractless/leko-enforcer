@@ -233,3 +233,47 @@ fn the_bar_in_place_keeps_every_size_folder_dash_and_protected_path_rule() {
     assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
     println!("the bar in place keeps every size folder dash and protected path rule: ok");
 }
+
+/// AC-012 of `pill-grow`: the same size, folder, dash and protected path rules, two new files.
+#[test]
+fn the_grow_keeps_every_size_folder_dash_and_protected_path_rule() {
+    let root = root();
+    let files = touched();
+    for needed in ["rest_pill/grow_steps.rs", "rest_pill/grow_layers.rs", "native/app.rs", "native/card_layers.rs", "native/pill_layers.rs", "model_bar_guard/pill_rules.rs"] {
+        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
+    }
+    for file in &files {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
+        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
+    }
+    let fresh = git(&["ls-files", "--others", "--exclude-standard", "--", "ui", "voice_rs", "cli", "tests/ui"]);
+    for file in fresh.lines().filter(|f| f.ends_with(".rs")) {
+        let name = file.rsplit('/').next().unwrap();
+        assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'), "{file} is not snake_case");
+        for word in ["utils", "helpers", "misc", "common", "shared", "manager", "temp", "new", "old", "final", "copy", "v2"] {
+            assert!(!name.trim_end_matches(".rs").split('_').any(|part| part == word), "{file} has the catch-all word {word}");
+        }
+    }
+    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
+    folders.sort();
+    folders.dedup();
+    for folder in &folders {
+        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
+        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
+    }
+    only_listed_files_are_gone();
+    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
+    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
+    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
+    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
+    let protected = [
+        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
+        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
+        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
+    ];
+    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
+    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
+    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    println!("the grow keeps every size folder dash and protected path rule: ok");
+}

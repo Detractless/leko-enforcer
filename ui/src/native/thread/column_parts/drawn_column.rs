@@ -84,7 +84,7 @@ impl Column {
         let h = self.card.card_h;
         self.root.setFrame(rect(0.0, 0.0, COLUMN_W, h));
         self.top.setFrame(rect(0.0, 0.0, COLUMN_W, h));
-        self.card.render(&self.flow, &self.thread, p, 0.0, 0.0, h, now);
+        self.card.render(&self.flow, &self.thread, p, 0.0, 0.0, now);
     }
 
     /// Every shown layer with this name, as its frame in its parent's points.

@@ -13,7 +13,7 @@ use objc2_core_foundation::{CFAttributedString, CFRange, CFRetained, CFType, CGP
 use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
 use objc2_core_text::CTFramesetter;
 use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSString};
-use objc2_quartz_core::{kCAAlignmentRight, kCAFillModeForwards, kCALineCapRound, kCALineJoinRound, CABasicAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CATextLayer, CATransaction};
+use objc2_quartz_core::{kCAAlignmentRight, kCAFillModeForwards, kCALineCapRound, kCALineJoinRound, CABasicAnimation, CALayer, CAMediaTiming, CAShapeLayer, CATextLayer, CATransaction};
 
 pub fn cg(g: Gray) -> CFRetained<CGColor> { CGColor::new_srgb(g.level, g.level, g.level, g.alpha) }
 
@@ -21,20 +21,6 @@ pub fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect { CGRect::new(CGPoint::new
 
 /// Names a layer, so the anchor probe can find it and say which layers animate.
 pub fn named(layer: &CALayer, name: &str) { layer.setName(Some(&NSString::from_str(name))); }
-
-/// Plays an entrance on `layer`: a short slide from `dy` points away plus a fade in. An
-/// explicit animation with its own start values, so it never depends on window resizing.
-pub fn slide_in(layer: &CALayer, dy: f64) {
-    let ease = CAMediaTimingFunction::functionWithControlPoints(0.22, 1.0, 0.36, 1.0);
-    for (key, path, from, secs) in [("enter-slide", "transform.translation.y", dy, 0.30), ("enter-fade", "opacity", 0.0, 0.20)] {
-        let anim = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str(path)));
-        let from = NSNumber::new_f64(from);
-        unsafe { anim.setFromValue(Some(&from)) };
-        anim.setTimingFunction(Some(&ease));
-        anim.setDuration(secs);
-        layer.addAnimation_forKey(&anim, Some(&NSString::from_str(key)));
-    }
-}
 
 extern "C" {
     /// The screen's own clock, in seconds.
@@ -190,10 +176,12 @@ pub fn set_text(layer: &CATextLayer, text: &str) {
 pub struct PillLayers {
     /// The pill; its body layer keeps the name "capsule" for the anchor probe.
     view: PillView,
+    /// True while the bar's shape still shrinks into the pill's place: the pill is not drawn yet.
+    pub held_back: bool,
 }
 
 impl PillLayers {
-    pub fn new(root: &CALayer) -> PillLayers { PillLayers { view: PillView::new(root, 2.0) } }
+    pub fn new(root: &CALayer) -> PillLayers { PillLayers { view: PillView::new(root, 2.0), held_back: false } }
 
     pub fn set_scale(&mut self, scale: f64) { self.view.set_scale(scale); }
 
@@ -202,7 +190,9 @@ impl PillLayers {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         self.view.apply(look(p, is_solid(ctrl)), (slot.0, slot.1));
-        self.view.show(!ctrl.card.visible());
+        // The bar's last 0.3 s after a spoken answer ("fading") is the shrink now, so the pill
+        // waits for the shrink alone: it is never left undrawn once the shape is gone.
+        self.view.show(!ctrl.card.active && !self.held_back);
         CATransaction::commit();
     }
 

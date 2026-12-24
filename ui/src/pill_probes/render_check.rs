@@ -225,7 +225,7 @@ impl Scene {
             root.setPosition(CGPoint::new(w / 2.0, h / 2.0));
             top.setFrame(rect(0.0, 0.0, w, h));
             pill.render(ctrl, p, (slot.0 - win.0, slot.1 - win.1, slot.2, slot.3), t);
-            match at { Some(c) => card.render(&ctrl.card, &ctrl.thread, p, c.0 - win.0, c.1 - win.1, slot.1 - win.1, t), None => card.clear() }
+            match at { Some(c) => card.render(&ctrl.card, &ctrl.thread, p, c.0 - win.0, c.1 - win.1, t), None => card.clear() }
             CATransaction::commit();
             if footer && visible { card.render_footer(&ctrl.footer, &ctrl.thread.menu, p, false, t); }
             let _ = ctrl.take_posts();

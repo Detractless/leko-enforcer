@@ -9,14 +9,13 @@ import { ROOT, centroid, debug, inside, mid, msg, outputLines, place, replay, sl
 const QUERY = 'What is on my list today?';
 const LONG = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1} of a long reply that makes the card grow taller.`).join(' ');
 /**
- * The only animations allowed: the card's own entrance and fade (also on the chat's scroll
- * view, which enters with the card), and a text crossfade inside the card. The pill itself
+ * The only animations allowed: the bar's grow and shrink on its own shape (size, place, corner),
+ * the late fade of its contents, and a text crossfade inside the card. The pill itself
  * never animates: it has one fixed size.
  */
-const ALLOWED = /^((card|NSScrollView):(enter-slide|enter-fade)|card:opacity|card\/\*:contents)$/;
+const ALLOWED = /^(grow-shape:grow-(size|place|corner|show)|[^:]+:grow-contents|card:opacity|card\/\*:contents)$/;
 /** The layer named "capsule" is the pill; its one child is the word. */
 const MARKS = ['word'];
-const RISE = 32;
 const near = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
 const same = (a, b) => a.length === b.length && a.every((v, i) => near(v, b[i]));
 /** A light sample: where things really are on screen, with no bitmap written. */
@@ -85,18 +84,15 @@ test('the pill stays on its spot while the card opens, grows and closes, and thr
     assert.equal(opened.last.side, 'above');
     const tall = opened.last.anchor.window;
     assert.ok(tall[3] > small[3] && tall[1] < small[1], 'the panel grew upward for the card');
-    for (const key of ['card:enter-slide', 'card:enter-fade']) assert.ok(opened.moving.has(key), `the card entrance plays (${key})`);
-    const rise = offsets(opened);
-    assert.ok(rise.every((d) => d >= -0.01 && d <= RISE + 0.01), `the card only rises into place, from the pill's side: ${rise}`);
-    assert.ok(Math.max(...rise) > 0.5, `the card is seen sliding up: ${rise}`);
-    assert.ok(near(rise.at(-1), 0, 0.5), 'and it ends exactly in place');
+    for (const key of ['grow-shape:grow-size', 'grow-shape:grow-place', 'grow-shape:grow-corner']) assert.ok(opened.moving.has(key), `the bar grows out of the pill (${key})`);
+    assert.ok(offsets(opened).every((d) => near(d, 0, 0.5)), 'the card itself does not slide: the shape grows under it');
 
     pill.send(state('speaking', { duration_ms: 9000 }));
     pill.send({ type: 'reply_card', text: LONG, query: QUERY, duration_ms: 9000 });
     const grown = await watch(pill, want, 'card grows');
     assert.equal(grown.last.state, 'speaking');
     assert.ok(grown.last.anchor.window[3] > tall[3], 'the panel grew again for the longer reply');
-    assert.ok(!grown.moving.has('card:enter-slide'), 'the entrance plays once per card, not on every resize');
+    assert.ok(!grown.moving.has('grow-shape:grow-size'), 'the grow plays once per opening, not on every resize');
     for (const s of grown.samples) assert.ok(same(s.anchor.card.live, s.anchor.card.model), 'a card that changes height is not slid about');
 
     const sent = outputLines(pill).filter((l) => l.action).length;
@@ -133,9 +129,8 @@ test('a card below the pill slides in from the pill side and the pill still does
     pill.send(state('thinking', { query: QUERY }));
     const opened = await watch(pill, want, 'card opens below');
     assert.equal(opened.last.side, 'below');
-    const drop = offsets(opened);
-    assert.ok(drop.every((d) => d <= 0.01 && d >= -RISE - 0.01), `the card only drops into place: ${drop}`);
-    assert.ok(Math.min(...drop) < -0.5 && near(drop.at(-1), 0, 0.5), `the card is seen sliding down and lands in place: ${drop}`);
+    assert.ok(opened.moving.has('grow-shape:grow-size'), 'the bar grows out of the pill');
+    assert.ok(offsets(opened).every((d) => near(d, 0, 0.5)), 'the card itself does not slide');
     pill.send({ type: 'card_dismiss' });
     const closed = await watch(pill, want, 'card closes');
     assert.equal(closed.last.card, null);
@@ -186,5 +181,5 @@ test('the window frame, the pill anchor and the card are applied in one step wit
   assert.match(draw, /self\.body\.setFrame\(rect\(at\.0, at\.1, PILL_W, PILL_H\)\)/, 'the pill always fills its 60 x 24 slot; it does not grow');
   assert.ok(draw.includes('PillView::new(parent: &CALayer') || draw.includes('pub fn new(parent: &CALayer'), 'the pill is one body layer added to the canvas');
   assert.doesNotMatch(pill + draw, /addSublayer\(&(dash|label|bars)\)/, 'no loose mark is parented to the canvas');
-  assert.match(source('card_layers.rs'), /if entering \{ slide_in\(&self\.card,/, 'the card entrance is its own explicit animation');
+  assert.match(source('rest_pill/grow_layers.rs'), /CABasicAnimation::animationWithKeyPath/, 'the grow is its own explicit animation');
 });

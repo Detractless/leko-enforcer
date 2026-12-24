@@ -1,6 +1,6 @@
 # Teacher spec lock. Each hash covers one part of what Leko can do or say.
 # A test prints the new hash when a part changes; paste it here with a new spec_version.
-spec_version = "2026.12.23"
+spec_version = "2026.12.24"
 extra_words = []
 
 [hashes]
@@ -12,7 +12,7 @@ passes = "140bcc565dd42581fb09957945fab26983c5ab89ff1b0cb14a910608aba86f2f"
 penalty = "6d6d26b736c3b8c254e79b14b35c88f50fae9adfef76d2d7191fe80c48f55d38"
 edit_gate = "6f445dcf17d19e3e0d4ea2dd4f5372197f8506c8996060a5bf9755ef33c68dbb"
 terms = "53cc23c3ead40a0db6a7edf4c950eab8a081bbd6d8ed466f95a03919ebc65d76"
-ladder = "af78e16e9bfb27e48ab64b327151ce72255f639fb0dbc529bcb25e1323e2a071"
+ladder = "16b8f11dd2a9aa0519c1b6d32156e35e2ee0f69abf090ca31b6886bd3d35da77"
 dialogue = "7fd107702fe2532c088add1599e72de666b234239d1122f0139f0e6e3fbcc686"
 
 # The Teacher: a logged in local CLI run as a child process with the prompt on stdin.

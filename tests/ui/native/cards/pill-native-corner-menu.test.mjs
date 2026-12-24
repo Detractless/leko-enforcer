@@ -116,13 +116,13 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
   out.forEach((o, i) => assert.ok(o.render.column_non_gray > 0 && o.render.column_non_gray < 1000, `${scenes[i].theme} with ${scenes[i].hot} lit: only the Exit word and icon are colored (${o.render.column_non_gray} tinted pixels)`));
 });
 
-test('a right-click opens the menu inside the card with its two rows and the pill does not move', { timeout: 60_000 }, async () => {
+test('a full hold opens the menu inside the card with its three rows and the pill does not move', { timeout: 60_000 }, async () => {
   for (const where of ['bottom', 'top']) {
     await withDebugPill(async (pill) => {
       await place(pill, where);
       const closed = await reply(pill, SHORT, QUERY);
       const s = await openMenu(pill, corner(closed).barPt);
-      assert.equal(s.menu.open, true, `${where}: a right-click on the bar opens the menu`);
+      assert.equal(s.menu.open, true, `${where}: a full hold on the bar opens the menu`);
       assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Models', 'Exit'], 'exactly three rows');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
@@ -166,9 +166,9 @@ test('a list opens and folds softly in steps, lands on its full height and the p
     };
     for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 'settings', 107]]) {
       assert.equal(rest.menu.top_h, 32, 'the bar starts folded');
-      // The model list opens with a click; the menu opens with a right-click on the strip.
+      // The model list opens with a click; the menu opens 800 ms into a hold on the strip, so the looks start just before that.
       await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(rest)[name] });
-      if (name === 'barPt') await debug(pill, { debug: 'mouse', kind: 'right', ...corner(rest)[name] }); else await click(pill, corner(rest)[name]);
+      if (name === 'barPt') { await debug(pill, { debug: 'mouse', kind: 'down', ...corner(rest)[name] }); await sleep(740); } else await click(pill, corner(rest)[name]);
       const up = await watch();
       const rising = up.map((s) => s.menu.top_h);
       assert.ok(rising.every((h, i) => i === 0 || h >= rising[i - 1]), `${name}: the bar only grows while it opens: ${rising}`);
@@ -178,7 +178,7 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       const open = await snapshot(pill);
       assert.equal(open.card[3], rest.card[3] + full - 32, `${name}: the card is taller by exactly the list`);
       // A click on the model button folds its list; the settings look folds with Esc.
-      if (name === 'barPt') await debug(pill, { debug: 'key', name: 'cancel' }); else await click(pill, corner(open, rows)[name]);
+      if (name === 'barPt') { await debug(pill, { debug: 'mouse', kind: 'up', ...corner(rest)[name] }); await debug(pill, { debug: 'key', name: 'cancel' }); } else await click(pill, corner(open, rows)[name]);
       const down = await watch();
       const falling = down.map((s) => s.menu.top_h);
       assert.ok(falling.every((h, i) => i === 0 || h <= falling[i - 1]), `${name}: the bar only shrinks while it folds: ${falling}`);
@@ -336,7 +336,7 @@ test('the Exit row shuts the bar to the pill, sends no app_exit, and a row past 
   const shut = replay([...start, { t: 510, op: 'menu_row', row: 2 }]).at(-1);
   assert.equal(shut.card.active, false, 'the Exit row closes the card');
   assert.deepEqual(shut.posts.filter((a) => a === 'app_exit' || a === 'thread_end'), ['thread_end'], 'it sends thread_end once and no app_exit');
-  // The live pill: right-click, then the Exit row.
+  // The live pill: a full hold, then the Exit row.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);

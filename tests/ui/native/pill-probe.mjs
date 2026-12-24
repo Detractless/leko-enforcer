@@ -213,7 +213,7 @@ export function corner(s, rows = 0) {
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
-    // right-click opens it at once; on a page a click there does nothing and a hold shuts every page. `backPt` is
+    // right-click opens nothing; on a page a click there does nothing and a hold shuts every page. `backPt` is
     // the back arrow: a click steps back one page (from Settings it shuts the page). Row 0 is
     // Mute voice, row 1 is Models and row 2 is Exit (the line before Exit is no row).
     cap, modelPt: { x: cap.x + 45, y: top + 16 }, backPt: { x: cap.x + 12, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
@@ -222,8 +222,18 @@ export function corner(s, rows = 0) {
   };
 }
 
-/** A real right-click on the bar at a global point: it opens the menu. Returns the settled snapshot. */
+/** A real hold on the bar at a global point, all the way round: it opens the menu. Returns the settled snapshot. */
 export async function openMenu(pill, p) {
+  await debug(pill, { debug: 'mouse', kind: 'moved', ...p });
+  await debug(pill, { debug: 'mouse', kind: 'down', ...p });
+  await sleep(1000);
+  await debug(pill, { debug: 'mouse', kind: 'up', ...p });
+  await sleep(300);
+  return snapshot(pill);
+}
+
+/** A real right-click at a global point: on a model row it opens that model's page, anywhere else nothing. Returns the settled snapshot. */
+export async function rightClick(pill, p) {
   await debug(pill, { debug: 'mouse', kind: 'moved', ...p });
   await debug(pill, { debug: 'mouse', kind: 'right', ...p });
   await sleep(300);

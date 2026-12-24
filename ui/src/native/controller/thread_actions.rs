@@ -92,7 +92,7 @@ impl Controller {
     /// Opens the menu inside the bar, or folds it when it is the open list.
     pub fn menu_toggle(&mut self) { self.toggle_list(Open::Menu); }
 
-    /// A right-click on the bar, or a hold gone all the way round: the menu opens and stays open.
+    /// A hold gone all the way round: the menu opens and stays open. A right-click never opens it.
     pub fn open_menu(&mut self) { if self.thread.menu.lists.open != Open::Menu { self.menu_toggle(); } }
 
     /// The bar's hold, checked at every redraw with the pointer at `at` and the button `down` or up.
@@ -100,7 +100,7 @@ impl Controller {
     /// once (the hold is spent), so holding on opens nothing again.
     pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
         if !self.thread.menu.hold.step(now, at, down) { return; }
-        if self.thread.menu.lists.settings() { self.thread.menu.close(); } else { self.menu_toggle(); }
+        if self.thread.menu.lists.settings() { self.thread.menu.close(); } else { self.open_menu(); }
     }
 
     /// Sizes the bar for this draw: what sits above the typing line, and whether it shows the
@@ -187,10 +187,11 @@ impl Controller {
         }
     }
 
-    /// A right-click, with the row under it if any: on a model row of the Models page it opens that
-    /// model's own page and sends nothing; anywhere else it does what it always did.
+    /// A right-click, with the row under it if any: on a model row (of the Models page or of the
+    /// bar's own list) it opens that model's page and sends nothing; anywhere else it does nothing.
     pub fn right_click(&mut self, row: Option<usize>) {
-        if row.is_some_and(|i| self.thread.menu.lists.open_one(i)) { self.thread.menu.hot = Hot::None; } else { self.open_menu(); }
+        let lists = &mut self.thread.menu.lists;
+        if row.is_some_and(|i| lists.open_one(i) || lists.open_listed(i)) { self.thread.menu.hot = Hot::None; }
     }
 
     /// "Remove" on a model's page: one word for the page's model, then back to the Models page.

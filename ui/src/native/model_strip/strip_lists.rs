@@ -106,7 +106,7 @@ impl StripLists {
     /// The back button of the page now shown: the whole top row, from the rows' left edge to
     /// `BACK_PAD` past the end of the title word, which is measured like the model name.
     pub fn back_area(&self) -> Rect {
-        (ROWS_X, 0.0, page_sizes::title_x() + strip_sizes::name_width(&self.title()) + page_sizes::BACK_PAD - ROWS_X, STRIP_H)
+        (ROWS_X, 0.0, page_sizes::title_x() + self.title_icon_w() + strip_sizes::name_width(&self.title()) + page_sizes::BACK_PAD - ROWS_X, STRIP_H)
     }
 
     /// What a bar point is over on the page now shown. The back button is `Row(BACK_ROW)`; any
@@ -146,7 +146,7 @@ impl StripLists {
 }
 
 /// The list a click on `hit` opens or folds: only the model button has one. The menu opens
-/// from a hold or a right-click on the bar.
+/// from a hold on the bar, never from a right-click.
 pub fn list_of(hit: StripHit) -> Option<Open> {
     match hit { StripHit::Model => Some(Open::Models), _ => None }
 }
@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_hold_or_a_right_click_opens_the_menu_and_an_early_release_opens_nothing() {
+    fn a_full_hold_opens_the_menu_and_a_right_click_or_an_early_release_opens_nothing() {
         let (mut c, at) = (open_column(), (100.0, 500.0));
         c.thread.menu.hold.press(0.0, at);
         c.hold_tick(400.0, at, true);
@@ -254,9 +254,9 @@ mod tests {
         c.model_toggle();
         assert!(!c.thread.menu.lists.settings(), "the model list is not the settings look");
         c.close_menu();
-        c.open_menu();
-        c.open_menu();
-        assert_eq!(c.thread.menu.lists.open, Open::Menu, "a right-click opens it, and a second one leaves it open");
+        c.right_click(None);
+        assert_eq!(c.thread.menu.lists.open, Open::Folded, "a right-click on the bar opens nothing");
+        (c.open_menu(), c.open_menu());
         for p in [Page::Models, Page::One, Page::Info] { c.thread.menu.lists.page = p; c.right_click(None); assert_eq!(c.thread.menu.lists.page, p, "a right-click off the model rows leaves {p:?}"); }
         c.thread.menu.lists.page = Page::Settings;
         c.model_toggle();

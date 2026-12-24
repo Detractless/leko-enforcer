@@ -1,9 +1,11 @@
 //! Draws one model's page and its info page with Core Animation layers: the back arrow and the
-//! bold title, then on the model's page "Get info" (icon, row arrow), a line and "Remove" (icon),
-//! and on the info page three quiet 12 pt lines. Every color is neutral gray except "Remove" and
-//! its icon, which are the red of "Exit" (dimmed, not grayed, when it cannot be used). The parts
+//! bold title (on the model's page with the model's own icon in front, in the icon's own color),
+//! then "Get info" (icon, row arrow), a line and "Remove" (icon), and on the info page three quiet
+//! 12 pt lines. Everything else is neutral gray except "Remove" and its icon, which are the red
+//! of "Exit" (dimmed, not grayed, when it cannot be used). The parts
 //! are built when a page opens and dropped when it is left.
 
+use crate::native::model_strip::models_icons::icon_art::set_icon;
 use crate::native::model_strip::strip_layers::DIM_OPACITY;
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::Palette;
@@ -25,6 +27,8 @@ pub struct OneLayers {
     holder: Retained<CALayer>,
     title: Retained<CATextLayer>,
     back: Retained<CAShapeLayer>,
+    /// The model's own icon in front of its name; hidden on the info page.
+    icon: Retained<CAShapeLayer>,
     /// The rows, lines and words, apart from the title so they are rebuilt alone.
     content: Retained<CALayer>,
     items: Vec<Item>,
@@ -45,9 +49,11 @@ impl OneLayers {
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
         title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - title_x() - ROWS_X, 18.0));
         let back = round_stroke(&holder, 1.5);
+        let icon = shape(&holder);
+        icon.setLineWidth(0.0);
         let content = CALayer::new();
         holder.addSublayer(&content);
-        OneLayers { holder, title, back, content, items: Vec::new(), lines: Vec::new(), quiet: Vec::new(), key: String::new(), rows: Vec::new(), scale }
+        OneLayers { holder, title, back, icon, content, items: Vec::new(), lines: Vec::new(), quiet: Vec::new(), key: String::new(), rows: Vec::new(), scale }
     }
 
     /// How many layers the page holds, its own holder included.
@@ -107,6 +113,8 @@ impl OneLayers {
             if key != self.key {
                 if rows != self.rows { self.build(&rows); }
                 set_text(&self.title, &lists.title());
+                let x = title_x() + lists.title_icon_w();
+                self.title.setFrame(rect(x, (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - x - ROWS_X, 18.0));
                 self.quiet.iter().zip(&words).for_each(|(t, w)| set_text(t, w));
                 self.key = key;
             }
@@ -114,6 +122,9 @@ impl OneLayers {
         self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
         self.title.setHidden(!shown);
         self.back.setHidden(!shown);
+        let icon = lists.title_icon().filter(|_| shown);
+        self.icon.setHidden(icon.is_none());
+        if let Some(icon) = icon { set_icon(&self.icon, icon, p, title_x(), (STRIP_H - DIVIDER_H) / 2.0); }
         self.title.setForegroundColor(Some(&cg(p.ink)));
         set_glyph(&self.back, Glyph::Back, &cg(p.muted), TITLE_X, (STRIP_H - DIVIDER_H) / 2.0);
         let (red, dimmed) = (exit_red(p), lists.remove_dimmed());
@@ -162,11 +173,11 @@ mod tests {
                 let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
                 menu.lists.open_one(1);
                 strip.render(&menu, p, 50.0);
-                // The holder, the title, the back arrow and the rows' box; two row groups with their parts, and the line.
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(4 + (1 + 4) + (1 + 3) + 1)), "cycle {cycle}: built on open, in the place of the Models page");
+                // The holder, the title, the back arrow, the model's icon and the rows' box; two row groups with their parts, and the line.
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(5 + (1 + 4) + (1 + 3) + 1)), "cycle {cycle}: built on open, in the place of the Models page");
                 menu.lists.open_info();
                 strip.render(&menu, p, 50.0);
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(4 + 3)), "cycle {cycle}: the info page holds the title, the arrow and three lines");
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(5 + 3)), "cycle {cycle}: the info page holds the title, the arrow, the hidden icon and three lines");
                 assert!(menu.lists.back() && menu.lists.back());
                 strip.render(&menu, p, 50.0);
                 assert_eq!((strip.layer_count(), strip.page_parts()), models, "cycle {cycle}: the Models page holds what it held before, and the page is dropped");

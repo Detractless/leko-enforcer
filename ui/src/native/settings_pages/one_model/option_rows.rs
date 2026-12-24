@@ -5,9 +5,9 @@
 use super::OneModel;
 use crate::native::controller::Controller;
 use crate::native::model_strip::model_states::Entry;
-use crate::native::model_strip::strip_lists::{Open, Page, StripLists};
-use crate::native::model_strip::strip_sizes::{BAR_W, ROWS_X};
-use crate::native::settings_pages::model_rows::fit_name;
+use crate::native::model_strip::strip_lists::{Icon, Open, Page, StripLists};
+use crate::native::model_strip::strip_sizes::{BAR_W, ICON_GAP, ICON_W, ROWS_X};
+use crate::native::settings_pages::model_rows::{fit_name, icon_of};
 use crate::native::settings_pages::page_rows::Action;
 use crate::native::settings_pages::page_sizes::{title_x, BACK_PAD};
 use crate::native::thread::corner_menu::Hot;
@@ -27,7 +27,28 @@ impl StripLists {
     /// The bold title now shown: the model's name (cut with dots to fit the top row) on its own page.
     pub fn title(&self) -> String {
         if self.page != Page::One { return self.page_title().to_string(); }
-        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, BAR_W - ROWS_X - title_x() - BACK_PAD))
+        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, BAR_W - ROWS_X - title_x() - self.title_icon_w() - BACK_PAD))
+    }
+
+    /// The icon in front of the name on a model's own page; none on every other page.
+    pub fn title_icon(&self) -> Option<Icon> {
+        if self.page != Page::One { return None; }
+        self.one_entry().as_ref().and_then(icon_of)
+    }
+
+    /// The room the title's icon takes with its gap; nothing when no icon is drawn.
+    pub fn title_icon_w(&self) -> f64 { if self.title_icon().is_some() { ICON_W + ICON_GAP } else { 0.0 } }
+
+    /// A right-click on row `i` of the bar's own list opens that model's page in the list's place
+    /// (by its id); Back then leads to the Models page. False when the list is not the one open.
+    pub fn open_listed(&mut self, i: usize) -> bool {
+        if self.open != Open::Models || self.config.unreadable { return false; }
+        let Some(row) = self.model_rows().into_iter().nth(i + self.list_offset()) else { return false };
+        let Some(id) = row.model.map(|m| m.id()).or_else(|| row.word.strip_prefix("model_").map(str::to_string)) else { return false };
+        if !self.config.entries().iter().any(|e| e.id == id) { return false; }
+        self.one = OneModel { id: Some(id), back_scroll: 0.0, quiet_until: 0.0 };
+        (self.open, self.page, self.scroll) = (Open::Menu, Page::One, 0.0);
+        true
     }
 
     /// A right-click or the Right arrow on tappable row `i` of the Models page opens that model's
@@ -123,6 +144,54 @@ mod tests {
         c.right_click(None);
         assert_eq!(c.thread.menu.lists.page, Page::Models);
         assert!(c.take_posts().is_empty());
+    }
+
+    #[test]
+    fn a_right_click_on_the_bar_opens_nothing_and_on_a_row_of_the_bars_list_opens_that_models_page() {
+        // The bar with every list shut: nothing opens, on a row number or off it.
+        let mut c = models_page(mixed());
+        c.thread.menu.close();
+        (c.right_click(None), c.right_click(Some(0)));
+        assert_eq!(c.thread.menu.lists.open, Open::Folded, "only the hold opens Settings");
+        // The Settings page: a right-click on its rows or beside them changes nothing.
+        c.menu_toggle();
+        (c.right_click(Some(1)), c.right_click(None));
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings));
+        c.thread.menu.close();
+        // The bar's own list (Instant is in use, so it holds Claude and Codex): the row's model opens.
+        c.model_toggle();
+        assert_eq!(c.thread.menu.lists.open, Open::Models);
+        c.thread.menu.hot = Hot::Row(0);
+        c.right_click(None);
+        assert_eq!(c.thread.menu.lists.open, Open::Models, "beside the rows the list stays as it is");
+        c.right_click(Some(1));
+        let lists = &c.thread.menu.lists;
+        assert_eq!((lists.open, lists.page, lists.one.id.as_deref()), (Open::Menu, Page::One, Some("codex")));
+        assert_eq!((lists.title(), lists.title_icon(), c.thread.menu.hot), ("Codex".to_string(), Some(Icon::Codex), Hot::None));
+        assert_eq!(lists.shown().name(), "Instant", "the model in use is not changed");
+        // Back leads to the Models page, then to Settings.
+        assert!(c.thread.menu.lists.back());
+        assert_eq!(c.thread.menu.lists.page, Page::Models);
+        assert!(c.take_posts().iter().all(|w| w == "check_models"), "no model word is sent");
+    }
+
+    #[test]
+    fn the_models_icon_stands_in_front_of_its_name_only_on_its_own_page() {
+        let mut c = models_page(mixed());
+        assert_eq!((c.thread.menu.lists.title_icon(), c.thread.menu.lists.title_icon_w()), (None, 0.0), "the Models page has none");
+        c.right_click(Some(0));
+        let lists = &c.thread.menu.lists;
+        assert_eq!((lists.title_icon(), lists.title_icon_w()), (Some(Icon::Bolt), ICON_W + ICON_GAP), "Instant's own icon");
+        // The back area reaches past the arrow, the icon and the name.
+        let name_w = crate::native::model_strip::strip_sizes::name_width("Instant");
+        assert_eq!(lists.back_area().2, title_x() + ICON_W + ICON_GAP + name_w + BACK_PAD - ROWS_X);
+        for (row, icon) in [(1, Icon::Claude), (2, Icon::Gemini), (3, Icon::Codex)] {
+            let mut c = models_page(mixed());
+            c.right_click(Some(row));
+            assert_eq!(c.thread.menu.lists.title_icon(), Some(icon));
+            c.menu_row(0, 10.0);
+            assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.title_icon()), (Page::Info, None), "the Info page keeps its plain title");
+        }
     }
 
     #[test]

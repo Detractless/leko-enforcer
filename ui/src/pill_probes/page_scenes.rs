@@ -229,8 +229,11 @@ fn the_model_page_is_gray_except_the_red_remove_row_in_dark_and_light() {
             let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
             let r = row_rect_of(&rows, 1).unwrap();
             let remove = (bx + r.0, by + r.1, r.2, r.3);
-            for (name, part) in [("above", (bx, by, bw, r.1)), ("below", (bx, by + r.1 + r.3, bw, bh - r.1 - r.3))] {
-                assert_eq!(tinted_in(&buf, pw, SCALE, part), 0, "{theme} {hot:?}: {name} the Remove row is neutral gray");
+            // The model's own icon stands in front of its name and keeps its color; nothing else above "Remove" has any.
+            let (ix, iw) = (bx + crate::native::settings_pages::page_sizes::title_x() - 1.0, ICON_W + 2.0);
+            assert!(tinted_in(&buf, pw, SCALE, (ix, by, iw, STRIP_H)) > 20, "{theme} {hot:?}: the model's icon is drawn in its own color in front of the name");
+            for (name, part) in [("left of the icon is", (bx, by, ix - bx, STRIP_H)), ("right of the icon is", (ix + iw, by, bx + bw - ix - iw, STRIP_H)), ("under the title, above the Remove row, is", (bx, by + STRIP_H, bw, r.1 - STRIP_H)), ("below the Remove row is", (bx, by + r.1 + r.3, bw, bh - r.1 - r.3))] {
+                assert_eq!(tinted_in(&buf, pw, SCALE, part), 0, "{theme} {hot:?}: {name} neutral gray");
             }
             let tinted: Vec<[u8; 3]> = painted(&buf, pw, remove).into_iter().filter(|p| p[0] != p[1] || p[1] != p[2]).collect();
             assert!(tinted.len() > 20 && tinted.iter().all(|p| p[0] > p[1] && p[0] > p[2]), "{theme} {hot:?}: Remove is drawn in red, got {}", tinted.len());

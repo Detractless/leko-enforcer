@@ -3,7 +3,7 @@
 // Written with the build; not run in the queue, only once at the end with the user's yes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionCount, actionsFrom, click, corner, openMenu, place, reply, sleep, snapshot, withDebugPill } from '../pill-probe.mjs';
+import { actionCount, actionsFrom, click, corner, debug, openMenu, place, reply, rightClick, sleep, snapshot, withDebugPill } from '../pill-probe.mjs';
 
 const QUERY = 'What is on my list today?';
 const SHORT = 'Two things today.';
@@ -15,7 +15,9 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
-    // Settings opens with a right-click on the bar, the Models page with a tap on its row.
+    // A right-click on the bar itself opens nothing. Settings opens with a hold, the Models page with a tap on its row.
+    const none = await rightClick(pill, corner(rest).barPt);
+    assert.deepEqual([none.menu.open, none.menu.list, none.card[3]], [false, 'Folded', rest.card[3]], 'a right-click on the bar opens nothing');
     const settings = await openMenu(pill, corner(rest).barPt);
     await click(pill, corner(settings, 'settings').rowPt(1));
     await sleep(400);
@@ -23,7 +25,7 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
     assert.deepEqual([models.menu.title, models.menu.rows.length], ['Models', 5], 'the Models page lists four models and Add model');
     const sent = actionCount(pill);
     // A real right-click on the Codex row (row 3): the list moves away and the model's own page stands in its place.
-    const page = await openMenu(pill, corner(models, { models: 4 }).rowPt(3));
+    const page = await rightClick(pill, corner(models, { models: 4 }).rowPt(3));
     assert.equal(page.menu.open, true, 'the right-click is not taken as a press on the bar: the page stays open');
     assert.equal(page.menu.title, 'Codex', 'the title is the name of the model');
     assert.deepEqual(labels(page), ['Get info', 'Remove'], 'the two rows under the title');
@@ -43,5 +45,35 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
     const back = await snapshot(pill);
     assert.deepEqual([back.menu.open, back.menu.title, back.menu.rows.length], [true, 'Models', 5], 'the model is still listed: four models and Add model');
     assert.deepEqual(actionsFrom(pill, sent), [], 'nothing was sent, so nothing was removed');
+  }, { modelList: MIXED, hiddenModels: [] });
+});
+
+test('a right-click on a model in the bar\'s own list opens its page and picks nothing', { timeout: 60_000 }, async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const rest = await reply(pill, SHORT, QUERY);
+    await click(pill, corner(rest).modelPt);
+    await sleep(400);
+    const list = await snapshot(pill);
+    assert.equal(list.menu.list, 'Models', 'a click on the model button opens the bar\'s own list');
+    // The rows of the list are found by where the pointer lights them, so this test holds no row heights.
+    const top = list.card[1] + list.card[3] - 44 - list.menu.top_h;
+    const lit = {};
+    for (let y = top + 34; y < top + list.menu.top_h; y += 8) {
+      await debug(pill, { debug: 'mouse', kind: 'moved', x: list.card[0] + 186, y });
+      const { hot } = (await debug(pill, { debug: 'snapshot' })).menu;
+      if (hot !== 'none') lit[hot] ??= y + 4;
+    }
+    // Gemini is not set up, so the list holds Claude (row 0) and Codex (row 1).
+    assert.deepEqual(Object.keys(lit), ['row0', 'row1'], 'the pointer lights the two rows of the list');
+    const sent = actionCount(pill);
+    const page = await rightClick(pill, { x: list.card[0] + 186, y: lit.row1 });
+    assert.deepEqual([page.menu.list, page.menu.title, labels(page), page.menu.model], ['Menu', 'Codex', ['Get info', 'Remove'], rest.menu.model], 'the page of that model opens and the shown model stays');
+    assert.equal(page.card[3], rest.card[3] + 43, 'the page is 119 pt tall, as from the Models page');
+    await click(pill, corner(page, { one: 'model' }).backPt, 40);
+    await sleep(400);
+    const back = await snapshot(pill);
+    assert.deepEqual([back.menu.open, back.menu.title], [true, 'Models'], 'the back arrow steps to the Models page');
+    assert.deepEqual(actionsFrom(pill, sent), [], 'the right-click picked no model and sent nothing');
   }, { modelList: MIXED, hiddenModels: [] });
 });

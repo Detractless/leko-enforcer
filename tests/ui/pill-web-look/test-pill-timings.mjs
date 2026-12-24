@@ -152,7 +152,7 @@ test('the_push_to_talk_hotkey_still_holds_and_releases_without_move_mode', () =>
   const out = replayOps([{ t: 0, op: 'hotkey_down' }, { t: 200, op: 'hotkey_up' }]);
   assert.deepEqual(out[0].posts, ['ptt_start']);
   assert.ok(out[1].posts.length > 0, 'the release ends the hold');
-  assert.ok(!src('native/app.rs').match(/HOTKEY_MOVE|move_key_/), 'move mode is gone; right click only opens the bar menu');
+  assert.ok(!src('native/app.rs').match(/HOTKEY_MOVE|move_key_/), 'move mode is gone; a right click only opens a model row\'s page');
 });
 
 // native-pill-flush-footer AC-014: the pill rests the moment speech ends, while the card stays open.

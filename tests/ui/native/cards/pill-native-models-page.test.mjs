@@ -21,7 +21,7 @@ async function lightRow(pill, want, most) {
   return hot;
 }
 
-/** Opens Settings with a right-click on the bar, then the Models page with a tap on the "Models" row. */
+/** Opens Settings with a full hold on the bar, then the Models page with a tap on the "Models" row. */
 async function openModels(pill, rest, count) {
   const settings = await openMenu(pill, corner(rest).barPt);
   assert.equal(settings.menu.rows.length, 3, 'Settings has Mute voice, Models and Exit');

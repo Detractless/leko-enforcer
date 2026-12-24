@@ -181,7 +181,7 @@ test('the Settings page takes the keys so Esc can shut it, the arrows and Return
     const sent = outputLines(pill).length;
 
     // The typing line was not in use: the look takes the keys, and hands them back when it shuts.
-    assert.equal((await openMenu(pill, corner(rest).barPt)).menu.open, true, 'a right-click opens the settings look');
+    assert.equal((await openMenu(pill, corner(rest).barPt)).menu.open, true, 'a full hold opens the settings look');
     assert.equal(await isKey(true), true, 'the settings look takes the keys');
     assert.equal(front(), frontBefore, 'the front app is still the same app');
     for (const [name, key] of [['Enter with no row lit', { code: 36 }], ['a letter', { code: 0, letter: 'a' }], ['Down', { code: 125 }]]) {
@@ -197,13 +197,16 @@ test('the Settings page takes the keys so Esc can shut it, the arrows and Return
     assert.deepEqual(await keys(), [false, false]);
     assert.equal(outputLines(pill).slice(sent).filter((l) => l.action).length, 0, 'nothing was sent to the voice');
 
-    // The typing line was in use: after the look shuts, the keys are in the typing line again.
+    // The typing line was in use: the press that starts the hold is a click off the typing line, so it gives the
+    // keys up; once the look is shut they are with the front app, and a click on the typing line takes them again.
     await click(pill, { x: rest.card[0] + W / 2, y: corner(rest).cap.y + 54 });
     assert.equal(await isKey(true), true, 'a click on the typing line takes the keys');
     await openMenu(pill, corner(rest).barPt);
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(300);
-    assert.deepEqual([(await snapshot(pill)).menu.open, ...await keys()], [false, true, true], 'the look is shut and the typing line has the keys again');
+    assert.deepEqual([(await snapshot(pill)).menu.open, ...await keys()], [false, false, false], 'the look is shut and the keys are with the front app');
+    await click(pill, { x: rest.card[0] + W / 2, y: corner(rest).cap.y + 54 });
+    assert.equal(await isKey(true), true, 'a click on the typing line takes the keys again');
     assert.equal(front(), frontBefore, 'the front app never changed');
   });
 });

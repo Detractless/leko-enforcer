@@ -35,11 +35,13 @@ pub struct ListExtras {
     pub add: Vec<Value>,
     /// Rows put after every other row: the models the user added.
     pub tail: Vec<Value>,
+    /// The ids downloading now, so an added local model can show `loading`.
+    pub loading: Vec<String>,
 }
 
 impl ListExtras {
     pub fn build(catalog: &Catalog, models_dir: &Path, activity: &Activity) -> ListExtras {
-        let mut extras = ListExtras::default();
+        let mut extras = ListExtras { loading: activity.loading.clone(), ..ListExtras::default() };
         for e in &catalog.entries {
             let state = if activity.loading.contains(&e.id) { "loading" }
                 else if device_ready(&models_dir.join(&e.folder)) { "ready" }

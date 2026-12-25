@@ -3,7 +3,6 @@
 
 use crate::native::model_strip::strip_lists::StripLists;
 use crate::native::model_strip::strip_sizes::STRIP_H;
-use crate::native::settings_pages::page_rows;
 
 /// The column's width; a test below pins it to the one the layers use.
 #[cfg(test)]
@@ -143,7 +142,7 @@ impl CornerMenu {
     /// The Settings page's tappable rows as (label, dimmed), from the page's one row list.
     pub fn rows(&self) -> Vec<(&'static str, bool)> {
         let lists = &self.lists;
-        (0..lists.page_items()).filter_map(|i| lists.page_action(i)).map(|a| (a.label(), matches!(a, page_rows::Action::Note(_)))).collect()
+        (0..lists.page_items()).filter_map(|i| lists.page_action(i)).map(|a| (a.label(), a.is_dim())).collect()
     }
 
     pub fn is_open(&self) -> bool { self.lists.is_open() }

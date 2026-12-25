@@ -10,7 +10,8 @@ use crate::native::settings_pages::page_rows::{Action, PageRow};
 /// The page's rows, top to bottom: the two ways to add a cloud model (always there), a line, then
 /// one row for each model that can be downloaded, or the one dimmed note when there is none.
 pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
-    let ways = [PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Line];
+    let (hub, file) = if choice.runner_missing { (Action::Needs(0), Action::Needs(1)) } else { (Action::AddHub, Action::AddFile) };
+    let ways = [PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Item(hub), PageRow::Item(file), PageRow::Line];
     if choice.add_models.is_empty() { return [ways.to_vec(), vec![PageRow::Item(Action::Note(2))]].concat(); }
     let listed = (0..choice.add_models.len()).map(|i| PageRow::Item(Action::AddEntry(i)));
     ways.into_iter().chain(listed).collect()
@@ -99,17 +100,17 @@ mod tests {
         // The page lists one row for each model that is not on this Mac, with its size.
         let c = add_page(two());
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Add));
-        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Line, Item(Action::AddEntry(0)), Item(Action::AddEntry(1))]);
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Item(Action::AddHub), Item(Action::AddFile), Line, Item(Action::AddEntry(0)), Item(Action::AddEntry(1))]);
         let sizes: Vec<(&str, &str)> = c.thread.menu.lists.choice().add_models.iter().map(|a| (a.name.as_str(), a.size.as_str())).collect();
         assert_eq!(sizes, [("Tiny", "850 MB"), ("Big", "1.5 GB")]);
         // A model already on this Mac (it has a row) is not offered again.
         let listed = ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready")], "addModels": [{"id": "tiny", "name": "Tiny", "size": "850 MB"}]}));
-        assert_eq!(rows(&listed).len(), 4, "the two ways, a line and one model");
+        assert_eq!(rows(&listed).len(), 6, "the four ways, a line and one model");
         // With nothing to add the page shows one dimmed row under the ways and a tap on it does nothing.
         let mut c = add_page(json!([]));
-        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Line, Item(Action::Note(2))]);
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Item(Action::AddHub), Item(Action::AddFile), Line, Item(Action::Note(2))]);
         assert_eq!(Action::Note(2).label(), "No models to add");
-        c.menu_row(2, 3.0);
+        c.menu_row(4, 3.0);
         assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "nothing is sent and the page stays");
         let mut none = ModelChoice::default();
         assert_eq!(tap(&mut none, 0), None);
@@ -122,11 +123,11 @@ mod tests {
         let gone = json!([{"id": "claude", "name": "Claude"}, {"id": "tiny", "name": "Tiny", "size": "850 MB"}]);
         let mut c = add_page(gone);
         let choice = c.thread.menu.lists.choice();
-        assert_eq!(c.thread.menu.lists.page_rows()[3..], [PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))], "the removed model is listed");
+        assert_eq!(c.thread.menu.lists.page_rows()[5..], [PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))], "the removed model is listed");
         assert_eq!((choice.add_models[0].name.as_str(), choice.add_models[0].size.as_str()), ("Claude", ""), "its name and no size");
         assert_eq!((side_text(choice, Action::AddEntry(0)), side_text(choice, Action::AddEntry(1))), (String::new(), "850 MB".to_string()), "no '0 MB' and no percent");
         assert_eq!(entry_of(choice, Action::AddEntry(0)).and_then(|e| icon_of(&e)), Some(Icon::Claude), "its own icon");
-        c.menu_row(2, 3.0);
+        c.menu_row(4, 3.0);
         assert_eq!(c.take_posts(), ["get_model_claude"], "one word");
         assert_eq!(c.thread.menu.lists.page, Page::Models, "back on the Models page");
         let choice = c.thread.menu.lists.choice();
@@ -137,7 +138,7 @@ mod tests {
     #[test]
     fn a_tap_on_add_starts_the_download_and_steps_back_to_models() {
         let mut c = add_page(two());
-        c.menu_row(3, 3.0);
+        c.menu_row(5, 3.0);
         assert_eq!(c.take_posts(), ["get_model_big"], "exactly one word");
         assert_eq!(c.thread.menu.lists.page, Page::Models, "the page steps back to Models");
         let choice = c.thread.menu.lists.choice();
@@ -149,10 +150,10 @@ mod tests {
         assert_eq!(mark_of(choice, &choice.entries()[at]), Mark::Ring(7));
         // Up, Down, Return, Space and Esc work on the page as on the others.
         let mut c = add_page(two());
-        for _ in 0..3 { c.page_key(125, 5.0); }
-        assert_eq!(c.thread.menu.hot, Hot::Row(2), "past the two ways");
+        for _ in 0..5 { c.page_key(125, 5.0); }
+        assert_eq!(c.thread.menu.hot, Hot::Row(4), "past the four ways");
         c.page_key(125, 6.0);
-        assert_eq!(c.thread.menu.hot, Hot::Row(3));
+        assert_eq!(c.thread.menu.hot, Hot::Row(5));
         c.page_key(126, 7.0);
         c.page_key(36, 8.0);
         assert_eq!((c.take_posts(), c.thread.menu.lists.page), (vec!["get_model_tiny".to_string()], Page::Models), "Return on the lit row");
@@ -165,6 +166,29 @@ mod tests {
         c.key("cancel", 10.0);
         assert_eq!(c.thread.menu.lists.page, Page::Models, "Esc steps back one page");
         assert!(c.take_posts().is_empty());
+    }
+
+    #[test]
+    fn without_llama_cpp_both_local_rows_say_so_and_do_nothing() {
+        use crate::native::model_strip::strip_sizes::name_width;
+        use crate::native::settings_pages::one_model::info_lines::line_room;
+        let none = ModelChoice::from_value(&json!({"localRunner": false}));
+        assert_eq!(rows(&none)[2..4], [PageRow::Item(Action::Needs(0)), PageRow::Item(Action::Needs(1))]);
+        for a in [Action::Needs(0), Action::Needs(1)] { assert!(a.label().ends_with("Needs llama.cpp") && a.is_dim() && name_width(a.label()) <= line_room(), "{}", a.label()); }
+        // With llama.cpp, or an older file that says nothing, both rows open their forms.
+        for yes in [json!({"localRunner": true}), json!({})] {
+            assert_eq!(rows(&ModelChoice::from_value(&yes))[2..4], [PageRow::Item(Action::AddHub), PageRow::Item(Action::AddFile)]);
+        }
+        // A tap on a Needs row opens nothing and posts nothing.
+        let mut c = Controller::new(false);
+        c.click_down(0.0);
+        c.thread.menu.lists.follow(ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready")], "localRunner": false})));
+        c.menu_toggle();
+        c.thread.menu.lists.show_add_page();
+        c.take_posts();
+        for row in [2, 3] { c.menu_row(row, 3.0 + row as f64); }
+        assert_eq!(c.thread.menu.lists.page, Page::Add);
+        assert!(c.take_posts().is_empty() && c.thread.menu.lists.form.is_none());
     }
 
     #[test]

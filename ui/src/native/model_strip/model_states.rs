@@ -70,6 +70,8 @@ pub struct ModelChoice {
     /// The listed models that can be added, and what the bar knows of each download.
     pub add_models: Vec<AddModel>,
     pub fetch: Fetches,
+    /// `localRunner` says llama.cpp is not on this Mac (never true for an older file).
+    pub runner_missing: bool,
 }
 
 impl ModelChoice {
@@ -85,7 +87,8 @@ impl ModelChoice {
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let add_models = value.get("addModels").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(add_of).collect()).unwrap_or_default();
         let chosen_id = value.get("chosenModel").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && Model::parse(s).is_none()).map(str::to_string);
-        ModelChoice { chosen, chosen_id, tools, list, hidden, unreadable: false, add_models, fetch: Fetches::default() }
+        let runner_missing = value.get("localRunner").and_then(|v| v.as_bool()) == Some(false);
+        ModelChoice { chosen, chosen_id, tools, list, hidden, unreadable: false, add_models, fetch: Fetches::default(), runner_missing }
     }
 
     /// Every entry: the written list, or one built from the tools for an older file.
@@ -140,8 +143,11 @@ fn entry_of(v: &serde_json::Value) -> Option<Entry> {
     let id = v.get("id")?.as_str()?.to_string();
     let name = v.get("name").and_then(|n| n.as_str()).unwrap_or(&id).to_string();
     let state = match v.get("state").and_then(|s| s.as_str()) { Some("ready") => State::Ready, Some("connect") => State::Connect, Some("loading") => State::Loading, _ => State::Missing };
-    let via = match v.get("kind").and_then(|k| k.as_str()) { Some("key") => Via::Key, Some("tool") => Via::Tool, _ => Via::Nothing };
-    Some(Entry { name, device: v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id, via })
+    let kind = v.get("kind").and_then(|k| k.as_str());
+    let via = match kind { Some("key") => Via::Key, Some("tool") => Via::Tool, _ => Via::Nothing };
+    // A model file or a Hugging Face download added by the user runs on this Mac, like Instant.
+    let local = matches!(kind, Some("file" | "hub"));
+    Some(Entry { name, device: local || v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id, via })
 }
 
 fn add_of(v: &serde_json::Value) -> Option<AddModel> {

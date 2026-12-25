@@ -17,9 +17,23 @@ fn callable(entry: &AddedEntry, helper_found: bool) -> bool {
 
 /// The rows of the added models, in the order they were added.
 pub fn rows(pill_config: &Path) -> Vec<Value> {
+    rows_with(pill_config, &[])
+}
+
+/// The rows, with the ids of the local models that are downloading now. A local model needs the
+/// helper and llama.cpp; its state comes from its file or folder.
+pub fn rows_with(pill_config: &Path, loading: &[String]) -> Vec<Value> {
     let found = is_runnable(&helper().exe);
+    let (models_dir, llama) = (crate::model_choice::picked_model::here().models_dir, crate::model_choice::local_runner::llama_found());
     entries(pill_config)
         .iter()
-        .map(|e| json!({ "id": e.id, "name": e.name, "group": "tool", "kind": e.kind, "state": if callable(e, found) { "ready" } else { "connect" } }))
+        .map(|e| {
+            let state = match (e.is_local(), found) {
+                (true, true) => super::local_rows::state(e, &models_dir, llama, loading),
+                (true, false) => "connect",
+                _ => if callable(e, found) { "ready" } else { "connect" },
+            };
+            json!({ "id": e.id, "name": e.name, "group": "tool", "kind": e.kind, "state": state })
+        })
         .collect()
 }

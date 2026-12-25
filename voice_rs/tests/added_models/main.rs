@@ -21,5 +21,6 @@ mod lab;
 mod pick_lab;
 
 mod list_tests;
+mod local_tests;
 mod source_scan;
 mod turn_tests;

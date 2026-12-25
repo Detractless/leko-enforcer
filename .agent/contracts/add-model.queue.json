@@ -8,7 +8,7 @@
     "add-model-cloud",
     "add-model-local"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "/contract queue open add-model and download the test model, install, join into main and save online when the tests pass",
     "date": "2026-12-25",
@@ -225,8 +225,14 @@
       "criteria": 17
     }
   },
-  "checkpoints": {},
-  "amendments": {},
+  "checkpoints": {
+    "add-model-cloud": "17c7d15a41374c5e3253ae199e533a33948cf17b"
+  },
+  "amendments": {
+    "add-model-local": [
+      "Decision was added: The form code of this part goes in `ui/src/native/settings_pages/ad..."
+    ]
+  },
   "pause": null,
   "drop": null
 }

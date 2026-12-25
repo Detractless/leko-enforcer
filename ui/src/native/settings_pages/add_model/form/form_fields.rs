@@ -2,13 +2,13 @@
 //! Plain data with no drawing. The limits match what the helper program accepts, so a field the
 //! bar takes is never too long for it.
 
-/// The two ways to add a cloud model.
+/// The ways to add a model: a cloud one by key or by tool, a local one by Hugging Face name or by file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way { Key, Tool }
+pub enum Way { Key, Tool, Hub, File }
 
 /// One row of a form. `Send` is the last row: it says "Add", "Checking" or why the add failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field { Service, Address, Model, Key, Name, Command, Send }
+pub enum Field { Service, Address, Model, Key, Name, Command, Link, File, Send }
 
 /// The services (the word the helper knows, the name shown). The last one takes an address.
 pub const SERVICES: [(&str, &str); 5] = [("openai", "OpenAI"), ("anthropic", "Anthropic"), ("google", "Google"), ("openrouter", "OpenRouter"), ("other", "Other")];
@@ -32,15 +32,17 @@ impl Field {
             Field::Key => "Key",
             Field::Name => "Name",
             Field::Command => "Command",
+            Field::Link => "Hugging Face",
+            Field::File => "File",
             Field::Send => "Add",
         }
     }
 
     /// True for a row that takes typed text.
-    pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::Send) }
+    pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::File | Field::Send) }
 
     fn limit(self) -> usize {
-        match self { Field::Address => MAX_ADDRESS, Field::Command => MAX_COMMAND, Field::Key => MAX_KEY, _ => MAX_NAME }
+        match self { Field::Address | Field::Link => MAX_ADDRESS, Field::Command => MAX_COMMAND, Field::Key => MAX_KEY, _ => MAX_NAME }
     }
 }
 
@@ -50,6 +52,8 @@ pub fn fields(way: Way, service: usize) -> Vec<Field> {
         Way::Key if service == OTHER => vec![Field::Service, Field::Address, Field::Model, Field::Key, Field::Send],
         Way::Key => vec![Field::Service, Field::Model, Field::Key, Field::Send],
         Way::Tool => vec![Field::Name, Field::Command, Field::Send],
+        Way::Hub => vec![Field::Link, Field::Send],
+        Way::File => vec![Field::File, Field::Send],
     }
 }
 
@@ -91,6 +95,7 @@ mod tests {
         assert_eq!(fields(Way::Key, 0), [Field::Service, Field::Model, Field::Key, Field::Send]);
         assert_eq!(fields(Way::Key, OTHER)[1], Field::Address);
         assert_eq!(fields(Way::Tool, 0), [Field::Name, Field::Command, Field::Send]);
+        assert_eq!((fields(Way::Hub, 0), fields(Way::File, 0)), (vec![Field::Link, Field::Send], vec![Field::File, Field::Send]));
     }
 
     #[test]

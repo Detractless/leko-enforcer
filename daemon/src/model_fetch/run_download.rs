@@ -22,8 +22,10 @@ fn load_catalog(opts: &Options) -> Result<Catalog, Fail> {
 /// Reads the arguments and the model list, then downloads until done or told to stop.
 pub async fn work(args: Vec<String>) -> Result<(), Fail> {
     let opts = super::options::parse(&args).map_err(|why| Fail::Usage(format!("{why}; {}", super::options::USAGE)))?;
-    let catalog = load_catalog(&opts)?;
-    let entry = catalog.get(&opts.id).ok_or_else(|| Fail::Usage(format!("unknown model \"{}\"; {}",opts.id, super::options::USAGE)))?.clone();
+    let entry = match &opts.added_dir {
+        Some(dir) => crate::added_model::added_entry::load(dir, &opts.id)?,
+        None => load_catalog(&opts)?.get(&opts.id).ok_or_else(|| Fail::Usage(format!("unknown model \"{}\"; {}", opts.id, super::options::USAGE)))?.clone(),
+    };
     tokio::select! {
         done = run(&opts, &entry) => done,
         _ = super::stop_watch::stop_asked() => Err(Fail::Stopped),

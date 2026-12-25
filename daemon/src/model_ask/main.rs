@@ -9,6 +9,20 @@ mod options;
 mod remove_word;
 mod stdin_text;
 
+mod local_runner {
+    pub mod local_chat;
+    pub mod runner_find;
+    pub mod runner_launch;
+    pub mod runner_record;
+    pub mod serve_word;
+}
+mod model_hub {
+    pub mod add_local;
+    pub mod gguf_check;
+    pub mod hub_answer;
+    pub mod look_word;
+    pub mod mac_limits;
+}
 mod model_keys {
     pub mod key_rules;
     pub mod key_store;
@@ -58,5 +72,13 @@ fn main() {
             Ok(was_there) => println!("{}", serde_json::json!({ "ok": true, "removed": was_there })),
             Err(fail) => end_with(fail, true),
         },
+        Word::Look(name) => match runtime.block_on(model_hub::look_word::run(&opts, name)) {
+            Ok(line) => println!("{line}"),
+            Err(fail) => end_with(fail, true),
+        },
+        Word::Serve(id) => {
+            if let Err(fail) = local_runner::serve_word::run(&opts, id) { end_with(fail, true); }
+        }
+        Word::Sweep => println!("{}", serde_json::json!({ "ok": true, "ended": local_runner::runner_record::sweep(&opts.support_dir) })),
     }
 }

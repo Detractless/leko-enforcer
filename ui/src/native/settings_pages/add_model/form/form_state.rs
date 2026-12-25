@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::form_fields::{self as ff, Field, Way, OTHER, SERVICES};
 use super::form_lines::{self as words, fit, row_text};
+use super::local_forms;
 
 const TAB: u16 = 48;
 const RETURN: u16 = 36;
@@ -19,7 +20,14 @@ const UP: u16 = 126;
 
 /// Where the form stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Phase { Fields, Checking, Failed(String), Done }
+pub enum Phase {
+    Fields,
+    Checking,
+    Failed(String),
+    Done,
+    /// A Hugging Face model was looked up: this line (name and size) waits for the user's confirm.
+    Confirm(String),
+}
 
 /// What a key or a tap asks the page to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +37,8 @@ pub enum Step {
     Send(String),
     /// Leave the form; what was typed is dropped.
     Leave,
+    /// Open the window that picks a model file.
+    Pick,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -42,6 +52,10 @@ pub struct Form {
     key: String,
     name: String,
     command: String,
+    link: String,
+    path: String,
+    /// The words for `add` of the model that waits for a confirm.
+    pending: Option<String>,
 }
 
 impl std::fmt::Debug for Form {
@@ -53,11 +67,13 @@ impl std::fmt::Debug for Form {
 
 impl Form {
     pub fn new(way: Way) -> Form {
-        Form { way, focus: 0, phase: Phase::Fields, service: 0, address: String::new(), model: String::new(), key: String::new(), name: String::new(), command: String::new() }
+        Form { way, focus: 0, phase: Phase::Fields, service: 0, address: String::new(), model: String::new(), key: String::new(), name: String::new(), command: String::new(), link: String::new(), path: String::new(), pending: None }
     }
 
     /// The page's bold word.
-    pub fn title(&self) -> &'static str { if self.way == Way::Key { "API key" } else { "Command-line tool" } }
+    pub fn title(&self) -> &'static str {
+        match self.way { Way::Key => "API key", Way::Tool => "Command-line tool", Way::Hub => "Hugging Face", Way::File => "File on this Mac" }
+    }
 
     pub fn rows(&self) -> Vec<Field> { ff::fields(self.way, self.service) }
 
@@ -68,7 +84,8 @@ impl Form {
             Field::Key => Some(&mut self.key),
             Field::Name => Some(&mut self.name),
             Field::Command => Some(&mut self.command),
-            Field::Service | Field::Send => None,
+            Field::Link => Some(&mut self.link),
+            Field::Service | Field::File | Field::Send => None,
         }
     }
 
@@ -78,6 +95,9 @@ impl Form {
             Field::Model => &self.model,
             Field::Name => &self.name,
             Field::Command => &self.command,
+            Field::Link => &self.link,
+            Field::File if self.path.is_empty() => "Tap to choose",
+            Field::File => &self.path,
             Field::Service => SERVICES[self.service].1,
             Field::Key | Field::Send => "",
         }
@@ -89,6 +109,7 @@ impl Form {
             (Field::Send, Phase::Checking) => words::CHECKING.to_string(),
             (Field::Send, Phase::Failed(line)) => fit(line),
             (Field::Send, Phase::Done) => "Added".to_string(),
+            (Field::Send, Phase::Confirm(line)) => fit(line),
             (Field::Send, Phase::Fields) => words::ADD.to_string(),
             _ => row_text(*field, self.text(*field), self.key.chars().count(), i == self.focus && self.phase == Phase::Fields),
         }).collect()
@@ -111,6 +132,16 @@ impl Form {
             return Step::Stay;
         }
         let payload = match self.way {
+            Way::Hub => {
+                let Some(repo) = local_forms::parse_repo(&self.link) else { return self.fail(words::reason_line("bad_name", &[])) };
+                self.phase = Phase::Checking;
+                return Step::Send(local_forms::look_words(&repo));
+            }
+            Way::File => {
+                if self.path.is_empty() { return self.fail(words::reason_line("no_file", &[])); }
+                self.phase = Phase::Checking;
+                return Step::Send(local_forms::file_words(&self.path));
+            }
             Way::Key => {
                 let mut v = json!({"kind": "key", "service": SERVICES[self.service].0, "model": self.model.trim(), "key": self.key.trim()});
                 if self.service == OTHER { v["address"] = json!(self.address.trim()); }
@@ -125,13 +156,47 @@ impl Form {
 
     fn text_of(&self, field: Field) -> &str { if field == Field::Key { &self.key } else { self.text(field) } }
 
-    /// A tap on row `i`: it lights the row; the service row steps to the next service and the last row sends.
+    fn fail(&mut self, line: String) -> Step {
+        self.phase = Phase::Failed(line);
+        Step::Stay
+    }
+
+    /// Any edit or tap clears an old result; a looked-up model no longer waits for its confirm.
+    fn clear_result(&mut self) {
+        if matches!(self.phase, Phase::Failed(_) | Phase::Done | Phase::Confirm(_)) { self.phase = Phase::Fields; self.pending = None; }
+    }
+
+    /// The user confirmed the looked-up model: only now are the words for `add` sent.
+    fn confirm(&mut self) -> Step {
+        let Some(words) = self.pending.take() else { return Step::Stay };
+        self.phase = Phase::Checking;
+        Step::Send(words)
+    }
+
+    /// The look-up answer: the model's name and size wait for a confirm; a broken answer is refused.
+    pub fn looked(&mut self, found: &serde_json::Value) {
+        if self.phase != Phase::Checking { return; }
+        match local_forms::confirm_of(found) {
+            Some((line, words)) => { (self.phase, self.pending) = (Phase::Confirm(line), Some(words)); self.focus = self.rows().len() - 1; }
+            None => self.phase = Phase::Failed(words::reason_line("bad_answer", &[])),
+        }
+    }
+
+    /// The window gave the path of a model file (or was closed, with none).
+    pub fn picked(&mut self, path: Option<String>) {
+        if let Some(p) = path.filter(|p| !p.is_empty() && !p.chars().any(char::is_control)) { self.path = p; self.phase = Phase::Fields; }
+    }
+
+    /// A tap on row `i`: it lights the row; the service row steps to the next service, the file row
+    /// asks for the window and the last row sends (or confirms a model that was looked up).
     pub fn tap(&mut self, i: usize) -> Step {
         if self.phase == Phase::Checking || i >= self.rows().len() { return Step::Stay; }
-        if matches!(self.phase, Phase::Failed(_) | Phase::Done) { self.phase = Phase::Fields; }
+        if matches!(self.phase, Phase::Confirm(_)) && self.rows()[i] == Field::Send { self.focus = i; return self.confirm(); }
+        self.clear_result();
         self.focus = i;
         match self.rows()[i] {
             Field::Service => { self.cycle_service(1); Step::Stay }
+            Field::File => Step::Pick,
             Field::Send => self.submit(),
             _ => Step::Stay,
         }
@@ -142,9 +207,11 @@ impl Form {
     pub fn key(&mut self, code: u16, letter: Option<char>, shift: bool) -> Step {
         if code == ESC { return Step::Leave; }
         if self.phase == Phase::Checking { return Step::Stay; }
-        if matches!(self.phase, Phase::Failed(_) | Phase::Done) { self.phase = Phase::Fields; }
         let (rows, field) = (self.rows(), self.rows()[self.focus.min(self.rows().len() - 1)]);
+        if matches!(self.phase, Phase::Confirm(_)) && matches!(code, RETURN | ENTER) { return self.confirm(); }
+        self.clear_result();
         match code {
+            RETURN | ENTER if field == Field::File => return Step::Pick,
             TAB => self.move_focus(if shift { -1 } else { 1 }),
             DOWN => self.move_focus(1),
             UP => self.move_focus(-1),
@@ -160,7 +227,7 @@ impl Form {
     /// Pasted text goes into the lit row if it takes text.
     pub fn paste(&mut self, text: &str) {
         if self.phase == Phase::Checking { return; }
-        if matches!(self.phase, Phase::Failed(_) | Phase::Done) { self.phase = Phase::Fields; }
+        self.clear_result();
         let field = self.rows()[self.focus.min(self.rows().len() - 1)];
         if let Some(t) = self.text_mut(field) { ff::push_all(field, t, text); }
     }

@@ -1,7 +1,8 @@
-//! Reads the words of `leko-model-ask` and its options. Four options exist: a folder for the
-//! list, and three that only tests need (a loopback address, a stand-in for the Keychain program
-//! and a shorter time limit). A test option never reaches the real services: the address must be
-//! loopback and needs the Keychain stand-in, so the real Keychain is never read for it.
+//! Reads the words of `leko-model-ask` and its options. One option is for the app: a
+//! folder for the list. The others only tests need: a loopback address, a stand-in for the Keychain
+//! program, a shorter time limit and the seams of the local words (`LocalSeams`). A test option never
+//! reaches the real services: an address must be loopback, and the service one needs the Keychain
+//! stand-in, so the real Keychain is never read for it.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,13 +10,36 @@ use std::time::Duration;
 use crate::model_keys::key_store::KeyStore;
 use crate::model_services::service_call::TOTAL;
 
-pub const USAGE: &str = "usage: leko-model-ask add | ask <id> | remove <id> [--support-dir DIR] [--base-url http://127.0.0.1:PORT] [--key-tool PATH] [--timeout-ms N]";
+pub const USAGE: &str = "usage: leko-model-ask add | ask <id> | remove <id> | serve <id> | look <name> | sweep [--support-dir DIR] [--base-url http://127.0.0.1:PORT] [--key-tool PATH] [--timeout-ms N]";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Word {
     Add,
     Ask(String),
     Remove(String),
+    /// Runs a local model's runner until the input closes.
+    Serve(String),
+    /// Reads a Hugging Face name and shows the file it would use; saves nothing.
+    Look(String),
+    /// Ends a runner left over from an earlier run.
+    Sweep,
+}
+
+/// Test seams of the local words. They are only accepted together with `--support-dir`.
+#[derive(Debug)]
+pub struct LocalSeams {
+    pub llama_server: Option<PathBuf>,
+    pub hub_url: Option<String>,
+    pub memory_bytes: Option<u64>,
+    pub free_bytes: Option<u64>,
+    /// The longest a local model may take, 20 s unless a test shortens it.
+    pub total: Duration,
+}
+
+pub const LOCAL_TOTAL: Duration = Duration::from_secs(20);
+
+impl Default for LocalSeams {
+    fn default() -> Self { LocalSeams { llama_server: None, hub_url: None, memory_bytes: None, free_bytes: None, total: LOCAL_TOTAL } }
 }
 
 #[derive(Debug)]
@@ -26,6 +50,7 @@ pub struct Options {
     pub base_url: Option<String>,
     pub key_tool: Option<PathBuf>,
     pub total: Duration,
+    pub local: LocalSeams,
 }
 
 /// True for `http://` followed by 127.0.0.1, localhost or [::1].
@@ -46,16 +71,23 @@ impl Options {
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut words: Vec<&String> = Vec::new();
     let (mut dir, mut base, mut tool, mut ms) = (None, None, None, None);
+    let mut local = LocalSeams::default();
+    let mut seam_used = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--support-dir" | "--base-url" | "--key-tool" | "--timeout-ms" => {
+            "--support-dir" | "--base-url" | "--key-tool" | "--timeout-ms" | "--llama-server" | "--hub-url" | "--memory-bytes" | "--free-bytes" => {
                 let value = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
+                let whole = |name: &str| value.parse::<u64>().map_err(|_| format!("{name} needs a whole number"));
                 match arg.as_str() {
                     "--support-dir" => dir = Some(PathBuf::from(value)),
                     "--base-url" => base = Some(value.trim_end_matches('/').to_string()),
                     "--key-tool" => tool = Some(PathBuf::from(value)),
-                    _ => ms = Some(value.parse::<u64>().map_err(|_| "--timeout-ms needs a whole number".to_string())?),
+                    "--timeout-ms" => ms = Some(whole("--timeout-ms")?),
+                    "--llama-server" => { seam_used = true; local.llama_server = Some(PathBuf::from(value)) }
+                    "--hub-url" => { seam_used = true; local.hub_url = Some(value.trim_end_matches('/').to_string()) }
+                    "--memory-bytes" => { seam_used = true; local.memory_bytes = Some(whole("--memory-bytes")?) }
+                    _ => { seam_used = true; local.free_bytes = Some(whole("--free-bytes")?) }
                 }
             }
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
@@ -66,17 +98,23 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         [w] if w.as_str() == "add" => Word::Add,
         [w, id] if w.as_str() == "ask" => Word::Ask((*id).clone()),
         [w, id] if w.as_str() == "remove" => Word::Remove((*id).clone()),
-        _ => return Err("a word is needed: add, ask <id> or remove <id>".to_string()),
+        [w, id] if w.as_str() == "serve" => Word::Serve((*id).clone()),
+        [w, name] if w.as_str() == "look" => Word::Look((*name).clone()),
+        [w] if w.as_str() == "sweep" => Word::Sweep,
+        _ => return Err("a word is needed: add, ask <id>, remove <id>, serve <id>, look <name> or sweep".to_string()),
     };
+    if seam_used && dir.is_none() { return Err("--llama-server, --hub-url, --memory-bytes and --free-bytes need a --support-dir".to_string()); }
+    if let Some(h) = &local.hub_url { if !is_loopback(h) { return Err("--hub-url must be a loopback address".to_string()); } }
     if let Some(b) = &base {
         if !is_loopback(b) { return Err("--base-url must be a loopback address".to_string()); }
         // A real key must never go to a test address.
         if tool.is_none() { return Err("--base-url needs a --key-tool".to_string()); }
     }
     if tool.is_some() && base.is_none() && dir.is_none() { return Err("--key-tool needs a loopback --base-url or a --support-dir".to_string()); }
-    if ms.is_some() && base.is_none() { return Err("--timeout-ms needs a loopback --base-url".to_string()); }
+    if ms.is_some() && base.is_none() && dir.is_none() { return Err("--timeout-ms needs a loopback --base-url or a --support-dir".to_string()); }
     let total = ms.map(Duration::from_millis).unwrap_or(TOTAL);
-    Ok(Options { word, support_dir: dir.unwrap_or_else(leko_core::store::default_pill_config_dir), base_url: base, key_tool: tool, total })
+    if let Some(m) = ms { local.total = Duration::from_millis(m); }
+    Ok(Options { word, support_dir: dir.unwrap_or_else(leko_core::store::default_pill_config_dir), base_url: base, key_tool: tool, total, local })
 }
 
 #[cfg(test)]

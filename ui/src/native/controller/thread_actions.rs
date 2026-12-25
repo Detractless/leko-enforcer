@@ -183,6 +183,8 @@ impl Controller {
                 Some(Action::AddEntry(i)) => { if let Some(word) = self.thread.menu.lists.tap_add(i) { self.thread.menu.hot = Hot::None; self.post(&word); } }
                 Some(Action::AddKey) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::Key); }
                 Some(Action::AddTool) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::Tool); }
+                Some(Action::AddHub) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::Hub); }
+                Some(Action::AddFile) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::File); }
                 Some(Action::FormRow(i)) => self.form_tap(i),
                 Some(Action::GetInfo) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.open_info(); }
                 Some(Action::Remove) => self.remove_tap(now),

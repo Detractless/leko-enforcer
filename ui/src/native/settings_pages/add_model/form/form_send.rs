@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
+use super::form_fields::Way;
 use super::form_state::{Phase, Step};
 use crate::native::controller::Controller;
 use crate::native::model_strip::strip_lists::Page;
@@ -19,7 +20,7 @@ const KEY_ESC: u16 = 53;
 
 /// What the program said: done, or why not and up to three close names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Answer { pub ok: bool, pub why: String, pub close: Vec<String> }
+pub struct Answer { pub ok: bool, pub why: String, pub close: Vec<String>, pub id: String, pub found: Option<serde_json::Value> }
 
 /// The answers that came, each with the number of its run.
 static ANSWERS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
@@ -47,11 +48,18 @@ pub fn clipboard() -> String {
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }
 
-fn failed() -> Answer { Answer { ok: false, why: "not_started".to_string(), close: Vec::new() } }
+fn failed() -> Answer { Answer { ok: false, why: "not_started".to_string(), close: Vec::new(), id: String::new(), found: None } }
 
-/// Runs the program with `payload` on its input and reads its one line of JSON.
+/// Runs the program with `payload` on its input and reads its one line of JSON. A look-up
+/// payload runs the `look` word on the name instead: nothing is written, nothing on its input.
 fn run(program: &Path, payload: String) -> Answer {
-    let spawned = Command::new(program).arg("add").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let mut command = Command::new(program);
+    let name = super::local_forms::looked_name(&payload);
+    match &name {
+        Some(name) => command.arg("look").arg(name),
+        None => command.arg("add"),
+    };
+    let spawned = command.stdin(if name.is_some() { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = spawned else { return failed() };
     if let Some(mut input) = child.stdin.take() {
         let mut bytes = payload.into_bytes();
@@ -64,7 +72,9 @@ fn run(program: &Path, payload: String) -> Answer {
     let text = String::from_utf8_lossy(&out.stdout);
     let Some(value) = text.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()) else { return failed() };
     let close = value["close"].as_array().map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_string)).take(3).collect()).unwrap_or_default();
-    Answer { ok: value["ok"].as_bool() == Some(true) && out.status.success(), why: value["why"].as_str().unwrap_or("service_error").to_string(), close }
+    let ok = value["ok"].as_bool() == Some(true) && out.status.success();
+    let found = (ok && value.get("revision").is_some()).then(|| value.clone());
+    Answer { ok, why: value["why"].as_str().unwrap_or("service_error").to_string(), close, id: value["id"].as_str().unwrap_or_default().to_string(), found }
 }
 
 /// Starts the program off the main thread and gives the number of the run; the answer waits under
@@ -118,6 +128,10 @@ impl Controller {
         match step {
             Step::Stay => {}
             Step::Send(payload) => self.form_runs.push(start(payload)),
+            Step::Pick => {
+                let path = super::file_window::choose();
+                if let Some(form) = self.thread.menu.lists.form.as_mut() { form.picked(path); }
+            }
             Step::Leave => { self.thread.menu.lists.back(); self.thread.menu.hot = Hot::None; }
         }
     }
@@ -141,12 +155,19 @@ impl Controller {
     /// Else the form says why not.
     fn form_answer(&mut self, answer: Answer) {
         let lists = &mut self.thread.menu.lists;
+        if let (Some(form), Some(found)) = (lists.form.as_mut(), &answer.found) {
+            // A look-up: the name and size wait for the user's confirm; nothing is saved yet.
+            form.looked(found);
+            return;
+        }
+        let hub = lists.form.as_ref().is_some_and(|f| f.way == Way::Hub);
         if let Some(form) = lists.form.as_mut() { form.reply(answer.ok, &answer.why, &answer.close); }
         if answer.ok {
             lists.form = None;
             lists.show_models_page();
             self.thread.menu.hot = Hot::None;
             self.post("check_models");
+            if hub && !answer.id.is_empty() { self.post(&format!("get_model_{}", answer.id)); }
         } else if let Some(focus) = self.thread.menu.lists.form.as_ref().map(|f| f.focus) {
             self.thread.menu.hot = Hot::Row(focus);
         }
@@ -156,6 +177,7 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::file_window;
     use crate::native::model_strip::model_states::ModelChoice;
     use crate::native::model_strip::strip_lists::Open;
     use serde_json::json;
@@ -240,6 +262,55 @@ mod tests {
         c.page_key_text(36, None, false, 6.0);
         wait_for_answer(&mut c);
         assert_eq!(c.thread.menu.lists.form.as_ref().unwrap().lines().last().map(String::as_str), Some("That model could not be added"));
+        use_helper(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hugging_face_model_is_looked_up_then_added_only_after_the_confirm_and_a_file_is_added_in_place() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = std::env::temp_dir().join(format!("leko-form-local-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let seen = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let look = r#"{"ok":true,"name":"Smol","repo":"ggml-org/Smol","revision":"89abcdef0123456789abcdef0123456789abcdef","file":"a.gguf","bytes":1915305312,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":"1.9 GB"}"#;
+        let mut c = form_page();
+        c.menu_row(2, 3.0);
+        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.page_title()), (Page::Form, "Hugging Face"));
+        // A line that is not a name or link is refused on the bar; the helper is never started.
+        type_text(&mut c, "not a link");
+        c.page_key_text(36, None, false, 5.0);
+        assert!(!c.form_waiting());
+        assert_eq!(c.thread.menu.lists.form.as_ref().unwrap().lines().last().map(String::as_str), Some("That is not a Hugging Face name or link"));
+        for _ in 0..10 { c.page_key_text(51, None, false, 5.5); }
+        type_text(&mut c, "https://huggingface.co/ggml-org/Smol/tree/main");
+        use_helper(Some(stand_in(&dir, look)));
+        c.page_key_text(36, None, false, 6.0);
+        wait_for_answer(&mut c);
+        assert_eq!(seen("argv").trim(), "look ggml-org/Smol");
+        let form = c.thread.menu.lists.form.as_ref().unwrap();
+        assert_eq!(form.lines().last().map(String::as_str), Some("Add Smol, 1.9 GB"), "the name and size wait for a confirm");
+        let (posts, input) = (c.take_posts(), seen("seen"));
+        assert!(posts.is_empty() && input.is_empty(), "nothing is saved or downloaded before the confirm: {posts:?} {input:?}");
+        // The confirm sends the add words and, once added, asks for the download.
+        use_helper(Some(stand_in(&dir, r#"{"ok":true,"id":"own-smol","name":"Smol","already":false}"#)));
+        c.page_key_text(36, None, false, 7.0);
+        wait_for_answer(&mut c);
+        assert_eq!(seen("argv").trim(), "add");
+        assert!(seen("seen").contains("\"kind\":\"hub\"") && seen("seen").contains("89abcdef0123456789abcdef0123456789abcdef"));
+        assert_eq!(c.take_posts(), ["check_models", "get_model_own-smol"]);
+        assert_eq!(c.thread.menu.lists.page, Page::Models);
+        // A file: the window gives the path, the add words carry it, and no download starts.
+        let mut c = form_page();
+        c.menu_row(3, 3.0);
+        file_window::use_choice(Some(Some("/data/a/model.gguf".to_string())));
+        c.menu_row(0, 4.0);
+        assert!(c.thread.menu.lists.form.as_ref().unwrap().lines()[0].contains("/data/a/model.gguf"));
+        use_helper(Some(stand_in(&dir, r#"{"ok":true,"id":"own-model","name":"model","already":false}"#)));
+        c.menu_row(1, 5.0);
+        wait_for_answer(&mut c);
+        assert!(seen("seen").contains("\"kind\":\"file\"") && seen("seen").contains("/data/a/model.gguf"));
+        assert_eq!(c.take_posts(), ["check_models"]);
+        file_window::use_choice(None);
         use_helper(None);
         let _ = std::fs::remove_dir_all(&dir);
     }

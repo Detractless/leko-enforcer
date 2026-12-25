@@ -4,5 +4,7 @@
 
 mod add_tests;
 mod chat_tests;
+mod hub_tests;
 mod key_tests;
 mod rig;
+mod runner_tests;

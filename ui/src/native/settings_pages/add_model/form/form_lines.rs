@@ -22,6 +22,18 @@ pub fn reason_line(why: &str, close: &[String]) -> String {
         "slow" => "The service was too slow",
         "bad_address" | "not_https" => "The address must start with https",
         "missing_field" | "bad_field" => FILL_IN,
+        "bad_name" => "That is not a Hugging Face name or link",
+        "not_found" => "Hugging Face has no model with that name",
+        "gated" => "That model needs a login on Hugging Face",
+        "no_gguf" => "That model has no GGUF file to use",
+        "split_files" => "That model comes in several parts",
+        "no_memory" => "Too big for the memory of this Mac",
+        "no_room" => "Not enough free space for that model",
+        "no_limits" => "Could not check the room on this Mac",
+        "no_runner" => "Needs llama.cpp on this Mac",
+        "bad_answer" => "Hugging Face gave no usable answer",
+        "bad_file" => "That file is not a model this app can use",
+        "no_file" => "Choose a file first",
         "tool_missing" => "That command was not found",
         "tool_not_run" | "tool_failed" | "empty" => "That command did not run",
         "redirect" | "too_big" | "limit" | "service_error" => "That service did not answer well",
@@ -64,5 +76,15 @@ mod tests {
         assert_eq!(reason_line("offline", &[]), "No connection");
         assert_eq!(reason_line("tool_missing", &[]), "That command was not found");
         assert_eq!(reason_line("never_heard_of_it", &[]), GENERAL);
+    }
+
+    #[test]
+    fn each_refusal_of_a_local_model_has_its_own_line_and_fits_the_bar() {
+        let codes = ["bad_name", "not_found", "gated", "no_gguf", "split_files", "no_memory", "no_room", "no_limits", "no_runner", "bad_answer", "bad_file", "no_file"];
+        let lines: Vec<String> = codes.iter().map(|c| reason_line(c, &[])).collect();
+        for (i, line) in lines.iter().enumerate() {
+            assert!(line != GENERAL && !lines[..i].contains(line), "{}: {line}", codes[i]);
+            assert_eq!(&fit(line), line, "{} is cut on the bar", codes[i]);
+        }
     }
 }

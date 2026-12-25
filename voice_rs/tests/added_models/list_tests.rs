@@ -80,8 +80,9 @@ fn removing_an_added_model_clears_its_key_and_its_choice() {
     assert_eq!(pick_word("model_own-a", &world.config), Ok(()));
 
     // Removing the picked one: the helper is asked, its key and entry go, the choice moves on.
-    assert!(!forget(&world.config, "own-zzz"), "an id that is not an added model is left to the other removal");
-    assert!(forget(&world.config, "own-a"));
+    let no_stop = |id: &str| panic!("a cloud model has no download to stop: {id}");
+    assert!(!forget(&world.config, "own-zzz", &no_stop), "an id that is not an added model is left to the other removal");
+    assert!(forget(&world.config, "own-a", &no_stop));
     let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
     assert_eq!(calls.trim(), format!("remove own-a --support-dir {}", root.display()));
     assert!(!root.join("keys/own-a").exists() && root.join("keys/own-b").exists(), "only its own key is gone");
@@ -92,7 +93,7 @@ fn removing_an_added_model_clears_its_key_and_its_choice() {
     // A helper that fails changes nothing: the entry, the key and the choice stay.
     assert_eq!(pick_word("model_own-b", &world.config), Ok(()));
     std::fs::write(root.join("fail"), "").unwrap();
-    assert!(forget(&world.config, "own-b"));
+    assert!(forget(&world.config, "own-b", &no_stop));
     assert!(root.join("keys/own-b").exists());
     assert_eq!(load_id(&world.config), "own-b");
     assert!(rows(&world).iter().any(|(id, _)| id == "own-b"));

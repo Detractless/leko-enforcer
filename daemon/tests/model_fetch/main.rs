@@ -2,6 +2,7 @@
 //! loopback address that the tests write. No test reaches the internet, and every folder is a
 //! temporary one: the real models folder is never named.
 
+mod added_entry;
 mod download_steps;
 mod fixture_model;
 mod network_checks;

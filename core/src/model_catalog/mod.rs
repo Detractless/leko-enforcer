@@ -3,6 +3,7 @@
 
 pub mod added_list;
 pub mod catalog_entry;
+pub mod local_entry;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

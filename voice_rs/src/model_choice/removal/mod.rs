@@ -140,21 +140,22 @@ pub fn bring_back(ctx: &Ctx, id: &str) -> bool {
 
 /// The real Trash step, the only place the app names it.
 #[cfg(target_os = "macos")]
-fn real_trash(folder: &Path) -> Result<(), String> {
+pub(crate) fn real_trash(folder: &Path) -> Result<(), String> {
     leko_platform_macos::trash_move::move_to_trash(folder)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn real_trash(_: &Path) -> Result<(), String> {
+pub(crate) fn real_trash(_: &Path) -> Result<(), String> {
     Err("the Trash needs macOS".to_string())
 }
 
 /// Carries out one `remove_model_<id>` word of the running service.
 pub fn apply(word: &str, sink: &BarSink, settings: &Path) {
     if let Some(id) = word.strip_prefix("remove_model_") {
-        if super::add_model::added_forget::forget(settings, id) {
+        let downloads = super::downloads::live(sink, settings);
+        if super::add_model::added_forget::forget(settings, id, &|id| downloads.stop_and_wait(id)) {
             return;
         }
-        super::downloads::live(sink, settings).remove(id, &real_trash);
+        downloads.remove(id, &real_trash);
     }
 }

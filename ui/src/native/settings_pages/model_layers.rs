@@ -196,7 +196,7 @@ impl ModelLayers {
         let solid = |level| cg(Gray { level, alpha: 1.0 });
         for item in &mut self.items {
             let y = row_rect_of(&self.rows, item.number).map_or(0.0, |r| r.1 - self.offset);
-            let dim = matches!(item.action, Action::Note(_));
+            let dim = item.action.is_dim();
             item.group.setOpacity(((full - y) / ROW_H).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
             let lit = shown && !dim && menu.hot == Hot::Row(item.number);
             item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));

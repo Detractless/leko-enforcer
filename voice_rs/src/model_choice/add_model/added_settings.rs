@@ -3,6 +3,7 @@
 //! the helper never guesses it. The harness then talks to it like to Claude, Codex or Gemini.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use leko_core::model_catalog::added_list::AddedEntry;
 use toml::{Table, Value};
@@ -10,6 +11,20 @@ use toml::{Table, Value};
 use super::Helper;
 use crate::teacher::settings::{resolve, Settings};
 use crate::teacher::{cli_finder, policy};
+
+/// How long a turn waits for a local model, in milliseconds.
+pub const LOCAL_LIMIT_MS: u64 = 20_000;
+
+static LIMIT: Mutex<Option<u64>> = Mutex::new(None);
+
+/// Shortens the wait for a test; `None` brings the real one back.
+pub fn use_local_limit(ms: Option<u64>) {
+    *LIMIT.lock().unwrap_or_else(|p| p.into_inner()) = ms;
+}
+
+fn local_limit_ms() -> u64 {
+    LIMIT.lock().unwrap_or_else(|p| p.into_inner()).unwrap_or(LOCAL_LIMIT_MS)
+}
 
 /// The settings and the helper path for one added model, or None when the helper is not found.
 pub fn settings_for(entry: &AddedEntry, list_dir: &Path, helper: &Helper) -> Option<(Settings, PathBuf)> {
@@ -21,6 +36,10 @@ pub fn settings_for(entry: &AddedEntry, list_dir: &Path, helper: &Helper) -> Opt
     file.insert("command".to_string(), Value::String(helper.exe.to_string_lossy().into_owned()));
     file.insert("args".to_string(), Value::Array(args));
     file.insert("env_allow".to_string(), Value::Array(["HOME", "USER"].iter().map(|k| Value::String(k.to_string())).collect()));
+    // A model on this Mac may still be loading, so it gets longer than a cloud model's 8 seconds.
+    if entry.is_local() {
+        file.insert("live_timeout_ms".to_string(), Value::Integer(local_limit_ms() as i64));
+    }
     let settings = resolve(policy::compiled(), Some(&file)).ok()?;
     let cli = cli_finder::find(&settings)?;
     Some((settings, cli))

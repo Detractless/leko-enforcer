@@ -88,6 +88,28 @@ mod tests {
     }
 
     #[test]
+    fn an_added_local_model_reads_local_and_runs_on_this_mac() {
+        let list = serde_json::json!({ "modelList": [
+            { "id": "instant", "name": "Instant", "group": "device", "state": "ready" },
+            { "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready" },
+            { "id": "own-smol", "name": "Smol", "group": "tool", "kind": "hub", "state": "missing" },
+            { "id": "own-cloud", "name": "Cloud", "group": "tool", "kind": "key", "state": "ready" },
+            { "id": "own-cli", "name": "Cli", "group": "tool", "kind": "tool", "state": "ready" },
+        ] });
+        let choice = ModelChoice::from_value(&list);
+        let of = |id: &str| lines(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice);
+        // A file and a download both read Local and say they run here; nothing is sent anywhere.
+        assert_eq!(of("own-notes"), ["Local", "Ready", "Runs on this Mac"]);
+        assert_eq!(of("own-smol"), ["Local", "Not downloaded", "Runs on this Mac"]);
+        // The cloud ways are not touched by it.
+        assert_eq!(of("own-cloud")[0], "Cloud via API key");
+        assert_eq!(of("own-cli"), ["Cloud via CLI", "Ready", "Your message and your rules are sent to Cli"]);
+        // The bar offers the ready local file, and a download that is not on this Mac yet is not offered.
+        let offered = |id: &str| choice.added_offered().iter().any(|e| e.id == id);
+        assert!(offered("own-notes") && !offered("own-smol"));
+    }
+
+    #[test]
     fn the_longest_info_line_fits_the_bar_and_a_long_name_ends_in_dots() {
         let choice = ModelChoice::default();
         let fits = |line: &str| name_width(line) <= line_room();

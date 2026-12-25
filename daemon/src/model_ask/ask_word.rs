@@ -25,6 +25,7 @@ pub async fn run(opts: &Options, id: &str) -> Result<String, Fail> {
             Client::new(target, &key, opts.total)?.chat(entry.text("model").unwrap_or(""), &prompt).await?
         }
         "tool" => tool_run::run(entry.text("command").unwrap_or(""), entry.text("args").unwrap_or(""), &prompt)?,
+        "file" | "hub" => crate::local_runner::local_chat::run(opts, id, &prompt).await?,
         _ => return Err(Fail::new("kind_unsupported", "this program cannot ask that kind of model")),
     };
     Ok(serde_json::json!({ "result": answer }).to_string())

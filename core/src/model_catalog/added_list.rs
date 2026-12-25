@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::local_entry;
+
 pub const FILE_NAME: &str = "added-models.json";
 pub const VERSION: u64 = 1;
 /// Ids the bar already uses for its own models and tools.
@@ -52,13 +54,31 @@ impl AddedEntry {
     }
 }
 
+/// A local entry that did not pass its checks: named in one line, skipped by every reader and
+/// written back exactly as it was read, so a later save does not lose it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BadEntry {
+    pub raw: Value,
+    pub line: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AddedList {
     pub entries: Vec<AddedEntry>,
+    pub bad: Vec<BadEntry>,
+}
+
+impl AddedEntry {
+    /// True for a model that runs on this Mac (a picked file or a downloaded one).
+    pub fn is_local(&self) -> bool { local_entry::is_local_kind(&self.kind) }
 }
 
 impl AddedList {
     pub fn find(&self, id: &str) -> Option<&AddedEntry> { self.entries.iter().find(|e| e.id == id) }
+
+    fn id_taken(&self, id: &str) -> bool {
+        self.find(id).is_some() || self.bad.iter().any(|b| b.raw.get("id").and_then(Value::as_str) == Some(id))
+    }
 
     /// Adds a model unless the same one is there: same kind and same fields. Returns the id and
     /// whether it was there before. Two models with one name get two ids.
@@ -69,7 +89,7 @@ impl AddedList {
         let base = format!("own-{}", slug(name));
         let mut id = base.clone();
         let mut n = 2;
-        while self.find(&id).is_some() || is_reserved(&id) {
+        while self.id_taken(&id) || is_reserved(&id) {
             id = format!("{base}-{n}");
             n += 1;
         }
@@ -84,7 +104,8 @@ impl AddedList {
     }
 
     fn to_bytes(&self) -> Vec<u8> {
-        let doc = json!({ "version": VERSION, "models": self.entries.iter().map(AddedEntry::to_value).collect::<Vec<_>>() });
+        let rows: Vec<Value> = self.entries.iter().map(AddedEntry::to_value).chain(self.bad.iter().map(|b| b.raw.clone())).collect();
+        let doc = json!({ "version": VERSION, "models": rows });
         let mut text = serde_json::to_string_pretty(&doc).unwrap_or_default();
         text.push('\n');
         text.into_bytes()
@@ -138,19 +159,39 @@ pub fn load(dir: &Path) -> Result<AddedList, String> {
     let rows = doc.get("models").and_then(Value::as_array).ok_or_else(|| broken("no models list".to_string()))?;
     let mut list = AddedList::default();
     for row in rows {
-        let entry = AddedEntry::from_value(row).map_err(broken)?;
-        if list.find(&entry.id).is_some() { return Err(broken(format!("the id \"{}\" is there twice", entry.id))); }
+        let local = row.get("kind").and_then(Value::as_str).is_some_and(local_entry::is_local_kind);
+        let parsed = AddedEntry::from_value(row).and_then(|e| match local_entry::check(&e.kind, &e.fields) {
+            Err(why) if e.is_local() => Err(format!("the entry \"{}\" has a bad field: {why}", e.id)),
+            _ => Ok(e),
+        });
+        let entry = match parsed {
+            Ok(entry) => entry,
+            Err(why) if local => {
+                let line = format!("a local model in the added models list is skipped and kept as it is ({why})");
+                list.bad.push(BadEntry { raw: row.clone(), line });
+                continue;
+            }
+            Err(why) => return Err(broken(why)),
+        };
+        if list.id_taken(&entry.id) { return Err(broken(format!("the id \"{}\" is there twice", entry.id))); }
         list.entries.push(entry);
     }
     Ok(list)
 }
 
 /// For readers that only show or call models: a bad list reads as empty, with the one line on stderr.
+/// A bad local entry is skipped with its own line and the good ones are kept.
 pub fn load_or_empty(dir: &Path) -> AddedList {
-    load(dir).unwrap_or_else(|line| {
-        eprintln!("[leko-core] {line}");
-        AddedList::default()
-    })
+    match load(dir) {
+        Ok(list) => {
+            for bad in &list.bad { eprintln!("[leko-core] {}", bad.line); }
+            list
+        }
+        Err(line) => {
+            eprintln!("[leko-core] {line}");
+            AddedList::default()
+        }
+    }
 }
 
 /// Saves by a side file, a flush to disk and a rename, so a stop in the middle keeps the old file.
@@ -222,6 +263,38 @@ mod tests {
         assert_eq!(names, vec![FILE_NAME.to_string()], "no side file is left");
         assert!(list.remove("own-claude") && !list.remove("own-claude"));
         assert_eq!(list.entries.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bad_local_entry_is_named_and_the_rest_still_load() {
+        let dir = temp("local");
+        let hub = json!({ "repo": "ggml-org/SmolLM3-3B-GGUF", "revision": "89abcdef0123456789abcdef0123456789abcdef", "file": "m.gguf", "bytes": 5, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" });
+        let mut good_hub = AddedList::default();
+        good_hub.add("Small", "hub", hub.as_object().unwrap().clone());
+        good_hub.add("Mine", "file", json!({ "path": "/data/x/mine.gguf" }).as_object().unwrap().clone());
+        good_hub.add("Fast one", "key", fields("fast"));
+        save(&dir, &good_hub).unwrap();
+        assert_eq!(load(&dir).unwrap(), good_hub, "entries saved by the first contract and the local ones read back");
+        // One local entry with a bad commit sits between good ones, plus an extra key that is kept.
+        let mut doc: Value = serde_json::from_slice(&fs::read(path_in(&dir)).unwrap()).unwrap();
+        let bad = json!({ "id": "own-broken", "name": "Broken", "kind": "hub", "repo": "a/b", "revision": "main", "file": "m.gguf", "bytes": 5, "sha256": "x", "future": [1, 2] });
+        doc["models"].as_array_mut().unwrap().insert(1, bad.clone());
+        fs::write(path_in(&dir), serde_json::to_vec(&doc).unwrap()).unwrap();
+        let list = load(&dir).unwrap();
+        assert_eq!(list.entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["own-small", "own-mine", "own-fast-one"], "the good ones load, key models too");
+        assert_eq!(list.bad.len(), 1);
+        assert!(list.bad[0].line.contains("own-broken") && list.bad[0].line.contains("revision") && !list.bad[0].line.contains('\n'), "{}", list.bad[0].line);
+        assert_eq!(load_or_empty(&dir).entries.len(), 3);
+        // Saving again keeps the bad entry exactly as it was, and a new model never takes its id.
+        let mut next = list.clone();
+        assert_eq!(next.add("Broken", "file", json!({ "path": "/x/y.gguf" }).as_object().unwrap().clone()).0, "own-broken-2");
+        save(&dir, &next).unwrap();
+        let again: Value = serde_json::from_slice(&fs::read(path_in(&dir)).unwrap()).unwrap();
+        assert!(again["models"].as_array().unwrap().contains(&bad), "the bad entry is kept as it was");
+        // A bad entry of a cloud kind still refuses the whole list.
+        fs::write(path_in(&dir), br#"{"version":1,"models":[{"id":"own-k","name":"K","kind":"key"},{"id":"nope","name":"N","kind":"key"}]}"#).unwrap();
+        assert!(load(&dir).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 

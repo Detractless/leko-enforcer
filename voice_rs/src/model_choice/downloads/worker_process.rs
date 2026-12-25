@@ -24,10 +24,10 @@ pub struct Worker {
     pub pgid: i32,
 }
 
-/// Starts `program <id>`. The id was checked against the model list by the caller.
-pub fn spawn(program: &Path, id: &str) -> Result<Worker, String> {
+/// Starts `program <id> <extra...>`. The id was checked against the model list by the caller.
+pub fn spawn(program: &Path, id: &str, extra: &[String]) -> Result<Worker, String> {
     if !program.is_file() { return Err(format!("{} was not found", program.display())); }
-    let mut child = Command::new(program).arg(id).process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = Command::new(program).arg(id).args(extra).process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let pgid = child.id() as i32;
     match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
         (Some(stdin), Some(stdout), Some(stderr)) => Ok(Worker { child, stdin, stdout, stderr, pgid }),

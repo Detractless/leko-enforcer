@@ -124,6 +124,19 @@ mod tests {
     }
 
     #[test]
+    fn an_added_local_model_is_listed_with_the_local_ones_with_the_hint_local() {
+        let item = |id: &str, group: &str, kind: &str| json!({"id": id, "name": id, "group": group, "kind": kind, "state": "ready"});
+        let list = vec![item("instant", "device", "builtin"), item("own-mine", "tool", "file"), item("own-smol", "tool", "hub"), item("claude", "tool", "builtin"), item("own-keyed", "tool", "key")];
+        let mut lists = StripLists::default();
+        lists.follow(ModelChoice::from_value(&json!({"chosenModel": "instant", "modelList": list})));
+        let rows = lists.model_rows();
+        let seen: Vec<(&str, &str)> = rows.iter().map(|r| (r.label, r.hint.as_str())).collect();
+        assert_eq!(seen, [("own-mine", HINT_LOCAL), ("own-smol", HINT_LOCAL), ("Claude", HINT_CLOUD), ("own-keyed", HINT_CLOUD_KEY)]);
+        assert!(rows[0].is_local() && rows[1].is_local() && !rows[3].is_local());
+        assert_eq!(rows[0].word, "model_own-mine");
+    }
+
+    #[test]
     fn one_line_sits_between_the_local_rows_and_the_cloud_rows_only_when_both_show() {
         let all = [("instant", "device", "ready"), ("qwen", "device", "ready"), ("tiny", "device", "ready"), ("claude", "tool", "ready"), ("gemini", "tool", "connect"), ("codex", "tool", "ready")];
         // Instant in use and nothing added: only tools, so no line above the first tool.

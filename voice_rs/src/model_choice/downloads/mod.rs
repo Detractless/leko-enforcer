@@ -80,9 +80,21 @@ impl Downloads {
         (self.cfg.emit)(event_relay::end_event(id, status));
     }
 
+    /// True for a model the user added from Hugging Face: it has no catalog entry.
+    fn is_added_hub(&self, id: &str) -> bool {
+        id.starts_with("own-") && super::add_model::entry(&self.cfg.settings, id).is_some_and(|e| e.kind == "hub")
+    }
+
     /// Starts the worker for `id` (nothing may be running). False when the worker did not start.
     fn launch(&self, st: &mut State, id: &str) -> bool {
-        let w = match worker_process::spawn(&self.cfg.worker, id) {
+        // An added model is fetched from its own entry; the worker is told where the list is.
+        let extra: Vec<String> = if self.is_added_hub(id) {
+            let (dir, models) = (super::add_model::dir_of(&self.cfg.settings), &self.cfg.models_dir);
+            vec!["--added-dir".into(), dir.to_string_lossy().into_owned(), "--models-dir".into(), models.to_string_lossy().into_owned()]
+        } else {
+            Vec::new()
+        };
+        let w = match worker_process::spawn(&self.cfg.worker, id, &extra) {
             Ok(w) => w,
             Err(why) => { eprintln!("[leko-voice] model download: the worker did not start ({why})"); return false; }
         };
@@ -144,7 +156,7 @@ impl Downloads {
     }
 
     /// Ends a waiting or running download of `id` and returns when its worker is gone.
-    fn stop_and_wait(&self, id: &str) {
+    pub(crate) fn stop_and_wait(&self, id: &str) {
         let queued = self.state.lock().map(|mut st| { let n = st.queue.len(); st.queue.retain(|q| q != id); n != st.queue.len() }).unwrap_or(false);
         if queued { self.end_without_worker(id, "stopped"); }
         let Some((pgid, stdin, exited)) = self.take_running(Some(id)) else { return };
@@ -158,7 +170,7 @@ impl Downloads {
     /// `get_model_<id>`.
     pub fn get(&self, id: &str) {
         if removal::bring_back(&self.removal_ctx(), id) { return; }
-        if self.cfg.catalog.get(id).is_none() {
+        if self.cfg.catalog.get(id).is_none() && !self.is_added_hub(id) {
             eprintln!("[leko-voice] model download: \"{}\" is not in the model list", id.chars().take(40).collect::<String>());
             return;
         }
@@ -230,7 +242,8 @@ pub fn apply(word: &str, sink: &BarSink, settings: &Path) {
     else if let Some(id) = word.strip_prefix("stop_model_") { live(sink, settings).stop(id); }
 }
 
-/// Ends every download of the running service (used by `app_exit`).
+/// Ends every download of the running service and the runner of a local model (used by `app_exit`).
 pub fn stop_live() {
+    super::local_runner::stop();
     if let Some(d) = LIVE.get() { d.stop_all(); }
 }

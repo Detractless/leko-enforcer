@@ -108,6 +108,10 @@ fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: 
     let (name, found) = match (built_in, built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten()) {
         (Some(tool), _) => (shown(tool).to_string(), find_tool(tool)),
         (None, Some(entry)) => {
+            // A local model's runner is kept while it is picked; start it again if it ended.
+            if entry.is_local() && super::local_runner::llama_found() {
+                super::local_runner::ensure(pill_config, &chosen);
+            }
             let found = settings_for(&entry, &add_model::dir_of(pill_config), &add_model::helper());
             (entry.name, found)
         }

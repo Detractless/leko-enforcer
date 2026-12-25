@@ -45,6 +45,7 @@ pub async fn run(opts: &Options) -> Result<Added, Fail> {
     match req.get("kind").and_then(Value::as_str) {
         Some("key") => add_key(opts, &req, list).await,
         Some("tool") => add_tool(opts, &req, list),
+        Some(kind @ ("file" | "hub")) => crate::model_hub::add_local::run(opts, &req, list, kind),
         _ => Err(Fail::new("bad_request", "the kind must be key or tool")),
     }
 }

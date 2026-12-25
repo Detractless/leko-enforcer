@@ -16,6 +16,8 @@ use super::removal::removed_list;
 
 pub const KEY: &str = "modelList";
 pub const HIDDEN: &str = "hiddenModels";
+/// True when llama.cpp is on this Mac, so a local model can run.
+pub const LOCAL_KEY: &str = "localRunner";
 /// Tools the user was signed out of; they show `connect` until set up again.
 pub const SIGNED_OUT: &str = "modelSignedOut";
 /// The on-device models, then the tools, in the order the page and the bar show them.
@@ -91,12 +93,16 @@ pub fn refresh_with_extras(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool,
     let entries = removed_list::drop_removed(build(dir, look, &signed_out), &removed);
     let mut extras = extras.clone();
     extras.add.extend(removed_list::offers(&removed));
-    extras.tail = super::add_model::added_rows::rows(path);
+    extras.tail = super::add_model::added_rows::rows_with(path, &extras.loading);
     let extras = &extras;
     if config_ok(path) {
         let tools = model_tools::found_with(&|t| look(t));
         let has_add = read_object(path).is_some_and(|c| c.get(ADD_KEY).is_some());
         let mut saved = write_key(path, model_tools::KEY, json!(tools)).and_then(|()| write_key(path, KEY, extras.merged(to_json(&entries))));
+        // The Add model page reads this to say "Needs llama.cpp".
+        if saved.is_ok() {
+            saved = write_key(path, LOCAL_KEY, json!(super::local_runner::llama_found()));
+        }
         if saved.is_ok() && (has_add || !extras.add.is_empty()) { saved = write_key(path, ADD_KEY, Value::Array(extras.add.clone())); }
         if let Err(why) = saved {
             eprintln!("[leko-voice] model: {} was not saved: {why}", path.display());

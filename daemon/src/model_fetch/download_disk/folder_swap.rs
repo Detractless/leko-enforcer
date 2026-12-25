@@ -17,6 +17,8 @@ pub enum Existing {
 
 /// The same check the engine makes before it opens a model folder.
 pub fn engine_accepts(dir: &Path) -> bool {
+    // A folder of an added model file has its own check.
+    if crate::added_model::gguf_folder::holds_model(dir) { return crate::added_model::gguf_folder::accepts(dir); }
     leko_glide::validate_model_dir_for(dir, None, true, ExecutionProvider::Cpu).is_ok()
 }
 

@@ -139,6 +139,7 @@ pub fn sync(path: &Path) {
     let cfg = read_object(path).unwrap_or_else(|| json!({}));
     let raw = load_id(path);
     set_wanted(ready_added(&cfg, &here()).into_iter().find(|a| a.id == raw).map(|a| a.dir));
+    super::local_runner::follow(path);
 }
 
 /// A pick of `id` from the bar: refused with one line unless it is a ready listed model.
@@ -149,6 +150,7 @@ pub fn pick(path: &Path, id: &str) -> Result<(), String> {
         write_key(path, KEY, json!(id)).inspect_err(|why| eprintln!("[leko-voice] pill-config: {why}"))?;
         set_wanted(None);
         model_list::refresh(path);
+        super::local_runner::follow(path);
         return Ok(());
     }
     let Some(found) = ready_added(&cfg, &here()).into_iter().find(|a| a.id == id) else {
@@ -159,6 +161,7 @@ pub fn pick(path: &Path, id: &str) -> Result<(), String> {
     write_key(path, KEY, json!(id)).inspect_err(|why| eprintln!("[leko-voice] pill-config: {why}"))?;
     set_wanted(Some(found.dir));
     model_list::refresh(path);
+    super::local_runner::follow(path);
     Ok(())
 }
 

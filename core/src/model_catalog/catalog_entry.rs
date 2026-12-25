@@ -35,10 +35,10 @@ pub struct Catalog {
     pub entries: Vec<CatalogEntry>,
 }
 
-fn is_hex(text: &str, len: usize) -> bool { text.len() == len && text.chars().all(|c| c.is_ascii_hexdigit()) }
+pub(super) fn is_hex(text: &str, len: usize) -> bool { text.len() == len && text.chars().all(|c| c.is_ascii_hexdigit()) }
 
 /// A file or folder name that stays inside its folder: no slash, no backslash, no two dots.
-fn is_plain_name(text: &str) -> bool { !text.is_empty() && !text.contains(['/', '\\']) && !text.contains("..") && text != "." }
+pub(super) fn is_plain_name(text: &str) -> bool { !text.is_empty() && !text.contains(['/', '\\']) && !text.contains("..") && text != "." }
 
 fn text_of(table: &toml::Table, key: &str, who: &str) -> Result<String, String> {
     match table.get(key) {

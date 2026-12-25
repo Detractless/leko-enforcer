@@ -6,6 +6,7 @@
 pub mod added_forget;
 pub mod added_rows;
 pub mod added_settings;
+pub mod local_rows;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

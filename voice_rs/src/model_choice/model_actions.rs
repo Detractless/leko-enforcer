@@ -65,7 +65,8 @@ fn shown_ids(path: &Path, entries: &[Entry], place: &Where) -> Vec<String> {
 }
 
 /// Moves the pick to the first shown ready model when the picked one is not among them. A pick on
-/// an added model is read as that model, so it stays where it is when another model changes.
+/// an added model is read as that model, so it stays where it is when another model changes. The
+/// runner of a local model follows a pick that moved.
 pub fn keep_pick_in(path: &Path, entries: &[Entry], place: &Where) {
     let shown = shown_ids(path, entries, place);
     let Some(first) = shown.first() else { return };
@@ -75,6 +76,7 @@ pub fn keep_pick_in(path: &Path, entries: &[Entry], place: &Where) {
     let saved = if NAMES.contains(&first.as_str()) { save(path, first) } else { write_key(path, KEY, json!(first)) };
     if saved.is_ok() {
         set_wanted(read_object(path).and_then(|c| ready_added(&c, place).into_iter().find(|a| &a.id == first)).map(|a| a.dir));
+        super::local_runner::follow(path);
     }
 }
 

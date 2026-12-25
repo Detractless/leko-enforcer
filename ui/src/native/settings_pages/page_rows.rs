@@ -7,11 +7,16 @@
 /// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file,
 /// 2: nothing to add). `AddModel` opens the Add model page, `AddEntry` is a row of it. `GetInfo`
 /// and `Remove` are the two rows of one model's own page. `AddKey` and `AddTool` open the two
-/// forms of the Add model page, `FormRow` is a row of an open form.
+/// forms of the Add model page, `FormRow` is a row of an open form. `AddHub` and `AddFile` open
+/// the two local forms; `Needs` (0: Hugging Face, 1: file) takes their place, dimmed, when
+/// llama.cpp is not on this Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, FormRow(usize) }
+pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize) }
 
 impl Action {
+    /// True for a dimmed row that does nothing when tapped.
+    pub fn is_dim(self) -> bool { matches!(self, Action::Note(_) | Action::Needs(_)) }
+
     /// The row's words; a model row has its name in the list instead.
     pub fn label(self) -> &'static str {
         match self {
@@ -22,6 +27,10 @@ impl Action {
             Action::AddModel => "Add model",
             Action::AddKey => "API key",
             Action::AddTool => "Command-line tool",
+            Action::AddHub => "Hugging Face",
+            Action::AddFile => "File on this Mac",
+            Action::Needs(0) => "Hugging Face: Needs llama.cpp",
+            Action::Needs(_) => "File on this Mac: Needs llama.cpp",
             Action::GetInfo => "Get info",
             Action::Remove => "Remove",
             Action::Note(2) => "No models to add",

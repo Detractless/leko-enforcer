@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use super::{entry, helper, Helper};
 use crate::model_choice::chosen_model::{save, INSTANT};
-use crate::model_choice::{model_actions, model_list, picked_model};
+use crate::model_choice::removal::folder_move::{move_folder, plain_id, TrashStep};
+use crate::model_choice::{local_runner, model_actions, model_list, picked_model};
 use crate::teacher::cli_call::{run, Call, Outcome};
 
 /// Runs `leko-model-ask remove <id>`; Err is one plain line.
@@ -26,10 +27,32 @@ fn run_remove(pill_config: &Path, id: &str, helper: &Helper) -> Result<(), Strin
     }
 }
 
-/// Carries out the removal. Returns false when `id` is not an added model (nothing was done).
-pub fn forget(pill_config: &Path, id: &str) -> bool {
-    if entry(pill_config, id).is_none() {
+/// Carries out the removal with the real Trash. `stop` ends a download of the id and returns when
+/// its worker is gone. Returns false when `id` is not an added model.
+pub fn forget(pill_config: &Path, id: &str, stop: &dyn Fn(&str)) -> bool {
+    forget_with(pill_config, id, &crate::model_choice::removal::real_trash, stop)
+}
+
+/// The removal with the Trash step passed in (tests give a stand-in). The model's own runner and
+/// download are ended first. A model fetched from Hugging Face has its own folder, and that of a
+/// download that was not finished, moved to the Trash; a model that is a file on this Mac only
+/// leaves the list, and the file is never touched.
+pub fn forget_with(pill_config: &Path, id: &str, trash: TrashStep, stop: &dyn Fn(&str)) -> bool {
+    let Some(found) = entry(pill_config, id) else {
         return false;
+    };
+    if local_runner::held_id().as_deref() == Some(id) {
+        local_runner::stop();
+    }
+    if found.kind == "hub" && plain_id(id) {
+        stop(id);
+        let models = picked_model::here().models_dir;
+        for folder in [models.join(id), models.join(format!("{id}.partial"))] {
+            if let Err(line) = move_folder(&folder, trash) {
+                eprintln!("{line}");
+                return true;
+            }
+        }
     }
     if let Err(line) = run_remove(pill_config, id, &helper()) {
         eprintln!("[leko-voice] model: {line}, it stays on the list");

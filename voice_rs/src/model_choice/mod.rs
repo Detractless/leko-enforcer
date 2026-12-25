@@ -5,6 +5,7 @@
 pub mod add_model;
 pub mod chosen_model;
 pub mod downloads;
+pub mod local_runner;
 pub mod model_actions;
 pub mod model_list;
 pub mod model_setup;

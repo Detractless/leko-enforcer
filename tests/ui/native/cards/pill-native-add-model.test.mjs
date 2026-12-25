@@ -13,8 +13,8 @@ test('the ring state of the Models page draws five tappable rows', { timeout: 60
   assert.equal(out.layout.bar.rows, 5, 'four models and the Add model row');
 });
 
-test('the add scene draws the Add model page with one row for each model that can be added', { timeout: 60_000 }, () => {
+test('the add scene draws the Add model page with the four ways to add and one row for each model that can be added', { timeout: 60_000 }, () => {
   const [, out] = render([START, { ...BASE, add: true }]);
   assert.equal(out.layout.bar.list, 'Menu');
-  assert.equal(out.layout.bar.rows, 2, 'two models to add');
+  assert.equal(out.layout.bar.rows, 6, 'the four ways and two models to add');
 });

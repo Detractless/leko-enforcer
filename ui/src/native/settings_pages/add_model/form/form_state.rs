@@ -59,9 +59,10 @@ pub struct Form {
 }
 
 impl std::fmt::Debug for Form {
-    /// Never the key: only how many letters it has.
+    /// Never the key: only how many letters it has. The bar draws again only when this text changes
+    /// (`StripLayers::render`), so it holds every drawn line.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Form {{ way: {:?}, focus: {}, phase: {:?}, service: {}, key: {} dots }}", self.way, self.focus, self.phase, self.service, self.key.chars().count())
+        write!(f, "Form {{ way: {:?}, focus: {}, phase: {:?}, lines: {:?}, key: {} dots }}", self.way, self.focus, self.phase, self.lines(), self.key.chars().count())
     }
 }
 
@@ -317,6 +318,15 @@ mod tests {
             }
         }
         for code in codes { assert!(!words::reason_line(code, &[]).is_empty() && name_width(&words::reason_line(code, &[])) <= line_room(), "{code}"); }
+    }
+
+    #[test]
+    fn each_typed_letter_changes_what_the_bar_compares_before_it_draws() {
+        for way in [Way::Key, Way::Tool, Way::Hub] {
+            let mut f = Form::new(way);
+            if way == Way::Key { f.key(TAB, None, false); }
+            for c in "ab".chars() { let before = format!("{f:?}"); type_in(&mut f, &c.to_string()); assert_ne!(format!("{f:?}"), before, "{way:?}"); }
+        }
     }
 
     #[test]

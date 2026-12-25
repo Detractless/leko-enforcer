@@ -3,6 +3,7 @@
 
 pub mod setup_layout;
 
+use super::card_shell::names_list::Names;
 use super::{pick_line, Act, Hit};
 use serde_json::Value;
 
@@ -10,7 +11,7 @@ use serde_json::Value;
 const ASKED: [&str; 4] = ["target", "schedule", "penalty", "name"];
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Step { pub field: String, pub label: String, pub value: String, pub chosen: bool }
+pub struct Step { pub field: String, pub label: String, pub value: String, pub chosen: bool, pub names: Names }
 
 /// The steps to show (finished ones, then the active one) and whether this is the review stage.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,7 +26,7 @@ pub fn parse(event: &Value) -> Option<Setup> {
     let review = match form.get("stage").and_then(Value::as_str)? { "review" => true, "step" => false, _ => return None };
     let mut steps: Vec<Step> = form.get("done").and_then(Value::as_array).map(|a| a.iter().map(|d| {
         let field = text(d, "field");
-        Step { label: if text(d, "label").is_empty() { field.clone() } else { text(d, "label") }, value: text(d, "value"), chosen: true, field }
+        Step { label: if text(d, "label").is_empty() { field.clone() } else { text(d, "label") }, value: text(d, "value"), chosen: true, field, names: Names::read(d) }
     }).filter(|s| !s.field.is_empty()).collect()).unwrap_or_default();
     if !review {
         let fields = form.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -33,7 +34,7 @@ pub fn parse(event: &Value) -> Option<Setup> {
         let key = named.or_else(|| ASKED.iter().find(|k| !steps.iter().any(|s| s.field == **k)).map(|k| k.to_string()));
         if let Some(key) = key.filter(|k| !steps.iter().any(|s| s.field == *k)) {
             let label = fields.iter().find(|f| text(f, "field") == key).map(|f| text(f, "label")).filter(|l| !l.is_empty()).unwrap_or_else(|| key.clone());
-            steps.push(Step { field: key, label, value: String::new(), chosen: false });
+            steps.push(Step { field: key, label, value: String::new(), chosen: false, names: Names::default() });
         }
     }
     Some(Setup { steps, review })

@@ -6,6 +6,7 @@ use super::Viewer;
 use crate::native::inline_rules::card_shell::inner_scroll::ListSpec;
 use crate::native::inline_rules::card_shell::search_box::{self, SEARCH_H};
 use crate::native::inline_rules::card_shell::shell_layout::{kv_row, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_W, PAD_L, PAD_R, PAD_T};
+use crate::native::inline_rules::card_shell::names_list::target_row;
 use crate::native::inline_rules::Hit;
 
 /// The list and the details under it are each as wide as the card.
@@ -65,7 +66,8 @@ fn inspector(m: Measure, out: &mut Scene, viewer: &Viewer, i: usize, (x, y): (f6
         out.hits.push(((bx, y, BTN, BTN), hit));
     }
     let mut cy = y + BTN + 12.0;
-    for (label, value) in [("Target", &row.target), ("Schedule", &row.schedule), ("Penalty", &row.penalty), ("Seal", &row.seal), ("Pass", &row.pass)] {
+    cy += target_row(m, out, (x, cy, w), 64.0, &row.target, &row.names) + 8.0;
+    for (label, value) in [("Schedule", &row.schedule), ("Penalty", &row.penalty), ("Seal", &row.seal), ("Pass", &row.pass)] {
         cy += kv_row(m, out, (x, cy, w), 64.0, label, value) + 8.0;
     }
     cy
@@ -109,7 +111,7 @@ mod tests {
     use crate::native::inline_rules::rules_viewer::Row;
 
     fn row(i: usize, name: &str, sealed: bool, on: bool) -> Row {
-        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), enabled: on, sealed, actions: vec![] }
+        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
     }
 
     fn viewer() -> Viewer {

@@ -5,6 +5,7 @@
 pub mod delete_card;
 pub mod edit_layout;
 
+use super::card_shell::names_list::Names;
 use super::{pick_line, Act, Hit};
 use serde_json::Value;
 
@@ -12,7 +13,7 @@ use serde_json::Value;
 pub struct Choice { pub id: String, pub choice: String, pub label: String }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct EditField { pub field: String, pub label: String, pub value: String, pub locked: bool, pub choices: Vec<Choice> }
+pub struct EditField { pub field: String, pub label: String, pub value: String, pub locked: bool, pub choices: Vec<Choice>, pub names: Names }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
@@ -34,7 +35,7 @@ fn read_field(v: &Value) -> Option<EditField> {
         let id = text(c, "id");
         (!id.is_empty()).then(|| Choice { label: if text(c, "label").is_empty() { text(c, "choice") } else { text(c, "label") }, choice: text(c, "choice"), id })
     }).collect()).unwrap_or_default();
-    Some(EditField { label: if text(v, "label").is_empty() { field.clone() } else { text(v, "label") }, value: text(v, "value"), locked: v.get("locked").and_then(Value::as_bool).unwrap_or(false), choices, field })
+    Some(EditField { label: if text(v, "label").is_empty() { field.clone() } else { text(v, "label") }, value: text(v, "value"), locked: v.get("locked").and_then(Value::as_bool).unwrap_or(false), choices, field, names: Names::read(v) })
 }
 
 /// The edit card of a `rule_form` payload with `editing: true`; None for anything else.

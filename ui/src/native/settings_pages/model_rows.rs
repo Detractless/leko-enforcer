@@ -110,7 +110,7 @@ mod tests {
         c.click_down(0.0);
         c.thread.menu.lists.follow(choice);
         c.menu_toggle();
-        c.menu_row(1, 1.0);
+        c.menu_row(2, 1.0);
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models));
         c.take_posts();
         c
@@ -281,7 +281,7 @@ mod tests {
         c.handle_message(&json!({"type": "model_progress", "id": "instant", "percent": 90}), 12.0);
         c.thread.menu.lists.follow(mixed());
         c.menu_toggle();
-        c.menu_row(1, 13.0);
+        c.menu_row(2, 13.0);
         assert_eq!(c.thread.menu.lists.page, Page::Models);
         assert_eq!(mark_at(&c, 0), Mark::Ring(90), "the ring shows the latest percent");
     }

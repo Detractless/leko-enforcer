@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::turn_off::{holds, sealed_reply};
 use super::undo_step::save_noted;
-use super::{rule_targets, DialogueFrame, PendingQuestion, SealDuration};
+use super::{rule_targets, short_targets, DialogueFrame, PendingQuestion, SealDuration};
 use super::turn_steps::TurnIn;
 use crate::dialog::block_step::plain;
 use crate::dialog::rule_form::{card_payloads, payload};
@@ -172,11 +172,11 @@ pub fn ask_delete(frame: &mut DialogueFrame, text: &str, sites: &[String], snap:
     if holds(view) {
         return sealed_reply(view, "seal.outcome_kept", now);
     }
-    let target = rule_targets(view, snap);
+    let target = short_targets(view, snap);
     frame.pending_question = Some(PendingQuestion::Delete { rule_id: view.id.clone() });
     let (words, schedule) = (payload::target_words(&view.rule.target), payload::schedule_words(&view.rule));
     frame.payload = Some(json!({
-        "delete_confirm": { "name": view.name, "target": words, "schedule": schedule },
+        "delete_confirm": payload::target_entries(json!({ "name": view.name, "target": words, "schedule": schedule }), &view.rule.target),
         "settle": card_payloads::delete_settle(&view.name),
     }));
     ask(frame, "confirm_delete", &[("target", &target)])

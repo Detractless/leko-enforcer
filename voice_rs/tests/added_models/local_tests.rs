@@ -314,3 +314,21 @@ fn removing_a_file_model_never_touches_the_users_file() {
     assert_eq!(*trashed.lock().unwrap(), [world.folder("own-h"), partial]);
     assert_eq!(std::fs::read(&mine).unwrap(), before.0, "the user's file is still the same");
 }
+
+#[test]
+fn a_new_end_for_a_rule_that_runs_once_is_the_time_until_then() {
+    use crate::turn_tests::setup_on_this_mac;
+    let _lock = serial();
+    let (mut chat, _helping) = setup_on_this_mac(vec![]);
+    chat.say_to("the red part for an hour", reply("", json!([{"tool": "add_rule", "sites": ["x.com"], "minutes": 60}])));
+    let id = chat.saved()[0].id.clone();
+    let clock = |at: chrono::DateTime<chrono_tz::Tz>| at.format("%H:%M").to_string();
+    let now = crate::scripted_thread::start_now();
+    let here = now.moment.utc.with_timezone(&now.moment.zone);
+    let end = clock(here + chrono::Duration::minutes(180));
+    chat.say_to("the blue part", reply("", json!([{"tool": "set_schedule", "rule": id, "end": end}])));
+    let leko_core::models::TimeBasedSchedule::OneTimeSchedule { start_at, end_at } = chat.saved()[0].schedule.time_based.clone() else { panic!("runs once") };
+    let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
+    let minutes = (at(&end_at) - at(&start_at)).num_minutes();
+    assert!((179..=180).contains(&minutes), "{minutes}");
+}

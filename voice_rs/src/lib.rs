@@ -16,6 +16,7 @@ pub mod settings_exit;
 pub mod speaker_enrollment;
 pub mod spoken_to_written;
 pub mod teacher;
+pub mod times_and_lists;
 pub mod turn_context;
 pub mod ui_bridge;
 pub mod voice_resample;

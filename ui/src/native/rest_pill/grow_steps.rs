@@ -239,7 +239,7 @@ mod tests {
         c.click_down(0.0);
         c.take_posts();
         c.open_menu();
-        c.menu_row(2, 100.0);
+        c.menu_row(3, 100.0);
         assert!(c.take_posts().contains(&"thread_end".to_string()) && !c.card.active);
         println!("shutting sends its words at once and not after the shrink: ok");
     }

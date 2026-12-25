@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::corner_column::Corner;
 use crate::native::model_strip::strip_lists::ModelChoice;
+use crate::native::settings_pages::page_rows::TimeChoice;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TimerUpdate {
@@ -23,6 +24,8 @@ pub struct PillSettings {
     pub thread_corner: Corner,
     /// The model the strip shows and the tools that are set up; the pill only reads them.
     pub models: ModelChoice,
+    /// How times read; the voice saves it as `timeStyle`, and a missing or unknown word means "Same as my Mac".
+    pub time_style: TimeChoice,
 }
 
 impl Default for PillSettings {
@@ -35,6 +38,7 @@ impl Default for PillSettings {
             mute_voice: false,
             thread_corner: Corner::default(),
             models: ModelChoice::default(),
+            time_style: TimeChoice::default(),
         }
     }
 }
@@ -50,6 +54,7 @@ impl PillSettings {
             mute_voice: value.get("muteVoice").and_then(|v| v.as_bool()).unwrap_or(defaults.mute_voice),
             thread_corner: Corner::parse(value.get("threadCorner").and_then(|v| v.as_str())),
             models: ModelChoice::from_value(value),
+            time_style: TimeChoice::from_saved(value.get("timeStyle").and_then(|v| v.as_str()).unwrap_or("")),
         }
     }
 }

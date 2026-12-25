@@ -25,6 +25,8 @@ use serde_json::{json, Value};
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
     Pick(usize), Custom, Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
+    /// The "+N" of a long target list, and the way back out of the list it opens.
+    Count, NamesBack,
 }
 
 /// What the app does after a click.
@@ -49,6 +51,8 @@ pub struct RuleViews {
     /// The composer text put aside while searching.
     pub stash: Option<String>,
     pub list_offset: f64,
+    /// Set while the card lists every name of a rule's targets: the list offset to go back to.
+    pub names_open: Option<f64>,
     /// What the card collapses into once archived, and the icon of a finished change.
     pub settle: Option<crate::native::thread::settle_bubble::Settle>,
     pub outcome: Option<String>,
@@ -70,19 +74,22 @@ impl RuleViews {
     pub fn from_reply(&mut self, event: &Value) {
         self.view = read(event);
         (self.settle, self.outcome) = (crate::native::thread::settle_bubble::read(event), crate::native::thread::settle_bubble::outcome_icon(event));
-        (self.query, self.searching, self.list_offset, self.rev) = (String::new(), false, 0.0, self.rev + 1);
+        (self.query, self.searching, self.list_offset, self.rev, self.names_open) = (String::new(), false, 0.0, self.rev + 1, None);
     }
 
     /// An `in_place` reply: the same kind of card swaps its data and keeps the search, offset and
     /// selection. True when it was taken in place, false when the reply is a normal new turn.
     pub fn in_place(&mut self, event: &Value) -> bool {
         if event.get("in_place").and_then(Value::as_bool) != Some(true) { return false; }
+        let shown = self.names().cloned();
         match (&mut self.view, read(event)) {
             (View::Viewer(old), View::Viewer(fresh)) => old.update(fresh),
             (View::Edit(old), View::Edit(fresh)) => old.update(fresh),
             (View::Usage(old), View::Usage(fresh)) => *old = fresh,
             _ => return false,
         }
+        // An open list of names closes when it is no longer the same names.
+        if self.names() != shown.as_ref() { self.names_escape(); }
         if let Some(s) = crate::native::thread::settle_bubble::read(event) { self.settle = Some(s); }
         self.rev += 1;
         true
@@ -91,7 +98,7 @@ impl RuleViews {
     /// The card closed.
     pub fn clear(&mut self) {
         if self.view != View::None { self.rev += 1; }
-        (self.view, self.query, self.searching, self.list_offset) = (View::None, String::new(), false, 0.0);
+        (self.view, self.query, self.searching, self.list_offset, self.names_open) = (View::None, String::new(), false, 0.0, None);
         (self.settle, self.outcome) = (None, None);
     }
 
@@ -123,7 +130,7 @@ impl RuleViews {
             View::Picker(p) => rule_targets::picker_layout::body(m, p, &self.query, self.searching),
             View::Usage(u) => usage_card::usage_layout::body(m, u),
         };
-        Some(compose(prompt_h, body))
+        Some(compose(prompt_h, self.names_or(m, body)))
     }
 
     /// The prompt text: a usage card shows the sentence of what is on screen, so a pick that
@@ -149,6 +156,7 @@ impl RuleViews {
 
     /// A click on `hit`. Search starts the search, Leave ends it, and the rest follow the card.
     pub fn click(&mut self, hit: Hit) -> Act {
+        if let Some(act) = self.names_click(hit) { return act; }
         if hit == Hit::Custom { return if self.submit_search() { Act::Redraw } else { Act::None }; }
         let act = match &mut self.view {
             View::None => Act::None,
@@ -172,13 +180,13 @@ impl RuleViews {
 
     /// Leaves search mode with an empty filter.
     pub fn end_search(&mut self) {
-        if self.searching || !self.query.is_empty() { self.rev += 1; }
-        (self.query, self.searching, self.list_offset) = (String::new(), false, 0.0);
+        if self.searching || !self.query.is_empty() || self.names_open.is_some() { self.rev += 1; }
+        (self.query, self.searching, self.list_offset, self.names_open) = (String::new(), false, 0.0, None);
     }
 
-    /// The typed filter text changed.
+    /// The typed filter text changed: the filtered rules show, never an open list of names.
     pub fn set_query(&mut self, query: &str) {
-        if self.query != query { (self.query, self.list_offset, self.rev) = (query.to_string(), 0.0, self.rev + 1); }
+        if self.query != query { (self.query, self.list_offset, self.rev, self.names_open) = (query.to_string(), 0.0, self.rev + 1, None); }
     }
 
     /// Return in the picker's search (or a click on the typed-site row): a typed site domain

@@ -15,6 +15,13 @@ pub(super) fn contains_run(heard: &[String], phrase: &[String]) -> bool {
     !phrase.is_empty() && heard.windows(phrase.len()).any(|window| window == phrase)
 }
 
+/// True when `heard` is the label or a `hears` phrase of an option and nothing more.
+pub fn only_an_option(node: &Node, heard: &str) -> bool {
+    let said = words(heard);
+    let phrases = node.options.iter().flat_map(|option| option.hears.iter().chain([&option.label]));
+    !said.is_empty() && phrases.into_iter().any(|phrase| words(phrase) == said)
+}
+
 /// The option of `node` the `heard` words name, or None. Labels with a `{slot}` or a trailing
 /// ellipsis are not matched by label, only by `hears`.
 pub fn pick_option<'a>(node: &'a Node, heard: &str) -> Option<&'a OptionDef> {

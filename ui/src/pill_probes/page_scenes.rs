@@ -56,12 +56,12 @@ fn painted(buf: &[u8], pw: usize, r: (f64, f64, f64, f64)) -> Vec<[u8; 3]> {
 fn the_settings_page_is_gray_except_the_red_exit_row_in_dark_and_light() {
     let mut scene = started();
     for (theme, red) in [("dark", [0xFF, 0x62, 0x59]), ("light", [0xC4, 0x26, 0x1D])] {
-        for hot in [None, Some("row0"), Some("row1"), Some("row2")] {
+        for hot in [None, Some("row0"), Some("row1"), Some("row2"), Some("row3")] {
             let out = scene.play(&scene_line(theme, hot, "menu"));
             let (bx, by, bw, bh) = bar_in_window(&out, &scene);
             let win = &out["layout"]["window"];
             let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
-            let exit = row_rect(2);
+            let exit = row_rect(3);
             let exit_rect = (bx + exit.0, by + exit.1, exit.2, exit.3);
             // Everything above the Exit row (title, Mute voice, switch, line) and below it is gray.
             let (above, below) = ((bx, by, bw, exit.1), (bx, by + exit.1 + exit.3, bw, bh - exit.1 - exit.3));
@@ -89,16 +89,16 @@ fn scene_key_menu_draws_the_settings_page_with_each_row_lit() {
     let mut scene = started();
     let closed = scene.play(&scene_line("dark", None, "closed"));
     let mut shots = Vec::new();
-    for hot in [None, Some("row0"), Some("row1"), Some("row2")] {
+    for hot in [None, Some("row0"), Some("row1"), Some("row2"), Some("row3")] {
         let file = dir.join(format!("page-{}.png", hot.unwrap_or("none")));
         let mut s = scene_line("dark", hot, "menu");
         s["png"] = json!(file.to_str().unwrap());
         let out = scene.play(&s);
-        assert_eq!(out["layout"]["bar"]["rows"], json!(3), "the page has three tappable rows: {out}");
+        assert_eq!(out["layout"]["bar"]["rows"], json!(4), "the page has four tappable rows: {out}");
         assert_eq!(out["layout"]["bar"]["list"], json!("Menu"));
         assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
         let grow = out["layout"]["card_h"].as_f64().unwrap() - closed["layout"]["card_h"].as_f64().unwrap();
-        assert_eq!(grow, 75.0, "the card grows 75 pt over the closed bar");
+        assert_eq!(grow, 107.0, "the card grows 107 pt over the closed bar");
         // The picture shows the back arrow before the title word, as the Models page does.
         let (bx, by, _, _) = bar_in_window(&out, &scene);
         let win = &out["layout"]["window"];

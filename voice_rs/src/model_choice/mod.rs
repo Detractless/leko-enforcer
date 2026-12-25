@@ -18,13 +18,13 @@ use std::path::Path;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::conversation::Conversation;
+use crate::conversation::{time_style, Conversation};
 use crate::settings_exit::app_exit::BarSink;
 use crate::ui_bridge::TurnRunner;
 
 /// True for the words `apply` handles.
 pub fn is_word(word: &str) -> bool {
-    matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_") || model_actions::is_action(word) || downloads::is_word(word)
+    matches!(word, "mute_on" | "mute_off" | "app_exit") || word.starts_with("model_") || model_actions::is_action(word) || downloads::is_word(word) || time_style::is_word(word)
 }
 
 /// A `model_<name>` word. One of the four built-in names is picked as before; any other id is
@@ -48,6 +48,8 @@ pub fn pick_word(word: &str, pill_config: &Path) -> Result<(), String> {
 pub fn apply(word: &str, conv: &mut Conversation, pill_config: &Path, speech_cancel: &AtomicBool, exit: (&mut TurnRunner, &BarSink, &mut Option<Child>)) {
     if word == "app_exit" {
         crate::settings_exit::app_exit::run(conv, exit.0, speech_cancel, exit.1, exit.2);
+    } else if time_style::is_word(word) {
+        time_style::apply(word, pill_config);
     } else if downloads::is_word(word) {
         downloads::apply(word, exit.1, pill_config);
     } else if word.starts_with("remove_model_") {

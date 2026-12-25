@@ -3,6 +3,7 @@
 
 pub mod viewer_layout;
 
+use super::card_shell::names_list::Names;
 use super::card_shell::search_box::matches;
 use super::{pick_line, Act, Hit};
 use serde_json::Value;
@@ -19,6 +20,8 @@ pub struct Row {
     pub enabled: bool,
     pub sealed: bool,
     pub actions: Vec<String>,
+    /// Every target name, for the list the count opens.
+    pub names: Names,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,6 +45,7 @@ fn read_row(v: &Value) -> Option<Row> {
         name: text(v, "name"), target: or_none(text(v, "target")), schedule: or_none(text(v, "schedule")),
         penalty: if modifier.is_empty() || modifier == "None" { penalty } else { format!("{penalty}, {modifier}") },
         seal: or_none(text(v, "seal")), pass: or_none(text(v, "pass")), enabled: flag("enabled"), sealed: flag("sealed"), actions, id,
+        names: Names::read(v),
     })
 }
 

@@ -208,6 +208,8 @@ impl App {
         // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
         let searching = self.ctrl.thread.rules.searching;
         if searching && code == 53 { self.search_escape(); refresh_soon(); return Some(true); }
+        if code == 53 && self.ctrl.thread.rules.names_escape() { refresh_soon(); return Some(true); }
+        if code == 48 && self.typer.text().is_empty() && self.ctrl.thread.rules.names_key_open() { refresh_soon(); return Some(true); }
         if !searching && app_discovery::route_key(&mut self.ctrl.footer, code, letter, self.typer.text().is_empty()) { refresh_soon(); return Some(true); }
         let focused = self.typer.is_focused(&self.panel.window);
         match box_key(code, newline_mod) {

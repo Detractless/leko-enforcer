@@ -77,7 +77,7 @@ mod tests {
         c.click_down(0.0);
         c.thread.menu.lists.follow(choice(add));
         c.menu_toggle();
-        c.menu_row(1, 1.0);
+        c.menu_row(2, 1.0);
         assert_eq!(c.thread.menu.lists.page, Page::Models);
         c.take_posts();
         let last = c.thread.menu.lists.page_items() - 1;

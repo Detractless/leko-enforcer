@@ -185,7 +185,7 @@ fn code_layout_and_protected_paths_hold() {
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()).filter(|f| root.join(f).exists()) {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
+        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
@@ -230,6 +230,25 @@ const CARD_FIXES_FILES: &[&str] = &[
     "ui/src/native/rest_pill/saved_spot.rs", "ui/src/native/settings_pages/add_model/form/form_state.rs",
     "ui/src/native/settings_pages/model_layers.rs", "ui/src/native/term_hints/mod.rs", "ui/src/native/term_hints/underlines.rs",
     "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/column_parts/mod.rs", "ui/src/native/thread/glide_scroll.rs",
+];
+
+/// The pill files the `times-and-lists` contract changes: the Time style row and the count list.
+const TIMES_AND_LISTS_FILES: &[&str] = &[
+    "ui/src/corner_column/open_in_place.rs", "ui/src/daily_driver/settings_refresh.rs", "ui/src/native/app.rs",
+    "ui/src/native/controller/thread_actions.rs", "ui/src/native/footer/footer_window.rs", "ui/src/native/inline_rules/mod.rs",
+    "ui/src/native/inline_rules/card_shell/mod.rs", "ui/src/native/inline_rules/card_shell/names_list.rs",
+    "ui/src/native/inline_rules/rules_viewer/mod.rs", "ui/src/native/inline_rules/rules_viewer/viewer_layout.rs",
+    "ui/src/native/inline_rules/card_shell/card_icons.rs", "ui/src/native/inline_rules/card_shell/shell_layers.rs",
+    "ui/src/native/inline_rules/card_shell/shell_layout.rs", "ui/src/native/inline_rules/edit_cards/delete_card.rs",
+    "ui/src/native/inline_rules/edit_cards/edit_layout.rs", "ui/src/native/inline_rules/edit_cards/mod.rs",
+    "ui/src/native/inline_rules/rule_setup/mod.rs", "ui/src/native/inline_rules/rule_setup/setup_layout.rs",
+    "ui/src/native/inline_rules/usage_card/usage_layout.rs",
+    "ui/src/native/model_strip/strip_lists.rs", "ui/src/native/rest_pill/grow_steps.rs", "ui/src/native/rest_pill/pill_press_tests.rs",
+    "ui/src/native/settings_pages/add_model/add_rows.rs", "ui/src/native/settings_pages/add_model/form/form_send.rs",
+    "ui/src/native/settings_pages/model_rows.rs", "ui/src/native/settings_pages/one_model/mod.rs", "ui/src/native/settings_pages/page_layers.rs",
+    "ui/src/native/settings_pages/page_rows.rs", "ui/src/native/settings_pages/page_sizes.rs", "ui/src/native/settings_pages/page_stack.rs",
+    "ui/src/native/thread/column_parts/mod.rs", "ui/src/native/thread/corner_menu.rs", "ui/src/pill_probes/page_scenes.rs",
+    "ui/src/pill_probes/render_check.rs", "ui/src/timer_poll.rs",
 ];
 
 /// Every code file the corner column feature adds or changes.
@@ -283,7 +302,7 @@ fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
     // Three files differ from main only through the usage card work this branch stands on.
     let earlier = ["ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/usage_card/mod.rs", "ui/src/native/inline_rules/usage_card/usage_fixtures.rs"];
     for file in differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f))) {
-        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
+        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
     }
 
     // At most 349 lines a file, no long dash, and at most 8 code files in every folder touched.

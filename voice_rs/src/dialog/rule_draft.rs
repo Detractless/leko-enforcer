@@ -79,6 +79,9 @@ pub struct RuleDraft {
     pub sharing_asked: bool,
     /// True while one step is asked again from the review stage; the draft returns to review after it.
     pub returning: bool,
+    /// True when a model on this Mac started the draft and the app asked for its schedule: the next
+    /// sentence is for the model again unless it names one of the question's buttons.
+    pub asked_by_model: bool,
 }
 
 /// How the user chose to name a new rule.

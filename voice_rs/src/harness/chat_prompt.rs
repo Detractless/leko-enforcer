@@ -5,6 +5,8 @@
 use leko_core::domain::ProofNow;
 use serde_json::{json, Value};
 
+use crate::conversation::time_style::model_pattern;
+
 const HOW_TO_ANSWER: &str = r#"You are Maeve, the assistant inside Leko, a Mac app that blocks sites and apps with rules the user sets up. Talk with the user in your own words. Help with what they want to block or unblock, their rules, and how Leko works. For anything else, say in one friendly sentence that you only help with Leko.
 
 Reply with exactly one JSON object and nothing else:
@@ -32,7 +34,7 @@ Change things (only when the user asks for it):
 SCHEDULE is exactly one of:
 "always":true
 "minutes":60
-"days":[1,2,3,4,5],"start":"09:00","end":"17:00" (1 is Monday, 7 is Sunday, 24 hour clock)
+"days":[1,2,3,4,5],"start":"09:00","end":"17:00" (1 is Monday, 7 is Sunday; start and end are always HH:MM on a 24 hour clock, even when the rules show AM and PM: 12 AM is "00:00", 12 PM is "12:00", 5 PM is "17:00")
 
 Rules for you:
 - Use only rule ids from "rules". Send add_rule or delete_rule as the only change.
@@ -67,7 +69,7 @@ pub fn build(ask: &Ask) -> String {
         "message": ask.message,
         "talk": ask.talk,
         "rules": ask.rules,
-        "time": here.format("%H:%M").to_string(),
+        "time": here.format(model_pattern()).to_string(),
         "weekday": here.format("%A").to_string(),
     });
     if let Some(results) = ask.results {
@@ -86,7 +88,7 @@ pub fn build_on_this_mac(ask: &Ask) -> String {
     messages.extend(ask.talk.iter().map(|line| json!({"role": line["from"], "content": line["text"]})));
     // An empty list reads like a list that is missing, so having no rules is said in words.
     let rules = if ask.rules.is_empty() { own["no_rules"].as_str().unwrap_or_default().to_string() } else { json!(ask.rules).to_string() };
-    let newest = format!("[rules] {rules}\n[time] {}\n\n{}", here.format("%A %H:%M"), ask.message);
+    let newest = format!("[rules] {rules}\n[time] {}\n\n{}", here.format(&format!("%A {}", model_pattern())), ask.message);
     messages.push(json!({"role": "user", "content": newest}));
     json!({"messages": messages, "tools": own["tools"]}).to_string()
 }

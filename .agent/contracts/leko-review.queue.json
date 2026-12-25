@@ -10,7 +10,7 @@
     "model-pages",
     "rule-descriptions"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "save the local-model work first, then build all four parts, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-25",
@@ -309,7 +309,9 @@
       "criteria": 12
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "card-fixes": "850a8e32d21bf7ecf2fb211ce2ef8fd349cdbfc8"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

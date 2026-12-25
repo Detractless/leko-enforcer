@@ -1,5 +1,6 @@
 use crate::corner_column::Corner;
 use crate::native::model_strip::strip_lists::ModelChoice;
+use crate::native::settings_pages::page_rows::TimeChoice;
 use crate::timer_poll::PillSettings;
 
 const ANCHORS: [&str; 6] = [
@@ -19,6 +20,8 @@ pub struct SettingsUpdate {
     pub corner: Option<Corner>,
     /// The new model choice and set-up tools, only when they changed.
     pub models: Option<ModelChoice>,
+    /// The new time style, only when it changed.
+    pub time_style: Option<TimeChoice>,
 }
 
 pub fn valid_anchor(value: &str) -> bool {
@@ -64,6 +67,9 @@ pub fn detect_changes(previous: &PillSettings, current: &PillSettings) -> Settin
     }
     if previous.thread_corner != current.thread_corner {
         update.corner = Some(current.thread_corner);
+    }
+    if previous.time_style != current.time_style {
+        update.time_style = Some(current.time_style);
     }
     if previous.models != current.models {
         update.models = Some(current.models.clone());

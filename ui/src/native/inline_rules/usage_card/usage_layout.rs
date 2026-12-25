@@ -91,7 +91,7 @@ mod tests {
             for piece in &scene.pieces {
                 let used: Vec<Paint> = match piece {
                     Piece::Box { fill, stroke, .. } => vec![*fill, *stroke],
-                    Piece::Line { paint, .. } | Piece::Text { paint, .. } | Piece::Icon { paint, .. } | Piece::Mono { paint, .. } | Piece::Slice { paint, .. } => vec![*paint],
+                    Piece::Line { paint, .. } | Piece::Text { paint, .. } | Piece::Icon { paint, .. } | Piece::Mono { paint, .. } | Piece::Strong { paint, .. } | Piece::Slice { paint, .. } => vec![*paint],
                 };
                 for p in used {
                     let g = crate::native::inline_rules::card_shell::shell_layout::paint(palette, p);
@@ -208,7 +208,7 @@ mod tests {
         let inside = |r: R| r.0 >= -0.01 && r.0 + r.2 <= CONTENT_W + 0.01;
         for piece in &scene.pieces {
             match piece {
-                Piece::Box { r, .. } | Piece::Line { r, .. } | Piece::Text { r, .. } | Piece::Icon { r, .. } | Piece::Mono { r, .. } => assert!(inside(*r), "{r:?} leaves the card"),
+                Piece::Box { r, .. } | Piece::Line { r, .. } | Piece::Text { r, .. } | Piece::Icon { r, .. } | Piece::Mono { r, .. } | Piece::Strong { r, .. } => assert!(inside(*r), "{r:?} leaves the card"),
                 Piece::Slice { c, radii, .. } => assert!(c.0 - radii.1 >= 0.0 && c.0 + radii.1 <= CONTENT_W, "the ring stays inside"),
             }
         }

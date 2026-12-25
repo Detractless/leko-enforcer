@@ -12,6 +12,7 @@ use super::chat_prompt::{build, build_again, build_on_this_mac, Ask};
 use super::model_reply::{read, read_on_this_mac, Call, Said};
 use super::talk_memory::plain_length;
 use super::{rule_lines, tool_run};
+use crate::dialog::actions::apply_rule::ask_missing;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::model_choice::model_actions::says_signed_out;
 use crate::teacher::cli_call::{invoke, Outcome, Role};
@@ -152,13 +153,17 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
         Ok(got) => got,
         Err(end) => return end,
     };
-    // The talk moved on: an older rule card is no longer what "it" means.
-    if ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.is_applied()) {
+    // The talk moved on: an older rule card is no longer what "it" means, and a draft this model
+    // started is either made by this reply or not wanted any more.
+    if ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.is_applied() || draft.asked_by_model) {
         ctx.dialog.frame.draft = None;
     }
-    // Small models make a rule out of a complaint; one with no time from the user is asked about.
+    // Small models make a rule out of a complaint; one with no time from the user is asked about. The
+    // question is opened with its buttons, and a sentence that is not one of them comes back here.
     let when = if turn.on_this_mac { tool_run::ask_when(&said.calls, turn.input.text, &talk, &snap) } else { None };
-    if let Some(speech) = when {
+    if let Some(draft) = when {
+        let speech = ask_missing(&mut ctx.dialog.frame, &draft);
+        ctx.dialog.frame.draft = Some(draft);
         return Talked::Answered { speech, predicted: "conversation_or_help", asks, tools: Vec::new() };
     }
     let tools: Vec<&'static str> = said.calls.iter().map(Call::tool).collect();

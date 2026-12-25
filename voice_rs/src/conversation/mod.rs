@@ -10,6 +10,7 @@ pub mod pill_actions;
 pub mod rule_footer {
     pub mod rule_action;
 }
+pub mod time_style;
 
 use std::path::Path;
 
@@ -83,6 +84,7 @@ impl Conversation {
     /// per-launch offset so a restart does not always open with the same words.
     pub fn launched(pill_config_path: &Path) -> Conversation {
         spec::spec_lists::start_launch_rotation();
+        crate::times_and_lists::mac_clock_style::watch();
         crate::teacher::warm_up(pill_config_path.parent().unwrap_or_else(|| Path::new(".")));
         Conversation::from_config(pill_config_path)
     }

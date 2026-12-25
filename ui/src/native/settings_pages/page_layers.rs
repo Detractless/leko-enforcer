@@ -23,6 +23,9 @@ pub fn exit_red(p: &Palette) -> CFRetained<CGColor> {
     CGColor::new_srgb(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, 1.0)
 }
 
+/// The room of the words "Time style" before the choice is written at the row's right end.
+const TIME_LABEL_W: f64 = 90.0;
+
 struct Item {
     group: Retained<CALayer>,
     bg: Retained<CAShapeLayer>,
@@ -32,6 +35,8 @@ struct Item {
     icon: Option<Retained<CAShapeLayer>>,
     /// The arrow at the right end of the "Models" row.
     arrow: Option<Retained<CAShapeLayer>>,
+    /// The choice at the right end of the "Time style" row.
+    value: Option<Retained<CATextLayer>>,
 }
 
 pub struct PageLayers {
@@ -68,10 +73,16 @@ impl PageLayers {
             let icon = (action == Action::Exit).then(|| round_stroke(&group, STROKE));
             let left = if icon.is_some() { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD };
             let label = line_text(&group, &font, scale, false);
-            label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, r.2 - left - BUTTON_PAD - if switch.is_some() { SWITCH_W + BUTTON_PAD } else { 0.0 }, 18.0));
+            let label_w = if action == Action::TimeStyle { TIME_LABEL_W } else { r.2 - left - BUTTON_PAD - if switch.is_some() { SWITCH_W + BUTTON_PAD } else { 0.0 } };
+            label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, label_w, 18.0));
             set_text(&label, action.label());
             let arrow = (action == Action::Models).then(|| round_stroke(&group, STROKE));
-            Item { group, bg, label, action, switch, icon, arrow }
+            let value = (action == Action::TimeStyle).then(|| {
+                let value = line_text(&group, &font, scale, true);
+                value.setFrame(rect(left + TIME_LABEL_W, (ROW_H - 18.0) / 2.0, r.2 - left - TIME_LABEL_W - BUTTON_PAD, 18.0));
+                value
+            });
+            Item { group, bg, label, action, switch, icon, arrow, value }
         }).collect();
         let lines = line_rects().into_iter().map(|l| {
             let line = CALayer::new();
@@ -107,6 +118,7 @@ impl PageLayers {
             let ink = if item.action == Action::Exit { red.clone() } else { cg(p.ink) };
             item.label.setForegroundColor(Some(&ink));
             if let Some(icon) = &item.icon { set_exit_icon(icon, &red, BUTTON_PAD, ROW_H / 2.0); }
+            if let Some(value) = &item.value { (set_text(value, menu.time_style.label()), value.setForegroundColor(Some(&cg(p.muted)))); }
             if let Some(arrow) = &item.arrow { set_glyph(arrow, Glyph::RowArrow, &cg(p.muted), row_rect(i).2 - BUTTON_PAD - Glyph::RowArrow.size().0, ROW_H / 2.0); }
             if let Some(switch) = &item.switch {
                 let (track, knob) = switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level);
@@ -139,8 +151,8 @@ mod tests {
                 let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
                 menu.lists.toggle(Open::Menu);
                 strip.render(&menu, p, 50.0);
-                // The holder, the title, the back arrow, three row groups with their parts, and the line.
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 1 + 3 + (3 + 3 + 3) + 1)), "cycle {cycle}: built on open");
+                // The holder, the title, the back arrow, four row groups with their parts, and the line.
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(1 + 1 + 1 + 4 + (3 + 3 + 3 + 3) + 1)), "cycle {cycle}: built on open");
                 menu.close();
                 strip.render(&menu, p, 50.0);
                 assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "cycle {cycle}: dropped on shut, no growth");
@@ -182,7 +194,7 @@ mod tests {
                 assert_eq!(st.origin.x, title_x());
                 assert!(sb.origin.x + sb.size.width < st.origin.x, "the arrow is before the word, not on it");
                 assert!(st.size.width >= name_width("Settings") &&st.origin.x + st.size.width <= BAR_W, "no word is cut off and nothing is at the top right");
-                assert_eq!((page_h(), settings.holder.frame().size.height), (151.0, 151.0), "the page is still 151 points tall");
+                assert_eq!((page_h(), settings.holder.frame().size.height), (183.0, 183.0), "the page is 183 points tall");
                 let right = (sb.origin.x + sb.size.width).max(st.origin.x + name_width("Settings"));
                 assert!(settings.items.iter().all(|i| i.group.frame().origin.y >= STRIP_H), "no row reaches into the top row, so nothing sits right of the word");
                 assert!(right < BAR_W - 20.0, "the top right is empty");

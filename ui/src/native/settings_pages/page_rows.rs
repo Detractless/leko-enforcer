@@ -11,7 +11,7 @@
 /// the two local forms; `Needs` (0: Hugging Face, 1: file) takes their place, dimmed, when
 /// llama.cpp is not on this Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize) }
+pub enum Action { Mute, TimeStyle, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize) }
 
 impl Action {
     /// True for a dimmed row that does nothing when tapped.
@@ -21,6 +21,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::Mute => "Mute voice",
+            Action::TimeStyle => "Time style",
             Action::Models => "Models",
             Action::Exit => "Exit",
             Action::Entry(_) | Action::AddEntry(_) | Action::FormRow(_) => "",
@@ -44,8 +45,34 @@ impl Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageRow { Item(Action), Line, Quiet(u8) }
 
+/// The three choices of the "Time style" row, in the order a tap steps through them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeChoice { #[default] Mac, Hour12, Hour24 }
+
+impl TimeChoice {
+    /// The choice for the word saved in the config (`mac`, `12h`, `24h`); anything else is the Mac's.
+    pub fn from_saved(word: &str) -> TimeChoice {
+        match word { "12h" => TimeChoice::Hour12, "24h" => TimeChoice::Hour24, _ => TimeChoice::Mac }
+    }
+
+    /// The next choice; the last one steps back to the first.
+    pub fn next(self) -> TimeChoice {
+        match self { TimeChoice::Mac => TimeChoice::Hour12, TimeChoice::Hour12 => TimeChoice::Hour24, TimeChoice::Hour24 => TimeChoice::Mac }
+    }
+
+    /// The words shown at the right of the row.
+    pub fn label(self) -> &'static str {
+        match self { TimeChoice::Mac => "Same as my Mac", TimeChoice::Hour12 => "12-hour", TimeChoice::Hour24 => "24-hour" }
+    }
+
+    /// The one word the pill sends to the voice for this choice.
+    pub fn word(self) -> &'static str {
+        match self { TimeChoice::Mac => "time_style_mac", TimeChoice::Hour12 => "time_style_12h", TimeChoice::Hour24 => "time_style_24h" }
+    }
+}
+
 /// The page, top to bottom.
-pub const ROWS: [PageRow; 4] = [PageRow::Item(Action::Mute), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)];
+pub const ROWS: [PageRow; 5] = [PageRow::Item(Action::Mute), PageRow::Item(Action::TimeStyle), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)];
 
 /// How many rows can be tapped.
 pub fn item_count() -> usize { ROWS.iter().filter(|r| matches!(r, PageRow::Item(_))).count() }
@@ -76,35 +103,35 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_page_lists_mute_voice_a_line_and_exit_and_nothing_else() {
-        assert_eq!(ROWS, [PageRow::Item(Action::Mute), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)]);
-        assert_eq!((item_count(), line_count()), (3, 1));
-        assert_eq!(labels(), [("Mute voice", false), ("Models", false), ("Exit", false)]);
-        assert_eq!((action(0), action(1), action(2), action(3)), (Some(Action::Mute), Some(Action::Models), Some(Action::Exit), None));
+    fn the_settings_page_lists_its_rows_a_line_and_exit_and_nothing_else() {
+        assert_eq!(ROWS, [PageRow::Item(Action::Mute), PageRow::Item(Action::TimeStyle), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)]);
+        assert_eq!((item_count(), line_count()), (4, 1));
+        assert_eq!(labels(), [("Mute voice", false), ("Time style", false), ("Models", false), ("Exit", false)]);
+        assert_eq!((action(0), action(1), action(2), action(3), action(4)), (Some(Action::Mute), Some(Action::TimeStyle), Some(Action::Models), Some(Action::Exit), None));
         for gone in ["Done", "Close"] { assert!(labels().iter().all(|l| l.0 != gone), "{gone} is gone"); }
         let c = open_page();
         assert_eq!(c.thread.menu.rows(), labels());
-        assert_eq!(c.thread.menu.lists.open_rows(), Some(3), "three rows can be tapped");
+        assert_eq!(c.thread.menu.lists.open_rows(), Some(4), "four rows can be tapped");
         // Nothing is left of the old look in the strip's own sizes.
         let sizes = include_str!("../model_strip/strip_sizes.rs");
         assert!(!sizes.contains("DONE_W") && !sizes.contains("fn done_rect"), "no Done area is left");
     }
 
     #[test]
-    fn the_settings_page_gains_a_models_row_with_an_arrow_and_is_151_points_tall() {
+    fn the_settings_page_has_a_models_row_with_an_arrow_and_is_183_points_tall() {
         use crate::native::settings_pages::page_sizes::{page_extra, page_h, row_rect};
-        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Item(Action::Models)), Some(1), "after Mute voice, before the line");
-        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Line), Some(2));
-        assert_eq!((page_h(), page_extra()), (151.0, 75.0), "32 + 4 + 3 rows of 32 + the line's 9 + 10");
-        assert_eq!((row_rect(0).1, row_rect(1).1, row_rect(2).1), (36.0, 68.0, 109.0));
+        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Item(Action::Models)), Some(2), "after Time style, before the line");
+        assert_eq!(ROWS.iter().position(|r| *r == PageRow::Line), Some(3));
+        assert_eq!((page_h(), page_extra()), (183.0, 107.0), "32 + 4 + 4 rows of 32 + the line's 9 + 10");
+        assert_eq!((row_rect(0).1, row_rect(1).1, row_rect(2).1, row_rect(3).1), (36.0, 68.0, 100.0, 141.0));
         // The arrow at the row's right end is its own picture, 5 by 9, read from a file.
         #[cfg(target_os = "macos")]
         assert_eq!(crate::native::settings_pages::state_icons::Glyph::RowArrow.size(), (5.0, 9.0));
         let c = open_page();
-        assert_eq!(c.thread.menu.top_h(), crate::native::model_strip::strip_sizes::STRIP_H + 75.0);
+        assert_eq!(c.thread.menu.top_h(), crate::native::model_strip::strip_sizes::STRIP_H + 107.0);
         // A tap on Models opens the Models page on top of Settings and sends nothing.
         let mut c = open_page();
-        c.menu_row(1, 10.0);
+        c.menu_row(2, 10.0);
         assert_eq!(c.thread.menu.lists.page, crate::native::model_strip::strip_lists::Page::Models);
         assert!(c.take_posts().iter().all(|p| p == "check_models"), "only the look-again word may go");
     }
@@ -125,16 +152,42 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_page_has_a_time_style_row_that_steps_through_three_choices() {
+        let mut c = open_page();
+        assert_eq!(labels()[1], ("Time style", false));
+        assert_eq!(c.thread.menu.time_style.label(), "Same as my Mac", "it starts on the Mac's own style");
+        let mut seen = Vec::new();
+        // A click on the row steps the three choices round and sends one word each time.
+        for now in [10.0, 11.0, 12.0, 13.0] {
+            c.menu_row(1, now);
+            seen.push((c.thread.menu.time_style.label(), c.take_posts()));
+            assert_eq!(c.thread.menu.lists.open, Open::Menu, "the page stays open");
+        }
+        let words = |w: &str| vec![w.to_string()];
+        assert_eq!(seen, [("12-hour", words("time_style_12h")), ("24-hour", words("time_style_24h")), ("Same as my Mac", words("time_style_mac")), ("12-hour", words("time_style_12h"))]);
+        // A key press on the lit row does the same, with no restart and no other word.
+        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(1);
+        assert_eq!(c.page_key(36, 20.0), Some(true));
+        assert_eq!((c.thread.menu.time_style.label(), c.take_posts()), ("24-hour", words("time_style_24h")));
+        // The saved words come back as the same choices; a missing or odd word is the Mac's.
+        for (saved, label) in [("mac", "Same as my Mac"), ("12h", "12-hour"), ("24h", "24-hour"), ("", "Same as my Mac"), ("banana", "Same as my Mac")] {
+            assert_eq!(TimeChoice::from_saved(saved).label(), label, "{saved}");
+        }
+        let read = |v: serde_json::Value| crate::timer_poll::PillSettings::from_value(&v).time_style;
+        assert_eq!((read(serde_json::json!({"timeStyle": "24h"})), read(serde_json::json!({})), read(serde_json::json!({"timeStyle": 5}))), (TimeChoice::Hour24, TimeChoice::Mac, TimeChoice::Mac));
+    }
+
+    #[test]
     fn exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit() {
         let mut c = open_page();
-        c.menu_row(2, 10.0);
+        c.menu_row(3, 10.0);
         assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"], "the words Esc sends (card_dismiss stays in the app)");
         assert!(!c.card.visible() && !c.thread.menu.is_open(), "the bar and the page are shut, so the pill shows");
-        c.menu_row(2, 11.0);
+        c.menu_row(3, 11.0);
         assert!(c.take_posts().is_empty(), "a second tap sends nothing more");
         // Return on the lit Exit row does the same, once.
         let mut c = open_page();
-        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(2);
+        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(3);
         assert_eq!(c.page_key(36, 20.0), Some(true));
         assert_eq!(c.page_key(36, 21.0), None, "the page is shut, so the key is no longer taken");
         assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"]);
@@ -142,9 +195,9 @@ mod tests {
         // A reply still running is stopped first, then the thread ends, once each.
         let mut c = open_page();
         c.state = "speaking".into();
-        c.menu_row(2, 30.0);
+        c.menu_row(3, 30.0);
         assert_eq!(c.take_posts(), ["card_dismiss", "stop", "thread_end"]);
-        c.menu_row(2, 31.0);
+        c.menu_row(3, 31.0);
         assert!(c.take_posts().is_empty());
         println!("exit shuts the bar to the pill and sends no app exit: ok");
     }

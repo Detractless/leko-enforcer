@@ -304,7 +304,7 @@ mod tests {
                 assert_eq!(above == 0, !matches!(case, "chips" | "tall chat"), "{case}: {above} drawn rows above the box");
                 tall.push(bar.3);
             }
-            assert_eq!((tall[0], tall[1], tall[4], tall[5]), (76.0, 151.0, 76.0, 76.0), "the plain bar and the settings page, with or without a chat");
+            assert_eq!((tall[0], tall[1], tall[4], tall[5]), (76.0, 183.0, 76.0, 76.0), "the plain bar and the settings page, with or without a chat");
             assert!(tall[2] > 76.0 && tall[3] > 76.0, "an open page or list is part of the bar: {tall:?}");
         });
         assert!(include_str!("../../app.rs").contains("seen: self.card.bar_box(bar, &self.ctrl.footer)"), "the app hands the grow the bar as drawn");

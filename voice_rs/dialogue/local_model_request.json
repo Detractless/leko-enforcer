@@ -21,7 +21,7 @@
     "- \"pinterest.com\" after you asked what to block: it is a new rule, so ask for how long or when.",
     "- \"Back on\" for a rule that is off: turn_rule with on true. \"I need x.com again\" for a site in a rule that is on: turn_rule with on false.",
     "- \"Make it 4 hours\" for a rule that runs for some minutes: set_schedule with minutes 240.",
-    "- \"From 7 to 10 at night\": start 19:00 and end 22:00.",
+    "- \"From 7 to 10 at night\": start 19:00 and end 22:00. \"From 12 AM to 12 PM\": start 00:00 and end 12:00.",
     "- \"What did I use the most?\": see_usage of most. \"And last month?\" after a usage answer: see_usage of the same thing with only the new period."
   ],
   "tools": [
@@ -31,13 +31,13 @@
       "always": {"type": "boolean", "description": "true for all the time"},
       "minutes": {"type": "integer", "description": "for this many minutes from now"},
       "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "description": "the days it runs, always together with start and end"},
-      "start": {"type": "string", "description": "HH:MM, 24 hour clock"},
-      "end": {"type": "string", "description": "HH:MM, 24 hour clock"}}, "required": []}}},
+      "start": {"type": "string", "description": "HH:MM, 24 hour clock, even when the rules show AM and PM: 12 AM is 00:00, 12 PM is 12:00"},
+      "end": {"type": "string", "description": "HH:MM, 24 hour clock, even when the rules show AM and PM: 12 AM is 00:00, 12 PM is 12:00"}}, "required": []}}},
     {"type": "function", "function": {"name": "set_schedule", "description": "Change when a rule runs. Give only the parts that change: days, start or end. Or give always or minutes alone.", "parameters": {"type": "object", "properties": {
       "rule": {"type": "string", "description": "the id of the rule"},
       "days": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "description": "all the days it runs from now on"},
-      "start": {"type": "string", "description": "HH:MM, 24 hour clock"},
-      "end": {"type": "string", "description": "HH:MM, 24 hour clock"},
+      "start": {"type": "string", "description": "HH:MM, 24 hour clock, even when the rules show AM and PM: 12 AM is 00:00, 12 PM is 12:00"},
+      "end": {"type": "string", "description": "HH:MM, 24 hour clock, even when the rules show AM and PM: 12 AM is 00:00, 12 PM is 12:00"},
       "minutes": {"type": "integer", "description": "for this many minutes from now, then it ends"},
       "always": {"type": "boolean", "description": "true for day and night with no hours"}}, "required": ["rule"]}}},
     {"type": "function", "function": {"name": "add_sites", "description": "Add sites to a rule the user has.", "parameters": {"type": "object", "properties": {

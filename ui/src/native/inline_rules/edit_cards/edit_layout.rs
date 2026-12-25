@@ -4,6 +4,7 @@
 
 use super::Edit;
 use crate::native::inline_rules::card_shell::shell_layout::{bar, Btn, IconKind, Measure, Paint, Scene, BODY_PT, CARD_W, PAD_L, PAD_R, PAD_T, SMALL_PT};
+use crate::native::inline_rules::card_shell::names_list::{count_line, value_h};
 use crate::native::inline_rules::Hit;
 
 pub const ROW_H: f64 = 32.0;
@@ -26,10 +27,13 @@ pub fn body(m: Measure, edit: &Edit) -> Scene {
         // A long value wraps inside its room and makes the row taller.
         // A closed row shows the staged choice; an open one shows only its choices.
         let value = edit.shown_value(i);
-        let vh = if value.is_empty() { 0.0 } else { m(&value, BODY_PT, value_w).1 };
+        let vh = if value.is_empty() { 0.0 } else { value_h(m, &value, &field.names, value_w) };
         let row_h = ROW_H.max(vh + 12.0);
         out.text((LABEL_X, y + (row_h - lh) / 2.0, LABEL_W, lh), &field.label, SMALL_PT, Paint::Muted, 1.0, false, true);
-        if !value.is_empty() { out.text((VALUE_X, y + (row_h - vh) / 2.0, value_w, vh), &value, BODY_PT, Paint::Ink, 1.0, false, true); }
+        let vy = y + (row_h - vh) / 2.0;
+        if !value.is_empty() && !count_line(m, &mut out, (VALUE_X, vy, value_w), &value, &field.names, false) {
+            out.text((VALUE_X, vy, value_w, vh), &value, BODY_PT, Paint::Ink, 1.0, false, true);
+        }
         if field.locked {
             out.icon(IconKind::Padlock, (CARD_W - PAD_R - 11.0, y + (row_h - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
         }
@@ -68,7 +72,7 @@ mod tests {
 
     fn field(key: &str, locked: bool, choices: &[(&str, &str)]) -> EditField {
         let choices = choices.iter().map(|(c, l)| Choice { id: format!("set:{key}:{c}"), choice: c.to_string(), label: l.to_string() }).collect();
-        EditField { field: key.into(), label: key.to_uppercase(), value: "value".into(), locked, choices }
+        EditField { field: key.into(), label: key.to_uppercase(), value: "value".into(), locked, choices, names: Default::default() }
     }
 
     fn edit(expanded: Option<usize>, staged: usize) -> Edit {

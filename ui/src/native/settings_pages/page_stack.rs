@@ -95,7 +95,7 @@ mod tests {
             }
             assert_eq!(lists.page_hit(b.0 + 3.0, STRIP_H + 0.5), Some(StripHit::Empty), "{which:?}: the area is the top row only");
         }
-        assert_eq!(page(Page::Settings).0.thread.menu.lists.page_items(), 3, "the arrow is no row of the page");
+        assert_eq!(page(Page::Settings).0.thread.menu.lists.page_items(), 4, "the arrow is no row of the page");
         assert!(widths[0] > widths[1] && widths[2] > widths[1], "the area follows the word: Settings and Add model are longer than Models: {widths:?}");
         // The arrow and the word each step back one page; Settings shuts the page and keeps the column.
         for x in [ROWS_X + 3.0, title_x() + 4.0] {
@@ -175,7 +175,7 @@ mod tests {
         let entry = |id: &str, group: &str, state: &str| serde_json::json!({"id": id, "name": id, "group": group, "state": state});
         let list = serde_json::json!({"modelList": [entry("instant", "device", "missing"), entry("claude", "tool", "ready"), entry("gemini", "tool", "connect"), entry("codex", "tool", "ready")]});
         c.thread.menu.lists.follow(crate::native::model_strip::strip_lists::ModelChoice::from_value(&list));
-        c.menu_row(1, 5.0);
+        c.menu_row(2, 5.0);
         assert_eq!(c.take_posts(), ["check_models"], "opening the page asks the voice to look again");
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models));
         (c, at)
@@ -307,19 +307,20 @@ mod tests {
         assert_eq!(c.page_key(125, 1.0), Some(true));
         assert_eq!(lit(&c), Hot::Row(0), "Down lights Mute voice first");
         c.page_key(125, 2.0);
-        assert_eq!(lit(&c), Hot::Row(1), "the next row is Models");
+        assert_eq!(lit(&c), Hot::Row(1), "the next row is Time style");
         c.page_key(125, 2.5);
-        assert_eq!(lit(&c), Hot::Row(2), "then Exit: the line is skipped");
+        assert_eq!(lit(&c), Hot::Row(2), "then Models");
+        c.page_key(125, 2.7);
+        assert_eq!(lit(&c), Hot::Row(3), "then Exit: the line is skipped");
         c.page_key(125, 3.0);
         assert_eq!(lit(&c), Hot::Row(0), "it wraps");
         c.page_key(126, 4.0);
-        assert_eq!(lit(&c), Hot::Row(2), "Up wraps the other way");
-        c.page_key(126, 4.5);
-        c.page_key(126, 5.0);
+        assert_eq!(lit(&c), Hot::Row(3), "Up wraps the other way");
+        for at in [4.5, 4.8, 5.0] { c.page_key(126, at); }
         assert_eq!(lit(&c), Hot::Row(0));
-        assert_eq!(c.thread.menu.lists.page_items(), 3, "the back arrow is no row: Up from Mute voice lands on Exit, never on the arrow");
+        assert_eq!(c.thread.menu.lists.page_items(), 4, "the back arrow is no row: Up from Mute voice lands on Exit, never on the arrow");
         c.page_key(126, 5.5);
-        assert!(lit(&c) == Hot::Row(2) && lit(&c) != Hot::Row(BACK_ROW));
+        assert!(lit(&c) == Hot::Row(3) && lit(&c) != Hot::Row(BACK_ROW));
         c.page_key(125, 5.7);
         // Return and Space act on the lit row; the page stays open on Mute voice.
         assert_eq!(c.page_key(36, 6.0), Some(true));
@@ -331,8 +332,7 @@ mod tests {
         for code in [0u16, 12, 51, 123, 124] { assert_eq!(c.page_key(code, 8.0), Some(true), "key {code}"); }
         assert!(c.take_posts().is_empty() && lit(&c) == Hot::Row(0));
         // Return on Exit shuts the bar to the pill: the one word Esc sends, nothing that ends the app.
-        c.page_key(125, 8.5);
-        c.page_key(125, 9.0);
+        for at in [8.5, 9.0, 9.5] { c.page_key(125, at); }
         c.page_key(76, 10.0);
         assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"]);
         assert!(!c.card.active);

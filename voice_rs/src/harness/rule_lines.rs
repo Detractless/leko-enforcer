@@ -6,10 +6,12 @@ use leko_core::models::{Pass, TimeBasedSchedule, Window};
 use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
+use crate::conversation::time_style::for_a_model;
 use crate::dialog::actions::rule_targets;
 use crate::dialog::rule_form::payload::{clock, schedule_words};
 use crate::dialog::setup::rule_view::RuleView;
 use crate::dialog::setup::LiveSetupSnapshot;
+use crate::times_and_lists::day_words::day_names;
 
 /// The only fields of a rule that are sent.
 pub const RULE_KEYS: [&str; 7] = ["id", "name", "on", "target", "schedule", "seal", "pass"];
@@ -18,20 +20,10 @@ pub const MAX_RULES: usize = 40;
 
 pub const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-/// Days 1 to 7 as "every day", as "Monday to Friday" for three or more in a row, else by name.
-fn day_words(days: &[u32]) -> String {
-    let named = |day: &u32| DAYS[(*day as usize + 6) % 7];
-    match days {
-        all if all.len() == 7 => "every day".to_string(),
-        [first, _, .., last] if days.windows(2).all(|pair| pair[1] == pair[0] + 1) => format!("{} to {}", named(first), named(last)),
-        some => some.iter().map(named).collect::<Vec<_>>().join(", "),
-    }
-}
-
-/// A routine as "Monday to Friday, 09:00 to 17:00".
+/// A routine as "Weekdays, 9:00 AM to 5:00 PM", the times in the style now.
 pub fn routine_words(days: &[u32], windows: &[Window]) -> String {
     let hours: Vec<String> = windows.iter().map(|w| format!("{} to {}", clock(w.start_minute), clock(w.end_minute))).collect();
-    format!("{}, {}", day_words(days), hours.join(" and "))
+    format!("{}, {}", day_names(days), hours.join(" and "))
 }
 
 /// When a rule runs, in words a person and a model read the same way.
@@ -95,5 +87,5 @@ pub fn lines(snap: &LiveSetupSnapshot, now: &ProofNow) -> Vec<Value> {
             "pass": pass(view, now),
         })
     };
-    snap.rules.iter().take(MAX_RULES).map(line).collect()
+    for_a_model(|| snap.rules.iter().take(MAX_RULES).map(line).collect())
 }

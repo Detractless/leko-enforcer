@@ -81,15 +81,20 @@ fn only_offers(node: &str) -> bool {
 
 /// A tool is asked only for a new message: not an empty one, not an answer to a question the app is
 /// waiting on, not the words of a button offered under a finished change, and not "undo" while the
-/// app holds a step to take back (the models have no tool for that).
-fn for_a_tool(ctx: &TurnContext, text: &str) -> bool {
+/// app holds a step to take back (the models have no tool for that). A model on this Mac also hears
+/// what follows the schedule question it led to, unless that is one of the question's buttons.
+fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     let frame = &ctx.dialog.frame;
     if frame.undo.is_some() && normalize(text) == "undo" {
         return false;
     }
-    let half_built = frame.draft.as_ref().is_some_and(|draft| !draft.is_applied());
-    if normalize(text).is_empty() || half_built || frame.pending_question.is_some() || frame.edit.is_some() {
+    if normalize(text).is_empty() || frame.pending_question.is_some() || frame.edit.is_some() {
         return false;
+    }
+    if let Some(draft) = frame.draft.as_ref().filter(|draft| !draft.is_applied()) {
+        const ASKED: &str = "ask_schedule";
+        let own = on_this_mac && draft.asked_by_model && frame.open.as_deref() == Some(ASKED);
+        return own && spec::node(ASKED).is_some_and(|node| !spec::only_an_option(&node, text));
     }
     match frame.open.as_deref() {
         None => true,
@@ -100,21 +105,25 @@ fn for_a_tool(ctx: &TurnContext, text: &str) -> bool {
 
 fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: Option<&AtomicBool>, log: &mut TurnLog) -> Result<Asked, DecisionError> {
     let chosen = load_id(pill_config);
-    if chosen == INSTANT || !for_a_tool(ctx, before.text) {
+    if chosen == INSTANT {
         return Ok(Asked::NotUsed);
     }
     // One of the three built-in tools, or a model the user added; anything else is not a tool.
     let built_in = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen);
-    let (name, found, on_this_mac) = match (built_in, built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten()) {
-        (Some(tool), _) => (shown(tool).to_string(), find_tool(tool), false),
+    let added = built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten();
+    let on_this_mac = added.as_ref().is_some_and(|entry| entry.is_local());
+    if !for_a_tool(ctx, before.text, on_this_mac) {
+        return Ok(Asked::NotUsed);
+    }
+    let (name, found) = match (built_in, added) {
+        (Some(tool), _) => (shown(tool).to_string(), find_tool(tool)),
         (None, Some(entry)) => {
             // A local model's runner is kept while it is picked; start it again if it ended.
-            if entry.is_local() && super::local_runner::llama_found() {
+            if on_this_mac && super::local_runner::llama_found() {
                 super::local_runner::ensure(pill_config, &chosen);
             }
             let found = settings_for(&entry, &add_model::dir_of(pill_config), &add_model::helper());
-            let on_this_mac = entry.is_local();
-            (entry.name, found, on_this_mac)
+            (entry.name, found)
         }
         (None, None) => return Ok(Asked::NotUsed),
     };

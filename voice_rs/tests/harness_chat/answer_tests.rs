@@ -79,6 +79,7 @@ fn a_read_tool_gets_one_more_ask_with_the_real_result_and_never_a_third() {
 #[test]
 fn only_the_allowed_fields_are_sent() {
     let _lock = serial();
+    let _clock = leko_voice::conversation::time_style::pretend(leko_voice::conversation::time_style::TimeStyle::Hour24, true);
     let mut rules: Vec<_> = (0..45).map(|i| site_rule(&format!("r{i}"), &format!("Rule {i}"), &["example.com"], true)).collect();
     rules[0] = youtube(Seal::NoSeal);
     let mut chat = ChatLab::with(rules);

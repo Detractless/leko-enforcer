@@ -244,7 +244,7 @@ mod tests {
         c.hold_tick(1799.0, at, true);
         assert!(!c.thread.menu.is_open());
         c.hold_tick(1800.0, at, true);
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(3)), "0.25 s wait plus 0.55 s shade");
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(4)), "0.25 s wait plus 0.55 s shade");
         c.hold_tick(1816.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "still holding does not fold it again");
         // The open menu is the Settings page: the whole bar shows it, and the footer drops its typing line.
@@ -266,7 +266,7 @@ mod tests {
         c.hold_tick(3800.0, at, true);
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "a hold with the model list open swaps to the menu");
         // Exit shuts the bar to the pill: the bar goes and the one word is sent.
-        c.menu_row(2, 4000.0);
+        c.menu_row(3, 4000.0);
         assert!(!c.card.active && c.take_posts().contains(&"thread_end".to_string()));
         c.thread.menu.hold.press(5000.0, at);
         c.hold_tick(5800.0, at, true);
@@ -279,8 +279,8 @@ mod tests {
     fn the_three_dots_open_the_mute_row_inside_the_bar() {
         let mut c = open_column();
         c.menu_toggle();
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(3)));
-        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Models", "Exit"]);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(4)));
+        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"]);
         c.menu_row(0, 10.0);
         assert_eq!(c.take_posts(), ["mute_on"]);
         assert!(c.thread.menu.muted, "the switch shows its state");

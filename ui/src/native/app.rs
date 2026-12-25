@@ -290,7 +290,7 @@ impl App {
                 self.palette = palette(&config.theme);
                 eprintln!("[leko-pill] theme {}", config.theme);
                 self.ctrl.quiet = config.quiet;
-                if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; }
+                if let Some(muted) = update.mute { self.ctrl.thread.menu.muted = muted; } if let Some(style) = update.time_style { self.ctrl.thread.menu.time_style = style; }
                 if let Some(m) = update.models { self.ctrl.thread.menu.lists.follow(m); }
                 if let Some(anchor) = update.anchor {
                     self.anchor = anchor;
@@ -333,7 +333,7 @@ pub fn run() {
         press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; app.ctrl.thread.menu.lists.follow(config.models.clone()); if app.debug { app.card.trace = Some(Vec::new()); app.ticks.log = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
+    with_app(|app| { app.ctrl.thread.menu.muted = config.mute_voice; app.ctrl.thread.menu.time_style = config.time_style; app.ctrl.thread.menu.lists.follow(config.models.clone()); if app.debug { app.card.trace = Some(Vec::new()); app.ticks.log = Some(Vec::new()); } app.ctrl.posts.push("check".into()); app.panel.show(); app.refresh(); });
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };

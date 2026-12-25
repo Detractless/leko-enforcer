@@ -19,7 +19,7 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
     const none = await rightClick(pill, corner(rest).barPt);
     assert.deepEqual([none.menu.open, none.menu.list, none.card[3]], [false, 'Folded', rest.card[3]], 'a right-click on the bar opens nothing');
     const settings = await openMenu(pill, corner(rest).barPt);
-    await click(pill, corner(settings, 'settings').rowPt(1));
+    await click(pill, corner(settings, 'settings').rowPt(2));
     await sleep(400);
     const models = await snapshot(pill);
     assert.deepEqual([models.menu.title, models.menu.rows.length], ['Models', 5], 'the Models page lists four models and Add model');

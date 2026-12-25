@@ -5,6 +5,7 @@
 
 use super::Setup;
 use crate::native::inline_rules::card_shell::shell_layout::{bar, Btn, IconKind, Measure, Paint, Scene, BODY_PT, PAD_B, PAD_L, PAD_R, PAD_T, SMALL_PT, CARD_W};
+use crate::native::inline_rules::card_shell::names_list::{count_line, value_h};
 use crate::native::inline_rules::Hit;
 
 pub const NODE: f64 = 12.0;
@@ -26,7 +27,7 @@ pub fn body(m: Measure, setup: &Setup) -> Scene {
         let label_w = lw.ceil().min(LABEL_W);
         let value_x = label_x + label_w + VALUE_GAP;
         let value_w = CARD_W - PAD_R - value_x;
-        let (_, vh) = m(shown, BODY_PT, value_w);
+        let vh = value_h(m, shown, &step.names, value_w);
         let row_h = (vh.max(lh) + 8.0).max(24.0);
         let node = (PAD_L, y + 3.0, NODE, NODE);
         if let Some(top) = prev { out.line((PAD_L + 5.5, top, 1.0, node.1 - top), Paint::CloseBorder); }
@@ -38,7 +39,9 @@ pub fn body(m: Measure, setup: &Setup) -> Scene {
             out.boxed(node, [NODE / 2.0; 4], Paint::Clear, Paint::Ink, 1.0, "node-active");
         }
         out.text((label_x, y + 3.0, label_w, lh), &step.label, SMALL_PT, Paint::Muted, 1.0, false, true);
-        out.text((value_x, y + 2.0, value_w, vh), shown, BODY_PT, if step.chosen { Paint::Ink } else { Paint::Muted }, 1.0, true, true);
+        if !count_line(m, &mut out, (value_x, y + 2.0, value_w), shown, &step.names, true) {
+            out.text((value_x, y + 2.0, value_w, vh), shown, BODY_PT, if step.chosen { Paint::Ink } else { Paint::Muted }, 1.0, true, true);
+        }
         out.hits.push(((PAD_L, y, CARD_W - PAD_L - PAD_R, row_h), Hit::Step(i)));
         y += row_h;
     }
@@ -56,7 +59,7 @@ mod tests {
     use crate::native::inline_rules::card_shell::shell_layout::{fake, Piece, R};
     use crate::native::inline_rules::rule_setup::Step;
 
-    fn step(field: &str, value: &str, chosen: bool) -> Step { Step { field: field.into(), label: field.to_uppercase(), value: value.into(), chosen } }
+    fn step(field: &str, value: &str, chosen: bool) -> Step { Step { field: field.into(), label: field.to_uppercase(), value: value.into(), chosen, names: Default::default() } }
 
     fn names(scene: &Scene, wanted: &str) -> usize {
         scene.pieces.iter().filter(|p| matches!(p, Piece::Box { name, .. } if *name == wanted)).count()

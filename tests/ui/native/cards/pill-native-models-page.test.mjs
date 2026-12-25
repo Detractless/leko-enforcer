@@ -24,8 +24,8 @@ async function lightRow(pill, want, most) {
 /** Opens Settings with a full hold on the bar, then the Models page with a tap on the "Models" row. */
 async function openModels(pill, rest, count) {
   const settings = await openMenu(pill, corner(rest).barPt);
-  assert.equal(settings.menu.rows.length, 3, 'Settings has Mute voice, Models and Exit');
-  await click(pill, corner(settings, 'settings').rowPt(1));
+  assert.equal(settings.menu.rows.length, 4, 'Settings has Mute voice, Time style, Models and Exit');
+  await click(pill, corner(settings, 'settings').rowPt(2));
   await sleep(400);
   const page = await snapshot(pill);
   return { page, c: corner(page, { models: count }) };
@@ -46,7 +46,7 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     assert.deepEqual([back.menu.open, back.menu.rows.length, back.card[3]], [true, 3, rest.card[3] + 75], 'the title steps back to Settings and the page stays open');
     // Esc on the Models page steps back one page and never shuts the card or ends the chat.
     const sent = actionCount(pill);
-    await click(pill, corner(back, 'settings').rowPt(1));
+    await click(pill, corner(back, 'settings').rowPt(2));
     await sleep(400);
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(400);
@@ -54,7 +54,7 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     assert.deepEqual([esc.menu.open, esc.menu.rows.length, !!esc.card], [true, 3, true], 'Esc steps back to Settings');
     assert.ok(!actionsFrom(pill, sent).includes('thread_end'), 'Esc on the page does not end the chat');
     // A click in another app shuts both pages, and the next open starts on Settings, not on Models.
-    await click(pill, corner(esc, 'settings').rowPt(1));
+    await click(pill, corner(esc, 'settings').rowPt(2));
     await sleep(400);
     await debug(pill, { debug: 'outside' });
     await sleep(300);

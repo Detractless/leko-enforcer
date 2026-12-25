@@ -9,7 +9,7 @@ use leko_core::domain::ProofNow;
 pub fn clock_with_day(at: DateTime<Utc>, now: &ProofNow) -> String {
     let zone = now.moment.zone;
     let (local, today) = (at.with_timezone(&zone), now.moment.utc.with_timezone(&zone).date_naive());
-    let time = local.format("%-I:%M %p");
+    let time = local.format(crate::conversation::time_style::pattern());
     match (local.date_naive() - today).num_days() {
         days if days <= 0 => time.to_string(),
         1 => format!("tomorrow at {time}"),

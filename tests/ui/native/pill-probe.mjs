@@ -197,7 +197,7 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
  *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open,
- *  or 'settings' for the Settings page: one 151 pt bar with a title row, Mute voice, Models, a line, Exit and no typing line.
+ *  or 'settings' for the Settings page: one 183 pt bar with a title row, Mute voice, Time style, Models, a line, Exit and no typing line.
  *  A number `n` of rows (one more row for `n > 1`) is the model list; `{ models: n }` is the Models page with n models: a line
  *  after the first, then a line and the "Add model" row, which is row n (at most 8 rows show at once). */
 export function corner(s, rows = 0) {
@@ -205,17 +205,17 @@ export function corner(s, rows = 0) {
   const models = rows && typeof rows === 'object' ? rows.models : 0;
   // `{ one: 'model' }` is a model's own page (119 pt: Get info at 36, a line, Remove at 77); `{ one: 'info' }` is its info page (109 pt, three quiet lines).
   const one = rows && typeof rows === 'object' ? rows.one : '';
-  const page = one ? (one === 'info' ? 109 : 119) : rows === 'settings' ? 151 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
-  const grow = rows === 'settings' ? 75 : models || one ? page - 76 : rows ? rows * 32 + 9 : 0;
-  // Settings: Mute voice (0) at 36, Models (1) at 68, a 9 pt line, Exit (2) at 109. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
-  const rowTop = (i) => (one ? [36, 77][i] ?? 77 : models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 109][i] ?? 109 + 41 * (i - 2));
+  const page = one ? (one === 'info' ? 109 : 119) : rows === 'settings' ? 183 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
+  const grow = rows === 'settings' ? 107 : models || one ? page - 76 : rows ? rows * 32 + 9 : 0;
+  // Settings: Mute voice (0) at 36, Time style (1) at 68, Models (2) at 100, a 9 pt line, Exit (3) at 141. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
+  const rowTop = (i) => (one ? [36, 77][i] ?? 77 : models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 100, 141][i] ?? 141 + 41 * (i - 3));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
     // right-click opens nothing; on a page a click there does nothing and a hold shuts every page. `backPt` is
     // the back arrow: a click steps back one page (from Settings it shuts the page). Row 0 is
-    // Mute voice, row 1 is Models and row 2 is Exit (the line before Exit is no row).
+    // Mute voice, row 1 is Time style, row 2 is Models and row 3 is Exit (the line before Exit is no row).
     cap, modelPt: { x: cap.x + 45, y: top + 16 }, backPt: { x: cap.x + 12, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
     rowPt: (i) => ({ x: cap.x + 174, y: top + rowTop(i) + 16 }),
     rowRect: (i) => [cap.x + 5, top + rowTop(i), 338, 32],
@@ -243,6 +243,6 @@ export async function rightClick(pill, p) {
 /** Closes the card the way a user does: the menu, then its Exit row. Returns the snapshot of the page Exit was pressed on. */
 export async function closeByMenu(pill) {
   const open = await openMenu(pill, corner(await snapshot(pill)).barPt);
-  await click(pill, corner(open, 'settings').rowPt(2));
+  await click(pill, corner(open, 'settings').rowPt(3));
   return open;
 }

@@ -1,4 +1,6 @@
-use leko_core::models::Seal;
+use leko_core::models::{Seal, TimeBasedSchedule, Window};
+use leko_voice::conversation::time_style::{pretend, TimeStyle};
+use leko_voice::dialog::rule_form::payload::span_in;
 use serde_json::Value;
 
 use crate::{site_rule, Thread};
@@ -111,7 +113,126 @@ fn a_rule_row_reads_plainly() {
     let store = InstalledApp { name: "App Store".into(), file_name: "App Store".into(), bundle_id: "com.apple.AppStore".into(), path: "/System/Applications/App Store.app".into(), running: false };
     app_list::finish(vec![store]);
     let apps = leko_core::models::Target::SpecificApps { apps: vec!["com.apple.AppStore".into(), "com.example.gone".into()] };
-    assert_eq!(leko_voice::dialog::rule_form::payload::target_words(&apps), "Specific Apps: App Store, com.example.gone");
+    assert_eq!(leko_voice::dialog::rule_form::payload::target_words(&apps), "App Store +1");
+}
+
+fn weekly(id: &str, days: &[u32], from: u32, to: u32) -> leko_core::TechnologyManagementRule {
+    let mut rule = site_rule(id, "Weekly", &["news.com"], Seal::NoSeal);
+    rule.schedule.time_based = TimeBasedSchedule::RoutineSchedule { days: days.to_vec(), windows: vec![Window { start_minute: from, end_minute: to }] };
+    rule
+}
+
+/// The schedule words of each row of the rules table.
+fn schedules(rules: Vec<leko_core::TechnologyManagementRule>) -> Vec<String> {
+    let mut t = Thread::with(rules);
+    t.say("What rules do I have?");
+    let rows = t.payload().expect("a Rules Table")["rules_table"]["rows"].clone();
+    rows.as_array().unwrap().iter().map(|row| row["schedule"].as_str().unwrap().to_string()).collect()
+}
+
+/// AC-001: days read as names on the table, the edit card and in what a model is told.
+#[test]
+fn days_read_as_names_on_every_card() {
+    let _style = pretend(TimeStyle::Hour24, false);
+    let rules = vec![weekly("rule-001", &[1, 2, 3, 4, 5], 540, 1020), weekly("rule-002", &[6, 7], 540, 1020), weekly("rule-003", &[1, 2, 3, 4, 5, 6, 7], 540, 1020), weekly("rule-004", &[5, 1, 3], 540, 1020)];
+    assert_eq!(schedules(rules.clone()), ["Weekdays, 09:00 to 17:00", "Weekends, 09:00 to 17:00", "Every day, 09:00 to 17:00", "Mon, Wed, Fri, 09:00 to 17:00"]);
+    let mut t = Thread::with(rules.clone());
+    t.pick(&line("rules_table", "edit:rule-004")).expect("the pick runs");
+    let form = t.payload().expect("the edit card")["rule_form"]["fields"].to_string();
+    assert!(form.contains("Mon, Wed, Fri, 09:00 to 17:00") && !form.contains("days 1"), "{form}");
+    let now = crate::start_now();
+    let told = leko_voice::harness::rule_lines::lines(&leko_voice::dialog::setup::snapshot(&t.rules, &t.ctx.apps, &now), &now);
+    assert_eq!(told[3]["schedule"], "Mon, Wed, Fri, 09:00 to 17:00");
+    assert!(told[0]["schedule"].as_str().unwrap().starts_with("Weekdays, 09:00 to 17:00"), "{}", told[0]);
+}
+
+/// AC-002: one style for a weekly rule, a one-time rule, a spoken time and a model's text, also past midnight.
+#[test]
+fn one_time_style_holds_for_weekly_and_one_time_rules() {
+    use leko_voice::dialog::spec::spec_wording::clock_words::clock_with_day;
+    let utc = chrono::Utc;
+    let one_time = || span_in("2026-12-15T17:00:00+00:00", "2026-12-15T18:30:00+00:00", &utc).unwrap();
+    let night = || schedules(vec![weekly("rule-001", &[1, 2, 3], 22 * 60, 6 * 60)]).remove(0);
+    let at = chrono::DateTime::parse_from_rfc3339("2026-12-10T17:00:00+00:00").unwrap().with_timezone(&chrono::Utc);
+    let told = || {
+        let mut t = Thread::with(vec![weekly("rule-001", &[1], 12 * 60, 0)]);
+        t.say("hello");
+        let now = crate::start_now();
+        leko_voice::harness::rule_lines::lines(&leko_voice::dialog::setup::snapshot(&t.rules, &t.ctx.apps, &now), &now)[0]["schedule"].to_string()
+    };
+    {
+        let _style = pretend(TimeStyle::Hour12, true);
+        assert_eq!(one_time(), "Dec 15, 5:00 PM to 6:30 PM");
+        assert_eq!(night(), "Mon, Tue, Wed, 10:00 PM to 6:00 AM");
+        assert_eq!(clock_with_day(at, &crate::start_now()), "5:00 PM");
+        assert_eq!(told(), "\"Mon, 12:00 PM to 12:00 AM\"", "a model reads the chosen style: noon and midnight are said as such");
+    }
+    {
+        let _style = pretend(TimeStyle::Hour24, false);
+        assert_eq!(one_time(), "Dec 15, 17:00 to 18:30");
+        assert_eq!(night(), "Mon, Tue, Wed, 22:00 to 06:00");
+        assert_eq!(clock_with_day(at, &crate::start_now()), "17:00");
+        assert_eq!(told(), "\"Mon, 12:00 to 00:00\"");
+    }
+    let _style = pretend(TimeStyle::SameAsMac, true);
+    assert_eq!(night(), "Mon, Tue, Wed, 22:00 to 06:00", "Same as my Mac follows the Mac");
+}
+
+fn sites_rule(count: usize) -> leko_core::TechnologyManagementRule {
+    let names: Vec<String> = (0..count).map(|n| if n == 0 { "youtube.com".to_string() } else { format!("site{n}.com") }).collect();
+    site_rule("rule-001", "Video", &names.iter().map(String::as_str).collect::<Vec<_>>(), Seal::NoSeal)
+}
+
+/// AC-006: the first name and a count; one name alone; two names read "+1"; websites and apps together.
+#[test]
+fn many_targets_read_as_the_first_and_a_count() {
+    let target_of = |count: usize| {
+        let mut t = Thread::with(vec![sites_rule(count)]);
+        t.say("What rules do I have?");
+        t.payload().expect("a Rules Table")["rules_table"]["rows"][0].clone()
+    };
+    let many = target_of(21);
+    assert_eq!(many["target"], "youtube.com +20");
+    assert_eq!((many["targets"].as_array().unwrap().len(), many["noun"].as_str()), (21, Some("websites")));
+    assert_eq!(target_of(2)["target"], "youtube.com +1");
+    let one = target_of(1);
+    assert_eq!((one["target"].as_str(), one["targets"].as_array().unwrap().len()), (Some("youtube.com"), 1));
+    let mut t = Thread::with(vec![sites_rule(21)]);
+    t.pick(&line("rules_table", "edit:rule-001")).expect("the pick runs");
+    let field = t.payload().expect("the edit card")["rule_form"]["fields"][1].clone();
+    assert_eq!((field["value"].as_str(), field["targets"].as_array().map(Vec::len)), (Some("youtube.com +20"), Some(21)));
+    // A rule for websites and apps counts them together and calls them targets.
+    let mut draft = leko_voice::dialog::rule_draft::RuleDraft::default();
+    draft.sites = vec!["a.com".into(), "b.com".into()];
+    draft.apps = vec![leko_voice::app_catalog::InstalledApp { name: "Steam".into(), file_name: "Steam".into(), bundle_id: "com.valve.steam".into(), path: "/Applications/Steam.app".into(), running: false }];
+    let form = leko_voice::dialog::rule_form::payload::draft_form(&draft, "pick_site").expect("a form");
+    let target = &form["rule_form"]["fields"][1];
+    assert_eq!((target["value"].as_str(), target["noun"].as_str(), target["targets"].as_array().map(Vec::len)), (Some("Steam +2"), Some("targets"), Some(3)));
+    // The answered step of the guided setup carries the names too, so its count opens the list.
+    let done = |node: &str| leko_voice::dialog::rule_form::card_payloads::draft_card(&draft, node, &t.rules).expect("a card")["rule_form"]["done"].clone();
+    let step = done("ask_schedule")[0].clone();
+    assert_eq!((step["field"].as_str(), step["value"].as_str(), step["noun"].as_str()), (Some("target"), Some("Steam +2"), Some("targets")));
+    assert_eq!((step["targets"].as_array().map(Vec::len), step.get("chosen")), (Some(3), None));
+    for step in done("review_rule").as_array().unwrap().iter().skip(1) {
+        let keys: Vec<&str> = step.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["field", "label", "value"], "the other steps stay as they were");
+    }
+}
+
+/// AC-008: the spoken question names the first and a count, the card and a model keep every name.
+#[test]
+fn the_delete_question_is_short_and_a_model_gets_every_name() {
+    let mut t = Thread::with(vec![sites_rule(21)]);
+    let said = t.pick(&line("rules_table", "delete:rule-001")).expect("the pick runs").speech.expect("a spoken question");
+    assert!(said.contains("YouTube +20") && !said.contains("site5.com"), "{said}");
+    assert_eq!(t.payload().expect("the delete card")["delete_confirm"]["targets"].as_array().map(Vec::len), Some(21));
+    let now = crate::start_now();
+    let told = leko_voice::harness::rule_lines::lines(&leko_voice::dialog::setup::snapshot(&t.rules, &t.ctx.apps, &now), &now);
+    let target = told[0]["target"].as_str().unwrap();
+    assert!(target.contains("site5.com") && target.contains("site20.com") && !target.contains('+'), "{target}");
+    let mut one = Thread::with(vec![sites_rule(1)]);
+    let said = one.pick(&line("rules_table", "delete:rule-001")).unwrap().speech.unwrap();
+    assert!(said.contains("YouTube") && !said.contains('+'), "{said}");
 }
 
 fn settle_of(t: &Thread) -> (String, String) {

@@ -167,11 +167,11 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       // The bar has no X: the card is closed from the menu's Exit row, which sends thread_end (never app_exit).
       const exits = outputLines(pill).filter((l) => l.action === 'thread_end').length;
       const page = await closeByMenu(pill);
-      // The shrink starts as the Settings page that was showing (151 pt), whatever stood above it.
+      // The shrink starts as the Settings page that was showing (183 pt), whatever stood above it.
       const shut = await snapshot(pill);
-      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 151)), `${where}: with Settings open the shape is the page ${barBox(page.card, 151)}, got ${page.anchor.shape.model}`);
-      assert.ok(sameBox(shut.anchor.shape.model, barBox(page.card, 151)), `${where}: the shrink starts as the page ${barBox(page.card, 151)}, got ${shut.anchor.shape.model}`);
-      assert.ok(shut.anchor.shape.live[3] <= 151.01 && shut.anchor.shape.live[2] <= 348.01, `${where}: the shrinking shape is never larger than the page: ${shut.anchor.shape.live}`);
+      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 183)), `${where}: with Settings open the shape is the page ${barBox(page.card, 183)}, got ${page.anchor.shape.model}`);
+      assert.ok(sameBox(shut.anchor.shape.model, barBox(page.card, 183)), `${where}: the shrink starts as the page ${barBox(page.card, 183)}, got ${shut.anchor.shape.model}`);
+      assert.ok(shut.anchor.shape.live[3] <= 183.01 && shut.anchor.shape.live[2] <= 348.01, `${where}: the shrinking shape is never larger than the page: ${shut.anchor.shape.live}`);
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), 'the Exit row closes the card');
       assert.equal(outputLines(pill).filter((l) => l.action === 'thread_end').length, exits + 1, 'and sends thread_end once');
       await sleep(1400);
@@ -211,11 +211,11 @@ test('the bar a click on the pill opens is the bar alone: 16 pt under the screen
 
       // Settings is one taller bar on the same spot: near the top it grows down from the same line, near the foot it grows up.
       const page = await closeByMenu(pill);
-      const pageTop = Math.max(lower - 151, v[1] + 16);
-      assert.ok(Math.abs(page.card[1] - pageTop) < 0.51 && Math.abs(page.card[3] - 151) < 0.51, `${where}: Settings is the 151 pt bar at ${pageTop}, got ${page.card}`);
+      const pageTop = Math.max(lower - 183, v[1] + 16);
+      assert.ok(Math.abs(page.card[1] - pageTop) < 0.51 && Math.abs(page.card[3] - 183) < 0.51, `${where}: Settings is the 183 pt bar at ${pageTop}, got ${page.card}`);
       const [pageFirst, pageLast] = drawnSpan(page, page.card);
-      assert.ok(near(pageFirst, pageTop) && near(pageLast, pageTop + 151), `${where}: Settings is drawn from ${pageTop} to ${pageTop + 151}, got ${pageFirst} to ${pageLast}`);
-      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 151)), `${where}: with Settings open the shape is the page ${barBox(page.card, 151)}, got ${page.anchor.shape.model}`);
+      assert.ok(near(pageFirst, pageTop) && near(pageLast, pageTop + 183), `${where}: Settings is drawn from ${pageTop} to ${pageTop + 183}, got ${pageFirst} to ${pageLast}`);
+      assert.ok(sameBox(page.anchor.shape.model, barBox(page.card, 183)), `${where}: with Settings open the shape is the page ${barBox(page.card, 183)}, got ${page.anchor.shape.model}`);
       assert.ok(await waitFor(async () => (await snapshot(pill)).card === null, 1000), `${where}: the Exit row closes the bar`);
       await sleep(1400);
     }

@@ -177,6 +177,7 @@ impl Controller {
             Open::Menu => match self.thread.menu.lists.page_action(row) {
                 Some(Action::Mute) => self.mute_tap(now),
                 Some(Action::Exit) => self.exit_tap(now),
+                Some(Action::TimeStyle) => self.time_style_tap(),
                 Some(Action::Models) => self.open_models_page(),
                 Some(Action::Entry(i)) => { if let Some(word) = self.thread.menu.lists.tap_entry(i) { self.post(&word); } }
                 Some(Action::AddModel) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.show_add_page(); }
@@ -217,6 +218,14 @@ impl Controller {
         if !self.card.active { return; }
         self.thread.menu.close();
         self.close_thread(now);
+    }
+
+    /// "Time style": the row steps to the next choice, one word goes out and the page stays open.
+    /// The voice saves it whole, so the next answer uses it with no restart.
+    fn time_style_tap(&mut self) {
+        let next = self.thread.menu.time_style.next();
+        self.thread.menu.time_style = next;
+        self.post(next.word());
     }
 
     /// "Mute voice": the switch flips, one word goes out and the page stays open.

@@ -277,7 +277,7 @@ fn a_click_elsewhere_folds_a_list_and_leaves_the_bar_open() {
 
 #[test]
 fn after_exit_a_click_or_a_spoken_message_opens_the_bar_again() {
-    let exit = |c: &mut Controller| { c.open_menu(); c.menu_row(2, 3000.0); c.take_posts(); };
+    let exit = |c: &mut Controller| { c.open_menu(); c.menu_row(3, 3000.0); c.take_posts(); };
     let mut c = open_bar();
     exit(&mut c);
     assert!(!c.card.visible());

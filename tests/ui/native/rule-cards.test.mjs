@@ -6,8 +6,8 @@ import { debug, place, sleep, snapshot, withDebugPill } from './pill-probe.mjs';
 import { hitRect, press, report, showCard, texts, wire } from './rule-card-probe.mjs';
 
 const rows = (videoOn) => [
-  { id: 'rule-001', name: 'News', target: 'Websites: news.com', schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: false },
-  { id: 'rule-002', name: 'Video', target: 'Websites: youtube.com', schedule: 'Weekdays 09:00 to 17:00', penalty: 'Minimize', enabled: videoOn, sealed: false },
+  { id: 'rule-001', name: 'News', target: 'news.com', schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: false },
+  { id: 'rule-002', name: 'Video', target: 'youtube.com', schedule: 'Weekdays, 9:00 AM to 5:00 PM', penalty: 'Minimize', enabled: videoOn, sealed: false },
   { id: 'rule-003', name: 'Night', target: 'Whole Device', schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: true },
 ];
 const table = (videoOn, extra = {}) => ({ rules_table: { rows: rows(videoOn) }, ...extra });
@@ -24,7 +24,7 @@ test('viewer_toggle_updates_in_place_and_buttons_send_actions', { timeout: 120_0
     r = await press(pill, r, 'Row(1)');
     assert.ok(texts(r).includes('Video · Off'), `header: ${texts(r)}`);
     for (const label of ['Target', 'Schedule', 'Penalty']) assert.ok(texts(r).includes(label), `${label} row`);
-    assert.ok(texts(r).includes('Weekdays 09:00 to 17:00'), 'a long value wraps whole');
+    assert.ok(texts(r).includes('Weekdays, 9:00 AM to 5:00 PM'), 'a long value wraps whole');
 
     // The toggle sends toggle:rule-002 and the in_place reply flips it without a new turn.
     r = await press(pill, r, 'Toggle(1)');

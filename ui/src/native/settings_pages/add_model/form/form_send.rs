@@ -200,7 +200,7 @@ mod tests {
         let list = json!([{"id": "instant", "name": "Instant", "group": "device", "state": "ready"}]);
         c.thread.menu.lists.follow(ModelChoice::from_value(&json!({"modelList": list})));
         c.menu_toggle();
-        c.menu_row(1, 1.0);
+        c.menu_row(2, 1.0);
         let last = c.thread.menu.lists.page_items() - 1;
         c.menu_row(last, 2.0);
         c.take_posts();

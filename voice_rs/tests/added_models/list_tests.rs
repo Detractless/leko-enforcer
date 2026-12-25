@@ -1,5 +1,6 @@
 //! The list of models with added ones in it: where they sit, what removing one does, and that an
-//! older settings file or a broken added list changes nothing for the built-in models.
+//! older settings file or a broken added list changes nothing for the built-in models. Also the
+//! buttons of the one question a model on this Mac can lead to.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -137,4 +138,43 @@ fn older_files_load_unchanged() {
     refresh_with(&world.config, &instant, &only(&["claude"]));
     assert_eq!(rows(&world).last(), Some(&("own-new".to_string(), "ready".to_string())));
     assert_eq!(load(&world.config), "claude", "the saved choice stays");
+}
+
+/// The schedule question after a model on this Mac left the time out: its buttons are open and work,
+/// and any other sentence goes back to the model, so "at night" is not lost.
+#[test]
+fn the_question_a_model_on_this_mac_leads_to_is_open_with_its_buttons() {
+    use crate::lab::reply;
+    let _lock = serial();
+    let bare = || reply("", json!([{"tool": "add_rule", "sites": ["x.com"]}]));
+    let open = |chat: &crate::lab::ChatLab| chat.open_node().unwrap_or_default();
+    let (mut chat, _helping) = crate::turn_tests::setup_on_this_mac(vec![]);
+    chat.say_to("The red part.", bare());
+    assert_eq!((open(&chat).as_str(), chat.asks()), ("ask_schedule", 1));
+    let footer = leko_voice::conversation::footer_of(&chat.lab.thread.ctx);
+    let labels: Vec<&str> = footer["options"].as_array().unwrap().iter().map(|o| o["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["Time-Based", "Usage-Based"]);
+    // A button, or its words alone, is the app's own next step, and so is what follows it.
+    chat.say("time based");
+    assert_eq!((open(&chat).as_str(), chat.asks()), ("ask_time_kind", 1), "the model is not asked for a button");
+    chat.say("always on");
+    assert_eq!(chat.asks(), 1);
+
+    // Anything else is for the model: hours it reads make the rule, and the question is gone.
+    let (mut chat, _helping) = crate::turn_tests::setup_on_this_mac(vec![]);
+    chat.say_to("The red part.", bare());
+    let night = json!([{"tool": "add_rule", "sites": ["x.com"], "days": ["mon"], "start": "22:00", "end": "23:00"}]);
+    let said = chat.say_to("Mondays from 10 to 11 at night, time based.", reply("", night));
+    assert!(said.contains("10:00 PM to 11:00 PM") && chat.saved().len() == 1 && chat.asks() == 2, "{said}");
+    assert_ne!(open(&chat), "ask_schedule");
+    // Words that answer something else leave no half made rule behind.
+    chat.say_to("The blue part.", reply("", json!([{"tool": "add_rule", "sites": ["cnn.com"]}])));
+    assert_eq!(chat.say_to("What is that part?", reply("A part.", json!([]))), "A part.");
+    assert!(chat.lab.thread.ctx.dialog.frame.draft.is_none() && chat.saved().len() == 1);
+    // A model that fails leaves the question to Instant, which reads a plain length.
+    chat.say_to("The blue part.", reply("", json!([{"tool": "add_rule", "sites": ["cnn.com"]}])));
+    chat.raw_for(chat.asks() + 1, "not json at all");
+    let said = chat.say("for 45 minutes");
+    assert!(said.starts_with("My model did not answer"), "{said}");
+    assert!(chat.lab.thread.ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.minutes == Some(45)), "{said}");
 }

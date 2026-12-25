@@ -103,7 +103,7 @@ pub struct Zone { pub area: Area, pub key: usize, pub tip: [String; 2] }
 pub struct Mark { pub piece: usize, pub key: usize, pub glow: bool }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus, Chart }
+pub enum IconKind { Check, Trash, Pencil, Padlock, X, Search, Apps, Caret, List, Plus, Chart, Back }
 
 #[derive(Clone, Debug)]
 pub enum Piece {
@@ -113,6 +113,8 @@ pub enum Piece {
     Icon { kind: IconKind, r: R, paint: Paint, opacity: f32 },
     /// Right aligned monospaced digits on one line, for a column of times.
     Mono { r: R, text: String, pt: f64, paint: Paint },
+    /// Semibold words on one line, for the count that opens a list.
+    Strong { r: R, text: String, pt: f64, paint: Paint },
     /// A filled ring slice around `c`: `radii` is (hole, outer), `turn` the shares of a full turn.
     Slice { c: (f64, f64), radii: (f64, f64), turn: (f64, f64), paint: Paint, name: &'static str },
 }
@@ -127,6 +129,7 @@ impl Piece {
             Piece::Text { r, text, pt, paint, opacity, right, wrap } => Piece::Text { r: mv(r), text: text.clone(), pt: *pt, paint: *paint, opacity: *opacity, right: *right, wrap: *wrap },
             Piece::Icon { kind, r, paint, opacity } => Piece::Icon { kind: *kind, r: mv(r), paint: *paint, opacity: *opacity },
             Piece::Mono { r, text, pt, paint } => Piece::Mono { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
+            Piece::Strong { r, text, pt, paint } => Piece::Strong { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
             Piece::Slice { c, radii, turn, paint, name } => Piece::Slice { c: (c.0 + dx, c.1 + dy), radii: *radii, turn: *turn, paint: *paint, name },
         }
     }
@@ -273,9 +276,9 @@ mod tests {
         assert_eq!(CARD_W, 348.0);
         let long = "Websites: youtube.com, reddit.com, twitch.tv, x.com, instagram.com, tiktok.com";
         let choices = ["Force Close", "Force Minimize", "Warn First", "Lock Screen"].iter().map(|l| Choice { id: format!("set:p:{l}"), choice: l.to_string(), label: l.to_string() }).collect();
-        let fields = vec![EditField { field: "penalty".into(), label: "PENALTY".into(), value: long.into(), locked: false, choices }, EditField { field: "seal".into(), label: "SEAL".into(), value: long.into(), locked: true, choices: vec![] }];
+        let fields = vec![EditField { field: "penalty".into(), label: "PENALTY".into(), value: long.into(), locked: false, choices, names: Default::default() }, EditField { field: "seal".into(), label: "SEAL".into(), value: long.into(), locked: true, choices: vec![], names: Default::default() }];
         let edit = Edit { fields, staged: 1, staged_picks: vec![], expanded: Some(0) };
-        let step = |v: &str, chosen| Step { field: "target".into(), label: "TARGET".into(), value: v.into(), chosen };
+        let step = |v: &str, chosen| Step { field: "target".into(), label: "TARGET".into(), value: v.into(), chosen, names: Default::default() };
         let setup = Setup { steps: vec![step(long, true), step("", false)], review: true };
         for body in [edit_layout::body(&fake, &edit), setup_layout::body(&fake, &setup)] {
             let scene = compose(30.0, body);

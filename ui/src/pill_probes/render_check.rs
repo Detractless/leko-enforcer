@@ -207,6 +207,8 @@ impl Scene {
             ctrl.thread.menu.hold = Default::default();
             if let Some(ms) = v.get("hold_ms").and_then(Value::as_f64) { ctrl.thread.menu.hold.press(t - ms, (0.0, 0.0)); }
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
+            // "names_open": true taps the count of the picked rule, so its list of every name is drawn.
+            if v.get("names_open").and_then(Value::as_bool) == Some(true) { ctrl.thread.rules.click(crate::native::inline_rules::Hit::Count); }
             let visible = ctrl.card.visible();
             // A pill low on a large screen, unless the scene places it; the bar opens on its spot.
             let spot = |i: usize, or: f64| v.get("pill").and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(or);
@@ -269,12 +271,12 @@ mod tests {
             let out = scene.play(&s);
             let bar = &out["layout"]["bar"];
             assert_eq!(bar["model"], json!(if model == "claude" { "Claude" } else { "Instant" }));
-            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(3), None => None }));
+            assert_eq!(bar["rows"], json!(match list { Some("models") => Some(3), Some(_) => Some(4), None => None }));
             assert_eq!(out["render"]["png"], json!(file.to_str().unwrap()), "{out}");
             shots.push((out["layout"]["card_h"].as_f64().unwrap(), std::fs::read(&file).unwrap()));
         }
-        // An open list of tools makes the column 105 pt taller, Claude in use adds the 9 pt line band to its list (114), and the Settings page adds 75 pt; closing it again gives the height back.
-        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 114.0, 75.0));
+        // An open list of tools makes the column 105 pt taller, Claude in use adds the 9 pt line band to its list (114), and the Settings page adds 107 pt; closing it again gives the height back.
+        assert_eq!((shots[1].0 - shots[0].0, shots[3].0 - shots[2].0, shots[4].0 - shots[2].0), (105.0, 114.0, 107.0));
         assert_eq!(shots[0].0, shots[2].0);
         for i in 0..shots.len() { for j in i + 1..shots.len() { assert_ne!(shots[i].1, shots[j].1, "states {i} and {j} look the same"); } }
         let back = scene.play(&json!({ "t": 500.0, "footer": true }));
@@ -289,7 +291,7 @@ mod tests {
         let mut shade = |s: Value| scene.play(&s)["layout"]["layers"]["shade"].clone();
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 200.0 })), json!([0.0, 76.0]), "a click of a fifth of a second has no width of shade yet");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 525.0 })), json!([174.0, 76.0]), "half way across the closed bar");
-        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 151.0]), "all the way across the Settings page");
+        assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "menu" })), json!([348.0, 183.0]), "all the way across the Settings page");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true, "hold_ms": 800.0, "list": "models" })), json!([348.0, 181.0]), "and across the open model list");
         assert_eq!(shade(json!({ "t": 1000.0, "footer": true })), json!(null), "no hold, no shade");
     }

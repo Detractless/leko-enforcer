@@ -3,18 +3,19 @@
 //! `confirm_delete` picks `no` and `yes`.
 
 use crate::native::inline_rules::card_shell::shell_layout::{bar, kv_row, Btn, Measure, Paint, Piece, Scene, CARD_W, PAD_L, PAD_R, PAD_T};
+use crate::native::inline_rules::card_shell::names_list::{target_row, Names};
 use crate::native::inline_rules::{pick_line, Act, Hit};
 use serde_json::Value;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct DeleteCard { pub name: String, pub target: String, pub schedule: String }
+pub struct DeleteCard { pub name: String, pub target: String, pub schedule: String, pub names: Names }
 
 fn text(v: &Value, key: &str) -> String { v.get(key).and_then(Value::as_str).unwrap_or("").to_string() }
 
 /// The confirmation of a `delete_confirm` payload; None when it has no name.
 pub fn parse(event: &Value) -> Option<DeleteCard> {
     let d = event.get("delete_confirm").filter(|d| d.is_object())?;
-    let card = DeleteCard { name: text(d, "name"), target: text(d, "target"), schedule: text(d, "schedule") };
+    let card = DeleteCard { name: text(d, "name"), target: text(d, "target"), schedule: text(d, "schedule"), names: Names::read(d) };
     (!card.name.is_empty()).then_some(card)
 }
 
@@ -33,14 +34,14 @@ pub fn body(m: Measure, card: &DeleteCard) -> Scene {
     let w = CARD_W - PAD_L - PAD_R;
     let inner = w - 20.0;
     let mut y = PAD_T + 10.0;
-    let rows = [("Rule", &card.name), ("Target", &card.target), ("Schedule", &card.schedule)];
     let mut content = Scene::default();
-    for (label, value) in rows {
-        y += kv_row(m, &mut content, (PAD_L + 10.0, y, inner), 64.0, label, value) + 8.0;
-    }
+    y += kv_row(m, &mut content, (PAD_L + 10.0, y, inner), 64.0, "Rule", &card.name) + 8.0;
+    y += target_row(m, &mut content, (PAD_L + 10.0, y, inner), 64.0, &card.target, &card.names) + 8.0;
+    y += kv_row(m, &mut content, (PAD_L + 10.0, y, inner), 64.0, "Schedule", &card.schedule) + 8.0;
     let box_h = y - 8.0 + 10.0 - PAD_T;
     out.boxed((PAD_L, PAD_T, w, box_h), [8.0; 4], Paint::SearchFill, Paint::Border, 1.0, "delete-box");
     out.pieces.extend(content.pieces);
+    out.hits.extend(content.hits);
     let btns = [Btn { label: "Cancel".into(), primary: false, opacity: 1.0, hit: Hit::Bar(0) }, Btn { label: "Delete".into(), primary: false, opacity: 1.0, hit: Hit::Bar(1) }];
     let top = PAD_T + box_h;
     let before = out.pieces.len();

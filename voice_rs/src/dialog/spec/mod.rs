@@ -20,7 +20,7 @@ pub use footer::{current_footer, empty_footer, footer_for, set_footer};
 pub use live_file::{base_path, ensure_created, live_path, renew_unedited};
 pub use merge::{build, build_over, Built};
 pub use model::{parse, Node, OptionDef, Parsed, Spec};
-pub use pick::pick_option;
+pub use pick::{only_an_option, pick_option};
 pub use store::{attach, current, default_spec, detach, live_log, refresh_live, start_live, LiveSpec};
 
 /// The tracked default words, compiled into the program.

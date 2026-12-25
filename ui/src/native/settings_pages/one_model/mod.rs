@@ -51,7 +51,7 @@ pub(crate) mod fixtures {
         c.click_down(0.0);
         c.thread.menu.lists.follow(choice);
         c.menu_toggle();
-        c.menu_row(1, 1.0);
+        c.menu_row(2, 1.0);
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models));
         c.take_posts();
         c

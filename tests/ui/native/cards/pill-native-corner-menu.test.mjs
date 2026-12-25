@@ -95,11 +95,11 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
-      assert.deepEqual([held.menu.open, held.menu.shade, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Models', 'Exit']], `a hold on ${name} opens the menu`);
+      assert.deepEqual([held.menu.open, held.menu.shade, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Time style', 'Models', 'Exit']], `a hold on ${name} opens the menu`);
       await debug(pill, { debug: 'mouse', kind: 'up', ...p });
       await sleep(100);
       assert.equal((await look()).menu.open, true, `${name}: letting go after the shade leaves the menu open`);
-      assert.equal(held.card[3], rest.card[3] + 75, `${name}: the Settings page is one 151 pt bar, 75 pt taller than the closed one`);
+      assert.equal(held.card[3], rest.card[3] + 107, `${name}: the Settings page is one 183 pt bar, 107 pt taller than the closed one`);
       await click(pill, corner(held, 'settings')[shut]);
       await sleep(300);
       assert.equal((await snapshot(pill)).menu.open, false, `after a hold on ${name}, a press on ${shut} shuts the Settings page`);
@@ -111,25 +111,25 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
     await debug(pill, { debug: 'mouse', kind: 'up', ...c.modelPt });
   });
   // The Settings page paints only the red Exit row in color, in both themes, with each row lit (page_scenes.rs proves the rest is gray).
-  const scenes = ['dark', 'light'].flatMap((theme) => ['none', 'row0', 'row1', 'row2'].map((hot) => ({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], footer: true, menu: true, hot })));
+  const scenes = ['dark', 'light'].flatMap((theme) => ['none', 'row0', 'row1', 'row2', 'row3'].map((hot) => ({ theme, t: 1000, msgs: [{ type: 'reply_card', text: SHORT, query: QUERY }], footer: true, menu: true, hot })));
   const out = render(scenes);
   out.forEach((o, i) => assert.ok(o.render.column_non_gray > 0 && o.render.column_non_gray < 1000, `${scenes[i].theme} with ${scenes[i].hot} lit: only the Exit word and icon are colored (${o.render.column_non_gray} tinted pixels)`));
 });
 
-test('a full hold opens the menu inside the card with its three rows and the pill does not move', { timeout: 60_000 }, async () => {
+test('a full hold opens the menu inside the card with its four rows and the pill does not move', { timeout: 60_000 }, async () => {
   for (const where of ['bottom', 'top']) {
     await withDebugPill(async (pill) => {
       await place(pill, where);
       const closed = await reply(pill, SHORT, QUERY);
       const s = await openMenu(pill, corner(closed).barPt);
       assert.equal(s.menu.open, true, `${where}: a full hold on the bar opens the menu`);
-      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Models', 'Exit'], 'exactly three rows');
+      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Time style', 'Models', 'Exit'], 'exactly four rows');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.equal(s.anchor.capsule, null, `${where}: the pill is not drawn while the bar is open`);
       const o = corner(s, 'settings');
       const menuBg = s.at(o.rowRect(0)[0] + 2, o.rowRect(0)[1] + 2)[0];
-      for (const i of [0, 1, 2]) {
+      for (const i of [0, 1, 2, 3]) {
         const r = o.rowRect(i);
         assert.ok(r[1] + r[3] <= s.card[1] + s.card[3] - 3, `row ${i} lies inside the card`);
         assert.ok(r[0] >= s.win[0] && r[0] + r[2] <= s.win[0] + s.win[2] && r[1] + r[3] <= s.win[1] + s.win[3], `row ${i} lies inside the window, where clicks are taken`);
@@ -164,7 +164,7 @@ test('a list opens and folds softly in steps, lands on its full height and the p
       while (Date.now() - started < 450) { seen.push(await debug(pill, { debug: 'snapshot' })); await sleep(5); }
       return seen;
     };
-    for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 'settings', 107]]) {
+    for (const [name, rows, full] of [['modelPt', 3, 137], ['barPt', 'settings', 139]]) {
       assert.equal(rest.menu.top_h, 32, 'the bar starts folded');
       // The model list opens with a click; the menu opens 800 ms into a hold on the strip, so the looks start just before that.
       await debug(pill, { debug: 'mouse', kind: 'moved', ...corner(rest)[name] });
@@ -329,11 +329,11 @@ test('mute voice silences the reply at once and the row keeps its name and flips
 
 test('the Exit row shuts the bar to the pill, sends no app_exit, and a row past it does nothing', { timeout: 60_000 }, async () => {
   const start = [msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }), { t: 500, op: 'menu' }];
-  const past = replay([...start, { t: 510, op: 'menu_row', row: 3 }]).at(-1);
-  assert.equal(past.card.active, true, 'a row past the three rows leaves the card open');
-  assert.deepEqual(past.thread.rows.map((r) => r.label), ['Mute voice', 'Models', 'Exit'], 'the three rows');
+  const past = replay([...start, { t: 510, op: 'menu_row', row: 4 }]).at(-1);
+  assert.equal(past.card.active, true, 'a row past the four rows leaves the card open');
+  assert.deepEqual(past.thread.rows.map((r) => r.label), ['Mute voice', 'Time style', 'Models', 'Exit'], 'the four rows');
   assert.ok(!past.posts.some((a) => a === 'app_exit' || a === 'thread_end' || a.startsWith('move_')), 'and it exits nothing and starts no move');
-  const shut = replay([...start, { t: 510, op: 'menu_row', row: 2 }]).at(-1);
+  const shut = replay([...start, { t: 510, op: 'menu_row', row: 3 }]).at(-1);
   assert.equal(shut.card.active, false, 'the Exit row closes the card');
   assert.deepEqual(shut.posts.filter((a) => a === 'app_exit' || a === 'thread_end'), ['thread_end'], 'it sends thread_end once and no app_exit');
   // The live pill: a full hold, then the Exit row.
@@ -341,7 +341,7 @@ test('the Exit row shuts the bar to the pill, sends no app_exit, and a row past 
     await place(pill, 'bottom');
     const rest = await reply(pill, SHORT, QUERY);
     const sent = actionCount(pill);
-    await click(pill, corner(await openMenu(pill, corner(rest).barPt), 'settings').rowPt(2));
+    await click(pill, corner(await openMenu(pill, corner(rest).barPt), 'settings').rowPt(3));
     await sleep(500);
     assert.equal((await debug(pill, { debug: 'snapshot' })).card, null, 'live: the card is gone');
     assert.deepEqual(actionsFrom(pill, sent), ['thread_end'], 'live: thread_end is sent and the app keeps running');

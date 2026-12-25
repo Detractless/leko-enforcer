@@ -168,6 +168,15 @@ fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, piece: &Piece
             keep.push((&*layer as &CALayer).retain());
             facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "mono", "text": text, "pt": pt, "ink": g255(paint(p, *which)) })));
         }
+        Piece::Strong { r, text, pt, paint: which } => {
+            let layer = text_layer(parent, &NSFont::systemFontOfSize_weight(*pt, 0.3), scale);
+            layer.setWrapped(false);
+            set_text(&layer, text);
+            layer.setForegroundColor(Some(&cg(paint(p, *which))));
+            layer.setFrame(rect(r.0 + ox, r.1 + oy, r.2 + 2.0, r.3));
+            keep.push((&*layer as &CALayer).retain());
+            facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "text", "strong": true, "text": text, "pt": pt, "ink": g255(paint(p, *which)) })));
+        }
         Piece::Slice { c, radii, turn, paint: which, name } => {
             let layer = shape(parent);
             let outline = slice_points((c.0 + ox, c.1 + oy), *radii, *turn, SLICE_GAP);

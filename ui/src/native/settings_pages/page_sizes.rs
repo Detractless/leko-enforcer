@@ -110,19 +110,19 @@ mod tests {
 
     #[test]
     fn the_page_height_and_every_click_area_come_from_the_one_row_list() {
-        // 32 for the top row, 4, 32 for each of 3 rows, 9 for the line and 10 at the foot.
-        assert_eq!(page_h(), 32.0 + 4.0 + 3.0 * 32.0 + 9.0 + 10.0);
-        assert_eq!((page_h(), page_extra(), FOOT), (151.0, 75.0, 10.0), "the card grows 75 pt over the 76 pt closed bar");
-        let (mute, exit) = (row_rect(0), row_rect(2));
-        assert_eq!((mute.1, mute.3, exit.1, exit.3), (36.0, 32.0, 109.0, 32.0), "each row is its own 32 pt row, the line's 9 pt between");
+        // 32 for the top row, 4, 32 for each of 4 rows, 9 for the line and 10 at the foot.
+        assert_eq!(page_h(), 32.0 + 4.0 + 4.0 * 32.0 + 9.0 + 10.0);
+        assert_eq!((page_h(), page_extra(), FOOT), (183.0, 107.0, 10.0), "the card grows 107 pt over the 76 pt closed bar");
+        let (mute, exit) = (row_rect(0), row_rect(3));
+        assert_eq!((mute.1, mute.3, exit.1, exit.3), (36.0, 32.0, 141.0, 32.0), "each row is its own 32 pt row, the line's 9 pt between");
         assert_eq!(exit.1 + exit.3 + FOOT, page_h());
-        assert_eq!(line_rects(), [(ROWS_X, 104.0, BAR_W - 2.0 * ROWS_X, 1.0)], "one 1 pt line, 4 pt into its room");
+        assert_eq!(line_rects(), [(ROWS_X, 136.0, BAR_W - 2.0 * ROWS_X, 1.0)], "one 1 pt line, 4 pt into its room");
         // A click on each row's middle lands on that row; the line, the title and the gaps are empty.
         assert_eq!(hit(mid(mute).0, mid(mute).1), Some(StripHit::Row(0)));
-        assert_eq!(hit(mid(exit).0, mid(exit).1), Some(StripHit::Row(2)));
+        assert_eq!(hit(mid(exit).0, mid(exit).1), Some(StripHit::Row(3)));
         let line = line_rects()[0];
-        for y in [line.1, 101.0, 108.0, STRIP_H - 1.0, 5.0, page_h() - 1.0] { assert_eq!(hit(100.0, y), Some(StripHit::Empty), "y {y}"); }
-        assert_eq!((hit(100.0, 35.9), hit(100.0, 36.0), hit(100.0, 99.9), hit(100.0, 100.0)), (Some(StripHit::Empty), Some(StripHit::Row(0)), Some(StripHit::Row(1)), Some(StripHit::Empty)));
+        for y in [line.1, 133.0, 140.0, STRIP_H - 1.0, 5.0, page_h() - 1.0] { assert_eq!(hit(100.0, y), Some(StripHit::Empty), "y {y}"); }
+        assert_eq!((hit(100.0, 35.9), hit(100.0, 36.0), hit(100.0, 131.9), hit(100.0, 132.0)), (Some(StripHit::Empty), Some(StripHit::Row(0)), Some(StripHit::Row(2)), Some(StripHit::Empty)));
         assert_eq!((hit(-1.0, 50.0), hit(BAR_W, 50.0), hit(50.0, -1.0)), (None, None, None));
         // Nothing is clickable at the top right where "Done" was.
         assert_eq!(hit(BAR_W - 20.0, 15.0), Some(StripHit::Empty));

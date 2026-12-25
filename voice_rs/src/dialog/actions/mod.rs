@@ -14,7 +14,8 @@ pub mod undo_step;
 use leko_core::models::Seal;
 
 use super::rule_draft::RuleDraft;
-use super::block_sites::say_sites;
+use super::block_sites::{say_site, say_sites};
+use crate::times_and_lists::target_count::first_and_count;
 use super::setup::{InstalledApp, LiveSetupSnapshot, RuleView};
 use super::spec;
 use super::slots::Span;
@@ -189,10 +190,25 @@ pub fn joined(items: &[String]) -> String {
 
 /// What a rule blocks, said the way the user would: "YouTube", "the Steam app".
 pub fn rule_targets(view: &RuleView, snap: &LiveSetupSnapshot) -> String {
+    let items = target_items(view, snap, false);
+    if items.is_empty() { view.name.clone() } else { joined(&items) }
+}
+
+/// The same for a spoken question: the first thing and a count ("YouTube +20"). A model is never
+/// given this; it gets `rule_targets`.
+pub fn short_targets(view: &RuleView, snap: &LiveSetupSnapshot) -> String {
+    let items = target_items(view, snap, true);
+    if items.is_empty() { view.name.clone() } else { first_and_count(&items) }
+}
+
+/// Each thing a rule blocks. The websites are one item, or one each when `one_each`.
+fn target_items(view: &RuleView, snap: &LiveSetupSnapshot, one_each: bool) -> Vec<String> {
     let mut items: Vec<String> = Vec::new();
     let mut sites = view.sites.clone();
     sites.extend(view.sections.iter().cloned());
-    if !sites.is_empty() {
+    if one_each {
+        items.extend(sites.iter().map(|site| say_site(site)));
+    } else if !sites.is_empty() {
         items.push(say_sites(&sites));
     }
     for id in &view.apps {
@@ -205,10 +221,7 @@ pub fn rule_targets(view: &RuleView, snap: &LiveSetupSnapshot) -> String {
     if let Some(text) = &view.custom {
         items.push(spec::say("rules.phrase_custom", &[("topic", text)]));
     }
-    if items.is_empty() {
-        return view.name.clone();
-    }
-    joined(&items)
+    items
 }
 
 /// The first letter in upper case, for a sentence that starts with a target.

@@ -186,7 +186,7 @@ mod tests {
         use crate::native::footer::layout::card_height;
         objc2::rc::autoreleasepool(|_| {
             let (top, foot) = (SCREEN.1 + 16.0, SCREEN.1 + SCREEN.3 - 16.0);
-            let sizes = [(false, 76.0), (true, 151.0)];
+            let sizes = [(false, 76.0), (true, 183.0)];
             // Near the top: the top middle, both top corners, and 26 points lower. Settings grows down.
             for (x, y) in [(690.0, 32.0), (1370.0, 32.0), (0.0, 25.0), (1370.0, 58.0)] {
                 for (settings, tall) in sizes {

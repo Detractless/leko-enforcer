@@ -222,18 +222,17 @@ pub fn no_schedule(calls: &[Call], message: &str) -> Option<String> {
     (part && names_time(message)).then(|| "a new rule needs days, start and end together, or minutes, or always".to_string())
 }
 
-/// The app's own question in place of a new rule when the user only asks about it, when neither the
-/// message nor the two lines before it say a time, or when the model left the schedule out. None
-/// when the rule may be made.
-pub fn ask_when(calls: &[Call], message: &str, talk: &[Value], snap: &LiveSetupSnapshot) -> Option<String> {
+/// The new rule as a draft whose schedule the app must ask for, when the user only asks about it, when
+/// neither the message nor the two lines before it say a time, or when the model left the schedule
+/// out. None when the rule may be made.
+pub fn ask_when(calls: &[Call], message: &str, talk: &[Value], snap: &LiveSetupSnapshot) -> Option<RuleDraft> {
     let (sites, apps, part) = calls.iter().find_map(|call| match call {
         Call::AddRule { sites, apps, when } => Some((sites, apps, matches!(when, When::Part { .. }))),
         _ => None,
     })?;
     let told = talk.iter().rev().take(2).filter_map(|line| line["text"].as_str()).chain([message]).any(names_time);
     let apps = apps.iter().filter_map(|name| app_named(name, &snap.apps)).collect();
-    let draft = RuleDraft { sites: sites.clone(), apps, ..RuleDraft::default() };
-    (doubts(message) || !told || part).then(|| spec::node_say("ask_schedule", &[("target", &apply_rule::draft_targets(&draft))]))
+    (doubts(message) || !told || part).then(|| RuleDraft { sites: sites.clone(), apps, asked_by_model: true, ..RuleDraft::default() })
 }
 
 fn add_rule(frame: &mut DialogueFrame, sites: &[String], apps: &[String], when: &When, input: &TurnIn) -> String {

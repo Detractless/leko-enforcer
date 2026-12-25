@@ -96,8 +96,11 @@ pub fn draft_card(draft: &RuleDraft, node: &str, rules_path: &Path) -> Option<Va
     let fields = form.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
     let done: Vec<Value> = ASKED
         .iter()
-        .filter_map(|key| fields.iter().find(|f| f["field"] == *key && f["chosen"] == true).cloned())
-        .map(|f| json!({ "field": f["field"], "label": f["label"], "value": f["value"] }))
+        .filter_map(|key| fields.iter().find(|f| f["field"] == *key && f["chosen"] == true)?.as_object().cloned())
+        .map(|mut step| {
+            step.remove("chosen");
+            Value::Object(step)
+        })
         .collect();
     form.insert("stage".to_string(), Value::from(if review { "review" } else { "step" }));
     form.insert("done".to_string(), Value::Array(done));

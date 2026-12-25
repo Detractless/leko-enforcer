@@ -16,7 +16,7 @@ const OFF: &str = "Turn off YouTube.";
 const FAILED: &str = "My model did not answer, so Instant answered.";
 
 /// Gives the helper back to the real one when a test ends.
-struct Helping;
+pub(crate) struct Helping;
 impl Drop for Helping {
     fn drop(&mut self) {
         use_helper(None);
@@ -75,7 +75,7 @@ fn an_added_model_talks_and_a_sealed_rule_stays_sealed() {
 }
 
 /// The same with a model that runs on this Mac. Its runner is not started: llama.cpp counts as missing.
-fn setup_on_this_mac(rules: Vec<leko_core::TechnologyManagementRule>) -> (ChatLab, Helping) {
+pub(crate) fn setup_on_this_mac(rules: Vec<leko_core::TechnologyManagementRule>) -> (ChatLab, Helping) {
     let (chat, helping) = setup(rules);
     use_llama(Some(false));
     let list = json!({"version": 1, "models": [{"id": "own-fake", "name": "My model", "kind": "file", "path": "/x/mine.gguf"}]});
@@ -131,14 +131,14 @@ fn a_model_on_this_mac_is_asked_once_and_the_app_gives_the_result() {
     }
     // A new rule and a change say the real days, hours and sites, so a wrong one is noticed.
     let said = other.say_to("the red part on weekdays", reply("", json!([{"tool": "add_rule", "sites": ["x.com"], "days": [1, 2, 3, 4, 5], "start": "20:00", "end": "23:00"}])));
-    assert!(said.contains("Monday to Friday, 20:00 to 23:00"), "{said}");
+    assert!(said.contains("Weekdays, 8:00 PM to 11:00 PM"), "{said}");
     let said = other.say_to("the blue part", reply("", json!([{"tool": "set_schedule", "rule": "yt", "days": ["sat", "sun"], "start": "08:00", "end": "12:00"}])));
-    assert_eq!(said, "Updated Block YouTube: set schedule to Saturday, Sunday, 08:00 to 12:00.");
+    assert_eq!(said, "Updated Block YouTube: set schedule to Weekends, 8:00 AM to 12:00 PM.");
     // Only the part that changes: the rest stays as the rule has it.
     let said = other.say_to("the pink part", reply("", json!([{"tool": "set_schedule", "rule": "yt", "start": "07:30"}])));
-    assert_eq!(said, "Updated Block YouTube: set schedule to Saturday, Sunday, 07:30 to 12:00.");
+    assert_eq!(said, "Updated Block YouTube: set schedule to Weekends, 7:30 AM to 12:00 PM.");
     let said = other.say_to("the grey part", reply("", json!([{"tool": "set_schedule", "rule": "yt", "days": ["fri"]}])));
-    assert_eq!(said, "Updated Block YouTube: set schedule to Friday, 07:30 to 12:00.");
+    assert_eq!(said, "Updated Block YouTube: set schedule to Fri, 7:30 AM to 12:00 PM.");
     let said = other.say_to("the green part",reply("", json!([{"tool": "add_sites", "rule": "yt", "sites": ["cnn.com"]}])));
     assert!(said.starts_with("Updated Block YouTube: set target to YouTube") && said.contains("cnn.com"), "{said}");
     // A day that is no day, a rule that is not there, and a part that leaves a gap change nothing.
@@ -219,21 +219,21 @@ fn a_model_on_this_mac_is_held_to_the_words_of_the_message() {
     assert_eq!(chat.bytes(), before);
     // Evening hours written as morning hours are put right with no second ask; hours that fit stay.
     let said = chat.say_to("The red part from 8 to 11 in the evening on Mondays.", reply("", json!([night("08:00", "11:00")])));
-    assert!(said.contains("20:00 to 23:00"), "{said}");
+    assert!(said.contains("8:00 PM to 11:00 PM"), "{said}");
     let said = chat.say_to("The blue part from 1 to 5 at night.", reply("", json!([night("01:00", "05:00")])));
-    assert!(said.contains("01:00 to 05:00"), "{said}");
+    assert!(said.contains("1:00 AM to 5:00 AM"), "{said}");
     // One late hour beside a morning hour, also when only that part changes.
     for (message, start, end, hours) in [
-        ("The pink part, 10 at night to 6 in the morning.", "10:00", "06:00", "22:00 to 06:00"),
-        ("The grey part, 9 in the morning to 9 at night.", "09:00", "21:00", "09:00 to 21:00"),
-        ("The gold part, 9:30am to 5:30pm.", "09:30", "05:30", "09:30 to 17:30"),
-        ("The mint part until 7 in the evening.", "07:00", "19:00", "07:00 to 19:00"),
+        ("The pink part, 10 at night to 6 in the morning.", "10:00", "06:00", "10:00 PM to 6:00 AM"),
+        ("The grey part, 9 in the morning to 9 at night.", "09:00", "21:00", "9:00 AM to 9:00 PM"),
+        ("The gold part, 9:30am to 5:30pm.", "09:30", "05:30", "9:30 AM to 5:30 PM"),
+        ("The mint part until 7 in the evening.", "07:00", "19:00", "7:00 AM to 7:00 PM"),
     ] {
         let said = chat.say_to(message, reply("", json!([night(start, end)])));
         assert!(said.contains(hours), "{message}: {said}");
     }
     let said = chat.say_to("The last part until 7 in the evening.", reply("", json!([{"tool": "set_schedule", "rule": chat.saved()[1].id, "end": "07:00"}])));
-    assert!(said.contains("20:00 to 19:00"), "{said}");
+    assert!(said.contains("8:00 PM to 7:00 PM"), "{said}");
     // Another period than the one in the message.
     let usage = reply("", json!([{"tool": "see_usage", "of": "mac", "period": "today"}]));
     let said = chat.say_to("The green part, and yesterday?", usage);
@@ -265,10 +265,10 @@ fn a_model_on_this_mac_keeps_to_the_length_and_the_days_the_user_names() {
     for wrong in [json!([1, 2, 4]), json!([1, 2, 3, 4, 6, 7])] {
         chat.say_to("The blue part on weekdays.", days(json!([1, 2, 3, 4, 5])));
         let said = chat.say_to("And leave Fridays out.", days(wrong));
-        assert!(said.contains("Monday to Thursday, 08:00 to 17:00"), "{said}");
+        assert!(said.contains("Mon, Tue, Wed, Thu, 8:00 AM to 5:00 PM"), "{said}");
     }
     let said = chat.say_to("Only on Mondays.", days(json!([1])));
-    assert!(said.contains("Monday, 08:00 to 17:00") && chat.asks() == 8, "{said}");
+    assert!(said.contains("Mon, 8:00 AM to 5:00 PM") && chat.asks() == 8, "{said}");
     // A new rule with no schedule: the app asks for it, and once more to the model when the user gave one.
     let bare = || reply("", json!([{"tool": "add_rule", "sites": ["twitch.tv"]}]));
     let hours = reply("", json!([{"tool": "add_rule", "sites": ["twitch.tv"], "start": "09:00", "end": "10:00"}]));
@@ -291,7 +291,7 @@ fn a_model_on_this_mac_keeps_to_the_rule_and_the_way_the_user_means() {
     assert_eq!(chat.say_to("Would x.com be a problem?", reply("Maybe (id yt), **maybe** (news).", json!([]))), "Maybe, maybe.");
     chat.next(&[days(json!([1, 2])), reply("", json!([{"tool": "add_rule", "sites": ["x.com"], "days": [1, 2], "start": "08:00", "end": "16:00"}]))]);
     let said = chat.say("Okay, block it on Mondays and Tuesdays, 8 to 4.");
-    assert!(said.contains("Monday, Tuesday, 08:00 to 16:00") && chat.saved().len() == 3 && chat.asks() == 3, "{said}");
+    assert!(said.contains("Mon, Tue, 8:00 AM to 4:00 PM") && chat.saved().len() == 3 && chat.asks() == 3, "{said}");
     let turn = |on: bool| reply("", json!([{"tool": "turn_rule", "rule": "news", "on": on}]));
     chat.say_to("Turn the news rule off.", turn(false));
     chat.next(&[turn(false), turn(true)]);
@@ -300,7 +300,7 @@ fn a_model_on_this_mac_keeps_to_the_rule_and_the_way_the_user_means() {
     // A day put beside the others keeps them.
     chat.say_to("The YouTube rule on weekdays.", days(json!([1, 2, 3, 4, 5])));
     let said = chat.say_to("Add Saturday to it.", days(json!([6])));
-    assert!(said.contains("Monday to Saturday, 08:00 to 16:00"), "{said}");
+    assert!(said.contains("Mon, Tue, Wed, Thu, Fri, Sat, 8:00 AM to 4:00 PM"), "{said}");
     // What was used most, and the whole Mac after a site.
     let usage = |of: &str| reply("", json!([{"tool": "see_usage", "of": of, "period": "today"}]));
     assert_eq!(chat.say_to("Where does most of my day go?", usage("mac")), spec::say("usage.top_none", &[("period", "today")]));
@@ -308,20 +308,23 @@ fn a_model_on_this_mac_keeps_to_the_rule_and_the_way_the_user_means() {
 }
 
 #[test]
-fn a_new_end_for_a_rule_that_runs_once_is_the_time_until_then() {
+fn a_model_reads_the_chosen_style_and_its_tools_still_take_hh_mm() {
     let _lock = serial();
-    let (mut chat, _helping) = setup_on_this_mac(vec![]);
-    chat.say_to("the red part for an hour", reply("", json!([{"tool": "add_rule", "sites": ["x.com"], "minutes": 60}])));
-    let id = chat.saved()[0].id.clone();
-    let clock = |at: chrono::DateTime<chrono_tz::Tz>| at.format("%H:%M").to_string();
-    let now = crate::scripted_thread::start_now();
-    let here = now.moment.utc.with_timezone(&now.moment.zone);
-    let end = clock(here + chrono::Duration::minutes(180));
-    chat.say_to("the blue part", reply("", json!([{"tool": "set_schedule", "rule": id, "end": end}])));
-    let TimeBasedSchedule::OneTimeSchedule { start_at, end_at } = chat.saved()[0].schedule.time_based.clone() else { panic!("runs once") };
-    let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
-    let minutes = (at(&end_at) - at(&start_at)).num_minutes();
-    assert!((179..=180).contains(&minutes), "{minutes}");
+    let mut rule = youtube(Seal::NoSeal);
+    rule.schedule.time_based = TimeBasedSchedule::RoutineSchedule { days: vec![1, 2, 3, 4, 5], windows: vec![leko_core::models::Window { start_minute: 0, end_minute: 720 }] };
+    let (mut chat, _helping) = setup_on_this_mac(vec![rule]);
+    let path = leko_core::store::default_pill_config_dir().join("pill-config.json");
+    let style = |word: &str, end: &str| {
+        leko_voice::conversation::time_style::apply(word, &path);
+        reply("", json!([{"tool": "set_schedule", "rule": "yt", "start": "00:00", "end": end}]))
+    };
+    chat.say_to("the red part", style("time_style_12h", "11:00"));
+    assert!(chat.prompt(1).contains("Weekdays, 12:00 AM to 12:00 PM"), "{}", chat.prompt(1));
+    chat.say_to("the blue part", style("time_style_24h", "13:30"));
+    assert!(chat.prompt(2).contains("Weekdays, 00:00 to 11:00"), "{}", chat.prompt(2));
+    let TimeBasedSchedule::RoutineSchedule { windows, .. } = chat.saved()[0].schedule.time_based.clone() else { panic!("a weekly rule") };
+    assert_eq!((windows[0].start_minute, windows[0].end_minute), (0, 810), "12:00 AM stays midnight; the tool took HH:MM");
+    style("time_style_mac", "13:30");
 }
 
 #[test]

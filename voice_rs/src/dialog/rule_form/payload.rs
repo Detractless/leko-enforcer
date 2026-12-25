@@ -10,7 +10,10 @@ use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
 use super::card_payloads;
+use crate::conversation::time_style;
 use crate::dialog::setup::rule_view::seal_kind;
+use crate::times_and_lists::day_words::day_names;
+use crate::times_and_lists::target_count::first_and_count;
 
 /// The fields of the Rule Form, in the order the pill shows them. `jump_field` names one of these.
 pub const FIELDS: [&str; 7] = ["name", "target", "schedule", "sharing", "penalty", "pass", "seal"];
@@ -32,34 +35,55 @@ pub fn current() -> Option<Value> {
     LAST.lock().ok().and_then(|last| last.clone())
 }
 
-fn list(items: &[String]) -> String {
-    items.join(", ")
-}
-
 /// Saved app ids as the names the app list found for them ("App Store"); an unknown id stays as is.
-fn app_list(ids: &[String]) -> String {
-    let names: Vec<String> = ids.iter().map(|id| crate::app_catalog::app_list::name_of(id).unwrap_or_else(|| id.clone())).collect();
-    list(&names)
+fn app_names(ids: &[String]) -> Vec<String> {
+    ids.iter().map(|id| crate::app_catalog::app_list::name_of(id).unwrap_or_else(|| id.clone())).collect()
 }
 
-/// What the rule acts on, as plain words.
+/// Every name a rule acts on and what they are called together ("websites", "apps", "targets");
+/// no names for a rule on the whole device or on a custom text.
+pub fn target_names(target: &Target) -> (Vec<String>, &'static str) {
+    match target {
+        Target::SpecificApps { apps } => (app_names(apps), "apps"),
+        Target::AllowOnlyApps { allowed_apps } => (app_names(allowed_apps), "apps"),
+        Target::SpecificWebsites { sites } => (sites.clone(), "websites"),
+        Target::AllowOnlyWebsites { allowed_sites, .. } => (allowed_sites.clone(), "websites"),
+        Target::TopicDetectedWebsites { topics, policy_packs } => ([topics.clone(), policy_packs.clone()].concat(), "targets"),
+        Target::WholeDevice { .. } | Target::CustomWebsiteRule { .. } => (Vec::new(), "targets"),
+    }
+}
+
+/// What the rule acts on, as plain words: the first name and a count ("youtube.com +20") for
+/// websites and apps, the kind in front for the other kinds.
 pub fn target_words(target: &Target) -> String {
     let kind = target.display_name();
+    let (names, _) = target_names(target);
     let what = match target {
-        Target::SpecificApps { apps } => app_list(apps),
-        Target::AllowOnlyApps { allowed_apps } => app_list(allowed_apps),
-        Target::SpecificWebsites { sites } => list(sites),
-        Target::AllowOnlyWebsites { allowed_sites, .. } => list(allowed_sites),
-        Target::TopicDetectedWebsites { topics, policy_packs } => list(&[topics.clone(), policy_packs.clone()].concat()),
+        Target::SpecificApps { .. } | Target::SpecificWebsites { .. } => return if names.is_empty() { kind.to_string() } else { first_and_count(&names) },
         Target::WholeDevice { action } => action.display_name().to_string(),
         Target::CustomWebsiteRule { text, .. } => text.clone(),
+        _ => first_and_count(&names),
     };
     if what.is_empty() { kind.to_string() } else { format!("{kind}: {what}") }
 }
 
-/// Minutes after midnight as "09:00".
+/// `card` with the `targets` (every name) and `noun` entries next to its target words.
+pub fn target_entries(card: Value, target: &Target) -> Value {
+    let (names, noun) = target_names(target);
+    with_names(card, &names, noun)
+}
+
+fn with_names(mut card: Value, names: &[String], noun: &str) -> Value {
+    if let Some(object) = card.as_object_mut() {
+        object.insert("targets".to_string(), json!(names));
+        object.insert("noun".to_string(), json!(noun));
+    }
+    card
+}
+
+/// Minutes after midnight as "09:00" or "9:00 AM", in the style the user chose.
 pub fn clock(minute: u32) -> String {
-    format!("{:02}:{:02}", minute / 60, minute % 60)
+    time_style::clock(minute)
 }
 
 /// When the rule is on, as plain words.
@@ -80,8 +104,7 @@ pub fn schedule_words(rule: &Rule) -> String {
         }
         TimeBasedSchedule::RoutineSchedule { days, windows } => {
             let hours: Vec<String> = windows.iter().map(|w| format!("{} to {}", clock(w.start_minute), clock(w.end_minute))).collect();
-            let days: Vec<String> = days.iter().map(u32::to_string).collect();
-            format!("Routine: days {}, {}", days.join(" "), hours.join(", "))
+            format!("{}, {}", day_names(days), hours.join(", "))
         }
         TimeBasedSchedule::PomodoroSchedule { work_minutes, break_minutes, cycles, .. } => {
             format!("Pomodoro: {work_minutes} work, {break_minutes} break, {cycles} cycles")
@@ -97,8 +120,10 @@ where
 {
     let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(zone));
     let (start, end) = (at(start)?, at(end)?);
-    let end_format = if start.date_naive() == end.date_naive() { "%-I:%M %p" } else { "%b %-d, %-I:%M %p" };
-    Some(format!("{} to {}", start.format("%b %-d, %-I:%M %p"), end.format(end_format)))
+    let time = time_style::pattern();
+    let with_date = format!("%b %-d, {time}");
+    let end_format = if start.date_naive() == end.date_naive() { time } else { with_date.as_str() };
+    Some(format!("{} to {}", start.format(&with_date), end.format(end_format)))
 }
 
 /// What a card shows for a field that is not set.
@@ -132,7 +157,7 @@ pub fn rule_form(rule: &Rule, editing: bool) -> Value {
     let pass = pass_words(rule);
     let mut fields = vec![
         json!({ "field": "name", "label": "Rule Name", "value": rule.name }),
-        json!({ "field": "target", "label": "Target", "value": target_words(&rule.target) }),
+        target_entries(json!({ "field": "target", "label": "Target", "value": target_words(&rule.target) }), &rule.target),
         json!({ "field": "schedule", "label": "Schedule", "value": schedule_words(rule) }),
     ];
     if let Some(sharing) = sharing_words(rule) {
@@ -194,11 +219,15 @@ pub fn node_label_key(node: &str) -> Option<&'static str> {
 /// step being asked is `active`. Pass and seal are answered only once the rule is made.
 pub fn draft_form(draft: &crate::dialog::rule_draft::RuleDraft, node: &str) -> Option<Value> {
     let active = if node == "review_rule" { "" } else { node_field(node)? };
-    let target = if let Some(device) = draft.device {
-        device.display_name().to_string()
-    } else {
+    let (names, noun) = {
         let apps: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
-        [apps, draft.sites.clone(), draft.packs.clone(), draft.topics.clone()].concat().join(", ")
+        let others = [draft.sites.clone(), draft.packs.clone(), draft.topics.clone()].concat();
+        let noun = crate::times_and_lists::target_count::noun(others.len(), apps.len());
+        ([apps, others].concat(), noun)
+    };
+    let target = match draft.device {
+        Some(device) => device.display_name().to_string(),
+        None => first_and_count(&names),
     };
     let schedule = if draft.pomodoro {
         "Pomodoro"
@@ -220,7 +249,7 @@ pub fn draft_form(draft: &crate::dialog::rule_draft::RuleDraft, node: &str) -> O
     let field = |key: &str, label: &str, value: String, chosen: bool| json!({ "field": key, "label": label, "value": value, "chosen": chosen && key != active });
     let mut fields = vec![
         field("name", "Rule Name", name.clone(), draft.name.is_some()),
-        field("target", "Target", target.clone(), !target.is_empty()),
+        with_names(field("target", "Target", target.clone(), !target.is_empty()), if draft.device.is_some() { &[] } else { &names }, noun),
         field("schedule", "Schedule", schedule.to_string(), !schedule.is_empty()),
     ];
     if draft.device.is_none() {
@@ -247,7 +276,7 @@ pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
             let sealed = locked.get(i).copied().unwrap_or(rule.seal != leko_core::models::Seal::NoSeal);
             let denied = locked.get(i).copied().unwrap_or(false);
             let actions: Vec<&str> = ROW_ACTIONS.iter().copied().filter(|a| !(denied && matches!(*a, "toggle" | "delete"))).collect();
-            json!({
+            target_entries(json!({
                 "id": rule.id,
                 "name": rule.name,
                 "target": target_words(&rule.target),
@@ -258,7 +287,7 @@ pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
                 "enabled": rule.enabled,
                 "sealed": sealed,
                 "actions": actions,
-            })
+            }), &rule.target)
         })
         .collect();
     let on = rules.iter().filter(|rule| rule.enabled).count();

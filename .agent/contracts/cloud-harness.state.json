@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-25",
   "opened": "2026-12-25",
-  "authorizedBy": "/contract open cloud-harness"
+  "authorizedBy": "/contract open cloud-harness",
+  "done": "2026-12-25",
+  "archive": "archived"
 }

@@ -223,6 +223,11 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-core --lib added_list && $C test --locked -p leko-daemon --test model_ask && $C test --locked -p leko-voice --test added_models && $C test --locked -p leko-pill --lib && $C test --locked -p leko-core --test banned_words",
       "time": "2026-12-25T03:41:58.082Z",
       "criteria": 17
+    },
+    "add-model-local": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-core --lib added_list && $C test --locked -p leko-daemon --test model_ask --test model_fetch && $C test --locked -p leko-voice --test added_models && $C test --locked -p leko-pill --lib && $C test --locked -p leko-core --test banned_words",
+      "time": "2026-12-25T04:25:54.439Z",
+      "criteria": 14
     }
   },
   "checkpoints": {

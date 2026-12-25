@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-25",
   "opened": "2026-12-25",
-  "authorizedBy": "/contract queue open add-model and download the test model, install, join into main and save online when the tests pass"
+  "authorizedBy": "/contract queue open add-model and download the test model, install, join into main and save online when the tests pass",
+  "done": "2026-12-25",
+  "archive": "archived"
 }

@@ -12,7 +12,9 @@
   "approval": {
     "words": "/contract queue open add-model and download the test model, install, join into main and save online when the tests pass",
     "date": "2026-12-25",
-    "branch": "feat/add-model"
+    "branch": "feat/add-model",
+    "resumeWords": "/contract queue resume add-model and keep the form folder for both parts",
+    "resumed": "2026-12-25"
   },
   "snapshots": {
     "add-model-cloud": {
@@ -216,7 +218,13 @@
       ]
     }
   },
-  "passes": {},
+  "passes": {
+    "add-model-cloud": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-core --lib added_list && $C test --locked -p leko-daemon --test model_ask && $C test --locked -p leko-voice --test added_models && $C test --locked -p leko-pill --lib && $C test --locked -p leko-core --test banned_words",
+      "time": "2026-12-25T03:41:58.082Z",
+      "criteria": 17
+    }
+  },
   "checkpoints": {},
   "amendments": {},
   "pause": null,

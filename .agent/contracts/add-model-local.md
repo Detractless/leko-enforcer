@@ -103,4 +103,5 @@ Not used: this contract has Domains data, ui and cli.
 - A picked file stays where it is | copying would use gigabytes twice | REVERSIBLE
 - The runner is watched by the helper program, which ends it when the voice service goes away | no left-over process holding memory | REVERSIBLE
 - 20 seconds for a local answer and 5 quiet minutes before the memory is freed | loading takes time; both numbers are checked with one real model | REVERSIBLE
+- The form code of this part goes in `ui/src/native/settings_pages/add_model/form/` | the user said to keep the form folder for both parts | REVERSIBLE
 - The live check uses SmolLM3 3B (1.9 GB, `ggml-org/SmolLM3-3B-GGUF`) and leaves it added | proves the whole way from name to answer; the user can remove it with a right-click | REVERSIBLE

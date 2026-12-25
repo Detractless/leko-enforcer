@@ -307,6 +307,11 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib block_step",
       "time": "2026-12-25T11:36:48.900Z",
       "criteria": 12
+    },
+    "times-and-lists": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; C=/Users/calibro/.cargo/bin/cargo; $C test --locked -p leko-pill && $C test --locked -p leko-voice --lib time_style && $C test --locked -p leko-voice --test rule_cards --test added_models --test harness_chat --test setup_dialogue --test guardrails",
+      "time": "2026-12-25T13:35:02.192Z",
+      "criteria": 8
     }
   },
   "checkpoints": {

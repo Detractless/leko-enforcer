@@ -25,20 +25,21 @@ pub struct Answer { pub ok: bool, pub why: String, pub close: Vec<String>, pub i
 /// The answers that came, each with the number of its run.
 static ANSWERS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
 static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
+// One per test thread: a stand-in is never seen by another test that runs at the same time.
 #[cfg(test)]
-static OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
+thread_local! { static OVERRIDE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
 /// Tests that point the app at a stand-in helper take this first, so no two share it.
 #[cfg(test)]
 pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Makes the next sends start `path` instead of the real program (tests only); none gives it back.
 #[cfg(test)]
-pub fn use_helper(path: Option<PathBuf>) { *OVERRIDE.lock().unwrap_or_else(|p| p.into_inner()) = path; }
+pub fn use_helper(path: Option<PathBuf>) { OVERRIDE.with(|o| *o.borrow_mut() = path); }
 
 /// The program beside this one. Only a debug run (`LEKO_PILL_DEBUG=1`) may point `LEKO_MODEL_ASK` at another.
 pub fn helper_path() -> PathBuf {
     #[cfg(test)]
-    if let Some(path) = OVERRIDE.lock().unwrap_or_else(|p| p.into_inner()).clone() { return path; }
+    if let Some(path) = OVERRIDE.with(|o| o.borrow().clone()) { return path; }
     if std::env::var("LEKO_PILL_DEBUG").is_ok_and(|v| v == "1") {
         if let Some(path) = std::env::var_os("LEKO_MODEL_ASK") { return path.into(); }
     }

@@ -93,12 +93,18 @@ fn gone_soon(pid: &str) -> bool {
 
 /// A stand-in for the runner's web side on the port the helper chose. It answers one request.
 fn listen_as_runner(port: u64, password: &str) -> std::thread::JoinHandle<(String, String)> {
-    listen_and_say(port, password, vec![json!({ "content": "hello from here" })])
+    listen_and_say(TcpListener::bind(("127.0.0.1", port as u16)).unwrap(), password, vec![json!({ "content": "hello from here" })])
 }
 
-/// The same with these messages as the answers, one per request; gives the last request.
-fn listen_and_say(port: u64, password: &str, messages: Vec<Value>) -> std::thread::JoinHandle<(String, String)> {
-    let listener = TcpListener::bind(("127.0.0.1", port as u16)).unwrap();
+/// A free port that stays taken by its listener, so no other test can get it in between.
+fn free_listener() -> (TcpListener, u16) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (listener, port)
+}
+
+/// Answers on `listener` with these messages, one per request; gives the last request.
+fn listen_and_say(listener: TcpListener, password: &str, messages: Vec<Value>) -> std::thread::JoinHandle<(String, String)> {
     let want = format!("Bearer {password}");
     std::thread::spawn(move || messages.into_iter().map(|message| answer_one(&listener, &want, message)).last().unwrap())
 }
@@ -281,10 +287,10 @@ fn a_request_with_tools_is_passed_on_and_the_calls_come_back_in_the_shape_every_
     let mut talks: Vec<(Vec<Value>, Option<String>)> = vec![(vec![nothing(), json!({ "content": "Fine." })], Some("Fine.".to_string()))];
     talks.extend(answers.into_iter().map(|(message, want)| (if want.is_some() { vec![message] } else { vec![message, nothing()] }, want)));
     for (message, want) in talks {
-        let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let (listener, port) = free_listener();
         let record = json!({ "id": rig.id, "port": port, "password": "pw", "runner_pid": std::process::id(), "program": "x" });
         std::fs::write(rig.record(), record.to_string()).unwrap();
-        let seen = listen_and_say(port as u64, "pw", message.clone());
+        let seen = listen_and_say(listener, "pw", message.clone());
         let out = rig.lab.run(&["ask", &rig.id], None, &[], &own.to_string());
         let sent: Value = serde_json::from_str(&seen.join().unwrap().1).unwrap();
         assert_eq!((&sent["messages"], &sent["tools"]), (&own["messages"], &own["tools"]));
@@ -299,8 +305,8 @@ fn a_request_with_tools_is_passed_on_and_the_calls_come_back_in_the_shape_every_
 #[test]
 fn a_message_right_after_the_pick_waits_for_the_runner_that_is_starting() {
     let rig = rig();
-    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    let seen = listen_as_runner(port as u64, "pw");
+    let (listener, port) = free_listener();
+    let seen = listen_and_say(listener, "pw", vec![json!({ "content": "hello from here" })]);
     let late = json!({ "id": rig.id, "port": port, "password": "pw", "runner_pid": std::process::id(), "program": "x" });
     let path = rig.record();
     let writer = std::thread::spawn(move || {

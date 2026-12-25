@@ -100,7 +100,9 @@ impl RuleViews {
     /// edit or delete card is about. None when the card shows them all already.
     pub fn names(&self) -> Option<&Names> {
         let names = match &self.view {
-            View::Viewer(v) => &v.rows[v.current(&self.query)?].names,
+            // Only the details view has the count, so the list opens from it and goes back to it.
+            View::Viewer(v) if v.slide.at_details() => &v.rows[v.current(&self.query)?].names,
+            View::Viewer(_) => return None,
             View::Setup(s) => &s.steps.iter().find(|s| s.names.opens())?.names,
             View::Edit(e) => &e.fields.iter().find(|f| f.names.opens())?.names,
             View::Delete(d) => &d.names,
@@ -150,10 +152,20 @@ mod tests {
         json!({ "rules_table": { "rows": [{ "id": "rule-001", "name": "Video", "target": target, "targets": names(n), "noun": "websites", "enabled": true }] } })
     }
 
+    /// The count is in the details view: the chevron shows it, at once.
+    fn open_details(v: &mut RuleViews) {
+        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
+        pretend_reduce(true);
+        v.click(Hit::Chevron(0));
+        pretend_reduce(false);
+    }
+
     #[test]
     fn the_count_opens_all_names_at_a_fixed_height_with_a_way_back() {
         let mut v = RuleViews::default();
         v.from_reply(&table(21));
+        assert!(v.names().is_none() && v.click(Hit::Count) == Act::None, "the description view has no count");
+        open_details(&mut v);
         let closed = v.scene(&fake, 14.0).unwrap();
         assert!(closed.hits.iter().any(|(_, h)| *h == Hit::Count), "the count is a tap area");
         assert!(closed.pieces.iter().any(|p| matches!(p, Piece::Strong { text, .. } if text == "+20")), "the card shows the count");
@@ -216,6 +228,7 @@ mod tests {
     fn going_back_restores_the_card_and_new_names_or_a_search_close_the_list() {
         let mut v = RuleViews::default();
         v.from_reply(&table(21));
+        open_details(&mut v);
         v.list_offset = 40.0;
         assert_eq!(v.click(Hit::Count), Act::Redraw);
         assert_eq!(v.list_offset, 0.0, "the names start at the top");

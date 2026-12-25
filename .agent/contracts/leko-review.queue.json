@@ -10,7 +10,7 @@
     "model-pages",
     "rule-descriptions"
   ],
-  "position": 2,
+  "position": 3,
   "approval": {
     "words": "save the local-model work first, then build all four parts, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-25",
@@ -321,9 +321,14 @@
   },
   "checkpoints": {
     "card-fixes": "850a8e32d21bf7ecf2fb211ce2ef8fd349cdbfc8",
-    "times-and-lists": "5726323dc30bb41f2bd2bcdf4e30238b83544c4a"
+    "times-and-lists": "5726323dc30bb41f2bd2bcdf4e30238b83544c4a",
+    "model-pages": "12d3d892f0169c8a9766134b9e0dbe717eb6b921"
   },
-  "amendments": {},
+  "amendments": {
+    "rule-descriptions": [
+      "AC-006: evidence is now voice_rs/tests/added_models/description_tests.rs \"a_description_from_a_model_waits_for_the_users_save\""
+    ]
+  },
   "pause": null,
   "drop": null
 }

@@ -25,6 +25,7 @@ Change things (only when the user asks for it):
 {"tool":"add_sites","rule":"ID","sites":["reddit.com"]}
 {"tool":"remove_sites","rule":"ID","sites":["reddit.com"]}
 {"tool":"rename_rule","rule":"ID","name":"Work focus"}
+{"tool":"describe_rule","rule":"ID","text":"Keeps me off video at work"} only when the user asks for a description; up to 200 characters, one paragraph; the user saves it
 {"tool":"turn_rule","rule":"ID","on":true or false}
 {"tool":"delete_rule","rule":"ID"} the app asks the user yes or no first
 {"tool":"seal_rule","rule":"ID"} locks the rule so it is hard to undo; only when the user asks to seal or lock it

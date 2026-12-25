@@ -97,7 +97,7 @@ fn a_model_on_this_mac_gets_the_talk_as_messages_with_the_newest_one_last() {
     let (who, newest) = lines[3];
     assert!(who == "user" && newest.starts_with("[rules] [{\"id\":\"yt\"") && newest.ends_with("\n\nthe blue part"), "{newest}");
     let tools: Vec<&str> = sent["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
-    let all = ["add_rule", "set_schedule", "add_sites", "remove_sites", "rename_rule", "turn_rule", "delete_rule", "seal_rule", "ask_pass", "start_pomodoro", "see_usage", "explain_word"];
+    let all = ["add_rule", "set_schedule", "add_sites", "remove_sites", "rename_rule", "describe_rule", "turn_rule", "delete_rule", "seal_rule", "ask_pass", "start_pomodoro", "see_usage", "explain_word"];
     assert_eq!(tools, all);
     // Having no rules is said in words, not as an empty list.
     let (mut empty, _helping) = setup_on_this_mac(vec![]);

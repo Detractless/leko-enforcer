@@ -126,7 +126,8 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
             let current = snap();
             if let Some(after) = after {
                 let locked: Vec<bool> = after.rules.iter().map(|r| current.rule(&r.id).is_some_and(|view| view.sealed_now)).collect();
-                let mut table = payload::rules_table_gated(&after.rules, &locked);
+                let table = payload::rules_table_gated(&after.rules, &locked);
+                let mut table = crate::dialog::rule_form::description_entry::add_to_table(table, &after.rules, &current.descriptions);
                 // A toggle that landed answers in place; one the seal refused is a new, spoken turn.
                 table["in_place"] = Value::from(changed);
                 frame.payload = Some(table);

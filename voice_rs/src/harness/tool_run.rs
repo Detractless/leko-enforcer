@@ -280,7 +280,7 @@ fn edit(frame: &mut DialogueFrame, rule_id: &str, edit: &Edit, input: &TurnIn) -
         }
     }
     if let Some(rule) = &applied.rule {
-        frame.payload = Some(payload::rule_form(rule, false));
+        frame.payload = Some(crate::dialog::rule_form::description_entry::with_saved(payload::rule_form(rule, false), rule, input.rules_path, None));
     }
     let reply = applied.result.reply;
     let snap = input.snap();
@@ -330,6 +330,7 @@ pub fn run(call: &Call, frame: &mut DialogueFrame, input: &TurnIn) -> String {
             edit(frame, rule_id, &change, input)
         }
         Call::Rename { rule_id, name } => edit(frame, rule_id, &Edit::Rename(name.clone()), input),
+        Call::Describe { rule_id, text } => return crate::dialog::rule_edit::describe_call::stage(frame, rule_id, text, input),
         // Instant's own switch: a sealed rule is answered with its unlock step, and undo works.
         Call::Turn { rule_id, on } if input.snap().rule(rule_id).is_some() => {
             switch(frame, std::slice::from_ref(rule_id), *on, &[], &input.snap(), path, now)

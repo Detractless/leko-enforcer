@@ -75,6 +75,7 @@ fn which_rule(frame: &mut DialogueFrame, domain: &str, input: &TurnIn) -> String
     let snap = input.snap();
     let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
     let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
-    frame.payload = Some(payload::rules_table_gated(&rules, &locked));
+    let table = payload::rules_table_gated(&rules, &locked);
+    frame.payload = Some(crate::dialog::rule_form::description_entry::add_to_table(table, &rules, &snap.descriptions));
     spec::say("quick_add.which_rule", &[("domain", domain)])
 }

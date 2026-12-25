@@ -87,7 +87,7 @@ fn checked(turn: &Turn, prompt: &str, talk: &[Value], strict: bool) -> Result<Sa
         tool_run::mend(&mut said.calls, message, &snap, now);
     }
     let calls = &said.calls;
-    let mut wrong = tool_run::check(calls, &snap, now).err();
+    let mut wrong = tool_run::check(calls, &snap, now).err().or_else(|| crate::dialog::rule_edit::describe_call::unasked(calls, message));
     if turn.on_this_mac {
         wrong = wrong.or_else(|| tool_run::only_asked(calls, message));
     }

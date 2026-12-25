@@ -16,7 +16,7 @@ use crate::times_and_lists::day_words::day_names;
 use crate::times_and_lists::target_count::first_and_count;
 
 /// The fields of the Rule Form, in the order the pill shows them. `jump_field` names one of these.
-pub const FIELDS: [&str; 7] = ["name", "target", "schedule", "sharing", "penalty", "pass", "seal"];
+pub const FIELDS: [&str; 8] = ["name", "target", "schedule", "sharing", "penalty", "pass", "seal", "description"];
 
 /// The row actions of the rules table.
 pub const ROW_ACTIONS: [&str; 4] = ["edit", "rename", "toggle", "delete"];

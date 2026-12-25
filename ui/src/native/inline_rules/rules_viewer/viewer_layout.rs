@@ -2,10 +2,13 @@
 //! toggles, then a hairline and the inspector of the picked rule under it, all the card's width.
 //! The list scrolls inside its own clipped viewport; its pieces and hits are list-local.
 
-use super::Viewer;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use super::{Row, Viewer};
 use crate::native::inline_rules::card_shell::inner_scroll::ListSpec;
 use crate::native::inline_rules::card_shell::search_box::{self, SEARCH_H};
-use crate::native::inline_rules::card_shell::shell_layout::{kv_row, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_W, PAD_L, PAD_R, PAD_T};
+use crate::native::inline_rules::card_shell::shell_layout::{kv_row, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_W, PAD_L, PAD_R, PAD_T, SMALL_PT};
 use crate::native::inline_rules::card_shell::names_list::target_row;
 use crate::native::inline_rules::Hit;
 
@@ -51,26 +54,81 @@ fn list(m: Measure, viewer: &Viewer, shown: &[usize], current: Option<usize>) ->
     spec
 }
 
-/// The inspector of `row` at (x, y), card coordinates relative to the body. Returns its bottom.
+/// The description view of `row` at the origin, and its height: the words wrap and are never cut.
+/// A note about a damaged descriptions file is one small muted line under them.
+fn description_view(m: Measure, row: &Row, note: &str, w: f64) -> (Scene, f64) {
+    let (mut scene, mut h) = (Scene::default(), m(&row.description, BODY_PT, w).1);
+    scene.text((0.0, 0.0, w, h), &row.description, BODY_PT, Paint::Ink, 1.0, false, true);
+    if !note.is_empty() {
+        let nh = m(note, SMALL_PT, w).1;
+        scene.text((0.0, h + 6.0, w, nh), note, SMALL_PT, Paint::Muted, 1.0, false, true);
+        h += 6.0 + nh;
+    }
+    (scene, h)
+}
+
+/// The height of the area under the header: the tallest view of any rule, at least four lines.
+/// It is measured once for the words and width it was measured for, so a slide does not measure
+/// every row of every rule again on each picture.
+fn tallest(m: Measure, viewer: &Viewer, w: f64) -> f64 {
+    let mut hasher = DefaultHasher::new();
+    (w.to_bits(), &viewer.note).hash(&mut hasher);
+    for r in &viewer.rows { (&r.description, &r.target, &r.schedule, &r.penalty, &r.seal, &r.pass, &r.names.list, &r.names.noun).hash(&mut hasher); }
+    let key = hasher.finish();
+    if let Some((_, tall)) = viewer.tall.get().filter(|(seen, _)| *seen == key) { return tall; }
+    let floor = 4.0 * m("A", BODY_PT, 1.0e4).1;
+    let tall = viewer.rows.iter().map(|r| description_view(m, r, &viewer.note, w).1.max(details_view(m, r, w).1)).fold(floor, f64::max);
+    viewer.tall.set(Some((key, tall)));
+    tall
+}
+
+/// The details view of `row` at the origin (the Target row with its count first), and its height.
+fn details_view(m: Measure, row: &Row, w: f64) -> (Scene, f64) {
+    let (mut scene, mut cy) = (Scene::default(), 0.0);
+    cy += target_row(m, &mut scene, (0.0, cy, w), 64.0, &row.target, &row.names) + 8.0;
+    for (label, value) in [("Schedule", &row.schedule), ("Penalty", &row.penalty), ("Seal", &row.seal), ("Pass", &row.pass)] {
+        cy += kv_row(m, &mut scene, (0.0, cy, w), 64.0, label, value) + 8.0;
+    }
+    (scene, cy - 8.0)
+}
+
+/// The inspector of `row` at (x, y), card coordinates relative to the body: the header with its
+/// three buttons, a hairline, then the description and the details side by side, slid by the
+/// chevron. The area under the header is as tall as the tallest view of any rule (at least four
+/// lines for the 200 characters of a description), so the card keeps one height. Returns its bottom.
 fn inspector(m: Measure, out: &mut Scene, viewer: &Viewer, i: usize, (x, y): (f64, f64)) -> f64 {
     let row = &viewer.rows[i];
     let w = INSPECTOR_W - 2.0 * PAD_L;
-    let head_w = w - 2.0 * BTN - 14.0;
+    let head_w = w - 3.0 * BTN - 20.0;
     let head = format!("{} \u{b7} {}", row.name, state_word(row.enabled, row.sealed));
     let th = m(&head, BODY_PT, 1.0e4).1;
     out.text((x, y + (BTN - th) / 2.0, head_w, th), &head, BODY_PT, Paint::Ink, 1.0, false, false);
-    let buttons = [(IconKind::Pencil, x + w - 2.0 * BTN - 6.0, 1.0, Hit::Pencil(i)), (IconKind::Trash, x + w - BTN, if row.sealed { 0.45 } else { 1.0 }, Hit::Trash(i))];
+    let p = viewer.slide.progress();
+    let chevron = if p >= 0.5 { IconKind::Back } else { IconKind::Forward };
+    let buttons = [(chevron, x + w - 3.0 * BTN - 12.0, 1.0, Hit::Chevron(i)), (IconKind::Pencil, x + w - 2.0 * BTN - 6.0, 1.0, Hit::Pencil(i)), (IconKind::Trash, x + w - BTN, if row.sealed { 0.45 } else { 1.0 }, Hit::Trash(i))];
     for (kind, bx, opacity, hit) in buttons {
         out.boxed((bx, y, BTN, BTN), [7.0; 4], Paint::Clear, Paint::CloseBorder, opacity, "inspector-button");
         out.icon(kind, (bx + 6.0, y + 6.0, 14.0, 14.0), Paint::Ink, opacity);
         out.hits.push(((bx, y, BTN, BTN), hit));
     }
-    let mut cy = y + BTN + 12.0;
-    cy += target_row(m, out, (x, cy, w), 64.0, &row.target, &row.names) + 8.0;
-    for (label, value) in [("Schedule", &row.schedule), ("Penalty", &row.penalty), ("Seal", &row.seal), ("Pass", &row.pass)] {
-        cy += kv_row(m, out, (x, cy, w), 64.0, label, value) + 8.0;
-    }
-    cy
+    out.line((0.0, y + BTN + 8.0, CARD_W, 1.0), Paint::Hairline);
+    let top = y + BTN + 8.0 + 1.0 + 12.0;
+    let tall = tallest(m, viewer, w);
+    // The description leaves to the right as the details come in from the left. While they
+    // move, both live in one clipped area as wide as the card, so nothing shows past its edge.
+    let shift = (p * CARD_W).round();
+    let moving = p > 0.0 && p < 1.0;
+    let mut clip = ListSpec { view: (0.0, top, CARD_W, tall), content_h: tall, ..ListSpec::default() };
+    let mut place = |scene: Scene, dx: f64, taps: bool| {
+        let (ox, oy) = if moving { (x + dx, 0.0) } else { (x + dx, top) };
+        let into = if moving { &mut clip.pieces } else { &mut out.pieces };
+        into.extend(scene.pieces.iter().map(|piece| piece.shifted(ox, oy)));
+        if taps { out.hits.extend(scene.hits.iter().map(|(r, hit)| ((r.0 + x + dx, r.1 + top, r.2, r.3), *hit))); }
+    };
+    if p < 1.0 { place(description_view(m, row, &viewer.note, w).0, shift, false); }
+    if p > 0.0 { place(details_view(m, row, w).0, shift - CARD_W, viewer.slide.at_details()); }
+    if moving { out.moving = Some(clip); }
+    top + tall
 }
 
 /// The viewer body for `viewer` filtered by `query`.
@@ -99,7 +157,7 @@ pub fn body(m: Measure, viewer: &Viewer, query: &str, searching: bool) -> Scene 
     // The picked rule's details sit under the list, behind a hairline.
     if let Some(i) = current {
         out.line((0.0, list_bottom, CARD_W, 1.0), Paint::Hairline);
-        out.h = inspector(m, &mut out, viewer, i, (PAD_L, list_bottom + 1.0 + PAD_L)) + PAD_L - 8.0;
+        out.h = inspector(m, &mut out, viewer, i, (PAD_L, list_bottom + 1.0 + PAD_L)) + PAD_L;
     }
     out
 }
@@ -111,11 +169,107 @@ mod tests {
     use crate::native::inline_rules::rules_viewer::Row;
 
     fn row(i: usize, name: &str, sealed: bool, on: bool) -> Row {
-        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
+        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), description: "Keeps me off video during work hours.".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
     }
 
     fn viewer() -> Viewer {
-        Viewer { rows: vec![row(1, "News", false, true), row(2, "A very long rule name that cannot fit in the list pane at all", true, false), row(3, "Video", false, true)], selected: None }
+        Viewer { rows: vec![row(1, "News", false, true), row(2, "A very long rule name that cannot fit in the list pane at all", true, false), row(3, "Video", false, true)], selected: None, slide: Default::default(), note: String::new(), tall: Default::default() }
+    }
+
+    /// AC-001: the description is the first view, and the three buttons stay where they are.
+    #[test]
+    fn the_description_shows_first_and_edit_and_delete_never_move() {
+        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
+        pretend_reduce(false);
+        let mut v = viewer();
+        v.selected = Some("rule-003".into());
+        v.rows[2].description = "x ".repeat(100);
+        let words = |s: &Scene| s.pieces.iter().chain(s.moving.iter().flat_map(|a| a.pieces.iter())).filter_map(|p| match p { Piece::Text { text, .. } => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+        let buttons = |s: &Scene| s.hits.iter().filter(|(_, h)| matches!(h, Hit::Chevron(_) | Hit::Pencil(_) | Hit::Trash(_))).map(|(r, h)| (*r, *h)).collect::<Vec<_>>();
+        let first = body(&fake, &v, "", false);
+        assert!(words(&first).iter().any(|t| t.starts_with("x x")) && !words(&first).contains(&"Schedule".to_string()), "the description shows first");
+        assert!(first.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Forward, .. })), "the chevron points on to the details");
+        let home = buttons(&first);
+        assert_eq!(home.len(), 3);
+        assert!(home.windows(2).all(|w| (w[1].0.0 - w[0].0.0 - 32.0).abs() < 0.01), "chevron, edit and delete are 32 apart");
+        v.slide.flip(false);
+        v.slide.step(0.0);
+        v.slide.step(80.0);
+        let mid = body(&fake, &v, "", false);
+        v.slide.step(400.0);
+        let last = body(&fake, &v, "", false);
+        assert!(words(&last).contains(&"Schedule".to_string()) && last.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Back, .. })));
+        for scene in [&mid, &last] {
+            assert_eq!(buttons(scene).iter().map(|b| (b.0, b.1)).collect::<Vec<_>>(), home, "the buttons never move");
+            assert_eq!(scene.h, first.h, "one height");
+        }
+        v.selected = Some("rule-001".into());
+        assert_eq!(body(&fake, &v, "", false).h, first.h, "one height for another rule");
+        assert_eq!(buttons(&body(&fake, &v, "", false)).len(), 3);
+    }
+
+    fn texts(s: &Scene) -> Vec<(String, f64, crate::native::inline_rules::card_shell::shell_layout::R)> {
+        s.pieces.iter().filter_map(|p| match p { Piece::Text { text, pt, r, .. } => Some((text.clone(), *pt, *r)), _ => None }).collect()
+    }
+
+    /// Review 3: a damaged-file note is one small muted line under the description, inside the same height.
+    #[test]
+    fn a_damaged_file_note_is_a_small_line_under_the_description_inside_the_same_height() {
+        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
+        pretend_reduce(false);
+        let mut v = viewer();
+        v.selected = Some("rule-003".into());
+        let plain = body(&fake, &v, "", false);
+        v.note = "The descriptions file was damaged and was left alone.".into();
+        let noted = body(&fake, &v, "", false);
+        let line = texts(&noted).into_iter().find(|(t, ..)| t.starts_with("The descriptions file")).expect("the note is drawn");
+        let words = texts(&noted).into_iter().find(|(t, ..)| t.starts_with("Keeps me")).unwrap();
+        assert!(line.1 < BODY_PT && line.2 .1 > words.2 .1 + words.2 .3, "smaller, and under the description");
+        assert!(noted.pieces.iter().any(|p| matches!(p, Piece::Text { text, paint: Paint::Muted, .. } if text.starts_with("The descriptions file"))));
+        assert_eq!(noted.h, plain.h, "the card is not taller");
+        assert!(!texts(&plain).iter().any(|(t, ..)| t.starts_with("The descriptions file")));
+    }
+
+    /// Review 9: under the Pass row the card keeps as much room as at its sides.
+    #[test]
+    fn the_pass_row_keeps_the_side_padding_below_it() {
+        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
+        pretend_reduce(true);
+        let mut v = viewer();
+        v.selected = Some("rule-003".into());
+        v.slide.flip(true);
+        let scene = body(&fake, &v, "", false);
+        let pass = scene.pieces.iter().filter_map(|p| match p { Piece::Text { r, text, .. } if text == "None" || text == "Pass" => Some(r.1 + r.3), _ => None }).fold(0.0, f64::max);
+        // The measured text box is a point taller than the glyphs, so the gap may be a point more.
+        assert!(scene.h - pass >= PAD_L && scene.h - pass < PAD_L + 2.0,"{} under the Pass row, not {}", scene.h - pass, PAD_L);
+        pretend_reduce(false);
+    }
+
+    /// Review 11: with 50 rules the slide measures their text once, not again on each picture.
+    #[test]
+    fn fifty_rules_are_measured_once_and_not_on_every_slide_picture() {
+        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
+        use std::cell::Cell;
+        pretend_reduce(false);
+        let mut v = viewer();
+        v.rows = (0..50).map(|i| row(i, &format!("Rule {i}"), false, true)).collect();
+        v.selected = Some("rule-001".into());
+        let calls = Cell::new(0usize);
+        let counted = |t: &str, pt: f64, w: f64| { calls.set(calls.get() + 1); fake(t, pt, w) };
+        body(&counted, &v, "", false);
+        let first = calls.replace(0);
+        v.slide.flip(false);
+        for at in [0.0, 50.0, 100.0, 150.0, 200.0] {
+            v.slide.step(at);
+            body(&counted, &v, "", false);
+        }
+        let later = calls.get();
+        assert!(first > 200, "the first picture measures every rule: {first}");
+        assert!(later < first, "five more pictures cost less than the first one: {later} against {first}");
+        v.rows[3].description = "Another".repeat(40);
+        calls.set(0);
+        body(&counted, &v, "", false);
+        assert!(calls.get() > 100, "changed words are measured again");
     }
 
     /// AC-021: the list on top, the details of the picked rule under it, all inside 316.

@@ -1,4 +1,5 @@
 pub mod atomic;
+pub mod description_file;
 pub mod native_json;
 pub mod proof_state;
 pub mod rule_name_cleanup;

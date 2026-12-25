@@ -23,6 +23,11 @@ test('viewer_toggle_updates_in_place_and_buttons_send_actions', { timeout: 120_0
     // Select Video: its inspector header reads NAME · Off and a Pencil and Trash button show.
     r = await press(pill, r, 'Row(1)');
     assert.ok(texts(r).includes('Video · Off'), `header: ${texts(r)}`);
+    // The description shows first; the chevron slides the details in (rule-descriptions).
+    assert.ok(hitRect(r, 'Chevron(1)'), 'a chevron button is a hit');
+    r = await press(pill, r, 'Chevron(1)');
+    await sleep(400);
+    r = await report(pill);
     for (const label of ['Target', 'Schedule', 'Penalty']) assert.ok(texts(r).includes(label), `${label} row`);
     assert.ok(texts(r).includes('Weekdays, 9:00 AM to 5:00 PM'), 'a long value wraps whole');
 

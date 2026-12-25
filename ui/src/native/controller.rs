@@ -70,7 +70,7 @@ impl Controller {
     /// True while something moves on screen and needs 30 frames per second.
     pub fn animating(&self) -> bool {
         self.reactive() || self.visual_state() == "speaking" || self.state == "thinking"
-            || (self.card.active && self.card.thinking) || self.scroll_busy || self.thread.menu.moving()
+            || (self.card.active && self.card.thinking) || self.scroll_busy || self.thread.menu.moving() || self.thread.rules.slide_moving()
     }
 
     fn rest_state(&self) -> &'static str { if self.quiet && !self.timer_text.is_empty() { "timer" } else { "idle" } }

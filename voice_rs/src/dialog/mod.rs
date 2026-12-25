@@ -10,6 +10,7 @@ pub mod rule_draft;
 pub mod rule_form {
     //! The Rule Form and rules table payloads and the one-turn shortcut reader.
     pub mod card_payloads;
+    pub mod description_entry;
     pub mod draft_jump;
     pub mod payload;
     pub mod review_step;
@@ -19,6 +20,8 @@ pub mod rule_form {
 pub mod rule_edit {
     //! Editing a rule of any type by spoken sentence or in edit mode.
     pub mod build_edit;
+    pub mod describe_call;
+    pub mod description_edit;
     pub mod edit_turn;
     pub mod read_edit;
     pub mod resume_chip;

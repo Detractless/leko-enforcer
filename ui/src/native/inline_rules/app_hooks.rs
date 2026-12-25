@@ -78,7 +78,7 @@ impl App {
 impl crate::native::inline_rules::RuleViews {
     /// The decision behind `App::press_away`.
     pub fn press_away(&mut self, inline: Option<Hit>) {
-        let keeps = matches!(inline, Some(Hit::Search | Hit::Clear | Hit::Pick(_) | Hit::Custom | Hit::Toggle(_) | Hit::Pencil(_) | Hit::Trash(_)));
+        let keeps = matches!(inline, Some(Hit::Search | Hit::Clear | Hit::Pick(_) | Hit::Custom | Hit::Toggle(_) | Hit::Pencil(_) | Hit::Trash(_) | Hit::Chevron(_)));
         if self.searching && !keeps { self.end_search(); }
     }
 }

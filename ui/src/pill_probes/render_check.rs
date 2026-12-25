@@ -215,6 +215,8 @@ impl Scene {
             ctrl.thread.menu.hot = match v.get("hot").and_then(Value::as_str) { Some(r) if r.starts_with("row") => Hot::Row(r[3..].parse().unwrap_or(0)), _ => Hot::None };
             // "names_open": true taps the count of the picked rule, so its list of every name is drawn.
             if v.get("names_open").and_then(Value::as_bool) == Some(true) { ctrl.thread.rules.click(crate::native::inline_rules::Hit::Count); }
+            // "details_ms": 100 taps the chevron and draws the slide 100 ms in; 400 draws the details at rest.
+            if let Some(ms) = v.get("details_ms").and_then(Value::as_f64) { ctrl.thread.rules.slide_probe(t, ms); }
             let visible = ctrl.card.visible();
             // A pill low on a large screen, unless the scene places it; the bar opens on its spot.
             let spot = |i: usize, or: f64| v.get("pill").and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(or);

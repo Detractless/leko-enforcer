@@ -10,6 +10,7 @@ use leko_core::store::native_json::NativeStore;
 use leko_core::TechnologyManagementRule as Rule;
 
 use super::build_edit::build;
+use super::description_edit;
 use super::read_edit::{read, Edit};
 use super::staged_edits;
 use crate::dialog::actions::turn_steps::TurnIn;
@@ -17,7 +18,7 @@ use crate::dialog::actions::{undo_step, DialogueFrame, EditMode};
 use crate::dialog::applied_edit::{commit, EditResult};
 use crate::dialog::block_sites::named_sites;
 use crate::dialog::rule_draft::Said;
-use crate::dialog::rule_form::payload;
+use crate::dialog::rule_form::{description_entry, payload};
 use crate::dialog::setup::rule_view::unlock_step;
 use crate::dialog::slots::{read_aim, Span};
 use crate::dialog::spec;
@@ -38,9 +39,13 @@ enum Pick {
 }
 
 fn pick(rules: &[Rule], frame: &DialogueFrame, input: &TurnIn) -> Pick {
-    let lower = input.text.to_lowercase();
-    // "rename Work Focus to Study": only the words before " to " name the rule.
-    let before = lower.split(" to ").next().unwrap_or(&lower).to_string();
+    // A description sentence names its rule before the description's own words.
+    let names: Vec<String> = rules.iter().map(|rule| rule.name.to_lowercase()).collect();
+    let about_description = description_edit::read(input.text, None, &names).is_some();
+    let lower = if about_description { description_edit::rule_words(input.text, &names) } else { input.text.to_lowercase() };
+    // "rename Work Focus to Study": only the words before " to " name the rule. A description
+    // sentence is already cut at its own cue, after any rule name that holds one.
+    let before = if about_description { lower.clone() } else { lower.split(" to ").next().unwrap_or(&lower).to_string() };
     let named: Vec<usize> = (0..rules.len())
         .filter(|&i| before.contains(&rules[i].name.to_lowercase()) || before.contains(&rules[i].id) || before.contains(&rules[i].id.replace("rule-", "rule ")))
         .collect();
@@ -135,6 +140,28 @@ pub fn start(frame: &mut DialogueFrame, rule_id: &str, field: Option<&str>, rule
     }
 }
 
+/// A description sentence: the rule is the open one in edit mode, else the one the sentence names.
+fn describe(frame: &mut DialogueFrame, input: &TurnIn, ask: description_edit::Ask) -> Option<String> {
+    let store = load_rules(input.rules_path).ok()?;
+    let index = match frame.edit.clone() {
+        Some(mode) => store.rules.iter().position(|rule| rule.id == mode.rule_id),
+        None => match pick(&store.rules, frame, input) {
+            Pick::One(index, _) => Some(index),
+            Pick::Many => return Some(spec::say("edit.which_rule", &[])),
+            Pick::Nobody => return None,
+        },
+    };
+    let Some(index) = index else {
+        frame.edit = None;
+        return Some(spec::say("edit.row_gone", &[]));
+    };
+    let reply = description_edit::run(frame, input, &store.rules[index], ask);
+    if let Some(mode) = frame.edit.as_mut() {
+        mode.field = None;
+    }
+    Some(reply)
+}
+
 /// A spoken edit of any rule type, by direct command or in edit mode. None when the sentence is
 /// not an edit, so the usual handling runs.
 pub fn turn(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
@@ -144,6 +171,16 @@ pub fn turn(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     if mode.is_some() && said_done {
         frame.edit = None;
         return Some(spec::say("general.cancel", &[]));
+    }
+    // The card's own words keep their meaning whichever field was picked.
+    if mode.is_some() {
+        if let Some(reply) = staged_edits::answer(frame, &crate::dialog::block_step::plain(input.text), input) {
+            return Some(reply);
+        }
+    }
+    let names: Vec<String> = load_rules(input.rules_path).map(|s| s.rules.iter().map(|r| r.name.to_lowercase()).collect()).unwrap_or_default();
+    if let Some(ask) = description_edit::read(input.text, mode.as_ref().and_then(|m| m.field.as_deref()), &names) {
+        return describe(frame, input, ask);
     }
     let first = lower.split_whitespace().next().unwrap_or("");
     if mode.is_none() && !EDIT_VERBS.contains(&first) {
@@ -191,7 +228,7 @@ pub fn turn(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     }
     frame.last_rule_id = Some(id.clone());
     if let Some(rule) = &applied.rule {
-        frame.payload = Some(payload::rule_form(rule, mode.is_some()));
+        frame.payload = Some(description_entry::with_saved(payload::rule_form(rule, mode.is_some()), rule, input.rules_path, None));
     }
     if let Some(mode) = frame.edit.as_mut() {
         mode.field = None;

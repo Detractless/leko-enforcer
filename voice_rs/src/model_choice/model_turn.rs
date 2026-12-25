@@ -91,6 +91,11 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     if normalize(text).is_empty() || frame.pending_question.is_some() || frame.edit.is_some() {
         return false;
     }
+    // The user's own words for a description are saved as they are, as Instant does; a model is
+    // asked only when the words are still to be written.
+    if matches!(crate::dialog::rule_edit::description_edit::read(text, None, &[]), Some(crate::dialog::rule_edit::description_edit::Ask::Set(_) | crate::dialog::rule_edit::description_edit::Ask::Clear)) {
+        return false;
+    }
     if let Some(draft) = frame.draft.as_ref().filter(|draft| !draft.is_applied()) {
         const ASKED: &str = "ask_schedule";
         let own = on_this_mac && draft.asked_by_model && frame.open.as_deref() == Some(ASKED);

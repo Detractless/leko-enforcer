@@ -4,7 +4,7 @@
 //! every color is a gray from the palette.
 
 use super::card_icons::placed;
-use super::inner_scroll::ListSpec;
+use super::inner_scroll::{clipped, ListSpec};
 use super::shell_layout::{paint, slice_points, Paint, Piece, Scene, Zone, CARD_W, R, SMALL_PT};
 use crate::native::inline_rules::{Hit, RuleViews};
 use crate::native::palette::{Gray, Palette};
@@ -118,7 +118,7 @@ fn fill_of(p: &Palette, which: Paint) -> Option<objc2_core_foundation::CFRetaine
 }
 
 /// Draws `piece` into `parent`, moved by `(ox, oy)`.
-fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, piece: &Piece, p: &Palette, (ox, oy): (f64, f64), scale: f64, facts: &mut Vec<(Rect, Value)>) {
+pub(super) fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, piece: &Piece, p: &Palette, (ox, oy): (f64, f64), scale: f64, facts: &mut Vec<(Rect, Value)>) {
     match piece {
         Piece::Box { r, radii, fill, stroke, opacity, name } => {
             let layer = shape(parent);
@@ -229,25 +229,13 @@ impl InlineLayers {
         self.prompt = (scene.prompt.0 + ox, scene.prompt.1 + oy, scene.prompt.2, scene.prompt.3);
         self.origin = (ox, oy);
         if let Some(list) = &scene.list {
-            let view = (list.view.0 + ox, list.view.1 + oy, list.view.2, list.view.3);
             self.offset = list.clamp(offset);
-            let clip = CALayer::new();
-            clip.setMasksToBounds(true);
-            clip.setFrame(rect(view.0, view.1, view.2, view.3));
-            named(&clip, "list-clip");
-            parent.addSublayer(&clip);
-            keep.push(clip.retain());
-            let inner = CALayer::new();
-            inner.setFrame(rect(0.0, -self.offset, view.2, list.content_h.max(view.3)));
-            named(&inner, "list-inner");
-            clip.addSublayer(&inner);
-            let mut inner_facts = Vec::new();
-            for piece in &list.pieces { draw_piece(&inner, keep, piece, p, (0.0, 0.0), scale, &mut inner_facts); }
-            self.facts.extend(inner_facts.into_iter().map(|(r, f)| ((r.0 + view.0, r.1 + view.1, r.2, r.3), f)));
+            let (view, inner) = clipped(parent, keep, list, (ox, oy), self.offset, p, scale, &mut self.facts);
             self.facts.push((view, json!({ "kind": "list", "content_h": list.content_h, "max_offset": list.max_offset() })));
             self.inner = Some(inner);
             self.list = Some((view, list.clone()));
         }
+        if let Some(area) = &scene.moving { clipped(parent, keep, area, (ox, oy), 0.0, p, scale, &mut self.facts); }
         self.bottom = oy + scene.h;
         // The tip is made last, so it lies over every piece of the card.
         if !self.zones.is_empty() { self.tip = Some(tip_layers(parent, keep, p, scale)); }

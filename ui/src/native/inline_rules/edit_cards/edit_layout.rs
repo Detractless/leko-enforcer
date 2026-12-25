@@ -105,6 +105,25 @@ mod tests {
         assert_eq!(texts(&open).iter().filter(|t| *t == "value").count(), 3, "a value that is no choice stays shown, so nothing is hidden");
     }
 
+    /// The Description row shows all 200 characters wrapped, never cut, and the card with the other
+    /// six rows and the bar stays well under the tallest bar.
+    #[test]
+    fn a_200_character_description_wraps_on_the_edit_card_and_the_card_stays_short() {
+        let words = "ab cd ".repeat(32) + "ab cd ef";
+        assert_eq!(words.chars().count(), 200);
+        let mut fields: Vec<EditField> = ["name", "target", "schedule", "penalty", "seal", "pass"].iter().map(|k| field(k, false, &[])).collect();
+        let mut note = field("description", false, &[]);
+        (note.label, note.value) = ("Description (not saved)".into(), words.clone());
+        fields.push(note);
+        let long = body(&fake, &Edit { fields: fields.clone(), staged: 1, staged_picks: vec![], expanded: None });
+        fields[6].value = "short".into();
+        let short = body(&fake, &Edit { fields, staged: 0, staged_picks: vec![], expanded: None });
+        assert!(texts(&long).contains(&words), "the whole description is one wrapped text");
+        assert!(texts(&long).contains(&"Description (not saved)".to_string()), "a model's words are marked as not saved");
+        assert!(long.h - short.h <= 6.0 * 15.0 && long.h < 400.0, "the row grows by its lines only: {} against {}", long.h, short.h);
+        assert!(long.pieces.iter().all(|p| !matches!(p, Piece::Text { r, .. } if r.0 < 0.0 || r.0 + r.2 > CARD_W)), "inside the card");
+    }
+
     fn penalty_card(value: &str, staged: &[(&str, &str)], expanded: Option<usize>) -> Edit {
         let mut f = field("penalty", false, &[("force_close_penalty", "Force Close"), ("force_minimize_penalty", "Force Minimize"), ("warn", "Warn")]);
         f.value = value.into();

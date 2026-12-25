@@ -1,8 +1,10 @@
 //! The Rules Viewer card's data: the rows of a `rules_table` payload, the selected row, the
 //! search filter and what a click sends. An `in_place` reply swaps the rows without a new turn.
 
+pub mod detail_slide;
 pub mod viewer_layout;
 
+use detail_slide::{reduce_motion, Slide};
 use super::card_shell::names_list::Names;
 use super::card_shell::search_box::matches;
 use super::{pick_line, Act, Hit};
@@ -17,6 +19,8 @@ pub struct Row {
     pub penalty: String,
     pub seal: String,
     pub pass: String,
+    /// The words the user wrote, or the plain description the voice made from the rule.
+    pub description: String,
     pub enabled: bool,
     pub sealed: bool,
     pub actions: Vec<String>,
@@ -29,6 +33,13 @@ pub struct Viewer {
     pub rows: Vec<Row>,
     /// The selected rule's id.
     pub selected: Option<String>,
+    /// Which of the two views of the picked rule shows, and how far its slide has come.
+    pub slide: Slide,
+    /// The one line about a damaged descriptions file, or empty.
+    pub note: String,
+    /// The inspector's height with the signature of the words it was measured for, so a slide
+    /// does not measure every rule again on each picture.
+    pub tall: std::cell::Cell<Option<(u64, f64)>>,
 }
 
 fn text(v: &Value, key: &str) -> String { v.get(key).and_then(Value::as_str).unwrap_or("").to_string() }
@@ -44,7 +55,7 @@ fn read_row(v: &Value) -> Option<Row> {
     Some(Row {
         name: text(v, "name"), target: or_none(text(v, "target")), schedule: or_none(text(v, "schedule")),
         penalty: if modifier.is_empty() || modifier == "None" { penalty } else { format!("{penalty}, {modifier}") },
-        seal: or_none(text(v, "seal")), pass: or_none(text(v, "pass")), enabled: flag("enabled"), sealed: flag("sealed"), actions, id,
+        seal: or_none(text(v, "seal")), pass: or_none(text(v, "pass")), description: text(v, "description"), enabled: flag("enabled"), sealed: flag("sealed"), actions, id,
         names: Names::read(v),
     })
 }
@@ -52,7 +63,8 @@ fn read_row(v: &Value) -> Option<Row> {
 /// The viewer of a `rules_table` payload with at least one row; None otherwise.
 pub fn parse(event: &Value) -> Option<Viewer> {
     let rows: Vec<Row> = event.get("rules_table")?.get("rows")?.as_array()?.iter().filter_map(read_row).collect();
-    (!rows.is_empty()).then_some(Viewer { rows, selected: None })
+    let note = text(event, "description_note");
+    (!rows.is_empty()).then_some(Viewer { rows, selected: None, slide: Slide::default(), note, tall: Default::default() })
 }
 
 impl Viewer {
@@ -71,7 +83,7 @@ impl Viewer {
     /// Takes the rows of an in-place reply, keeping the selection when its rule is still there.
     pub fn update(&mut self, fresh: Viewer) {
         let keep = self.selected.clone().filter(|id| fresh.rows.iter().any(|r| r.id == *id));
-        *self = Viewer { selected: keep, ..fresh };
+        *self = Viewer { selected: keep, slide: self.slide, ..fresh };
     }
 
     /// A click. Toggle, edit and delete always send: a refused one is explained out loud by the voice.
@@ -87,6 +99,7 @@ impl Viewer {
             Hit::Toggle(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("toggle:{id}")))),
             Hit::Pencil(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("edit:{id}")))),
             Hit::Trash(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("delete:{id}")))),
+            Hit::Chevron(_) => { self.slide.flip(reduce_motion()); Act::Redraw }
             _ => Act::None,
         }
     }

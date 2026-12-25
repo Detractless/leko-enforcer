@@ -25,10 +25,19 @@ pub fn load(path: &Path) -> CoreResult<NativeStore> {
 }
 
 pub fn write_temp(path: &Path, store: &NativeStore) -> CoreResult<PathBuf> {
-    let bytes = store.to_bytes()?;
+    write_temp_bytes(path, &store.to_bytes()?)
+}
+
+/// Saves `bytes` whole or not at all: a temp file, then a rename over `path`.
+pub fn save_bytes(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    let temp = write_temp_bytes(path, bytes)?;
+    commit_temp(&temp, path)
+}
+
+fn write_temp_bytes(path: &Path, bytes: &[u8]) -> CoreResult<PathBuf> {
     let temp = temp_path(path)?;
     let mut file = File::create(&temp).map_err(|error| CoreError::Io(error.to_string()))?;
-    file.write_all(&bytes)
+    file.write_all(bytes)
         .map_err(|error| CoreError::Io(error.to_string()))?;
     file.sync_all()
         .map_err(|error| CoreError::Io(error.to_string()))?;

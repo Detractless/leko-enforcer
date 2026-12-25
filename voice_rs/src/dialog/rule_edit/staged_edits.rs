@@ -11,11 +11,12 @@ use leko_core::TechnologyManagementRule as Rule;
 use serde_json::{json, Value};
 
 use super::build_edit::build;
+use super::description_edit;
 use super::read_edit::Edit;
 use crate::dialog::actions::turn_steps::TurnIn;
-use crate::dialog::actions::undo_step::save_noted;
+use crate::dialog::actions::undo_step::{note_words, save_noted, words_change};
 use crate::dialog::actions::{joined, DialogueFrame};
-use crate::dialog::rule_form::{card_payloads, payload};
+use crate::dialog::rule_form::{card_payloads, description_entry, payload};
 use crate::dialog::slots::Span;
 use crate::dialog::spec;
 use crate::seal_gate::load_rules;
@@ -114,7 +115,8 @@ pub fn card(rule: &Rule, staged: &[(String, String)], rules_path: &Path, now: &P
         form.insert("staged".to_string(), Value::from(picks.len()));
         form.insert("staged_changes".to_string(), Value::Array(picks));
     }
-    card
+    let waiting = staged.iter().find(|(f, _)| f == "description").map(|(_, words)| words.as_str());
+    description_entry::with_saved(card, rule, rules_path, waiting)
 }
 
 /// Opens edit mode on `rule` with the edit card as the held payload.
@@ -200,21 +202,41 @@ pub fn save(frame: &mut DialogueFrame, input: &TurnIn) -> String {
         work = change.new;
         said.push(change_words(field, choice));
     }
-    if said.is_empty() {
+    // A description waits here as the user's or a model's words and is written with the save.
+    let words = mode.staged.iter().find(|(f, _)| f == "description").map(|(_, words)| words.clone());
+    let stopped = words.as_deref().is_some_and(|w| !description_edit::allowed(&old, input.rules_path, &input.now) || !leko_core::store::description_file::fits(w));
+    if stopped {
+        frame.payload = Some(card(&old, &mode.staged, input.rules_path, &input.now));
+        frame.next_open = Some("edit_card".to_string());
+        return spec::say("staged.blocked", &[("field", "description"), ("name", &old.name)]);
+    }
+    if said.is_empty() && words.is_none() {
         frame.payload = Some(card(&old, &mode.staged, input.rules_path, &input.now));
         frame.next_open = Some("edit_card".to_string());
         return spec::say("staged.nothing", &[("name", &old.name)]);
     }
-    work.updated_at = input.now.moment.utc.to_rfc3339();
-    let mut after = before.clone();
-    after.rules[index] = work.clone();
-    if let Err(failed) = save_noted(frame, input.rules_path, &before, &after) {
-        return failed;
+    let rules_saved = !said.is_empty();
+    if rules_saved {
+        work.updated_at = input.now.moment.utc.to_rfc3339();
+        let mut after = before.clone();
+        after.rules[index] = work.clone();
+        if let Err(failed) = save_noted(frame, input.rules_path, &before, &after) {
+            return failed;
+        }
+    }
+    if let Some(words) = &words {
+        let change = words_change(input.rules_path, &old, words);
+        if leko_core::store::description_file::save(input.rules_path, &old.id, &old.created_at, words).is_err() {
+            return crate::seal_gate::unsaved_reply();
+        }
+        note_words(frame, change, rules_saved);
+        said.push(change_words("description", words));
     }
     frame.edit = None;
     frame.last_rule_id = Some(work.id.clone());
     let text = spec::say("outcome.updated", &[("name", &work.name), ("changes", &joined(&said))]);
-    finish(frame, "check", text, "outcome_edit", Some(payload::rule_form(&work, false)))
+    let form = description_entry::with_saved(payload::rule_form(&work, false), &work, input.rules_path, None);
+    finish(frame, "check", text, "outcome_edit", Some(form))
 }
 
 /// Cancel: the staged picks are dropped and nothing is written.

@@ -18,11 +18,41 @@ use crate::seal_gate::{load_rules, unsaved_reply};
 /// One change: the rule id, its form before and its form after (None when it did not exist).
 pub type RuleChange = (String, Option<Rule>, Option<Rule>);
 
+/// One description change: the words before (empty is the plain description) and after.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WordsChange {
+    pub id: String,
+    pub created_at: String,
+    pub name: String,
+    pub old: String,
+    pub new: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UndoStep {
     pub changes: Vec<RuleChange>,
     /// Where each removed rule stood in the list, so Undo puts it back at the same place.
     pub places: Vec<(String, usize)>,
+    /// Description changes made with these rule changes (they live in their own file).
+    pub words: Vec<WordsChange>,
+}
+
+/// The description change that saving `new_words` for `rule` would make; None when nothing changes.
+/// Call it before the save, while the old words are still on disk.
+pub fn words_change(rules_path: &Path, rule: &Rule, new_words: &str) -> Option<WordsChange> {
+    let saved = leko_core::store::description_file::load(rules_path);
+    let old = saved.text_for(&rule.id, &rule.created_at).unwrap_or("").to_string();
+    let new = leko_core::store::description_file::clean(new_words);
+    (old != new).then(|| WordsChange { id: rule.id.clone(), created_at: rule.created_at.clone(), name: rule.name.clone(), old, new })
+}
+
+/// Keeps `change` as the thread's undo: alone, or with the rule changes of the same save.
+pub fn note_words(frame: &mut DialogueFrame, change: Option<WordsChange>, with_rules: bool) {
+    let Some(change) = change else { return };
+    match frame.undo.as_mut() {
+        Some(step) if with_rules && !step.changes.is_empty() =>step.words.push(change),
+        _ => frame.undo = Some(UndoStep { changes: Vec::new(), places: Vec::new(), words: vec![change] }),
+    }
 }
 
 /// The rules that differ between two stores, by id.
@@ -39,7 +69,7 @@ pub fn diff(before: &NativeStore, after: &NativeStore) -> UndoStep {
         .filter(|(_, old, new)| old != new)
         .collect();
     let places = before.rules.iter().enumerate().filter(|(_, r)| !after.rules.iter().any(|a| a.id == r.id)).map(|(i, r)| (r.id.clone(), i)).collect();
-    UndoStep { changes, places }
+    UndoStep { changes, places, words: Vec::new() }
 }
 
 /// Saves `after` through the atomic save and, once it is on disk, keeps the undo step.
@@ -115,8 +145,24 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
             }
         }
     }
-    if leko_core::store::atomic::save(rules_path, &store).is_err() {
+    // Descriptions go back too, once the file still holds the words the change left there.
+    let saved = leko_core::store::description_file::load(rules_path);
+    for change in &step.words {
+        if saved.text_for(&change.id, &change.created_at).unwrap_or("") != change.new {
+            frame.undo = None;
+            return spec::say("undo.changed_since", &[]);
+        }
+    }
+    if !step.changes.is_empty() && leko_core::store::atomic::save(rules_path, &store).is_err() {
         return unsaved_reply();
+    }
+    for change in &step.words {
+        if leko_core::store::description_file::save(rules_path, &change.id, &change.created_at, &change.old).is_err() {
+            return unsaved_reply();
+        }
+        if !restored.contains(&change.name) {
+            restored.push(change.name.clone());
+        }
     }
     frame.undo = None;
     for (id, old, _) in &step.changes {

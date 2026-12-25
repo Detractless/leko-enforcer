@@ -25,6 +25,8 @@ use serde_json::{json, Value};
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
     Pick(usize), Custom, Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
+    /// The chevron of a rule's inspector: the description or the details.
+    Chevron(usize),
     /// The "+N" of a long target list, and the way back out of the list it opens.
     Count, NamesBack,
 }

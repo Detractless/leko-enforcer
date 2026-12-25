@@ -3,10 +3,17 @@
 //! row hit tests add the list offset. Pieces and hits are list-local: the origin is the viewport's
 //! top-left corner with the list unscrolled.
 
+use super::shell_layers::draw_piece;
 use super::shell_layout::{Piece, R};
 use crate::native::inline_rules::Hit;
+use crate::native::palette::Palette;
+use crate::native::pill_layers::{named, rect};
+use crate::native::Rect;
+use objc2::rc::Retained;
+use objc2::Message;
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_quartz_core::{CALayer, CATransaction};
+use serde_json::Value;
 
 #[derive(Clone, Debug, Default)]
 pub struct ListSpec {
@@ -27,6 +34,28 @@ pub fn with_actions_off<T>(f: impl FnOnce() -> T) -> T {
     let out = f();
     CATransaction::commit();
     out
+}
+
+/// Draws `spec` into `parent` inside a layer that clips at the viewport, moved by `(ox, oy)`, with
+/// its content `offset` up. Returns the viewport and the content layer. One piece of the card
+/// that scrolls and one that slides share this, so neither shows past its edge.
+#[allow(clippy::too_many_arguments)]
+pub fn clipped(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, spec: &ListSpec, (ox, oy): (f64, f64), offset: f64, p: &Palette, scale: f64, facts: &mut Vec<(Rect, Value)>) -> (Rect, Retained<CALayer>) {
+    let view = (spec.view.0 + ox, spec.view.1 + oy, spec.view.2, spec.view.3);
+    let clip = CALayer::new();
+    clip.setMasksToBounds(true);
+    clip.setFrame(rect(view.0, view.1, view.2, view.3));
+    named(&clip, "list-clip");
+    parent.addSublayer(&clip);
+    keep.push(clip.retain());
+    let inner = CALayer::new();
+    inner.setFrame(rect(0.0, -offset, view.2, spec.content_h.max(view.3)));
+    named(&inner, "list-inner");
+    clip.addSublayer(&inner);
+    let mut inner_facts = Vec::new();
+    for piece in &spec.pieces { draw_piece(&inner, keep, piece, p, (0.0, 0.0), scale, &mut inner_facts); }
+    facts.extend(inner_facts.into_iter().map(|(r, f)| ((r.0 + view.0, r.1 + view.1, r.2, r.3), f)));
+    (view, inner)
 }
 
 /// Puts the list's layer at `-offset` with no glide.

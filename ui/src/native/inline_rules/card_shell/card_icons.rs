@@ -23,6 +23,7 @@ pub fn runs(kind: IconKind) -> Vec<Run> {
         IconKind::List => vec![vec![(4.0, 6.0), (20.0, 6.0)], vec![(4.0, 12.0), (20.0, 12.0)], vec![(4.0, 18.0), (20.0, 18.0)]],
         IconKind::Plus => vec![vec![(12.0, 5.0), (12.0, 19.0)], vec![(5.0, 12.0), (19.0, 12.0)]],
         IconKind::Back => vec![vec![(15.0, 5.0), (8.0, 12.0), (15.0, 19.0)]],
+        IconKind::Forward => vec![vec![(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)]],
         IconKind::Chart => vec![vec![(4.0, 4.0), (4.0, 20.0), (20.0, 20.0)], vec![(8.0, 16.0), (8.0, 12.0)], vec![(12.0, 16.0), (12.0, 7.0)], vec![(16.0, 16.0), (16.0, 10.0)]],
     }
 }
@@ -39,7 +40,7 @@ mod tests {
 
     #[test]
     fn every_icon_stays_inside_its_box() {
-        for kind in [IconKind::Check, IconKind::Trash, IconKind::Pencil, IconKind::Padlock, IconKind::X, IconKind::Search, IconKind::Apps, IconKind::Caret, IconKind::List, IconKind::Plus, IconKind::Chart, IconKind::Back] {
+        for kind in [IconKind::Check, IconKind::Trash, IconKind::Pencil, IconKind::Padlock, IconKind::X, IconKind::Search, IconKind::Apps, IconKind::Caret, IconKind::List, IconKind::Plus, IconKind::Chart, IconKind::Back, IconKind::Forward] {
             for run in placed(kind, (10.0, 20.0, 12.0, 12.0)) {
                 assert!(run.iter().all(|&(x, y)| (10.0..=22.0).contains(&x) && (20.0..=32.0).contains(&y)), "{kind:?}");
             }

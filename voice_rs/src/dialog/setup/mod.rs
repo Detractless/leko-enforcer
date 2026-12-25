@@ -29,6 +29,8 @@ pub struct LiveSetupSnapshot {
     pub apps: Arc<Vec<InstalledApp>>,
     /// True when `rules.json` exists but cannot be read; `rules` is then empty.
     pub unreadable: bool,
+    /// The words users saved for rules, read with the rules.
+    pub descriptions: leko_core::store::description_file::Descriptions,
 }
 
 type Stamp = Option<(SystemTime, u64, u64)>;
@@ -88,7 +90,7 @@ pub fn snapshot(rules_path: &Path, apps: &AppCatalog, now: &ProofNow) -> LiveSet
             .collect(),
         Err(()) => Vec::new(),
     };
-    LiveSetupSnapshot { rules, apps: apps.apps(), unreadable: files.store.is_err() }
+    LiveSetupSnapshot { rules, apps: apps.apps(), unreadable: files.store.is_err(), descriptions: leko_core::store::description_file::load(rules_path) }
 }
 
 impl LiveSetupSnapshot {

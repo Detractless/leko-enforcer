@@ -126,6 +126,7 @@ fn pass_and_usage_saves_have_only_the_checked_callers() {
         ("voice_rs/src/custom_rules/pack_change.rs allow_edit", 1),
         ("voice_rs/src/dialog/actions/undo_step.rs allow_edit", 1),
         ("voice_rs/src/dialog/applied_edit.rs allow_edit", 1),
+        ("voice_rs/src/dialog/rule_edit/description_edit.rs allow_edit", 1),
         ("voice_rs/src/dialog/rule_edit/staged_edits.rs allow_edit", 1),
         ("voice_rs/src/dialog/setup/rule_view.rs allow_edit", 1),
         ("voice_rs/src/dialog/spec/dialogue_flow/true_ladder/add_pass.rs allow_edit", 1),

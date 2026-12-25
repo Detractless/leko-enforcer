@@ -20,6 +20,7 @@ mod lab;
 #[allow(dead_code)]
 mod pick_lab;
 
+mod description_tests;
 mod list_tests;
 mod local_tests;
 mod source_scan;

@@ -110,7 +110,7 @@ impl App {
         let screen = self.visible_for(self.slot);
         let at = self.ticks.step_time(now);
         self.ctrl.hold_tick(now, self.mouse(), self.debug && self.pointer.is_some() || panel::left_button_down());
-        if let Some(t) = at { self.ctrl.thread.menu.step(t); }
+        if let Some(t) = at { self.ctrl.thread.menu.step(t); self.ctrl.thread.rules.step_slide(t); }
         if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, open_in_place::tallest(screen)); }
         // The bar grows out of the pill's spot and shrinks back into it; the window is the bar's
         // alone until the shrink ends, and the pill is drawn only when it has.
@@ -139,7 +139,7 @@ impl App {
         self.grow.paint(&step, (win.0, win.1), self.palette, self.card.contents_layer());
         if self.debug { crate::pill_probes::render_check::note_moving(&self.panel.root, "root"); }
         self.panel.end_layout(moved);
-        let on = self.panel.sync_frames(self.ctrl.thread.menu.moving(), |lead| with_app(|app| app.on_frame(lead)));
+        let on = self.panel.sync_frames(self.ctrl.thread.menu.moving() || self.ctrl.thread.rules.slide_moving(),|lead| with_app(|app| app.on_frame(lead)));
         self.ticks.note(&self.ctrl.thread.menu, on, at, win.3, now);
         self.sync_footer(visible, entering, now);
         let p = self.mouse();

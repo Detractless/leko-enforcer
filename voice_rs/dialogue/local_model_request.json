@@ -49,6 +49,9 @@
     {"type": "function", "function": {"name": "rename_rule", "description": "Give a rule a new name, also when the user says to call it something else.", "parameters": {"type": "object", "properties": {
       "rule": {"type": "string", "description": "the id of the rule"},
       "name": {"type": "string"}}, "required": ["rule", "name"]}}},
+    {"type": "function", "function": {"name": "describe_rule", "description": "Write a short description for a rule when the user asks for one. The user reads it first and saves it.", "parameters": {"type": "object", "properties": {
+      "rule": {"type": "string", "description": "the id of the rule"},
+      "text": {"type": "string", "description": "one paragraph, up to 200 characters"}}, "required": ["rule", "text"]}}},
     {"type": "function", "function": {"name": "turn_rule", "description": "Turn a rule on or off.", "parameters": {"type": "object", "properties": {
       "rule": {"type": "string", "description": "the id of the rule"},
       "on": {"type": "boolean", "description": "true turns it on, false turns it off"}}, "required": ["rule", "on"]}}},

@@ -77,7 +77,8 @@ pub fn is_blocked(site: &str, snap: &LiveSetupSnapshot, now: &ProofNow) -> Strin
 fn show_table(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot) -> Vec<leko_core::TechnologyManagementRule> {
     let rules: Vec<_> = snap.rules.iter().map(|view| view.rule.clone()).collect();
     let locked: Vec<bool> = snap.rules.iter().map(|view| view.sealed_now).collect();
-    frame.payload = Some(payload::rules_table_gated(&rules, &locked));
+    let table = payload::rules_table_gated(&rules, &locked);
+    frame.payload = Some(crate::dialog::rule_form::description_entry::add_to_table(table, &rules, &snap.descriptions));
     frame.shown_rule_ids = rules.iter().map(|rule| rule.id.clone()).collect();
     rules
 }

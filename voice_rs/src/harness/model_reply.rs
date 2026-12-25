@@ -40,6 +40,8 @@ pub enum Call {
     SetSchedule { rule_id: String, when: When },
     SetSites { rule_id: String, sites: Vec<String>, remove: bool },
     Rename { rule_id: String, name: String },
+    /// Words a model wrote for a rule's description: shown on the edit card, never saved by the call.
+    Describe { rule_id: String, text: String },
     Turn { rule_id: String, on: bool },
     Delete { rule_id: String },
     Seal { rule_id: String },
@@ -60,6 +62,7 @@ impl Call {
             Call::SetSchedule { rule_id, .. }
             | Call::SetSites { rule_id, .. }
             | Call::Rename { rule_id, .. }
+            | Call::Describe { rule_id, .. }
             | Call::Turn { rule_id, .. }
             | Call::Delete { rule_id }
             | Call::Seal { rule_id }
@@ -78,6 +81,7 @@ impl Call {
             Call::SetSites { remove: false, .. } => "add_sites",
             Call::SetSites { remove: true, .. } => "remove_sites",
             Call::Rename { .. } => "rename_rule",
+            Call::Describe { .. } => "describe_rule",
             Call::Turn { .. } => "turn_rule",
             Call::Delete { .. } => "delete_rule",
             Call::Seal { .. } => "seal_rule",
@@ -222,6 +226,7 @@ fn allowed(tool: &str) -> Option<Vec<&'static str>> {
         "set_schedule" | "delete_rule" | "seal_rule" | "ask_pass" | "start_pomodoro" => &["rule"],
         "add_sites" | "remove_sites" => &["rule", "sites"],
         "rename_rule" => &["rule", "name"],
+        "describe_rule" => &["rule", "text"],
         "turn_rule" => &["rule", "on"],
         _ => return None,
     };
@@ -267,6 +272,7 @@ fn call(value: &Value, open: bool) -> Result<Call, String> {
             Call::SetSites { rule_id: rule_of(keys)?, sites, remove: tool == "remove_sites" }
         }
         "rename_rule" => Call::Rename { rule_id: rule_of(keys)?, name: text_of(keys, "name", 60)? },
+        "describe_rule" => Call::Describe { rule_id: rule_of(keys)?, text: text_of(keys, "text", 200)? },
         "turn_rule" => Call::Turn { rule_id: rule_of(keys)?, on: keys.get("on").and_then(Value::as_bool).ok_or("on must be true or false")? },
         "delete_rule" => Call::Delete { rule_id: rule_of(keys)? },
         "seal_rule" => Call::Seal { rule_id: rule_of(keys)? },

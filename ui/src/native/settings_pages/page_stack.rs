@@ -215,24 +215,26 @@ mod tests {
     }
 
     #[test]
-    fn the_model_page_steps_back_to_models_and_the_info_page_steps_back_to_the_model() {
+    fn the_model_page_steps_back_to_models_and_the_browse_page_steps_back_to_add() {
         use crate::native::settings_pages::one_model::fixtures::{mixed, models_page as fixture};
         let mut c = fixture(mixed());
         let page = |c: &Controller| c.thread.menu.lists.page;
         for x in [ROWS_X + 3.0, title_x() + 4.0] {
             c.thread.menu.lists.scroll = 0.0;
             c.right_click(Some(1));
-            c.menu_row(0, 10.0);
-            assert_eq!(page(&c), Page::Info);
-            c.menu_row(BACK_ROW, 11.0);
-            assert_eq!(page(&c), Page::One, "back from the info page lands on the model's page");
+            assert_eq!(page(&c), Page::One);
             assert_eq!(c.thread.menu.lists.page_hit(x, 15.0), Some(StripHit::Row(BACK_ROW)), "the arrow and the title are the back area");
             c.menu_row(BACK_ROW, 12.0);
             assert_eq!(page(&c), Page::Models, "back from the model's page lands on Models, not Settings");
         }
-        for which in [Page::One, Page::Info] {
-            c.right_click(Some(1));
-            if which == Page::Info { c.menu_row(0, 30.0); }
+        c.thread.menu.lists.show_add_page();
+        c.thread.menu.lists.open_browse(20.0);
+        assert_eq!(page(&c), Page::Browse);
+        c.menu_row(BACK_ROW, 21.0);
+        assert_eq!(page(&c), Page::Add, "back from Browse lands on Add model");
+        for which in [Page::One, Page::Browse] {
+            c.thread.menu.lists.show_models_page();
+            if which == Page::One { c.right_click(Some(1)); } else { c.thread.menu.lists.open_browse(30.0); }
             let before = (shown(&c), c.thread.menu.lists.scroll);
             press(&mut c, 1.0, 60.0, 3000.0);
             c.thread.menu.hold.release(3050.0);
@@ -250,19 +252,18 @@ mod tests {
     }
 
     #[test]
-    fn the_right_arrow_opens_the_model_page_and_the_keys_reach_get_info_and_remove() {
+    fn the_right_arrow_opens_the_model_page_and_the_keys_reach_remove() {
         let (mut c, _) = models_page();
         let (page, lit) = (|c: &Controller| c.thread.menu.lists.page, |c: &Controller| c.thread.menu.hot);
         assert_eq!((c.page_key(124, 1.0), page(&c)), (Some(true), Page::Models), "Right with no row lit opens nothing");
         for (code, t) in [(125, 2.0), (125, 3.0), (124, 4.0)] { c.page_key(code, t); }
         assert_eq!((page(&c), lit(&c)), (Page::One, Hot::None), "Right on the lit row opens that model's page");
-        for (code, t) in [(125, 5.0), (125, 6.0)] { c.page_key(code, t); }
-        assert_eq!(lit(&c), Hot::Row(1), "Down moves from Get info to Remove");
-        for (code, t) in [(126, 7.0), (36, 8.0)] { c.page_key(code, t); }
-        assert_eq!(page(&c), Page::Info, "Return on Get info opens the info page");
+        c.page_key(125, 5.0);
+        assert_eq!(lit(&c), Hot::Row(0), "Down lights Remove, the only row");
         c.page_key(123, 9.0);
-        assert_eq!(page(&c), Page::One, "Left steps back from the info page");
-        c.page_key(126, 10.0);
+        assert_eq!(page(&c), Page::Models, "Left steps back from the model's page");
+        c.right_click(Some(1));
+        c.page_key(125, 10.0);
         c.page_key(49, 11.0);
         assert_eq!((c.take_posts().last().cloned(), page(&c)), (Some("remove_model_claude".to_string()), Page::Models), "Space acts on Remove");
     }

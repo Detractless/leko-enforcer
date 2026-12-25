@@ -1,5 +1,5 @@
 // A model's own page on the real bar: a real right-click on a model row of the Models page opens it, with the
-// model's name as the title and the rows "Get info" and "Remove" under it; stepping back shows the model still listed.
+// model's name as the title, its facts and one "Remove" button under it; stepping back shows the model still listed.
 // Written with the build; not run in the queue, only once at the end with the user's yes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,19 +28,11 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
     const page = await rightClick(pill, corner(models, { models: 4 }).rowPt(3));
     assert.equal(page.menu.open, true, 'the right-click is not taken as a press on the bar: the page stays open');
     assert.equal(page.menu.title, 'Codex', 'the title is the name of the model');
-    assert.deepEqual(labels(page), ['Get info', 'Remove'], 'the two rows under the title');
-    assert.equal(page.card[3], rest.card[3] + 43, 'the page is 119 pt tall: 43 pt taller than the closed bar');
-    // "Get info" opens the Info page: three quiet lines, no row to tap, 109 pt tall.
-    await click(pill, corner(page, { one: 'model' }).rowPt(0));
-    await sleep(400);
-    const info = await snapshot(pill);
-    assert.deepEqual([info.menu.title, info.menu.rows.length, info.card[3]], ['Info', 0, rest.card[3] + 33], 'the Info page holds no row to tap');
-    // The back arrow steps back one page at a time: from Info to the model's page, then to Models.
-    await click(pill, corner(info, { one: 'info' }).backPt, 40);
-    await sleep(400);
-    const again = await snapshot(pill);
-    assert.deepEqual([again.menu.title, labels(again)], ['Codex', ['Get info', 'Remove']], 'back from Info is the page of the same model');
-    await click(pill, corner(again, { one: 'model' }).backPt, 40);
+    // The facts sit on the same page, so the only button for an added model is Remove, once.
+    assert.deepEqual(labels(page).filter((l) => l === 'Remove'), ['Remove'], 'Remove appears once on the page');
+    assert.equal(labels(page).includes('Get info'), false, 'there is no separate Info page any more');
+    // The back arrow goes straight back to Models.
+    await click(pill, corner(page, { one: 'model' }).backPt, 40);
     await sleep(400);
     const back = await snapshot(pill);
     assert.deepEqual([back.menu.open, back.menu.title, back.menu.rows.length], [true, 'Models', 5], 'the model is still listed: four models and Add model');
@@ -68,8 +60,8 @@ test('a right-click on a model in the bar\'s own list opens its page and picks n
     assert.deepEqual(Object.keys(lit), ['row0', 'row1'], 'the pointer lights the two rows of the list');
     const sent = actionCount(pill);
     const page = await rightClick(pill, { x: list.card[0] + 186, y: lit.row1 });
-    assert.deepEqual([page.menu.list, page.menu.title, labels(page), page.menu.model], ['Menu', 'Codex', ['Get info', 'Remove'], rest.menu.model], 'the page of that model opens and the shown model stays');
-    assert.equal(page.card[3], rest.card[3] + 43, 'the page is 119 pt tall, as from the Models page');
+    assert.deepEqual([page.menu.list, page.menu.title, labels(page), page.menu.model], ['Menu', 'Codex', ['Remove'], rest.menu.model], 'the page of that model opens and the shown model stays');
+    assert.equal(page.card[3], rest.card[3] + page.menu.top_h - 32, 'the card grows by exactly what the page needs');
     await click(pill, corner(page, { one: 'model' }).backPt, 40);
     await sleep(400);
     const back = await snapshot(pill);

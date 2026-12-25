@@ -27,6 +27,9 @@ static ANSWERS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
 static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
 #[cfg(test)]
 static OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Tests that point the app at a stand-in helper take this first, so no two share it.
+#[cfg(test)]
+pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Makes the next sends start `path` instead of the real program (tests only); none gives it back.
 #[cfg(test)]
@@ -101,6 +104,7 @@ impl Controller {
     pub fn page_key_text(&mut self, code: u16, letter: Option<char>, shift: bool, now: f64) -> Option<bool> {
         if !self.thread.menu.lists.settings() { return None; }
         let in_form = self.thread.menu.lists.page == Page::Form && self.thread.menu.lists.form.is_some();
+        if self.thread.menu.lists.page == Page::Browse { return self.browse_key(code, letter, now); }
         if !in_form { return self.page_key(code, now); }
         if code == KEY_ESC { return None; }
         let step = self.thread.menu.lists.form.as_mut().map_or(Step::Stay, |f| f.key(code, letter, shift));
@@ -110,6 +114,7 @@ impl Controller {
 
     /// Pasted text goes into the open form's lit row; false when no form is open.
     pub fn form_paste(&mut self, text: &str) -> bool {
+        if self.browse_paste(text, crate::native::now_ms()) { return true; }
         let lists = &mut self.thread.menu.lists;
         let Some(form) = lists.form.as_mut().filter(|_| lists.page == Page::Form && lists.open == crate::native::model_strip::strip_lists::Open::Menu) else { return false };
         form.paste(text);
@@ -137,7 +142,7 @@ impl Controller {
     }
 
     /// True while the program works on a sent form, so the app keeps redrawing.
-    pub fn form_waiting(&self) -> bool { !self.form_runs.is_empty() }
+    pub fn form_waiting(&self) -> bool { !self.form_runs.is_empty() || self.browse_waiting() }
 
     /// Takes each answer that came. Only the form sent last, still open and checking, shows its
     /// answer; a form that was left shows nothing, but a model it added is looked for all the same.
@@ -184,8 +189,6 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     const SECRET: &str = "sk-SECRETSECRET-12345";
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
     /// A stand-in program that writes its input to `seen` and answers with `line`.
     fn stand_in(dir: &Path, line: &str) -> PathBuf {
         let (exe, seen) = (dir.join("helper.sh"), dir.join("seen"));
@@ -272,33 +275,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("leko-form-local-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&dir).unwrap();
         let seen = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
-        let look = r#"{"ok":true,"name":"Smol","repo":"ggml-org/Smol","revision":"89abcdef0123456789abcdef0123456789abcdef","file":"a.gguf","bytes":1915305312,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","size":"1.9 GB"}"#;
         let mut c = form_page();
+        // The Hugging Face way now opens the Browse page, where a name or link is typed in its box.
         c.menu_row(2, 3.0);
-        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.page_title()), (Page::Form, "Hugging Face"));
-        // A line that is not a name or link is refused on the bar; the helper is never started.
-        type_text(&mut c, "not a link");
-        c.page_key_text(36, None, false, 5.0);
-        assert!(!c.form_waiting());
-        assert_eq!(c.thread.menu.lists.form.as_ref().unwrap().lines().last().map(String::as_str), Some("That is not a Hugging Face name or link"));
-        for _ in 0..10 { c.page_key_text(51, None, false, 5.5); }
-        type_text(&mut c, "https://huggingface.co/ggml-org/Smol/tree/main");
-        use_helper(Some(stand_in(&dir, look)));
-        c.page_key_text(36, None, false, 6.0);
-        wait_for_answer(&mut c);
-        assert_eq!(seen("argv").trim(), "look ggml-org/Smol");
-        let form = c.thread.menu.lists.form.as_ref().unwrap();
-        assert_eq!(form.lines().last().map(String::as_str), Some("Add Smol, 1.9 GB"), "the name and size wait for a confirm");
-        let (posts, input) = (c.take_posts(), seen("seen"));
-        assert!(posts.is_empty() && input.is_empty(), "nothing is saved or downloaded before the confirm: {posts:?} {input:?}");
-        // The confirm sends the add words and, once added, asks for the download.
-        use_helper(Some(stand_in(&dir, r#"{"ok":true,"id":"own-smol","name":"Smol","already":false}"#)));
-        c.page_key_text(36, None, false, 7.0);
-        wait_for_answer(&mut c);
-        assert_eq!(seen("argv").trim(), "add");
-        assert!(seen("seen").contains("\"kind\":\"hub\"") && seen("seen").contains("89abcdef0123456789abcdef0123456789abcdef"));
-        assert_eq!(c.take_posts(), ["check_models", "get_model_own-smol"]);
-        assert_eq!(c.thread.menu.lists.page, Page::Models);
+        assert_eq!(c.thread.menu.lists.page, Page::Browse);
+        assert!(c.thread.menu.lists.form.is_none());
         // A file: the window gives the path, the add words carry it, and no download starts.
         let mut c = form_page();
         c.menu_row(3, 3.0);

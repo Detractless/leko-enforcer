@@ -1,8 +1,8 @@
-//! What one model's page does: opening it for a model of the Models page by its id, following
-//! that model through every read of the settings, the dimmed "Remove" of the last ready model,
-//! stepping back and the Left and Right arrow keys. Plain state with no drawing.
+//! What one model's page does: opening it for a model of the Models page by its id (or for one
+//! found in Browse), following that model through every read of the settings, the dimmed "Remove"
+//! of the last ready model, stepping back and the Left and Right arrow keys. Plain state with no drawing.
 
-use super::OneModel;
+use super::{Candidate, OneModel};
 use crate::native::controller::Controller;
 use crate::native::model_strip::model_states::Entry;
 use crate::native::model_strip::strip_lists::{Icon, Open, Page, StripLists};
@@ -20,8 +20,17 @@ const QUIET_MS: f64 = 400.0;
 impl StripLists {
     /// The model whose page is open, as the settings now say; none when it is gone or the file cannot be read.
     pub fn one_entry(&self) -> Option<Entry> {
+        if let Some(c) = &self.one.cand { return Some(c.entry.clone()); }
         let id = self.one.id.as_ref().filter(|_| !self.config.unreadable)?;
-        self.config.entries().into_iter().find(|e| e.id == *id)
+        let mut entry = self.config.entries().into_iter().find(|e| e.id == *id)?;
+        // A model added before its facts were kept shows what the app learned in this run (never saved).
+        let a = &mut entry.about;
+        if entry.device && !a.repo.is_empty() && a.maker.is_empty() && a.since.is_empty() && a.description.is_empty() {
+            if let Some(l) = crate::native::settings_pages::browse_models::browse_send::learned(&a.repo) {
+                (a.maker, a.author, a.since, a.license, a.description, a.tested) = (l.maker, l.author, l.since, l.license, l.description, l.tested);
+            }
+        }
+        Some(entry)
     }
 
     /// The bold title now shown: the model's name (cut with dots to fit the top row) on its own page.
@@ -46,7 +55,7 @@ impl StripLists {
         let Some(row) = self.model_rows().into_iter().nth(i + self.list_offset()) else { return false };
         let Some(id) = row.model.map(|m| m.id()).or_else(|| row.word.strip_prefix("model_").map(str::to_string)) else { return false };
         if !self.config.entries().iter().any(|e| e.id == id) { return false; }
-        self.one = OneModel { id: Some(id), back_scroll: 0.0, quiet_until: 0.0 };
+        self.one = OneModel { id: Some(id), ..Default::default() };
         (self.open, self.page, self.scroll) = (Open::Menu, Page::One, 0.0);
         true
     }
@@ -57,18 +66,37 @@ impl StripLists {
         if self.open != Open::Menu || self.page != Page::Models || self.config.unreadable { return false; }
         let Some(Action::Entry(n)) = self.page_action(i) else { return false };
         let Some(entry) = self.config.entries().into_iter().nth(n) else { return false };
-        self.one = OneModel { id: Some(entry.id), back_scroll: self.scroll, quiet_until: 0.0 };
+        self.one = OneModel { id: Some(entry.id), back_scroll: self.scroll, ..Default::default() };
         (self.page, self.scroll) = (Page::One, 0.0);
         true
     }
 
-    /// "Get info": the info page opens on top of the model's page.
-    pub fn open_info(&mut self) { if self.page == Page::One { (self.page, self.scroll) = (Page::Info, 0.0); } }
+    /// A tap on a model found in Browse opens its page, with an Add button; Back returns to Browse.
+    pub fn open_candidate(&mut self, cand: Candidate) {
+        self.one = OneModel { id: None, back_scroll: self.scroll, cand: Some(cand), from_browse: true, ..Default::default() };
+        (self.page, self.scroll) = (Page::One, 0.0);
+    }
+
+    /// A found model that is already in the list opens that model's page (with Remove); Back
+    /// returns to Browse. False when no added model has this repo.
+    pub fn open_added(&mut self, repo: &str) -> bool {
+        let Some(entry) = self.config.entries().into_iter().find(|e| e.device && e.about.repo == repo) else { return false };
+        self.one = OneModel { id: Some(entry.id), back_scroll: self.scroll, from_browse: true, ..Default::default() };
+        (self.page, self.scroll) = (Page::One, 0.0);
+        true
+    }
+
+    /// Back from a model's page: to Browse (at its old place) for a found model, else to the Models page.
+    pub(crate) fn one_back(&mut self) -> (Page, f64) {
+        let to = if self.one.from_browse { (Page::Browse, self.one.back_scroll) } else { (Page::Models, self.one.back_scroll) };
+        if self.one.from_browse { self.one = OneModel::default(); }
+        to
+    }
 
     /// The settings were read: the page stays on its model, and steps back to the Models page when
     /// that model is gone or the file cannot be read.
     pub(crate) fn one_follow(&mut self) {
-        if !matches!(self.page, Page::One | Page::Info) || self.one_entry().is_some() { return; }
+        if self.page != Page::One || self.one_entry().is_some() { return; }
         self.page = Page::Models;
         self.scroll = self.one.back_scroll.min(self.max_scroll());
         self.one = OneModel::default();
@@ -88,19 +116,19 @@ impl StripLists {
         let back = self.one.back_scroll;
         self.page = Page::Models;
         self.scroll = back.min(self.max_scroll());
-        self.one = OneModel { id: None, back_scroll: 0.0, quiet_until: now + QUIET_MS };
+        self.one = OneModel { quiet_until: now + QUIET_MS, ..Default::default() };
         Some(id)
     }
 }
 
 impl Controller {
-    /// Left steps back one page from a model's page or its info page; Right on the lit row of the
+    /// Left steps back one page from a model's page; Right on the lit row of the
     /// Models page opens that model's page. Every other page leaves both keys as they were.
     pub(crate) fn side_key(&mut self, code: u16, lit: Option<usize>) {
         let lists = &mut self.thread.menu.lists;
         if code == KEY_RIGHT {
             if lit.is_some_and(|i| lists.open_one(i)) { self.thread.menu.hot = Hot::None; }
-        } else if code == KEY_LEFT && matches!(lists.page, Page::One | Page::Info) {
+        } else if code == KEY_LEFT && lists.page == Page::One {
             self.escape_step();
         }
     }
@@ -112,8 +140,8 @@ mod tests {
     use super::*;
     use crate::native::model_strip::model_states::ModelChoice;
     use crate::native::model_strip::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
-    use crate::native::settings_pages::page_rows::PageRow::{Item, Line};
-    use crate::native::settings_pages::page_sizes::{line_rects_of, page_h_of, row_rect_of};
+    use crate::native::settings_pages::page_rows::PageRow::{self, Button};
+    use crate::native::settings_pages::page_sizes::{page_h_of, row_rect_of};
     use serde_json::json;
 
     fn choice(entries: &[(&str, &str, &str)], hidden: &[&str]) -> ModelChoice {
@@ -122,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn a_right_click_on_a_model_opens_its_own_page_with_get_info_and_remove_and_sends_nothing() {
+    fn a_right_click_on_a_model_opens_its_own_page_with_its_facts_and_remove_and_sends_nothing() {
         let mut c = models_page(mixed());
         c.thread.menu.hot = Hot::Row(0);
         c.right_click(Some(3));
@@ -130,8 +158,9 @@ mod tests {
         assert_eq!((lists.open, lists.page), (Open::Menu, Page::One));
         assert_eq!(lists.one.id.as_deref(), Some("codex"), "the row that was clicked, not the lit one");
         assert_eq!(lists.title(), "Codex", "the model's name is the bold title");
-        assert_eq!(lists.page_rows(), [Item(Action::GetInfo), Line, Item(Action::Remove)]);
-        assert_eq!((Action::GetInfo.label(), Action::Remove.label()), ("Get info", "Remove"));
+        let facts: Vec<_> = (0..5).map(PageRow::Quiet).collect();
+        assert_eq!(lists.page_rows(), [vec![PageRow::Fit(240)], facts, vec![PageRow::Foot, Button(Action::Remove)]].concat(), "five facts in a room of their own, then the bar with Remove");
+        assert_eq!(Action::Remove.label(), "Remove");
         assert_eq!(lists.choice().entries().len(), 4, "nothing is removed");
         // The page's own back area is the arrow and the name.
         let b = lists.back_area();
@@ -189,34 +218,31 @@ mod tests {
             let mut c = models_page(mixed());
             c.right_click(Some(row));
             assert_eq!(c.thread.menu.lists.title_icon(), Some(icon));
-            c.menu_row(0, 10.0);
-            assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.title_icon()), (Page::Info, None), "the Info page keeps its plain title");
         }
     }
 
     #[test]
-    fn the_page_of_one_model_is_119_points_tall_and_each_row_takes_its_own_clicks() {
-        let rows = super::super::rows(Page::One);
-        assert_eq!(page_h_of(&rows), 32.0 + 4.0 + 2.0 * 32.0 + 9.0 + 10.0);
-        assert_eq!(page_h_of(&rows), 119.0);
-        let (info, remove) = (row_rect_of(&rows, 0).unwrap(), row_rect_of(&rows, 1).unwrap());
-        assert_eq!((info.1, info.3, remove.1, remove.3), (36.0, 32.0, 77.0, 32.0), "each row is its own 32 pt row");
-        assert_eq!(line_rects_of(&rows).len(), 1);
+    fn the_page_of_one_model_grows_with_its_facts_and_its_button_takes_its_own_clicks() {
         let mut c = models_page(mixed());
         c.right_click(Some(1));
         let lists = &c.thread.menu.lists;
-        assert_eq!(lists.page_hit(100.0, 40.0), Some(StripHit::Row(0)));
-        assert_eq!(lists.page_hit(100.0, 67.9), Some(StripHit::Row(0)));
-        assert_eq!(lists.page_hit(100.0, 72.0), Some(StripHit::Empty), "the line takes no click");
-        assert_eq!(lists.page_hit(100.0, 80.0), Some(StripHit::Row(1)));
-        assert_eq!(lists.page_hit(100.0, 108.9), Some(StripHit::Row(1)));
-        assert_eq!(lists.page_hit(100.0, 109.5), Some(StripHit::Empty), "the foot");
+        let rows = lists.page_rows();
+        let remove = row_rect_of(&rows, 0).unwrap();
+        assert_eq!(remove.3, 25.0, "one 25 pt pill in the bottom bar");
+        assert_eq!(page_h_of(&rows), remove.1 + remove.3 + 10.0, "the foot is below the pill");
+        assert_eq!(remove.0 + remove.2, BAR_W - 12.0, "the last pill is at the right side");
+        let mid = remove.0 + remove.2 / 2.0;
+        assert_eq!(lists.page_hit(mid, remove.1 + 1.0), Some(StripHit::Row(0)));
+        assert_eq!(lists.page_hit(mid, remove.1 + remove.3 - 0.1), Some(StripHit::Row(0)));
+        assert_eq!(lists.page_hit(remove.0 - 2.0, remove.1 + 1.0), Some(StripHit::Empty), "beside the pill takes no click");
+        assert_eq!(lists.page_hit(mid, remove.1 + remove.3 + 1.0), Some(StripHit::Empty), "the foot");
         // The bar moves to this height in the 200 ms it already uses, and not to the Models list's.
+        let h = page_h_of(&rows);
         let menu = &mut c.thread.menu;
-        assert_eq!(menu.lists.page_extra() + CLOSED_H, 119.0);
+        assert_eq!(menu.lists.page_extra() + CLOSED_H, h);
         menu.step(5000.0);
         menu.step(5200.0);
-        assert_eq!((menu.top_h(), menu.moving()), (STRIP_H + 119.0 - CLOSED_H, false));
+        assert_eq!((menu.top_h(), menu.moving()), (STRIP_H + h - CLOSED_H, false));
     }
 
     #[test]
@@ -228,12 +254,11 @@ mod tests {
         let lists = &c.thread.menu.lists;
         assert_eq!((lists.page, lists.title()), (Page::One, "claude".to_string()));
         assert_eq!(lists.one_entry().map(|e| e.state), Some(crate::native::model_strip::model_states::State::Connect), "with its new state");
-        c.menu_row(1, 100.0);
+        c.menu_row(0, 100.0);
         assert_eq!(c.take_posts(), ["remove_model_claude"], "Remove still belongs to Claude after the rows were renumbered");
-        // The info page follows too, and steps back to Models when its model leaves the list.
+        // The page steps back to Models when its model leaves the list.
         let mut c = models_page(mixed());
         c.right_click(Some(1));
-        c.menu_row(0, 10.0);
         c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("codex", "tool", "ready")], &[]));
         assert_eq!(c.thread.menu.lists.page, Page::Models);
         assert_eq!(c.thread.menu.lists.one, OneModel::default());
@@ -261,7 +286,7 @@ mod tests {
         let mut c = models_page(mixed());
         c.thread.menu.hot = Hot::Row(0);
         c.right_click(Some(3));
-        c.menu_row(1, 1000.0);
+        c.menu_row(0, 1000.0);
         assert_eq!(c.take_posts(), ["remove_model_codex"], "the word carries the page's model, not the lit row's");
         let lists = &c.thread.menu.lists;
         assert_eq!((lists.open, lists.page), (Open::Menu, Page::Models));
@@ -276,8 +301,7 @@ mod tests {
         let mut c = models_page(mixed());
         c.right_click(Some(2));
         c.page_key(125, 10.0);
-        c.page_key(125, 11.0);
-        assert_eq!(c.thread.menu.hot, Hot::Row(1));
+        assert_eq!(c.thread.menu.hot, Hot::Row(0));
         c.page_key(36, 12.0);
         c.page_key(36, 13.0);
         assert_eq!(c.take_posts(), ["remove_model_gemini"]);
@@ -285,30 +309,32 @@ mod tests {
 
     #[test]
     fn the_last_ready_model_shows_remove_dimmed_and_a_click_sends_nothing() {
-        let only = || choice(&[("instant", "device", "ready"), ("claude", "tool", "connect"), ("gemini", "tool", "ready")], &["gemini"]);
+        let only = || choice(&[("instant", "device", "ready"), ("claude", "tool", "ready"), ("gemini", "tool", "connect")], &["instant"]);
         let mut c = models_page(only());
-        c.right_click(Some(0));
-        assert!(c.thread.menu.lists.remove_dimmed(), "Instant is the last model that is ready and shown");
-        c.menu_row(1, 100.0);
+        c.right_click(Some(1));
+        assert!(c.thread.menu.lists.remove_dimmed(), "Claude is the last model that is ready and shown");
+        c.menu_row(0, 100.0);
         assert!(c.take_posts().is_empty(), "a click sends nothing");
-        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.one.id.as_deref()), (Page::One, Some("instant")), "the page stays open");
-        c.thread.menu.hot = Hot::Row(1);
+        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.one.id.as_deref()), (Page::One, Some("claude")), "the page stays open");
+        c.thread.menu.hot = Hot::Row(0);
         c.page_key(36, 101.0);
         assert!(c.take_posts().is_empty(), "Return sends nothing either");
-        // A model that is not ready, or is hidden, can always be removed.
-        for (row, id) in [(1, "claude"), (2, "gemini")] {
-            let mut c = models_page(only());
-            c.right_click(Some(row));
-            assert!(!c.thread.menu.lists.remove_dimmed(), "{id}");
-            c.menu_row(1, 100.0);
-            assert_eq!(c.take_posts(), [format!("remove_model_{id}")]);
-        }
+        // A model that is not ready can always be removed.
+        let mut c = models_page(only());
+        c.right_click(Some(2));
+        assert!(!c.thread.menu.lists.remove_dimmed());
+        c.menu_row(0, 100.0);
+        assert_eq!(c.take_posts(), ["remove_model_gemini"]);
+        // Instant has no Remove on its page at all.
+        let mut c = models_page(only());
+        c.right_click(Some(0));
+        assert!(c.thread.menu.lists.page_rows().iter().all(|r| !matches!(r, PageRow::Button(_))));
         // With two ready and shown models neither is the last.
         let mut c = models_page(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &[]));
-        c.right_click(Some(0));
+        c.right_click(Some(1));
         assert!(!c.thread.menu.lists.remove_dimmed());
-        // The settings change while the page is open: the second model is hidden and the first becomes the last.
-        c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &["claude"]));
+        // The settings change while the page is open: Instant is hidden and Claude becomes the last.
+        c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &["instant"]));
         assert!(c.thread.menu.lists.remove_dimmed());
     }
 }

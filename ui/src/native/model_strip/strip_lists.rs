@@ -3,16 +3,16 @@
 
 use super::strip_sizes::{self, Rect, StripHit, CLOSED_H, ROWS_X, STRIP_H};
 use crate::native::settings_pages::page_rows::{Action, PageRow, ROWS};
-use crate::native::settings_pages::{add_model::{form::form_state::Form, add_rows}, model_rows, one_model::{self, OneModel}, page_sizes};
+use crate::native::settings_pages::{add_model::{form::form_state::Form, add_rows}, browse_models::{browse_rows, search_state::Browse}, model_rows, one_model::{self, OneModel}, page_sizes};
 
 pub use super::model_states::{Model, ModelChoice, ALL};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Open { #[default] Folded, Models, Menu }
 
-/// Which page the open menu shows: Settings, Models on top of it, then Add model or one model's page and its info.
+/// Which page the open menu shows: Settings, Models on top of it, then Add model, Browse or one model's page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Page { #[default] Settings, Models, Add, One, Info, Form }
+pub enum Page { #[default] Settings, Models, Add, One, Browse, Form }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon { Bolt, Claude, Gemini, Codex, Cube }
@@ -41,7 +41,7 @@ pub struct StripLists {
     /// The model whose own page is open, by id, and what it needs to step back.
     pub(crate) one: OneModel,
     /// The add form that is open (the page `Form`); it is dropped with the page.
-    pub(crate) form: Option<Form>,
+    pub(crate) form: Option<Form>, pub(crate) browse: Browse,
 }
 
 impl StripLists {
@@ -79,20 +79,18 @@ impl StripLists {
         self.open = if self.open == list { Open::Folded } else { list };
     }
 
-    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); (self.one, self.form) = (OneModel::default(), None); }
+    pub fn fold(&mut self) { (self.open, self.page, self.scroll) = (Open::Folded, Page::Settings, 0.0); self.config.fetch.clear_hints(); (self.one, self.form, self.browse) = (OneModel::default(), None, Browse::default()); }
 
     /// The rows of the page the menu shows now, top to bottom.
     pub fn page_rows(&self) -> Vec<PageRow> {
-        match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec(), Page::One | Page::Info => one_model::rows(self.page), Page::Form => self.form_rows() }
+        match self.page { Page::Models => model_rows::rows(&self.config), Page::Add => add_rows::rows(&self.config), Page::Settings => ROWS.to_vec(), Page::One => one_model::rows(self), Page::Browse => browse_rows::rows(&self.browse), Page::Form => self.form_rows() }
     }
 
     /// How many rows of the page can be tapped.
-    pub fn page_items(&self) -> usize { self.page_rows().iter().filter(|r| matches!(r, PageRow::Item(_))).count() }
+    pub fn page_items(&self) -> usize { self.page_rows().iter().filter(|r| r.tap().is_some()).count() }
 
     /// What tappable row `i` of the page does.
-    pub fn page_action(&self, i: usize) -> Option<Action> {
-        self.page_rows().into_iter().filter_map(|r| if let PageRow::Item(a) = r { Some(a) } else { None }).nth(i)
-    }
+    pub fn page_action(&self, i: usize) -> Option<Action> { self.page_rows().into_iter().filter_map(PageRow::tap).nth(i) }
 
     /// How far the open rows can scroll (the bar list or the page): nothing up to 8 rows.
     pub fn max_scroll(&self) -> f64 { if self.open == Open::Models { self.list_max_scroll() } else { page_sizes::max_offset(&self.page_rows()) } }
@@ -102,7 +100,7 @@ impl StripLists {
 
     /// The bold word of a page that has a fixed one; a model's own page is titled by `title`.
     pub fn page_title(&self) -> &'static str {
-        match self.page { Page::Settings => "Settings", Page::Models => "Models", Page::Add => "Add model", Page::One => "", Page::Info => "Info", Page::Form => self.form.as_ref().map_or("Add model", Form::title) }
+        match self.page { Page::Settings => "Settings", Page::Models => "Models", Page::Add => "Add model", Page::One => "", Page::Browse => "Browse models", Page::Form => self.form.as_ref().map_or("Add model", Form::title) }
     }
 
     /// The back button of the page now shown: the whole top row, from the rows' left edge to
@@ -134,12 +132,12 @@ impl StripLists {
     /// Brings tappable row `i` into view (the lit row of a key press).
     pub fn reveal_row(&mut self, i: usize) { self.scroll = page_sizes::reveal(&self.page_rows(), self.scroll, i); }
 
-    /// One page back: Info to the model's page, that and Add to Models (at its old scroll place),
-    /// Models to Settings; false on the Settings page.
+    /// One page back: a model's page to Browse or Models (at its old scroll place), Browse and
+    /// Form to Add, Add to Models, Models to Settings; false on the Settings page.
     pub fn back(&mut self) -> bool {
         let on = self.open == Open::Menu && self.page != Page::Settings;
         if on {
-            let to = match self.page { Page::Info => (Page::One, 0.0), Page::One => (Page::Models, self.one.back_scroll), Page::Add => (Page::Models, 0.0), Page::Form => (Page::Add, 0.0), _ => (Page::Settings, 0.0) };
+            let to = match self.page { Page::One => self.one_back(), Page::Add => (Page::Models, 0.0), Page::Form | Page::Browse => (Page::Add, 0.0), _ => (Page::Settings, 0.0) };
             if self.page == Page::Form { self.form = None; } (self.page, self.scroll) = to;
             self.scroll = self.scroll.min(self.max_scroll());
         }
@@ -259,7 +257,7 @@ mod tests {
         c.right_click(None);
         assert_eq!(c.thread.menu.lists.open, Open::Folded, "a right-click on the bar opens nothing");
         (c.open_menu(), c.open_menu());
-        for p in [Page::Models, Page::One, Page::Info] { c.thread.menu.lists.page = p; c.right_click(None); assert_eq!(c.thread.menu.lists.page, p, "a right-click off the model rows leaves {p:?}"); }
+        for p in [Page::Models, Page::One, Page::Browse] { c.thread.menu.lists.page = p; c.right_click(None); assert_eq!(c.thread.menu.lists.page, p, "a right-click off the model rows leaves {p:?}"); }
         c.thread.menu.lists.page = Page::Settings;
         c.model_toggle();
         c.thread.menu.hold.press(3000.0, at);

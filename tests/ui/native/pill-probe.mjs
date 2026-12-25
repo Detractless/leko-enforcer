@@ -203,12 +203,12 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 export function corner(s, rows = 0) {
   const [cx, cy, cw, ch] = s.card;
   const models = rows && typeof rows === 'object' ? rows.models : 0;
-  // `{ one: 'model' }` is a model's own page (119 pt: Get info at 36, a line, Remove at 77); `{ one: 'info' }` is its info page (109 pt, three quiet lines).
+  // `{ one: 'model' }` is a model's own page: its height grows with its facts, so it comes from the snapshot's own `top_h`.
   const one = rows && typeof rows === 'object' ? rows.one : '';
-  const page = one ? (one === 'info' ? 109 : 119) : rows === 'settings' ? 183 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
+  const page = one ? s.menu.top_h + 44 : rows === 'settings' ? 183 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
   const grow = rows === 'settings' ? 107 : models || one ? page - 76 : rows ? rows * 32 + 9 : 0;
   // Settings: Mute voice (0) at 36, Time style (1) at 68, Models (2) at 100, a 9 pt line, Exit (3) at 141. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
-  const rowTop = (i) => (one ? [36, 77][i] ?? 77 : models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 100, 141][i] ?? 141 + 41 * (i - 3));
+  const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 100, 141][i] ?? 141 + 41 * (i - 3));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
   return {

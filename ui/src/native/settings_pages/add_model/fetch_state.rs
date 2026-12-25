@@ -68,7 +68,7 @@ impl ModelChoice {
         let mut list = self.entries();
         if !list.iter().any(|e| e.id == id) {
             let at = list.iter().rposition(|e| e.device).map_or(0, |i| i + 1);
-            list.insert(at, Entry { id: id.to_string(), name: name.to_string(), device: true, state: State::Missing, via: Via::Nothing });
+            list.insert(at, Entry { id: id.to_string(), name: name.to_string(), device: true, state: State::Missing, via: Via::Nothing, about: Default::default() });
         }
         self.list = Some(list);
         self.add_models.retain(|a| a.id != id);

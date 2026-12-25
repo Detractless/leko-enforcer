@@ -2,6 +2,7 @@
 //! its drawing. The row list is the one source for the page height, every click area and the keys.
 
 pub mod add_model;
+pub mod browse_models;
 pub mod model_rows;
 pub mod one_model;
 pub mod page_rows;

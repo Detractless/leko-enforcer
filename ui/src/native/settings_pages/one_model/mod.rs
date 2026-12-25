@@ -1,35 +1,83 @@
-//! One model's own page (back arrow, the model's name, "Get info", a line, "Remove") and the
-//! info page under it. The page belongs to a model by its id, so a new read of the settings keeps
-//! it on the same model. The rows, state and keys are in `option_rows`, the three info lines in
-//! `info_lines` and, on macOS, the drawing in `option_layers`.
+//! One model's own page: its facts (a short description, then a label and a value each), a line and
+//! its buttons: the Hugging Face page, Show in Finder, and Add or Remove, once each. The same page
+//! serves a model that is added (by its id, so a new read of the settings keeps it on the same
+//! model) and one found in Browse that is not added yet. The rows, state and keys are in
+//! `option_rows`, the facts in `info_lines`, the opening of links in `link_open` and, on macOS,
+//! the drawing in `option_layers`.
 
 pub mod info_lines;
+pub mod link_open;
 pub mod option_rows;
 #[cfg(target_os = "macos")]
 pub mod option_layers;
 
 use super::page_rows::{Action, PageRow};
-use crate::native::model_strip::strip_lists::{ModelChoice, Page, StripLists};
+use crate::native::model_strip::model_states::Entry;
+use crate::native::model_strip::strip_lists::{ModelChoice, StripLists};
+/// A model found in Browse that is not added: what the page shows, the words that add it, and
+/// whether it is too big for this Mac.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate { pub entry: Entry, pub words: String, pub block: u8 }
 
-/// The page's model by id, the Models list's scroll to step back to, and the time (ms) until
+/// The page's model by id (or the candidate), the page to step back to, and the time (ms) until
 /// which a click is ignored after "Remove", so a double click cannot reach the list under it.
+/// `adding` is true from the first tap on Add, so a second tap starts nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64 }
+pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64, pub cand: Option<Candidate>, pub from_browse: bool, pub adding: Option<u64>, pub error: String }
 
-/// The rows of the model's page, or of the info page: three quiet lines with no click.
-pub fn rows(page: Page) -> Vec<PageRow> {
-    if page == Page::Info { return (0..3).map(PageRow::Quiet).collect(); }
-    vec![PageRow::Item(Action::GetInfo), PageRow::Line, PageRow::Item(Action::Remove)]
+/// The rows of the model's page: its facts, then a line and the buttons that fit this model.
+pub fn rows(lists: &StripLists) -> Vec<PageRow> {
+    let Some(e) = lists.one_entry() else { return Vec::new() };
+    let cand = lists.one.cand.as_ref();
+    // The facts scroll in a room of their own height (up to a most); the buttons sit in a bar below that never moves.
+    let facts = lists.fact_list();
+    let described = facts.first().is_some_and(|f| f.0.is_empty());
+    let mut rows = vec![PageRow::Fit(FACTS_H)];
+    for (i, f) in facts.iter().enumerate() {
+        if i > 0 && described && !f.0.is_empty() && facts[i - 1].0.is_empty() { rows.push(PageRow::Line); }
+        rows.push(if f.0.is_empty() { PageRow::Text(i as u8) } else { PageRow::Quiet(i as u8) });
+    }
+    rows.push(PageRow::Foot);
+    let (hub, file) = (e.device && link_open::hub_page(&e.about.repo).is_some(), !e.about.path.is_empty() && std::path::Path::new(&e.about.path).exists());
+    let last = match cand { Some(c) if c.block != 0 => Some(Action::Note(c.block)), Some(_) => Some(Action::Add), None if e.id == "instant" => None, None => Some(Action::Remove) };
+    rows.extend([hub.then_some(Action::OpenPage), file.then_some(Action::Reveal), last].into_iter().flatten().map(PageRow::Button));
+    rows
 }
 
-/// A written list for the probe's scenes: Claude's page, or its info page, over four models.
-pub fn scene(lists: &mut StripLists, info: bool) {
+/// The most height the facts take before they scroll.
+const FACTS_H: u16 = 240;
+
+/// A written list for the probe's scenes: Claude's page over four models.
+pub fn scene(lists: &mut StripLists) {
     let e = |id: &str, name: &str, group: &str, st: &str| serde_json::json!({ "id": id, "name": name, "group": group, "state": st });
     let list = serde_json::json!({ "modelList": [e("instant", "Instant", "device", "ready"), e("claude", "Claude", "tool", "ready"), e("gemini", "Gemini", "tool", "connect"), e("codex", "Codex", "tool", "ready")] });
     lists.follow(ModelChoice::from_value(&list));
     lists.show_models_page();
     lists.open_one(1);
-    if info { lists.page = Page::Info; }
+}
+
+/// A page of each kind for the probe's pictures: `hub` (added from Hugging Face), `long` (the same
+/// with a description of three lines), `file`, `instant`,
+/// `candidate` (found in Browse, not added) and `big` (found, but too big for this Mac).
+pub fn scene_kind(lists: &mut StripLists, kind: &str) {
+    use serde_json::json;
+    let instant = json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready" });
+    let words = if kind == "long" { "A small chat model that is quick on a laptop and good at short answers. It reads and writes in many languages, follows plain instructions well, and keeps a long talk in mind without slowing down. It is a good first model to try on a Mac with little memory, and it also does simple code and short summaries." } else { "A small chat model that is quick on a laptop and good at short answers." };
+    let about = json!({ "maker": "Qwen", "author": "unsloth", "since": "2025-05-05", "license": "apache-2.0", "description": words, "tested": true });
+    let hub = json!({ "id": "own-qwen", "name": "Qwen3 4B", "group": "tool", "kind": "hub", "state": "ready", "repo": "Qwen/Qwen3-4B-GGUF", "file": "q.gguf", "bytes": 2_497_280_256u64, "path": "/etc/hosts", "about": about });
+    let file = json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": "/etc/hosts" });
+    let rows = match kind { "hub" | "long" => vec![instant, hub], "file" => vec![instant, file], _ => vec![instant] };
+    lists.follow(ModelChoice::from_value(&json!({ "modelList": rows })));
+    lists.show_models_page();
+    match kind {
+        "hub" | "long" | "file" => { lists.open_one(1); }
+        "candidate" | "big" => {
+            let about = crate::native::model_strip::model_states::about_of(&json!({ "about": about, "repo": "Qwen/Qwen3-4B-GGUF", "file": "q.gguf", "bytes": 2_497_280_256u64 }));
+            let entry = Entry { id: "Qwen/Qwen3-4B-GGUF".into(), name: "Qwen3 4B".into(), device: true, state: crate::native::model_strip::model_states::State::Missing, via: crate::native::model_strip::model_states::Via::Nothing, about };
+            lists.open_candidate(Candidate { entry, words: "{}".into(), block: if kind == "big" { 3 } else { 0 } });
+        }
+        _ => { lists.open_one(0); }
+    }
 }
 
 #[cfg(test)]

@@ -185,7 +185,7 @@ fn code_layout_and_protected_paths_hold() {
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()).filter(|f| root.join(f).exists()) {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
+        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
@@ -251,6 +251,17 @@ const TIMES_AND_LISTS_FILES: &[&str] = &[
     "ui/src/pill_probes/render_check.rs", "ui/src/timer_poll.rs",
 ];
 
+/// Every pill code file the model pages work adds or changes.
+const MODEL_PAGES_FILES: &[&str] = &[
+    "ui/src/native/model_strip/model_states.rs", "ui/src/native/settings_pages/add_model/fetch_state.rs",
+    "ui/src/native/settings_pages/add_model/form/form_state.rs", "ui/src/native/settings_pages/browse_models/browse_layers.rs",
+    "ui/src/native/settings_pages/browse_models/browse_rows.rs", "ui/src/native/settings_pages/browse_models/browse_send.rs",
+    "ui/src/native/settings_pages/browse_models/mod.rs", "ui/src/native/settings_pages/browse_models/search_state.rs",
+    "ui/src/native/settings_pages/mod.rs", "ui/src/native/settings_pages/model_layers.rs",
+    "ui/src/native/settings_pages/one_model/info_lines.rs", "ui/src/native/settings_pages/one_model/link_open.rs",
+    "ui/src/native/settings_pages/one_model/option_layers.rs", "ui/src/native/settings_pages/one_model/option_rows.rs",
+];
+
 /// Every code file the corner column feature adds or changes.
 const CORNER_COLUMN_FILES: [&str; 52] = [
     // The model strip replaced the capsule: its files and the hooks it touched.
@@ -302,7 +313,7 @@ fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
     // Three files differ from main only through the usage card work this branch stands on.
     let earlier = ["ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/usage_card/mod.rs", "ui/src/native/inline_rules/usage_card/usage_fixtures.rs"];
     for file in differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f))) {
-        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
+        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
     }
 
     // At most 349 lines a file, no long dash, and at most 8 code files in every folder touched.

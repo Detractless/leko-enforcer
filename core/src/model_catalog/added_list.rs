@@ -21,6 +21,10 @@ const MAX_ID: usize = 60;
 /// The longest name or model name the add forms take, so a row always fits the bar.
 pub const MAX_NAME: usize = 60;
 
+/// The extra field that holds what the model's page shows (maker, license, since, description).
+/// It is not part of what makes two entries the same model.
+pub const ABOUT: &str = "about";
+
 /// One added model. `kind` is "key" or "tool" today; later kinds keep their own fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddedEntry {
@@ -83,7 +87,11 @@ impl AddedList {
     /// Adds a model unless the same one is there: same kind and same fields. Returns the id and
     /// whether it was there before. Two models with one name get two ids.
     pub fn add(&mut self, name: &str, kind: &str, fields: Map<String, Value>) -> (String, bool) {
-        if let Some(same) = self.entries.iter().find(|e| e.kind == kind && e.fields == fields) {
+        let same_way = |a: &Map<String, Value>, b: &Map<String, Value>| {
+            let keep = |m: &Map<String, Value>| m.iter().filter(|(k, _)| k.as_str() != ABOUT).map(|(k, v)| (k.clone(), v.clone())).collect::<Map<String, Value>>();
+            keep(a) == keep(b)
+        };
+        if let Some(same) = self.entries.iter().find(|e| e.kind == kind && same_way(&e.fields, &fields)) {
             return (same.id.clone(), true);
         }
         let base = format!("own-{}", slug(name));
@@ -295,6 +303,26 @@ mod tests {
         // A bad entry of a cloud kind still refuses the whole list.
         fs::write(path_in(&dir), br#"{"version":1,"models":[{"id":"own-k","name":"K","kind":"key"},{"id":"nope","name":"N","kind":"key"}]}"#).unwrap();
         assert!(load(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_entry_without_the_new_facts_still_loads_and_keeps_its_other_fields() {
+        let dir = temp("about");
+        let old = json!({ "id": "own-old", "name": "Old", "kind": "hub", "repo": "ggml-org/SmolLM3-3B-GGUF", "revision": "89abcdef0123456789abcdef0123456789abcdef", "file": "m.gguf", "bytes": 5, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "future": 1 });
+        fs::write(path_in(&dir), serde_json::to_vec(&json!({ "version": 1, "models": [old] })).unwrap()).unwrap();
+        let mut list = load(&dir).unwrap();
+        assert_eq!((list.entries.len(), list.entries[0].fields.get(ABOUT), list.entries[0].fields.get("future")), (1, None, Some(&json!(1))));
+        assert_eq!(list.entries[0].text("file"), Some("m.gguf"));
+        // The same model added again with facts is still "already there", and facts are written with the entry.
+        let mut again = list.entries[0].fields.clone();
+        again.insert(ABOUT.into(), json!({ "maker": "Qwen", "license": "apache-2.0" }));
+        assert_eq!(list.add("Old", "hub", again.clone()), ("own-old".to_string(), true));
+        list.entries[0].fields = again;
+        save(&dir, &list).unwrap();
+        let back = load(&dir).unwrap();
+        assert_eq!(back.entries[0].fields.get(ABOUT).and_then(|a| a.get("maker")), Some(&json!("Qwen")));
+        assert_eq!(back.entries[0].text("file"), Some("m.gguf"));
         let _ = fs::remove_dir_all(&dir);
     }
 

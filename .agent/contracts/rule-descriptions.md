@@ -33,7 +33,7 @@ Verify-Timeout: 1800
   - evidence: voice_rs/tests/rule_cards/rule_descriptions.rs "the_users_words_are_saved_as_they_are"
   - breaker: Leko rewrites or drops what the user wrote.
 - AC-006: When the user asks a picked model to write one, its text shows on the edit card first and is saved only after the user says save.
-  - evidence: voice_rs/tests/added_models/turn_tests.rs "a_description_from_a_model_waits_for_the_users_save"
+  - evidence: voice_rs/tests/added_models/description_tests.rs "a_description_from_a_model_waits_for_the_users_save"
   - breaker: A model changes a rule's description that nobody asked for.
 - AC-007: A description is one paragraph of at most 200 characters; a longer one is not saved and the user is told the limit.
   - evidence: voice_rs/tests/rule_cards/rule_descriptions.rs "a_description_over_200_characters_is_refused_with_the_limit"

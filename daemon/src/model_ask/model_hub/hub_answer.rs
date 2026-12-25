@@ -26,6 +26,13 @@ fn is_split(name: &str) -> bool {
     }
 }
 
+/// True when the model has GGUF files and every one of them is a part of a split file.
+pub fn only_parts(model: &Value) -> bool {
+    let names: Vec<&str> = model.get("siblings").and_then(Value::as_array).map(|s| s.iter().filter_map(|x| x.get("rfilename").and_then(Value::as_str)).collect()).unwrap_or_default();
+    let ggufs: Vec<&&str> = names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".gguf") && !n.to_ascii_lowercase().contains("mmproj")).collect();
+    !ggufs.is_empty() && ggufs.iter().all(|n| is_split(n))
+}
+
 fn candidate(sibling: &Value) -> Option<(String, u64, String)> {
     let name = sibling.get("rfilename")?.as_str()?;
     if !local_entry::is_gguf_name(name) { return None; }

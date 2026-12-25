@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 use super::{gguf_check, mac_limits};
 use crate::add_word::Added;
 use crate::fail::Fail;
+use crate::model_search::net_text::clean;
 use crate::options::Options;
 
 fn text(req: &Value, key: &str) -> String { req.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string() }
@@ -21,6 +22,18 @@ fn clean_name(req: &Value, fallback: &str) -> Result<String, Fail> {
         return Err(Fail::new("bad_field", "name is missing, too long or holds a control character"));
     }
     Ok(name)
+}
+
+/// The facts the page showed (`about` of the request), each cleaned and cut again; only the five
+/// known keys are kept and an empty result is nothing.
+fn clean_about(req: &Value) -> Option<Value> {
+    let given = req.get("about")?.as_object()?;
+    let mut out = Map::new();
+    for (key, max) in [("maker", 60), ("author", 60), ("since", 10), ("license", 40), ("description", 300)] {
+        let text = given.get(key).and_then(Value::as_str).map(|t| clean(t, max)).filter(|t| !t.is_empty());
+        if let Some(t) = text { out.insert(key.to_string(), json!(t)); }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 pub fn run(opts: &Options, req: &Value, list: AddedList, kind: &str) -> Result<Added, Fail> {
@@ -43,6 +56,7 @@ pub fn run(opts: &Options, req: &Value, list: AddedList, kind: &str) -> Result<A
         clean_name(req, repo.rsplit('/').next().unwrap_or(""))?
     };
     local_entry::check(kind, &fields).map_err(|why| Fail::new("bad_field", &why))?;
+    if let Some(about) = clean_about(req) { fields.insert(added_list::ABOUT.to_string(), about); }
     let mut next = list;
     let (id, already) = next.add(&name, kind, fields);
     if !already {

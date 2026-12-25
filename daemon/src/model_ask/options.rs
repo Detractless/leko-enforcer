@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::model_keys::key_store::KeyStore;
 use crate::model_services::service_call::TOTAL;
 
-pub const USAGE: &str = "usage: leko-model-ask add | ask <id> | remove <id> | serve <id> | look <name> | sweep [--support-dir DIR] [--base-url http://127.0.0.1:PORT] [--key-tool PATH] [--timeout-ms N]";
+pub const USAGE: &str = "usage: leko-model-ask add | ask <id> | remove <id> | serve <id> | look <name> | search [words] | about <owner/model> | sweep [--support-dir DIR] [--base-url http://127.0.0.1:PORT] [--key-tool PATH] [--timeout-ms N]";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Word {
@@ -21,6 +21,10 @@ pub enum Word {
     Serve(String),
     /// Reads a Hugging Face name and shows the file it would use; saves nothing.
     Look(String),
+    /// Lists models on Hugging Face: the popular ones that fit this Mac, or what the words find.
+    Search(Option<String>),
+    /// Reads one model's facts and description for its page; saves nothing.
+    About(String),
     /// Ends a runner left over from an earlier run.
     Sweep,
 }
@@ -100,8 +104,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         [w, id] if w.as_str() == "remove" => Word::Remove((*id).clone()),
         [w, id] if w.as_str() == "serve" => Word::Serve((*id).clone()),
         [w, name] if w.as_str() == "look" => Word::Look((*name).clone()),
+        [w] if w.as_str() == "search" => Word::Search(None),
+        [w, text] if w.as_str() == "search" => Word::Search(Some((*text).clone())),
+        [w, name] if w.as_str() == "about" => Word::About((*name).clone()),
         [w] if w.as_str() == "sweep" => Word::Sweep,
-        _ => return Err("a word is needed: add, ask <id>, remove <id>, serve <id>, look <name> or sweep".to_string()),
+        _ => return Err("a word is needed: add, ask <id>, remove <id>, serve <id>, look <name>, search [words], about <owner/model> or sweep".to_string()),
     };
     if seam_used && dir.is_none() { return Err("--llama-server, --hub-url, --memory-bytes and --free-bytes need a --support-dir".to_string()); }
     if let Some(h) = &local.hub_url { if !is_loopback(h) { return Err("--hub-url must be a loopback address".to_string()); } }

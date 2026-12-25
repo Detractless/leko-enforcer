@@ -23,6 +23,15 @@ mod model_hub {
     pub mod look_word;
     pub mod mac_limits;
 }
+mod model_search {
+    pub mod about_word;
+    pub mod fit_guess;
+    pub mod hub_fetch;
+    pub mod model_facts;
+    pub mod net_text;
+    pub mod readme_text;
+    pub mod search_word;
+}
 mod model_keys {
     pub mod key_rules;
     pub mod key_store;
@@ -73,6 +82,14 @@ fn main() {
             Err(fail) => end_with(fail, true),
         },
         Word::Look(name) => match runtime.block_on(model_hub::look_word::run(&opts, name)) {
+            Ok(line) => println!("{line}"),
+            Err(fail) => end_with(fail, true),
+        },
+        Word::Search(words) => match runtime.block_on(model_search::search_word::run(&opts, words.as_deref())) {
+            Ok(line) => println!("{line}"),
+            Err(fail) => end_with(fail, true),
+        },
+        Word::About(name) => match runtime.block_on(model_search::about_word::run(&opts, name)) {
             Ok(line) => println!("{line}"),
             Err(fail) => end_with(fail, true),
         },

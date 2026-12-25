@@ -49,7 +49,18 @@ pub enum Via { #[default] Nothing, Key, Tool }
 
 /// One entry of the written list; `via` is set only for a cloud model the user added.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry { pub id: String, pub name: String, pub device: bool, pub state: State, pub via: Via }
+pub struct Entry { pub id: String, pub name: String, pub device: bool, pub state: State, pub via: Via, pub about: About }
+
+/// What the model's page can say about it. Every field is optional: a fact that is not known is left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub maker: String, pub author: String, pub since: String, pub license: String, pub description: String,
+    /// The Hugging Face name, the file name, the file's place on this Mac and the company of a cloud model.
+    pub repo: String, pub file: String, pub path: String, pub service: String,
+    /// The full model name a cloud model asks for, and whether Leko has tried the model.
+    pub model: String, pub tested: bool,
+    pub bytes: u64,
+}
 
 /// A listed model with no row yet, as `addModels` names it; `size` is the text to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,7 +106,7 @@ impl ModelChoice {
     pub fn entries(&self) -> Vec<Entry> {
         self.list.clone().unwrap_or_else(|| ALL.iter().map(|m| {
             let state = if !m.is_tool() || self.tools.contains(m) { State::Ready } else { State::Connect };
-            Entry { id: m.id(), name: m.name().to_string(), device: !m.is_tool(), state, via: Via::Nothing }
+            Entry { id: m.id(), name: m.name().to_string(), device: !m.is_tool(), state, via: Via::Nothing, about: About::default() }
         }).collect())
     }
 
@@ -147,7 +158,18 @@ fn entry_of(v: &serde_json::Value) -> Option<Entry> {
     let via = match kind { Some("key") => Via::Key, Some("tool") => Via::Tool, _ => Via::Nothing };
     // A model file or a Hugging Face download added by the user runs on this Mac, like Instant.
     let local = matches!(kind, Some("file" | "hub"));
-    Some(Entry { name, device: local || v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id, via })
+    Some(Entry { name, device: local || v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id, via, about: about_of(v) })
+}
+
+/// The facts a row carries; a missing or wrong kind of value is a fact left out.
+pub fn about_of(v: &serde_json::Value) -> About {
+    let text = |from: &serde_json::Value, key: &str| from.get(key).and_then(|s| s.as_str()).unwrap_or("").to_string();
+    let facts = v.get("about").cloned().unwrap_or_default();
+    About {
+        maker: text(&facts, "maker"), author: text(&facts, "author"), since: text(&facts, "since"), license: text(&facts, "license"), description: text(&facts, "description"),
+        repo: text(v, "repo"), file: text(v, "file"), path: text(v, "path"), service: text(v, "service"), model: text(v, "model"), tested: facts.get("tested").and_then(|t| t.as_bool()).unwrap_or(false),
+        bytes: v.get("bytes").and_then(|b| b.as_u64()).unwrap_or(0),
+    }
 }
 
 fn add_of(v: &serde_json::Value) -> Option<AddModel> {

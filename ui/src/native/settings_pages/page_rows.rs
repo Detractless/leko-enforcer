@@ -5,13 +5,14 @@
 
 /// What a tappable row does. `Entry` is a model row of the Models page (its place in the written
 /// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file,
-/// 2: nothing to add). `AddModel` opens the Add model page, `AddEntry` is a row of it. `GetInfo`
-/// and `Remove` are the two rows of one model's own page. `AddKey` and `AddTool` open the two
-/// forms of the Add model page, `FormRow` is a row of an open form. `AddHub` and `AddFile` open
-/// the two local forms; `Needs` (0: Hugging Face, 1: file) takes their place, dimmed, when
-/// llama.cpp is not on this Mac.
+/// 2: nothing to add, 3: too big for this Mac). `AddModel` opens the Add model page, `AddEntry` is a
+/// row of it. `Add`, `Remove`, `OpenPage` and `Reveal` are the buttons of one model's page. `AddKey`
+/// and `AddTool` open the two forms of the Add model page, `FormRow` is a row of an open form.
+/// `AddHub` opens Browse models and `AddFile` the file form; `Needs` (0: Hugging Face, 1: file)
+/// takes their place, dimmed, when llama.cpp is not on this Mac. On the Browse page `Field` is the
+/// search box, `Hit(i)` a model found and `Retry` asks again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, TimeStyle, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize) }
+pub enum Action { Mute, TimeStyle, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), Add, Remove, OpenPage, Reveal, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize), Field, Hit(usize), Retry }
 
 impl Action {
     /// True for a dimmed row that does nothing when tapped.
@@ -24,7 +25,15 @@ impl Action {
             Action::TimeStyle => "Time style",
             Action::Models => "Models",
             Action::Exit => "Exit",
-            Action::Entry(_) | Action::AddEntry(_) | Action::FormRow(_) => "",
+            Action::Entry(_) | Action::AddEntry(_) | Action::FormRow(_) | Action::Field | Action::Hit(_) => "",
+            Action::Add => "Add",
+            Action::OpenPage => "Hugging Face page",
+            Action::Reveal => "Show in Finder",
+            Action::Retry => "Try again",
+            Action::Note(3) => "Too big for this Mac",
+            Action::Note(4) => "Can't be added here",
+            Action::Note(5) => "Not enough free space",
+            Action::Note(6) => "Comes in several parts",
             Action::AddModel => "Add model",
             Action::AddKey => "API key",
             Action::AddTool => "Command-line tool",
@@ -32,7 +41,6 @@ impl Action {
             Action::AddFile => "File on this Mac",
             Action::Needs(0) => "Hugging Face: Needs llama.cpp",
             Action::Needs(_) => "File on this Mac: Needs llama.cpp",
-            Action::GetInfo => "Get info",
             Action::Remove => "Remove",
             Action::Note(2) => "No models to add",
             Action::Note(0) => "No models",
@@ -41,9 +49,18 @@ impl Action {
     }
 }
 
-/// One part of the page under its title. `Quiet` is a small line of words with no click (the info page).
+/// One part of the page under its title. `Quiet` is a small line of words with no click (a fact of a
+/// model's page) and `Text` a line of a description. `Tall` is a tappable row of two lines and
+/// `Button` a pill in the bottom bar. `Body(h)` starts the part that scrolls, always `h` pt high;
+/// `Fit(h)` starts it at its own height up to `h`; `Foot` ends it. What is before the start and
+/// after the end stays in place. With none of them the whole page is the part that scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PageRow { Item(Action), Line, Quiet(u8) }
+pub enum PageRow { Item(Action), Line, Quiet(u8), Tall(Action), Text(u8), Button(Action), Body(u16), Fit(u16), Foot }
+
+impl PageRow {
+    /// The action of a row that can be tapped.
+    pub fn tap(self) -> Option<Action> { match self { PageRow::Item(a) | PageRow::Tall(a) | PageRow::Button(a) => Some(a), _ => None } }
+}
 
 /// The three choices of the "Time style" row, in the order a tap steps through them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

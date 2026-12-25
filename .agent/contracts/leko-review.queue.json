@@ -302,7 +302,13 @@
       ]
     }
   },
-  "passes": {},
+  "passes": {
+    "card-fixes": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib block_step",
+      "time": "2026-12-25T11:36:48.900Z",
+      "criteria": 12
+    }
+  },
   "checkpoints": {},
   "amendments": {},
   "pause": null,

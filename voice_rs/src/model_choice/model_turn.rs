@@ -1,8 +1,7 @@
-//! Who decides a turn. With Claude, Gemini or Codex picked, the tool is asked first for every new
-//! message and may only pick one of the Teacher's 6 action labels, with a sentence for the real
-//! handler. Anything else, and every message while Instant is picked or a question is open, goes
-//! to Instant as before. A slow or failed tool gives the turn to Instant with one short line.
-//! The tool call, the prompt and the reply reader are the Teacher's; no Teacher file is written.
+//! Who answers a turn. With Claude, Gemini or Codex picked, a new message goes through the harness:
+//! the model talks in its own words and may ask for the app's tools. Every message while Instant is
+//! picked, and every answer to a question the app is waiting on, goes to Instant as before. A slow
+//! or failed tool gives the turn to Instant with one short line. No Teacher file is written.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,25 +14,25 @@ use super::chosen_model::{load, INSTANT};
 use super::model_tools::find_tool;
 use crate::dialog::actions::setup_answers::pick_answer;
 use crate::dialog::actions::turn_steps::{self, TurnIn};
-use crate::playbook::entry::Route;
+use crate::dialog::rule_edit::undo_chips::OUTCOME_NODES;
+use crate::dialog::spec;
+use crate::harness::chat_loop::{talk, Talked, Turn};
 use crate::playbook::turn_hit::normalize;
 use crate::playbook::turn_log::TurnLog;
 use crate::playbook::{self, Hit};
-use crate::teacher::cli_call::{invoke, Outcome, Role};
-use crate::teacher::prompt::{build, payload_for, ROUTE_LABELS};
-use crate::teacher::reply_json::{read, Reply};
 use crate::turn_context::TurnContext;
 
 /// What the picked tool came to for one message.
 enum Asked {
     /// Instant is picked, or the message is not for a tool.
     NotUsed,
-    Route(Route, &'static str),
+    /// The harness answered: the action label and the reply.
+    Answered(&'static str, String),
     Back(&'static str, &'static str),
 }
 
-/// The step's result: the turn is over (predicted label and speech), or Instant's or the tool's
-/// outcome goes on to the real dispatch.
+/// The step's result: the turn is over (predicted label and speech), or Instant's outcome goes on
+/// to the real dispatch.
 pub enum Decided {
     Done { predicted: String, speech: Option<String> },
     Go {
@@ -72,43 +71,54 @@ pub fn with_lead(lead: Option<&str>, speech: Option<String>) -> Option<String> {
     }
 }
 
-/// A tool is asked only for a new message: not an empty one and not an answer to a question.
-fn for_a_tool(ctx: &TurnContext, text: &str) -> bool {
-    !normalize(text).is_empty() && !ctx.dialog.frame.is_open() && ctx.dialog.frame.open.is_none()
+/// True for a node that only offers buttons under something finished and waits for no answer.
+fn only_offers(node: &str) -> bool {
+    node == "usage_card" || OUTCOME_NODES.contains(&node)
 }
 
-fn ask_tool(ctx: &TurnContext, text: &str, pill_config: &Path, rules_path: &Path, cancel: Option<&AtomicBool>) -> Result<Asked, DecisionError> {
+/// A tool is asked only for a new message: not an empty one, not an answer to a question the app is
+/// waiting on, not the words of a button offered under a finished change, and not "undo" while the
+/// app holds a step to take back (the models have no tool for that).
+fn for_a_tool(ctx: &TurnContext, text: &str) -> bool {
+    let frame = &ctx.dialog.frame;
+    if frame.undo.is_some() && normalize(text) == "undo" {
+        return false;
+    }
+    let half_built = frame.draft.as_ref().is_some_and(|draft| !draft.is_applied());
+    if normalize(text).is_empty() || half_built || frame.pending_question.is_some() || frame.edit.is_some() {
+        return false;
+    }
+    match frame.open.as_deref() {
+        None => true,
+        Some(open) if only_offers(open) => spec::node(open).is_none_or(|node| spec::pick_option(&node, text).is_none()),
+        Some(_) => false,
+    }
+}
+
+fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: Option<&AtomicBool>, log: &mut TurnLog) -> Result<Asked, DecisionError> {
     let chosen = load(pill_config);
-    if chosen == INSTANT || !for_a_tool(ctx, text) {
+    if chosen == INSTANT || !for_a_tool(ctx, before.text) {
         return Ok(Asked::NotUsed);
     }
     let tool: &'static str = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen).unwrap_or(INSTANT);
     let Some((settings, cli)) = find_tool(tool) else { return Ok(Asked::Back(tool, "failed")) };
-    let built = build(&settings, &payload_for(ctx, text, rules_path));
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-    let stop = || DecisionError::Runtime("turn cancelled".to_string());
-    let (code, stdout, stderr, file) = match invoke(&settings, &cli, Role::Live, &built.text, &cancelled) {
-        Outcome::Cancelled => return Err(stop()),
-        Outcome::Timeout => return Ok(Asked::Back(tool, "timeout")),
-        Outcome::SpawnFail(_) => return Ok(Asked::Back(tool, "failed")),
-        Outcome::Done { code, stdout, stderr, file } => (code, stdout, stderr, file),
-    };
-    if cancelled() {
-        return Err(stop());
-    }
-    Ok(match read(&settings, code, &stdout, file.as_deref()) {
-        Err(_) => {
+    match talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, cancelled: &cancelled }) {
+        Talked::Cancelled => Err(DecisionError::Runtime("turn cancelled".to_string())),
+        Talked::Back { why, signed_out } => {
             // A signed out tool goes back to connect; a timeout or any other failure leaves it ready.
-            if [&stdout, &stderr, file.as_deref().unwrap_or("")].iter().any(|t| super::model_actions::says_signed_out(t)) {
+            if signed_out {
                 super::model_actions::signed_out(pill_config, tool);
             }
-            Asked::Back(tool, "failed")
+            Ok(Asked::Back(tool, why))
         }
-        Ok(Reply::Route { label, sub_label, sentence, confidence }) if ROUTE_LABELS.contains(&label.as_str()) && !normalize(&sentence).is_empty() && confidence >= settings.confident_route => {
-            Asked::Route(Route { label, sub_label, sentence }, tool)
+        Talked::Answered { speech, predicted, asks, tools } => {
+            log.base = Some(json!({"engine": tool, "utterance": before.text, "outcome": predicted, "path": "harness"}));
+            log.extra.push(("asks".to_string(), json!(asks)));
+            log.extra.push(("tools".to_string(), json!(tools)));
+            Ok(Asked::Answered(predicted, speech))
         }
-        Ok(_) => Asked::Back(tool, "no_pick"),
-    })
+    }
 }
 
 /// Decides who answers: the picked tool, or Instant (a learned reply, then the router).
@@ -125,16 +135,13 @@ pub fn decide(
     log: &mut TurnLog,
 ) -> Result<Decided, DecisionError> {
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-    let asked = ask_tool(ctx, text, pill_config, rules_path, cancel)?;
+    let asked = ask_tool(ctx, before, pill_config, cancel, log)?;
     let (mut lead, mut engine, by_tool) = (None, "glide".to_string(), !matches!(asked, Asked::NotUsed));
     // The on-device model that answers when no tool does: the picked one, Instant, or the first ready.
     let device = super::picked_model::choose_device(pill_config, &super::picked_model::here());
     let by = device.as_ref().map_or("Instant", |d| d.name.as_str()).to_string();
     let (active_text, out) = match asked {
-        Asked::Route(route, tool) => {
-            engine = tool.to_string();
-            (route.sentence.clone(), playbook::route_outcome(&route))
-        }
+        Asked::Answered(predicted, speech) => return Ok(Decided::Done { predicted: predicted.to_string(), speech: Some(speech) }),
         other => {
             if let Asked::Back(tool, why) = other {
                 lead = lead_line(tool, why, &by);

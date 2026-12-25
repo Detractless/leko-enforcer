@@ -175,3 +175,11 @@ fn live_and_grader_effort_come_from_the_policy_file_and_default_to_medium_and_hi
     policy_tests::effort_comes_from_the_policy_file_and_defaults_to_medium_and_high();
     println!("live and grader effort come from the policy file and default to medium and high: ok");
 }
+
+/// "a stream result is read on the event or one level down"
+#[test]
+fn a_stream_result_is_read_on_the_event_or_one_level_down() {
+    let _lock = serial();
+    policy_tests::a_stream_result_is_read_on_the_event_or_one_level_down();
+    println!("a stream result is read on the event or one level down: ok");
+}

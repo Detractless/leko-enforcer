@@ -10,3 +10,4 @@ mod scripted_thread;
 mod harness;
 
 mod model_turn_tests;
+mod turn_rig;

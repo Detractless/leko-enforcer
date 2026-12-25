@@ -6,6 +6,7 @@ pub mod conversation;
 pub mod custom_rules;
 pub mod dialog;
 pub mod dictation;
+pub mod harness;
 pub mod isolation;
 pub mod model_choice;
 pub mod playbook;

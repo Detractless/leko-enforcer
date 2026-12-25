@@ -111,6 +111,7 @@ pub fn handle_text_turn(
     log.picked(ctx.dialog.frame.pick_basis).finish(decision_log_path, ts_ms, &normalize_written_text(initial_transcript), res.as_ref().ok());
     let res = res?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
+    ctx.talk.note(&normalize_written_text(initial_transcript), res.speech.as_deref(), ctx.clock.instant());
     let asked = ctx.dialog.frame.next_open.take();
     if res.speech.is_some() {
         crate::dialog::candidates::settle(&mut ctx.dialog.frame, asked, rules_path, &ctx.apps);

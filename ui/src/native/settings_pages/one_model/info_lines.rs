@@ -9,7 +9,7 @@ use crate::native::model_strip::strip_sizes::{name_width, BAR_W, BUTTON_PAD, ROW
 /// How wide a line of the page may be: the rows' width less the padding on both sides.
 pub fn line_room() -> f64 { BAR_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
 
-const SENT_TO: &str = "Your message is sent to";
+const SENT_TO: &str = "Your message and your rules are sent to";
 
 /// The kind, the state and the place of `entry`. A download in progress reads "Downloading"
 /// even before the written list says so.
@@ -27,7 +27,7 @@ pub fn lines(entry: &Entry, choice: &ModelChoice) -> [String; 3] {
     [kind.to_string(), state.to_string(), place]
 }
 
-/// "Your message is sent to" and the tool's name, the name cut with dots when it would not fit.
+/// "Your message and your rules are sent to" and the tool's name, the name cut with dots when it would not fit.
 fn sent_to(name: &str) -> String {
     let room = line_room() - name_width(&format!("{SENT_TO} ")) - 4.0;
     format!("{SENT_TO} {}", fit_name(name, room))
@@ -56,9 +56,9 @@ mod tests {
         assert_eq!(l(&Entry { name: "Instant".into(), ..entry("instant", true, State::Ready) }), ["Local", "Ready", "Runs on this Mac"]);
         assert_eq!(l(&entry("tiny", true, State::Missing)), ["Local", "Not downloaded", "Runs on this Mac"]);
         assert_eq!(l(&entry("tiny", true, State::Loading))[1], "Downloading");
-        assert_eq!(l(&Entry { name: "Claude".into(), ..entry("claude", false, State::Ready) }), ["Cloud via CLI", "Ready", "Your message is sent to Claude"]);
+        assert_eq!(l(&Entry { name: "Claude".into(), ..entry("claude", false, State::Ready) }), ["Cloud via CLI", "Ready", "Your message and your rules are sent to Claude"]);
         let gemini = Entry { name: "Gemini".into(), ..entry("gemini", false, State::Connect) };
-        assert_eq!(l(&gemini), ["Cloud via CLI", "Not set up", "Your message is sent to Gemini"], "a tool that is not set up is never Ready");
+        assert_eq!(l(&gemini), ["Cloud via CLI", "Not set up", "Your message and your rules are sent to Gemini"], "a tool that is not set up is never Ready");
         // A download the bar started shows as Downloading before the list says so.
         let mut busy = ModelChoice::default();
         busy.fetch.start("tiny");
@@ -78,7 +78,7 @@ mod tests {
         c.menu_row(0, 10.0);
         let lists = &c.thread.menu.lists;
         assert_eq!(lists.page, Page::Info);
-        assert_eq!((lists.info_line(0).as_str(), lists.info_line(1).as_str(), lists.info_line(2).as_str()), ("Cloud via CLI", "Ready", "Your message is sent to Claude"));
+        assert_eq!((lists.info_line(0).as_str(), lists.info_line(1).as_str(), lists.info_line(2).as_str()), ("Cloud via CLI", "Ready", "Your message and your rules are sent to Claude"));
         assert_eq!((lists.page_items(), lists.page_title()), (0, "Info"));
         c.menu_row(0, 11.0);
         assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Info, "a line takes no click");

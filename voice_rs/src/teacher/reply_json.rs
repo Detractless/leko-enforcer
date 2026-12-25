@@ -34,7 +34,9 @@ pub fn model_text(settings: &Settings, stdout: &str, file: Option<&str>) -> Resu
                 .filter(|v| ["event", "type"].iter().any(|k| v.get(*k).and_then(Value::as_str) == Some(settings.output_event.as_str())))
                 .last()
                 .ok_or_else(|| "no result event".to_string())?;
-            field_text(&event, &settings.output_key)
+            // Some tools put the text on the event itself, others one level down under the event's name.
+            let inner = event.get(settings.output_event.as_str()).filter(|v| v.is_object());
+            field_text(&event, &settings.output_key).or_else(|e| inner.map_or(Err(e), |v| field_text(v, &settings.output_key)))
         }
     }
 }

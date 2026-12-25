@@ -112,6 +112,6 @@
     "actions": ["model_instant", "model_claude", "model_gemini", "model_codex", "mute_on", "mute_off", "remove_model_<id>"],
     "hints": ["Local", "Cloud via CLI", "not set up"],
     "rows": ["Mute voice", "Get info", "Remove", "Info"],
-    "info_lines": ["Local", "Cloud via CLI", "Ready", "Not downloaded", "Downloading", "Not set up", "Runs on this Mac", "Your message is sent to <name>"]
+    "info_lines": ["Local", "Cloud via CLI", "Ready", "Not downloaded", "Downloading", "Not set up", "Runs on this Mac", "Your message and your rules are sent to <name>"]
   }
 }

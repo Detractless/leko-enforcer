@@ -113,19 +113,53 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
             named.iter().map(|&index| pass_grant::grant(&store.rules[index], rules_path, &now)).collect();
         return Some(replies.join(" "));
     };
+    Some(gated(&mut store, &named, change, rules_path, at))
+}
+
+/// Sends `change` through the seal gate for each rule at these places and saves once if any changed.
+fn gated(store: &mut NativeStore, named: &[usize], change: Change, rules_path: &Path, at: &ProofNow) -> String {
     let mut replies = Vec::new();
     let mut changed = false;
     for &index in named.iter().rev() {
         let proof = unlock_start::passive(&store.rules[index], rules_path, at);
-        let (reply, did) = gated_change::apply(&mut store, index, change, &now, &proof);
+        let (reply, did) = gated_change::apply(store, index, change, &at.moment, &proof);
         replies.push(reply);
         changed |= did;
     }
     replies.reverse();
-    if changed && leko_core::store::atomic::save(rules_path, &store).is_err() {
-        return Some(unsaved_reply());
+    if changed && leko_core::store::atomic::save(rules_path, store).is_err() {
+        return unsaved_reply();
     }
-    Some(replies.join(" "))
+    replies.join(" ")
+}
+
+/// What may be asked of one rule by its id. Deleting is not here: it has its own question first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdChange {
+    TurnOff,
+    TurnOn,
+    Seal,
+    Pass,
+    Pomodoro,
+}
+
+/// One change to the rule with this id at `at`, on the same gate, pass and Pomodoro code as the
+/// spoken path. A rule that is gone is answered and nothing is saved.
+pub fn by_id(rule_id: &str, what: IdChange, rules_path: &Path, at: &ProofNow) -> String {
+    let mut store = match load_rules(rules_path) {
+        Ok(store) => store,
+        Err(reply) => return reply,
+    };
+    let Some(index) = store.rules.iter().position(|rule| rule.id == rule_id) else {
+        return spec::say("edit.rule_gone", &[]);
+    };
+    match what {
+        IdChange::Pass => pass_grant::grant(&store.rules[index], rules_path, &at.moment),
+        IdChange::Pomodoro => pomodoro_start::start_on(&mut store, vec![index], rules_path, &at.moment),
+        IdChange::TurnOff => gated(&mut store, &[index], Change::TurnOff, rules_path, at),
+        IdChange::TurnOn => gated(&mut store, &[index], Change::TurnOn, rules_path, at),
+        IdChange::Seal => gated(&mut store, &[index], Change::Seal, rules_path, at),
+    }
 }
 
 /// "start unlock for RULE": stores the countdown or restart request for each named rule.

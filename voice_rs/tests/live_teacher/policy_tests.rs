@@ -129,6 +129,18 @@ pub fn a_broken_teacher_file_turns_it_off_and_is_left_untouched() {
     assert_eq!(lab.calls(), 0);
 }
 
+pub fn a_stream_result_is_read_on_the_event_or_one_level_down() {
+    use leko_voice::teacher::reply_json::model_text;
+    let lab = Lab::new();
+    let settings = backend_settings(&lab, "gemini");
+    let nested = "{\"event\":\"start\"}\n{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"nested words\"}}\n";
+    assert_eq!(model_text(&settings, nested, None).as_deref(), Ok("nested words"));
+    let flat = "{\"event\":\"result\",\"response\":\"flat words\"}\n";
+    assert_eq!(model_text(&settings, flat, None).as_deref(), Ok("flat words"));
+    let empty = "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\"}}\n";
+    assert!(model_text(&settings, empty, None).is_err(), "no text is a named reason");
+}
+
 pub fn effort_comes_from_the_policy_file_and_defaults_to_medium_and_high() {
     let mut lab = Lab::new();
     let settings = ready(&lab);

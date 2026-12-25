@@ -19,6 +19,11 @@ pub fn start(store: &mut NativeStore, said: &[String], site: Option<String>, rul
     if named.is_empty() {
         return spec::say("errors.which_rule", &[]);
     }
+    start_on(store, named, rules_path, now)
+}
+
+/// Starts a session on each rule at these places in the store and saves once if any started.
+pub fn start_on(store: &mut NativeStore, named: Vec<usize>, rules_path: &Path, now: &Moment) -> String {
     let stamp = now.utc.to_rfc3339();
     let mut replies = Vec::new();
     let mut changed = false;

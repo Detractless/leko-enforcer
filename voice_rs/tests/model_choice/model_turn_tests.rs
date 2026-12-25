@@ -3,77 +3,18 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use leko_core::models::Seal;
-use leko_glide::DecisionError;
-use leko_voice::replies::{handle_voice_turn_cancellable, VoiceTurnResult};
-use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::{json, Value};
 
 use crate::harness::{Lab, UNSUPPORTED};
-use crate::scripted_thread::{serial, site_rule, Thread};
+use crate::scripted_thread::{serial, Thread};
+use crate::turn_rig::{config_with, go, lab, lab_with, pick, say, turn_off};
 
 const OFF: &str = "Turn off YouTube.";
 const CLAUDE_LATE: &str = "Claude took too long, so Instant answered.";
 const CLAUDE_FAILED: &str = "Claude did not answer, so Instant answered.";
-
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> {
-        Ok(String::new())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<std::sync::Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-fn config_with(lab: &Lab, chosen: &str) {
-    lab.put("pill-config.json", &format!(r#"{{"theme":"dark","chosenModel":"{chosen}"}}"#));
-}
-
-/// A lab whose bar has `chosen` picked, the rule "Block YouTube" on, and the fake tool findable.
-fn lab_with(chosen: &str, seal: Seal) -> Lab {
-    let mut lab = Lab::new();
-    std::env::set_var("LEKO_TEACHER_FAKE_CLI", &lab.fake);
-    config_with(&lab, chosen);
-    let mut rule = site_rule("yt", "Block YouTube", &["youtube.com"], true);
-    rule.seal = seal;
-    lab.thread = Thread::with(vec![rule]);
-    lab
-}
-
-fn lab(chosen: &str) -> Lab {
-    lab_with(chosen, Seal::NoSeal)
-}
-
-fn go(lab: &mut Lab, text: &str, cancel: Option<&AtomicBool>) -> Result<VoiceTurnResult, DecisionError> {
-    let tts = Said(Arc::clone(&lab.thread.said));
-    let config = lab.support.join("pill-config.json");
-    handle_voice_turn_cancellable(&lab.router, &NoStt, &tts, &mut lab.thread.ctx, &[], text, &lab.thread.rules, &config, &lab.log, cancel)
-}
-
-fn say(lab: &mut Lab, text: &str) -> String {
-    go(lab, text, None).unwrap().speech.unwrap_or_default()
-}
-
-fn pick(label: &str, sentence: &str, confidence: f64) -> Value {
-    json!({"kind": "route", "label": label, "sub_label": "", "sentence": sentence, "confidence": confidence})
-}
 
 fn rule_on(lab: &Lab) -> bool {
     lab.thread.saved()[0].enabled
@@ -117,16 +58,15 @@ fn a_picked_tool_is_asked_first_even_when_instant_is_sure() {
     let _lock = serial();
     let mut lab = lab("claude");
     lab.toml("enabled = false");
-    // Instant would turn the rule off; the tool picks a look instead, and the tool decides.
-    lab.reply(&pick("inspect_state", "What rules are on?", 0.9));
-    let said = say(&mut lab, OFF);
+    // Instant would turn the rule off; the tool asks back instead, and the tool decides.
+    lab.reply(&json!({"say": "For how long?", "tools": []}));
+    assert_eq!(say(&mut lab, OFF), "For how long?");
     assert_eq!(lab.calls(), 1, "the tool was asked once");
     assert!(lab.recorded("stdin").contains(OFF), "the message is in the request");
-    assert!(rule_on(&lab), "the tool's pick was carried out, not Instant's");
-    assert!(!said.is_empty() && !said.starts_with("Claude"), "{said:?}");
+    assert!(rule_on(&lab), "the tool's answer was used, not Instant's");
     assert_eq!(last_row(&lab)["engine"], "claude");
-    // A confident change goes through the app's own handler, for words Instant would not know.
-    lab.reply(&pick("change_state", OFF, 0.9));
+    // A change goes through the app's own handler, for words Instant would not know.
+    lab.reply(&turn_off());
     say(&mut lab, "zorp the video site for me");
     assert_eq!(lab.calls(), 2);
     assert!(!rule_on(&lab), "the real handler turned the rule off");
@@ -139,7 +79,7 @@ fn a_picked_tool_cannot_change_a_sealed_rule() {
     let mut instant = lab_with("instant", seal());
     let by_instant = say(&mut instant, OFF);
     let mut tool = lab_with("claude", seal());
-    tool.reply(&pick("change_state", OFF, 0.95));
+    tool.reply(&turn_off());
     let before = std::fs::read(&tool.thread.rules).unwrap();
     let said = say(&mut tool, "zorp the video site for me");
     assert_eq!(tool.calls(), 1);
@@ -166,10 +106,10 @@ fn a_reply_that_is_not_a_confident_pick_goes_to_instant_and_its_words_are_never_
         assert_eq!(lab.calls(), 1, "{reply}");
         assert!(!rule_on(&lab), "Instant decided the turn: {reply}");
         assert!(!said.contains("Banana") && !said.contains("delete_everything"), "{said:?}");
-        assert!(!said.contains("Instant answered"), "no line for a reply with no usable pick: {said:?}");
+        assert!(said.starts_with(CLAUDE_FAILED), "the reply says who answered: {said:?}");
         let row = last_row(&lab);
         assert!(by_instant(&row), "{row}");
-        assert_eq!(row["model_fallback"], "no_pick", "{reply}");
+        assert_eq!(row["model_fallback"], "failed", "{reply}");
         assert!(!row.to_string().contains("Banana"), "the tool's words are not in the log");
     }
 }
@@ -203,7 +143,7 @@ fn an_answer_to_an_open_question_never_starts_the_tool() {
     say(&mut lab, "Yes");
     assert_eq!(lab.thread.open_node().as_deref(), Some("ask_target_kind"), "a question is waiting");
     config_with(&lab, "claude");
-    lab.reply(&pick("change_state", OFF, 0.99));
+    lab.reply(&turn_off());
     let said = say(&mut lab, "Websites");
     assert_eq!(lab.calls(), 0, "the answer stayed with Instant");
     assert!(!said.is_empty());
@@ -299,8 +239,8 @@ fn a_picked_turn_leaves_every_teacher_file_as_it_was() {
     assert!(before.contains_key("teacher_counter.json") && before.contains_key("learned_playbook.toml"), "{:?}", before.keys());
     config_with(&lab, "claude");
     let steps: [(Value, Option<i32>, &str); 4] = [
-        (pick("change_state", OFF, 0.9), None, "zorp the video site for me"),
-        (json!({"kind": "answer", "text": "It's {local_time}.", "confidence": 0.9}), None, UNSUPPORTED),
+        (turn_off(), None, "zorp the video site for me"),
+        (json!({"say": "I only help with your rules.", "tools": []}), None, UNSUPPORTED),
         (pick("change_state", OFF, 0.3), None, "what is the capital of Spain"),
         (json!({"kind": "abstain"}), Some(1), "what is the capital of Italy"),
     ];
@@ -326,7 +266,7 @@ fn a_picked_turn_leaves_every_teacher_file_as_it_was() {
 fn the_decision_log_names_who_decided_and_why_a_turn_was_handed_back() {
     let _lock = serial();
     let mut lab = lab("claude");
-    lab.reply(&pick("change_state", OFF, 0.9));
+    lab.reply(&turn_off());
     say(&mut lab, "zorp the video site for me");
     assert_eq!(last_row(&lab)["engine"], "claude");
     assert!(last_row(&lab).get("model_fallback").is_none());
@@ -334,7 +274,7 @@ fn the_decision_log_names_who_decided_and_why_a_turn_was_handed_back() {
     say(&mut lab, "what time is it");
     let row = last_row(&lab);
     assert!(by_instant(&row), "{row}");
-    assert_eq!(row["model_fallback"], "no_pick");
+    assert_eq!(row["model_fallback"], "failed");
     lab.exit_code(1);
     say(&mut lab, "what time is it now");
     let row = last_row(&lab);

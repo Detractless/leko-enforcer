@@ -23,6 +23,8 @@ pub struct TurnContext {
     pub last_entities: BTreeMap<String, String>,
     /// The open thread's history and dialogue frame.
     pub dialog: crate::dialog::Dialog,
+    /// The last few messages, for a picked cloud model.
+    pub talk: crate::harness::talk_memory::Talk,
     /// The clock every turn reads; tests pass a scripted one.
     pub clock: Arc<dyn TurnClock>,
     /// The installed apps, scanned off the turn path.
@@ -45,6 +47,7 @@ impl TurnContext {
             last_assistant_reply: String::new(),
             last_entities: BTreeMap::new(),
             dialog: crate::dialog::Dialog::default(),
+            talk: Default::default(),
             clock: Arc::new(SystemTurnClock),
             apps: AppCatalog::default(),
             turn_count: 0,

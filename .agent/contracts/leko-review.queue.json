@@ -317,6 +317,11 @@
       "command": "bash ../leko-review-build/test-model-pages.sh",
       "time": "2026-12-25T15:10:57.650Z",
       "criteria": 11
+    },
+    "rule-descriptions": {
+      "command": "bash ../leko-review-build/test-rule-descriptions.sh",
+      "time": "2026-12-25T15:56:28.848Z",
+      "criteria": 10
     }
   },
   "checkpoints": {

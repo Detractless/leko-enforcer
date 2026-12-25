@@ -16,6 +16,13 @@ impl Default for Glide {
     fn default() -> Self { Glide { from: 0.0, to: 0.0, start: 0.0, moving: false, following: true } }
 }
 
+/// Where the follow aims: the newest reply's `bottom` plus `room` at the foot of the view, but
+/// never past the reply's `top` (a card taller than the view stops with its top in view). A
+/// plain reply passes an infinite `top`, so it follows its newest line. Within `0..=max`.
+pub fn follow_target(top: f64, bottom: f64, view_h: f64, room: f64, max: f64) -> f64 {
+    (bottom + room - view_h).min(top).clamp(0.0, max.max(0.0))
+}
+
 fn ease(t: f64) -> f64 { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3) }
 
 impl Glide {
@@ -54,6 +61,21 @@ impl Glide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-012: a card that fits is shown whole; a taller one stops with its top in view.
+    #[test]
+    fn a_card_taller_than_the_view_stops_at_its_top() {
+        let (view_h, room, max) = (300.0, 28.0, 2000.0);
+        // A card from 400 to 600 fits: its foot ends the follow with the room under it.
+        assert_eq!(follow_target(400.0, 600.0, view_h, room, max), 328.0);
+        // A card from 400 to 1200 is taller than the view: the scroll stops at its top.
+        assert_eq!(follow_target(400.0, 1200.0, view_h, room, max), 400.0);
+        // A plain reply has no top to stop at, so it follows its newest line.
+        assert_eq!(follow_target(f64::INFINITY, 1200.0, view_h, room, max), 928.0);
+        // The bounds still hold.
+        assert_eq!(follow_target(0.0, 100.0, view_h, room, max), 0.0);
+        assert_eq!(follow_target(5000.0, 4000.0, view_h, room, max), 2000.0);
+    }
 
     #[test]
     fn the_glide_eases_and_ends_within_three_hundred_ms() {

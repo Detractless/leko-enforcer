@@ -25,15 +25,15 @@ pub fn wanted(labels: &[&str], width: f64) -> bool {
     labels.len() > CHIP_ROWS || (labels.len() >= 3 && !all_fit(labels, width))
 }
 
-/// The three cells at `width`: the chip for option `current` sits between the two chevrons.
+/// The three cells at `width`: the chip for option `current` comes first, and both chevrons sit
+/// side by side at the right end.
 pub struct Row { pub prev: Rect, pub chip: (usize, Rect), pub next: Rect }
 
 pub fn row(width: f64, current: usize) -> Row {
     let inner = (width - 2.0 * SIDE).max(2.0 * ARROW_W + 56.0);
-    let chip_x = SIDE + ARROW_W + GAP;
     Row {
-        prev: (SIDE, 2.0, ARROW_W, 24.0),
-        chip: (current, (chip_x, 2.0, inner - 2.0 * (ARROW_W + GAP), 24.0)),
+        chip: (current, (SIDE, 2.0, inner - 2.0 * ARROW_W - GAP, 24.0)),
+        prev: (SIDE + inner - 2.0 * ARROW_W, 2.0, ARROW_W, 24.0),
         next: (SIDE + inner - ARROW_W, 2.0, ARROW_W, 24.0),
     }
 }
@@ -88,7 +88,7 @@ mod tests {
             let (prev, next) = l.arrows.expect("a long list draws its chevrons");
             assert_eq!(l.chips.len(), 1, "{width}: one chip between the chevrons");
             let chip = l.chips[0].1;
-            assert!(prev.0 + prev.2 <= chip.0 && chip.0 + chip.2 <= next.0 && next.0 + next.2 <= width, "{width}: ‹ chip › in order inside the card");
+            assert!(chip.0 + chip.2 <= prev.0 && prev.0 + prev.2 <= next.0 && next.0 + next.2 <= width, "{width}: chip ‹ › in order inside the card");
             let labels: Vec<&str> = TERMS.to_vec();
             assert_eq!(chip_text(&labels, 0, width), "Rule 1/6");
             assert!(wants_hand(&l.hit(mid(prev).0, mid(prev).1)) && wants_hand(&l.hit(mid(next).0, mid(next).1)), "the chevrons show the hand");
@@ -113,6 +113,20 @@ mod tests {
         assert!(on_hit(&mut big, &ComposerHit::Next) && big.index == 0, "122/122 forward is 1/122");
         assert!(on_hit(&mut big, &ComposerHit::Prev) && big.index == 121, "1/122 back is 122/122");
         println!("a long list shows clickable chevrons around the current chip: ok");
+    }
+
+    /// AC-008: the answer comes first and both arrows sit together at the right end.
+    #[test]
+    fn both_arrows_sit_together_at_the_right_end() {
+        for width in [280.0, 348.0, 600.0] {
+            let r = row(width, 2);
+            let chip = r.chip.1;
+            assert_eq!(chip.0, SIDE, "{width}: the chip starts at the left edge of the row");
+            assert_eq!(r.prev.0 + r.prev.2, r.next.0, "{width}: the arrows touch");
+            assert_eq!(r.next.0 + r.next.2, width - SIDE, "{width}: the arrows end at the right end");
+            assert!(chip.0 + chip.2 + GAP <= r.prev.0 && chip.0 + chip.2 < r.prev.0, "{width}: the chip leaves a gap before the arrows");
+            assert_eq!(chip.2, width - 2.0 * SIDE - 2.0 * ARROW_W - GAP, "{width}: the chip takes the rest");
+        }
     }
 
     /// AC-011: "chips that do not fit switch to chevrons and none are dropped"

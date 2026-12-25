@@ -13,7 +13,7 @@ use super::thread::bubble_layers::{Block, BubbleLayers, FOLLOW_ROOM};
 use super::thread::column_parts::{body_opacity, fade_stops, thumbs_owner};
 use super::model_strip::{strip_layers::StripLayers, strip_sizes::{self, StripHit}};
 use super::thread::corner_menu::{CornerMenu, TOP_MARGIN};
-use super::thread::glide_scroll::Glide;
+use super::thread::glide_scroll::{follow_target, Glide};
 use super::thread::reply_thumbs::{reply_notes::tag, thumb_row::{shows_thumbs, thumb_hit}};
 use super::thread::turns::cut;
 use super::thread::Thread;
@@ -208,7 +208,7 @@ impl CardLayers {
             self.glide.follow(); }
         let max = self.max_scroll();
         if self.glide.following {
-            self.glide.aim((self.live_bottom + FOLLOW_ROOM - view_h).clamp(0.0, max), now);
+            self.glide.aim(follow_target(self.bubbles.live_top, self.live_bottom, view_h, FOLLOW_ROOM, max), now);
             self.scroll = self.glide.at(now);
         }
         self.scroll = self.scroll.clamp(0.0, max);

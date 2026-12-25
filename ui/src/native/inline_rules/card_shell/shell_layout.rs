@@ -23,10 +23,11 @@ pub const BODY_PT: f64 = 12.0;
 pub const SMALL_PT: f64 = 11.0;
 pub const BTN_H: f64 = 26.0;
 
-/// A palette token. Every one resolves to a gray, so the cards stay monochrome. `Step(n)` is the
-/// ink at n percent over the card; `Knob` is the thumb of a flat switch.
+/// A palette token. Every one resolves to a gray, so the cards stay monochrome, except `Danger`
+/// (the red of the delete button, drawn by `shell_layers`). `Step(n)` is the ink at n percent over
+/// the card; `Knob` is the thumb of a flat switch.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear, Track, Step(u8), Knob }
+pub enum Paint { BotBubble, BotBorder, Hairline, CloseBorder, Ink, Muted, Border, Hover, ListenBorder, UserBubble, Fill, SearchFill, Clear, Track, Step(u8), Knob, Danger }
 
 /// The gray of `paint` in palette `p`.
 pub fn paint(p: &Palette, paint: Paint) -> Gray {
@@ -48,6 +49,7 @@ pub fn paint(p: &Palette, paint: Paint) -> Gray {
         // The bar track: #151515 in dark and #FAFAFA in light.
         Paint::Track => Gray { level: if dark { 21.0 / 255.0 } else { 250.0 / 255.0 }, alpha: 1.0 },
         Paint::Step(pct) => Gray { level: p.ink.level, alpha: f64::from(pct.min(100)) / 100.0 },
+        Paint::Danger => p.ink,
         Paint::Knob => if dark { Gray { level: p.ink.level, alpha: 0.18 } } else { p.fill },
     }
 }

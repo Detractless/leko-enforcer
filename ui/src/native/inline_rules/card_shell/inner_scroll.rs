@@ -5,6 +5,8 @@
 
 use super::shell_layout::{Piece, R};
 use crate::native::inline_rules::Hit;
+use objc2_core_foundation::{CGPoint, CGRect};
+use objc2_quartz_core::{CALayer, CATransaction};
 
 #[derive(Clone, Debug, Default)]
 pub struct ListSpec {
@@ -16,6 +18,24 @@ pub struct ListSpec {
 }
 
 fn inside(r: R, x: f64, y: f64) -> bool { x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 }
+
+/// Runs `f` with Core Animation's implicit actions off, so a layer moved inside it jumps instead
+/// of gliding on by itself after the fingers stop.
+pub fn with_actions_off<T>(f: impl FnOnce() -> T) -> T {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    let out = f();
+    CATransaction::commit();
+    out
+}
+
+/// Puts the list's layer at `-offset` with no glide.
+pub fn slide(inner: &CALayer, offset: f64) {
+    with_actions_off(|| {
+        let f = inner.frame();
+        inner.setFrame(CGRect::new(CGPoint::new(f.origin.x, -offset), f.size));
+    });
+}
 
 impl ListSpec {
     /// The same list with its viewport moved.
@@ -54,6 +74,20 @@ mod tests {
     fn list() -> ListSpec {
         let hits = (0..10).map(|i| ((0.0, i as f64 * 32.0, 196.0, 32.0), Hit::Row(i))).collect();
         ListSpec { view: (8.0, 8.0, 196.0, 176.0), content_h: 320.0, pieces: Vec::new(), hits }
+    }
+
+    /// AC-001: the list's layer moves with implicit actions off, and they come back after.
+    #[test]
+    fn the_list_moves_with_the_macs_own_glide_off() {
+        assert!(!CATransaction::disableActions());
+        let inside = with_actions_off(|| CATransaction::disableActions());
+        assert!(inside, "actions are off inside the closure");
+        assert!(!CATransaction::disableActions(), "and restored after it");
+        let layer = CALayer::new();
+        layer.setFrame(CGRect::new(CGPoint::new(0.0, 0.0), objc2_core_foundation::CGSize::new(100.0, 400.0)));
+        slide(&layer, 40.0);
+        assert_eq!(layer.frame().origin.y, -40.0);
+        assert!(!CATransaction::disableActions());
     }
 
     /// AC-006: a wheel over a list moves only the list, and hit tests follow its offset.

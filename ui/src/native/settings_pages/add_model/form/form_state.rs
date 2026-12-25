@@ -97,7 +97,7 @@ impl Form {
             Field::Name => &self.name,
             Field::Command => &self.command,
             Field::Link => &self.link,
-            Field::File if self.path.is_empty() => "Tap to choose",
+            Field::File if self.path.is_empty() => ".gguf file",
             Field::File => &self.path,
             Field::Service => SERVICES[self.service].1,
             Field::Key | Field::Send => "",

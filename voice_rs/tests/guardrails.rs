@@ -185,7 +185,7 @@ fn code_layout_and_protected_paths_hold() {
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
     for file in changed.lines().chain(added.lines()).filter(|f| root.join(f).exists()) {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file) || usage.contains(&file) || CORNER_COLUMN_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
+        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
     }
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
@@ -215,6 +215,22 @@ fn code_layout_and_protected_paths_hold() {
     }
     println!("code layout and protected paths hold: ok");
 }
+
+/// The pill files the `card-fixes` contract changes (size caps are checked by `check_structure.py`).
+const CARD_FIXES_FILES: &[&str] = &[
+    "ui/src/move_mode.rs", "ui/src/pill_probes/pill_scenes.rs", "ui/src/native/app.rs", "ui/src/native/card_layers.rs",
+    "ui/src/native/controller.rs", "ui/src/native/controller/event_state.rs", "ui/src/native/pill_layers.rs",
+    "ui/src/native/footer/app_discovery/chevron_row.rs", "ui/src/native/footer/footer_window.rs", "ui/src/native/footer/mode.rs",
+    "ui/src/native/inline_rules/app_hooks.rs", "ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/rule_targets/mod.rs",
+    "ui/src/native/inline_rules/card_shell/inner_scroll.rs", "ui/src/native/inline_rules/card_shell/shell_layers.rs",
+    "ui/src/native/inline_rules/card_shell/shell_layout.rs", "ui/src/native/inline_rules/edit_cards/delete_card.rs",
+    "ui/src/native/inline_rules/edit_cards/edit_layout.rs", "ui/src/native/inline_rules/edit_cards/mod.rs",
+    "ui/src/native/rest_pill/grow_layers.rs", "ui/src/native/rest_pill/grow_steps.rs", "ui/src/native/rest_pill/mod.rs",
+    "ui/src/native/rest_pill/pill_draw.rs", "ui/src/native/rest_pill/pill_press_tests.rs", "ui/src/native/rest_pill/pill_sizes.rs",
+    "ui/src/native/rest_pill/saved_spot.rs", "ui/src/native/settings_pages/add_model/form/form_state.rs",
+    "ui/src/native/settings_pages/model_layers.rs", "ui/src/native/term_hints/mod.rs", "ui/src/native/term_hints/underlines.rs",
+    "ui/src/native/thread/bubble_layers.rs", "ui/src/native/thread/column_parts/mod.rs", "ui/src/native/thread/glide_scroll.rs",
+];
 
 /// Every code file the corner column feature adds or changes.
 const CORNER_COLUMN_FILES: [&str; 52] = [
@@ -267,7 +283,7 @@ fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
     // Three files differ from main only through the usage card work this branch stands on.
     let earlier = ["ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/usage_card/mod.rs", "ui/src/native/inline_rules/usage_card/usage_fixtures.rs"];
     for file in differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f))) {
-        assert!(CORNER_COLUMN_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
+        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
     }
 
     // At most 349 lines a file, no long dash, and at most 8 code files in every folder touched.

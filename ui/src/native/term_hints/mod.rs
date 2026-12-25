@@ -73,11 +73,12 @@ mod hints {
 
         /// Underlines every term of one finished reply bubble whose text layer has `frame`
         /// (content coordinates). A reply with no term adds nothing at all.
-        pub fn underline(&mut self, parent: &CALayer, text: &str, font: &NSFont, frame: Rect, ink: Gray, scale: f64) {
+        /// `right` is true when the text layer is aligned right.
+        pub fn underline(&mut self, parent: &CALayer, text: &str, font: &NSFont, frame: Rect, right: bool, ink: Gray, scale: f64) {
             if !self.enabled { return; }
             let spans = find(text);
             if spans.is_empty() { return; }
-            let mut found = pieces(text, &spans, font, frame);
+            let mut found = pieces(text, &spans, font, frame, right);
             if let Some(l) = layer(parent, &found, Gray { level: ink.level, alpha: ink.alpha * UNDER_ALPHA }, scale) {
                 for m in &mut found { m.span += self.spans; }
                 self.spans += spans.len();

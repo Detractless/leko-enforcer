@@ -22,7 +22,7 @@ use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Pa
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
 use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
-use objc2_quartz_core::{CALayer, CAShapeLayer, CATextLayer};
+use objc2_quartz_core::{kCAAlignmentCenter, CALayer, CAShapeLayer, CATextLayer};
 
 /// The parts of whichever page is open: Settings or Models, never both. Each is built when its page
 /// opens and dropped when the page shuts or the other one takes its place.
@@ -88,7 +88,16 @@ pub struct ModelLayers {
     choice: ModelChoice,
     offset: f64,
     scale: f64,
+    /// The form row that is the Add button, and whether it can be pressed now.
+    send: Option<usize>,
+    ready: bool,
 }
+
+/// Width of the Add button.
+const ADD_W: f64 = 88.0;
+
+/// The Add button inside a form row of `row_w` by `ROW_H`: a pill in the middle.
+fn add_pill(row_w: f64) -> (f64, f64, f64, f64) { ((row_w - ADD_W) / 2.0, 4.0, ADD_W, ROW_H - 8.0) }
 
 /// Every layer under `layer`, itself included.
 pub(super) fn count(layer: &CALayer) -> usize { 1 + unsafe { layer.sublayers() }.map_or(0, |s| s.iter().map(|l| count(&l)).sum()) }
@@ -100,14 +109,14 @@ impl ModelLayers {
         named(&holder, "models-page");
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
-        (set_text(&title, "Models"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, 120.0, 18.0)));
+        (set_text(&title, "Models"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - title_x() - ROWS_X, 18.0)));
         let back = round_stroke(&holder, 1.5);
         let view = CALayer::new();
         view.setMasksToBounds(true);
         holder.addSublayer(&view);
         let content = CALayer::new();
         view.addSublayer(&content);
-        ModelLayers { holder, title, back, view, content, items: Vec::new(), lines: Vec::new(), key: String::new(), rows: Vec::new(), choice: ModelChoice::default(), offset: 0.0, scale }
+        ModelLayers { holder, title, back, view, content, items: Vec::new(), lines: Vec::new(), key: String::new(), rows: Vec::new(), choice: ModelChoice::default(), offset: 0.0, scale, send: None, ready: false }
     }
 
     /// How many layers the page holds, its own holder included.
@@ -126,6 +135,9 @@ impl ModelLayers {
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
         let mut number = 0;
+        self.send = rows.iter().filter_map(|r| if let PageRow::Item(Action::FormRow(i)) = r { Some(*i) } else { None }).max();
+        self.ready = form.last().is_some_and(|l| l == super::add_model::form::form_lines::ADD);
+        let send = self.send;
         self.items = rows.iter().filter_map(|row| {
             let PageRow::Item(action) = *row else { return None };
             let n = number;
@@ -136,13 +148,21 @@ impl ModelLayers {
             self.content.addSublayer(&group);
             let bg = shape(&group);
             bg.setLineWidth(0.0);
-            bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
+            let button = matches!(action, Action::FormRow(i) if Some(i) == send);
+            let pill = add_pill(r.2);
+            let shape_path = if button { rounded_path(pill.0, pill.1, pill.2, pill.3, [pill.3 / 2.0; 4]) } else { rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]) };
+            bg.setPath(Some(as_path(&shape_path)));
             let entry = entry_of(choice, action);
             let icon = entry.as_ref().and_then(icon_of).map(|_| { let s = shape(&group); s.setLineWidth(0.0); s });
             let label = line_text(&group, &font, self.scale, false);
             let plus = action == Action::AddModel;
             let (x, room) = entry.as_ref().map_or((if plus { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD }, r.2 - 2.0 * BUTTON_PAD), |e| (label_x(e), label_room(e)));
-            label.setFrame(rect(x, (ROW_H - 18.0) / 2.0, room, 18.0));
+            if button {
+                label.setFrame(rect(pill.0, (ROW_H - 18.0) / 2.0, pill.2, 18.0));
+                label.setAlignmentMode(unsafe { kCAAlignmentCenter });
+            } else {
+                label.setFrame(rect(x, (ROW_H - 18.0) / 2.0, room, 18.0));
+            }
             let words = if let Action::FormRow(i) = action { form.get(i).cloned().unwrap_or_default() } else { action.label().to_string() };
             set_text(&label, &entry.as_ref().map_or(words, |e| fit_name(&e.name, room)));
             let kind = entry.as_ref().map(|e| mark_of(choice, e));
@@ -199,8 +219,14 @@ impl ModelLayers {
             let dim = item.action.is_dim();
             item.group.setOpacity(((full - y) / ROW_H).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
             let lit = shown && !dim && menu.hot == Hot::Row(item.number);
-            item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
-            item.label.setForegroundColor(Some(&cg(p.ink)));
+            let button = matches!(item.action, Action::FormRow(i) if Some(i) == self.send);
+            let (fill, ink) = match (button, self.ready) {
+                (true, true) => (p.ink, p.fill),
+                (true, false) => (backing(Part::MessageBar, p), p.muted),
+                _ => (if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) }, p.ink),
+            };
+            item.bg.setFillColor(Some(&cg(fill)));
+            item.label.setForegroundColor(Some(&cg(ink)));
             let entry = entry_of(&self.choice, item.action);
             if let (Some(layer), Some(icon)) = (&item.icon, entry.as_ref().and_then(icon_of)) { set_icon(layer, icon, p, BUTTON_PAD, ROW_H / 2.0); }
             match &item.mark {
@@ -231,5 +257,29 @@ impl ModelLayers {
             line.setOpacity(((full - (line.frame().origin.y - self.offset)) / LINE_H).clamp(0.0, 1.0) as f32);
             line.setBackgroundColor(Some(&cg(p.close_border)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AC-011: the title has the room of the whole bar, and the last form row is a pill Add button.
+    #[test]
+    fn the_add_page_has_a_whole_title_and_a_real_add_button() {
+        let mut page = ModelLayers::new(&CALayer::new(), 2.0);
+        let title = page.title.frame();
+        assert_eq!(title.size.width, BAR_W - title_x() - ROWS_X, "Command-line tool fits whole");
+        assert!(title.size.width > 200.0);
+        let rows = [PageRow::Item(Action::FormRow(0)), PageRow::Item(Action::FormRow(1))];
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Add".to_string()]);
+        assert!(page.ready && page.send == Some(1), "the last row is the button and it can be pressed");
+        let (field, button) = (page.items[0].label.frame(), page.items[1].label.frame());
+        let pill = add_pill(row_rect_of(&rows, 1).unwrap().2);
+        assert_eq!((button.origin.x, button.size.width), (pill.0, ADD_W), "the button is the pill, not the whole row");
+        assert!(field.size.width > ADD_W, "a field row keeps its full room");
+        assert!(pill.2 > 0.0 && pill.3 / 2.0 <= ROW_H / 2.0, "round ends");
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Checking".to_string()]);
+        assert!(!page.ready, "the button is quiet while it cannot be pressed");
     }
 }

@@ -34,8 +34,10 @@ pub struct FooterState {
     pub pending_text: String,
     /// Extra height for typed lines past the first (`layout::text_grow`), set by the window.
     pub grow: f64,
-    /// Set by the window each draw: a live target picker hides the chip row.
+    /// Set by the window each draw: a picker, edit, delete or usage card hides the chip row.
     pub flat: bool,
+    /// Set by the window each draw: ids of buttons the open card already has, left out of the row.
+    pub hide: &'static [&'static str],
     /// The model strip's height plus any open list, set by the window each draw.
     pub top: f64,
     /// Set by the window each draw: the bar shows the settings look, which has no typing line.
@@ -86,12 +88,21 @@ impl FooterState {
 
     pub fn is_typing(&self) -> bool { self.typing.is_some() }
 
-    pub fn current(&self) -> Option<&Choice> { self.question.as_ref()?.footer.options.get(self.index) }
+    pub fn current(&self) -> Option<&Choice> { self.options().get(self.index).copied() }
 
     /// The chips of the live question. While `flat` (a rule card draws its own list and bar) the
-    /// footer shows no chip row and no chevrons.
-    pub fn options(&self) -> &[Choice] {
-        self.question.as_ref().filter(|_| !self.flat).map_or(&[], |q| &q.footer.options)
+    /// footer shows no chip row and no chevrons; a button the open card already has (`hide`)
+    /// is left out.
+    pub fn options(&self) -> Vec<&Choice> {
+        self.question.as_ref().filter(|_| !self.flat).map_or(Vec::new(), |q| {
+            q.footer.options.iter().filter(|o| !self.hide.contains(&o.id.as_str())).collect()
+        })
+    }
+
+    /// The raw option index of the chip shown at `shown`.
+    fn raw_index(&self, shown: usize) -> Option<usize> {
+        let q = self.question.as_ref().filter(|_| !self.flat)?;
+        q.footer.options.iter().enumerate().filter(|(_, o)| !self.hide.contains(&o.id.as_str())).map(|(i, _)| i).nth(shown)
     }
 
     /// A new reply: a new question that starts on option 1, with type mode closed.
@@ -147,7 +158,8 @@ impl FooterState {
     }
 
     /// Click or Enter on option `i`.
-    pub fn activate(&mut self, i: usize) -> Action {
+    pub fn activate(&mut self, shown: usize) -> Action {
+        let i = self.raw_index(shown).unwrap_or(usize::MAX);
         let Some(question) = self.question.as_mut().filter(|q| !q.sent()) else { return Action::Nothing };
         match question.footer.options.get(i).map(|o| o.mode) {
             Some(Mode::Select | Mode::Say) => question.pick(i).map_or(Action::Nothing, Action::Send),
@@ -201,3 +213,37 @@ impl FooterState {
 #[cfg(test)]
 #[path = "../model_strip/strip_mode_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn footer(ids: &[&str]) -> FooterState {
+        let options: Vec<_> = ids.iter().map(|i| json!({"id": i, "label": i, "mode": "select"})).collect();
+        let mut s = FooterState::default();
+        s.on_reply(&json!({"footer": {"node": "review_rule", "options": options}}));
+        s
+    }
+
+    /// AC-009: a button the open card already has is left out, and the rest keep working.
+    #[test]
+    fn a_bottom_button_that_the_card_already_has_is_not_shown() {
+        let mut s = footer(&["cancel_rule", "save_rule", "add_seal", "add_pass"]);
+        s.hide = &["cancel_rule", "save_rule"];
+        let shown: Vec<&str> = s.options().iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(shown, ["add_seal", "add_pass"], "Save Rule shows once, on the card only");
+        assert_eq!(s.count(), 2);
+        // The second shown chip is Add Pass, not the hidden button before it.
+        let line = match s.activate(1) { Action::Send(l) => l, other => panic!("{other:?}") };
+        assert!(line.contains(r#""id":"add_pass""#), "{line}");
+        // Chevrons step over the shown ones only, and a key reads the shown one.
+        let mut t = footer(&["cancel_rule", "save_rule", "add_seal", "add_pass"]);
+        t.hide = &["cancel_rule", "save_rule"];
+        assert!(t.cycle(1) && t.current().map(|c| c.id.as_str()) == Some("add_pass"));
+        // Flat (edit, delete and usage cards) shows none, and nothing is pressed by a chip.
+        let mut f = footer(&["a", "b"]);
+        f.flat = true;
+        assert!(f.options().is_empty() && f.activate(0) == Action::Nothing);
+    }
+}

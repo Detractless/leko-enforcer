@@ -221,6 +221,7 @@ impl App {
             swallow = true;
             let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
             if !matches!(hit, CardHit::Footer(..) | CardHit::Inline(_)) { self.blur_box(); }
+            self.press_away(if let CardHit::Inline(h) = hit { Some(h) } else { None });
             if !self.ctrl.card.visible() && inside(self.slot, p) {
                 self.press.press(p, self.slot);
             } else if self.grow.on_shape(p, now) || !self.ctrl.card.active && inside(self.slot, p) {

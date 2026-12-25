@@ -1,0 +1,310 @@
+{
+  "version": 1,
+  "queue": "leko-review",
+  "state": "active",
+  "created": "2026-12-25",
+  "minFreeMb": 3000,
+  "contracts": [
+    "card-fixes",
+    "times-and-lists",
+    "model-pages",
+    "rule-descriptions"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "save the local-model work first, then build all four parts, run the on-screen tests once, install, join into main and save online when the tests pass",
+    "date": "2026-12-25",
+    "branch": "feat/leko-review"
+  },
+  "snapshots": {
+    "card-fixes": {
+      "goal": "The resting pill is easy to read, and the cards in the chat behave: no stuck search box, no late scroll, no button shown twice, no broken open row, and the top of a tall card stays in view.",
+      "domains": "ui",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "(B1) The app and website list stops when the fingers stop; the Mac's own glide is off for it, as it is for the chat.",
+        "AC-002": "(B2) A click outside the search box and its list ends the search; typing then goes to the message bar with the earlier text back in it, and every ticked app and website stays ticked.",
+        "AC-003": "(B3) The dotted line and the spot that shows its hint sit under their own words, also when the words are at the right end of a row.",
+        "AC-004": "(B4) An opened row on the edit card shows only its choices, with the current one filled in; picking one closes the row and shows the new value.",
+        "AC-005": "(B5) \"Yes, delete it.\" and close forms of it count as yes to the open question, and \"Yes, delete the other one\" does not.",
+        "AC-006": "(L1) The resting pill is 90 by 36 points with round ends and the word Leko at 18 points.",
+        "AC-007": "(L1) A spot saved for the smaller pill still puts the whole bigger pill on the screen.",
+        "AC-008": "(L2) When an answer row has more than fits, the answer comes first and both arrows sit side by side at the right end.",
+        "AC-009": "(L3) A bottom button shows only when the open card does not have it: \"Add Seal\" and \"Add Pass\" stay on the ready-to-save card, and the edit, delete and usage cards have none; saying or typing the answer still works.",
+        "AC-010": "(L7) The delete card has two buttons, Cancel and a red Delete, and names the rule in the card and not on a button.",
+        "AC-011": "(L8, S1, S2, S3) The file row reads \".gguf file\", both search texts end in three dots, the title \"Command-line tool\" is shown whole, and Add is drawn as a button.",
+        "AC-012": "(F2) A new card that fits is shown whole; one that is taller than the view stops with its top in view and can be scrolled; plain text answers follow the newest line as before."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/inline_rules/card_shell/inner_scroll.rs \"the_list_moves_with_the_macs_own_glide_off\"",
+        "AC-002": "ui/src/native/inline_rules/app_hooks.rs \"a_click_outside_ends_the_search_and_keeps_the_ticks\"",
+        "AC-003": "ui/src/native/term_hints/underlines.rs \"a_line_for_right_side_words_starts_under_the_words\"",
+        "AC-004": "ui/src/native/inline_rules/edit_cards/edit_layout.rs \"an_open_row_shows_each_choice_once_and_a_pick_closes_it\"",
+        "AC-005": "voice_rs/src/dialog/block_step.rs \"yes_with_a_safe_tail_counts_and_yes_with_another_thing_does_not\"",
+        "AC-006": "ui/src/native/rest_pill/pill_draw.rs \"the_pill_is_ninety_by_thirty_six_with_round_ends_and_the_word_leko\"",
+        "AC-007": "ui/src/native/rest_pill/saved_spot.rs \"a_spot_saved_at_the_edge_keeps_the_bigger_pill_on_the_screen\"",
+        "AC-008": "ui/src/native/footer/app_discovery/chevron_row.rs \"both_arrows_sit_together_at_the_right_end\"",
+        "AC-009": "ui/src/native/footer/mode.rs \"a_bottom_button_that_the_card_already_has_is_not_shown\"",
+        "AC-010": "ui/src/native/inline_rules/edit_cards/delete_card.rs \"the_delete_card_has_cancel_and_a_red_delete\"",
+        "AC-011": "ui/src/native/settings_pages/model_layers.rs \"the_add_page_has_a_whole_title_and_a_real_add_button\"",
+        "AC-012": "ui/src/native/thread/glide_scroll.rs \"a_card_taller_than_the_view_stops_at_its_top\""
+      },
+      "breakers": {
+        "AC-001": "After a fast scroll the list speeds up once more by itself.",
+        "AC-002": "The user clicks the message bar and types, and the words land in the search box.",
+        "AC-003": "The line is drawn left of \"Force Close Penalty\".",
+        "AC-004": "The row shows three penalties at once, one of them twice.",
+        "AC-005": "Leko asks again after a clear yes, or deletes a rule the user did not mean.",
+        "AC-006": "Only the frame grows and the word stays small.",
+        "AC-007": "After the update a part of the pill is past the edge of the screen.",
+        "AC-008": "One arrow is at each end of the row.",
+        "AC-009": "\"Save Rule\" shows twice, or a click on \"Add Pass\" presses \"Add Seal\" because a hidden button is still counted.",
+        "AC-010": "The button says \"Delete News\" and has the same color as Save.",
+        "AC-011": "The title is cut off and Add looks like plain text.",
+        "AC-012": "The 7-day usage card hides its title and total above the edge."
+      },
+      "checklist": {
+        "UI-1": "out-of-scope: no screen is added; the empty and error states of these cards stay as they are",
+        "UI-2": "AC-009",
+        "UI-3": "AC-011"
+      },
+      "edges": {
+        "The user ticks apps, clicks away and opens the search again": "AC-002",
+        "A row whose current value is not one of the choices": "AC-004",
+        "\"Yes, but keep it\" while the delete question is open": "AC-005",
+        "The pill was saved in a corner of a screen that is no longer connected": "AC-007",
+        "A card grows while the user has scrolled up by hand": "AC-012",
+        "The answer row has only one page": "AC-008"
+      },
+      "outOfScope": [
+        "Moving messages from Instant to the picked model while a question is open.",
+        "A pill size setting; the size is fixed.",
+        "The clean-up of the bar's code that was talked about before."
+      ],
+      "decisions": [
+        "Pill 90 by 36 with an 18 point word (size C) | the user agreed to it | REVERSIBLE",
+        "A tall card stops at its top, not at its end | the title and the total are what the user asked for | REVERSIBLE",
+        "Bottom buttons are hidden where they are drawn, and the list of answers stays whole | spoken and typed answers read that list | REVERSIBLE",
+        "Delete is red, as Remove is on the model page | a delete should not look like Save | REVERSIBLE"
+      ]
+    },
+    "times-and-lists": {
+      "goal": "Days read as names, times read the same way everywhere with a setting for it, and a rule with many websites or apps no longer makes its card taller.",
+      "domains": "ui, data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "(L4) Days read \"Weekdays\", \"Weekends\", \"Every day\" or short names in week order such as \"Mon, Wed, Fri\", on the cards and in what a model is told.",
+        "AC-002": "(L5) With the 12-hour style every time on a card, in a spoken answer and in a model's answer reads like 5:00 PM; with the 24-hour style it reads like 17:00.",
+        "AC-003": "(L5) Settings has a Time style row; a click or a key press steps through \"Same as my Mac\", \"12-hour\" and \"24-hour\", and the next answer uses it without a restart.",
+        "AC-004": "(L5) The choice is saved whole or not at all next to the other pill settings, which stay as they were; with no saved choice, or an unknown word there, Leko uses \"Same as my Mac\".",
+        "AC-005": "(L5) A weekly rule keeps its exact hours when the style changes, and a model still gives times to its tools as HH:MM.",
+        "AC-006": "(L6) A card shows the first website or app and a count such as \"youtube.com +20\"; a rule with one target shows only its name.",
+        "AC-007": "(L6) A click or key press on the count opens every name in a list that scrolls at a fixed height inside the card, with a way back; the card does not grow.",
+        "AC-008": "(L6) The spoken delete question uses the short form, and a model still gets every name."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/rule_cards/viewer_payload.rs \"days_read_as_names_on_every_card\"",
+        "AC-002": "voice_rs/tests/rule_cards/viewer_payload.rs \"one_time_style_holds_for_weekly_and_one_time_rules\"",
+        "AC-003": "ui/src/native/settings_pages/page_rows.rs \"the_settings_page_has_a_time_style_row_that_steps_through_three_choices\"",
+        "AC-004": "voice_rs/src/conversation/time_style.rs \"a_missing_or_unknown_time_style_is_same_as_the_mac\"",
+        "AC-005": "voice_rs/tests/added_models/turn_tests.rs \"a_model_reads_the_chosen_style_and_its_tools_still_take_hh_mm\"",
+        "AC-006": "voice_rs/tests/rule_cards/viewer_payload.rs \"many_targets_read_as_the_first_and_a_count\"",
+        "AC-007": "ui/src/native/inline_rules/card_shell/names_list.rs \"the_count_opens_all_names_at_a_fixed_height_with_a_way_back\"",
+        "AC-008": "voice_rs/tests/rule_cards/viewer_payload.rs \"the_delete_question_is_short_and_a_model_gets_every_name\""
+      },
+      "breakers": {
+        "AC-001": "A card says \"days 1 2 3 4 5\".",
+        "AC-002": "A weekly rule says 17:00 while a one-time rule says 5:00 PM.",
+        "AC-003": "The row changes its word but the cards keep the old style.",
+        "AC-004": "Saving the time style wipes the picked model, or an odd word in the file stops the voice service.",
+        "AC-005": "12:00 AM is saved as noon.",
+        "AC-006": "A rule for 21 websites fills the whole bar with names.",
+        "AC-007": "The count can be read but the other 20 names cannot be seen anywhere.",
+        "AC-008": "Leko reads 21 websites aloud, or a model says a website is open when it is not."
+      },
+      "checklist": {
+        "UI-1": "AC-007",
+        "UI-2": "AC-003",
+        "UI-3": "AC-007",
+        "DATA-1": "AC-004",
+        "DATA-2": "AC-004",
+        "DATA-3": "AC-004"
+      },
+      "edges": {
+        "Midnight and noon in the 12-hour style": "AC-005",
+        "A rule that runs past midnight, such as 10:00 PM to 6:00 AM": "AC-002",
+        "A rule for both websites and apps": "AC-006",
+        "A website name longer than the row": "AC-007",
+        "The Mac's own clock style is changed while Leko runs": "AC-004",
+        "A rule for exactly two websites": "AC-006"
+      },
+      "outOfScope": [
+        "Other date forms, languages and time zones.",
+        "Changing how rules store their days and hours.",
+        "Which words Leko understands when the user says a time."
+      ],
+      "decisions": [
+        "The setting starts on \"Same as my Mac\" | this Mac is set to the American style, so the user gets AM and PM at once | REVERSIBLE",
+        "Model tools keep taking HH:MM | one fixed form leaves fewer mistakes for a small model | REVERSIBLE",
+        "The local model is tested again with the new words; if its score drops by more than 2 of the 45 test messages, models keep reading 24-hour times and people still see their own style | what a model reads is not what the user sees | REVERSIBLE",
+        "From two targets on, the card shows the first and a count | one rule that always holds is easier than a special case for two | REVERSIBLE"
+      ]
+    },
+    "model-pages": {
+      "goal": "Every model has a page that says what it is, who made it, how big it is and where it runs. The user finds a new model by looking through a list or searching, and does not need to know its exact name.",
+      "domains": "ui, web, cli, data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "(F3) The page of a model from Hugging Face shows its full name, maker, short description, date, size, license and state, with buttons to open its Hugging Face page and to show its file in Finder.",
+        "AC-002": "(F3) The page of a cloud model shows its full name, the company that runs it, whether it uses a key or a command-line tool, and where messages are sent; it never shows the key.",
+        "AC-003": "(F3) A fact that is not known is left out; a model from a file shows its file name and folder, and Instant shows that it is part of Leko.",
+        "AC-004": "(F5) A model that is not added yet has the same page with an Add button; an added one has Remove there.",
+        "AC-005": "(F4) Browse opens with popular chat models that fit this Mac, each with its maker and about how big it is; a model shows \"Tested with Leko\" only when it is on Leko's own tested list.",
+        "AC-006": "(F4) Typing in the search box finds models on Hugging Face after a short pause; one that is too big says \"Too big\" and cannot be added; the page says that search words go to Hugging Face.",
+        "AC-007": "(F4) While it loads, finds nothing, is offline or is told to slow down, Browse says so in one plain line and offers to try again; the exact-name way of adding still works.",
+        "AC-008": "(F4, F5) The size on a model's page comes from the real file that would be downloaded, and the download asks and checks as it does today; a second click on Add starts nothing new.",
+        "AC-009": "Names, descriptions and links from Hugging Face are treated as plain text: control characters and page code are taken out, a description is at most 300 characters, and only huggingface.co links and the known company pages can be opened.",
+        "AC-010": "The new facts are saved with the model in one step; a model added before this change still loads and works, and its missing facts are looked up only when its page is opened.",
+        "AC-011": "The new `search` and `about` words of `leko-model-ask` print a usage line and end with a non-zero code when used wrongly, give up after 15 seconds, and write answers to stdout and errors to stderr."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/settings_pages/one_model/info_lines.rs \"a_hugging_face_model_shows_name_maker_date_size_license_and_links\"",
+        "AC-002": "ui/src/native/settings_pages/one_model/info_lines.rs \"a_cloud_model_shows_its_company_its_way_in_and_where_messages_go\"",
+        "AC-003": "ui/src/native/settings_pages/one_model/info_lines.rs \"unknown_facts_are_left_out_and_never_guessed\"",
+        "AC-004": "ui/src/native/settings_pages/one_model/option_layers.rs \"the_same_page_adds_a_new_model_and_removes_an_added_one\"",
+        "AC-005": "daemon/tests/model_ask/search_tests.rs \"the_first_list_holds_only_popular_models_that_fit_this_mac\"",
+        "AC-006": "ui/src/native/settings_pages/browse_models/search_state.rs \"typing_waits_for_a_pause_and_an_old_answer_never_replaces_a_newer_one\"",
+        "AC-007": "ui/src/native/settings_pages/browse_models/browse_rows.rs \"loading_empty_offline_and_busy_each_have_their_own_line\"",
+        "AC-008": "daemon/tests/model_ask/search_tests.rs \"the_page_names_the_exact_file_and_a_second_add_starts_nothing\"",
+        "AC-009": "daemon/tests/model_ask/search_tests.rs \"text_from_the_network_is_cleaned_and_cut_before_it_is_shown\"",
+        "AC-010": "core/src/model_catalog/added_list.rs \"an_entry_without_the_new_facts_still_loads_and_keeps_its_other_fields\"",
+        "AC-011": "daemon/tests/model_ask/search_tests.rs \"the_new_words_print_usage_and_give_up_in_time\""
+      },
+      "breakers": {
+        "AC-001": "The page has three lines and none of them is the model's real name.",
+        "AC-002": "The user cannot tell which company gets their messages, or the key is on the screen.",
+        "AC-003": "The page shows \"Maker: unknown\" or a made-up maker.",
+        "AC-004": "The page before adding looks different from the page after adding, or offers Add twice.",
+        "AC-005": "The first model in the list needs 17 GB of memory on a 16 GB Mac.",
+        "AC-006": "Each key press sends a request, and a slow old answer replaces the right one.",
+        "AC-007": "The page stays empty without a word when the Mac is offline.",
+        "AC-008": "The page promises 2 GB and 6 GB are downloaded, or the same model is downloaded twice at once.",
+        "AC-009": "A model's description opens a strange website or fills the bar with page code.",
+        "AC-010": "The user's Voltron model disappears after the update.",
+        "AC-011": "The page waits for ever because the program never ends."
+      },
+      "checklist": {
+        "UI-1": "AC-007",
+        "UI-2": "AC-006",
+        "UI-3": "AC-001",
+        "WEB-1": "AC-011",
+        "WEB-2": "AC-009",
+        "WEB-3": "AC-008",
+        "CLI-1": "AC-011",
+        "CLI-2": "AC-011",
+        "CLI-3": "AC-008",
+        "DATA-1": "AC-010",
+        "DATA-2": "AC-010",
+        "DATA-3": "AC-010"
+      },
+      "edges": {
+        "The user closes the page while a search runs": "AC-006",
+        "A model has no description, no license or no date": "AC-003",
+        "The file of a model was moved, so there is nothing to show in Finder": "AC-003",
+        "A model needs a Hugging Face login or is split over several files": "AC-008",
+        "A very long model name": "AC-001",
+        "The search box is empty again": "AC-005",
+        "Hugging Face changes the form of its answer": "AC-007"
+      },
+      "outOfScope": [
+        "Stars, comments and a link to the GitHub repo.",
+        "Browsing cloud models; they are still added by key or tool.",
+        "Logging in to Hugging Face.",
+        "Testing every popular model. The tested list starts empty, because neither Voltron nor Loyal passed."
+      ],
+      "decisions": [
+        "Browse opens with the most downloaded chat models that fit, not with \"recommended\" ones | no model has passed Leko's test yet | REVERSIBLE",
+        "The first list leaves out models whose name says their safety limits were taken out, such as \"uncensored\" or \"abliterated\"; search still finds them | they take many of the top places, and Leko should not put them forward | REVERSIBLE",
+        "Sizes in the list are worked out from the model's parameter count and say \"about\"; the model's page has the real size | one request for the list instead of one for each model | REVERSIBLE",
+        "The date is called \"On Hugging Face since\" | it is the day the page was made, which may not be the release day | REVERSIBLE",
+        "The maker is the maker of the original model when Hugging Face names it, and the page also says who made the file | many files are made by someone else than the maker | REVERSIBLE",
+        "Links open with the Mac's own `open` program | no new code package is needed | REVERSIBLE",
+        "The exact-name way of adding stays, as a pasted name or link in the same search box | the user who knows the name should not lose a way | REVERSIBLE"
+      ]
+    },
+    "rule-descriptions": {
+      "goal": "Each rule has a short description that the user wrote, asked a model to write, or got from Leko. The rule card shows it first, and a chevron slides it to the right to show the details.",
+      "domains": "ui, data",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "The rule card shows the description of the picked rule first; Edit and Delete stay in the same place in both views.",
+        "AC-002": "A click or key press on the chevron slides the description out to the right and shows Target, Schedule, Penalty, Seal and Pass; the chevron then brings the description back, and the card keeps its height.",
+        "AC-003": "With the Mac's Reduce Motion setting on, the two views change without a slide.",
+        "AC-004": "A rule without its own description shows a plain one made from the rule, such as \"Closes youtube.com on weekdays, 9:00 AM to 5:00 PM.\"; it changes when the rule changes and follows the Time style setting.",
+        "AC-005": "The user can type or say a description on the edit card or in the chat, and saving the change keeps it word for word.",
+        "AC-006": "When the user asks a picked model to write one, its text shows on the edit card first and is saved only after the user says save.",
+        "AC-007": "A description is one paragraph of at most 200 characters; a longer one is not saved and the user is told the limit.",
+        "AC-008": "Descriptions are saved whole or not at all in their own file; the rules file does not change its form, and an older version of Leko still opens it and still blocks.",
+        "AC-009": "A missing description file is normal; a damaged one is reported in one plain line and kept as it is, and every rule still works and shows its plain description.",
+        "AC-010": "A new rule never shows the description of a deleted one, and undoing a delete brings the description back."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/inline_rules/rules_viewer/viewer_layout.rs \"the_description_shows_first_and_edit_and_delete_never_move\"",
+        "AC-002": "ui/src/native/inline_rules/rules_viewer/detail_slide.rs \"the_chevron_slides_the_description_right_and_back_at_one_height\"",
+        "AC-003": "ui/src/native/inline_rules/rules_viewer/detail_slide.rs \"with_reduce_motion_the_views_change_at_once\"",
+        "AC-004": "voice_rs/tests/rule_cards/rule_descriptions.rs \"a_rule_without_a_description_gets_a_plain_one_from_the_rule\"",
+        "AC-005": "voice_rs/tests/rule_cards/rule_descriptions.rs \"the_users_words_are_saved_as_they_are\"",
+        "AC-006": "voice_rs/tests/added_models/turn_tests.rs \"a_description_from_a_model_waits_for_the_users_save\"",
+        "AC-007": "voice_rs/tests/rule_cards/rule_descriptions.rs \"a_description_over_200_characters_is_refused_with_the_limit\"",
+        "AC-008": "core/src/store/description_file.rs \"descriptions_live_in_their_own_file_and_the_rules_file_stays_the_same\"",
+        "AC-009": "core/src/store/description_file.rs \"a_damaged_description_file_is_kept_and_reported\"",
+        "AC-010": "voice_rs/tests/rule_cards/rule_descriptions.rs \"a_new_rule_never_inherits_and_an_undone_delete_restores\""
+      },
+      "breakers": {
+        "AC-001": "The buttons jump when the user opens the details.",
+        "AC-002": "The card grows each time the details open, or there is no way back.",
+        "AC-003": "Someone who gets dizzy from motion sees the slide anyway.",
+        "AC-004": "A rule is blank, or its description still names the old hours after an edit.",
+        "AC-005": "Leko rewrites or drops what the user wrote.",
+        "AC-006": "A model changes a rule's description that nobody asked for.",
+        "AC-007": "A pasted page of text pushes the buttons off the card.",
+        "AC-008": "After going back to an older version no rule works.",
+        "AC-009": "One bad character in the file wipes every description or stops the blocking.",
+        "AC-010": "A new rule for games says \"Keeps me off the news\"."
+      },
+      "checklist": {
+        "UI-1": "AC-004",
+        "UI-2": "AC-002",
+        "UI-3": "AC-007",
+        "DATA-1": "AC-008",
+        "DATA-2": "AC-009",
+        "DATA-3": "AC-008"
+      },
+      "edges": {
+        "The user clears the description": "AC-004",
+        "The user picks another rule while the details are open": "AC-001",
+        "The chevron is clicked twice quickly": "AC-002",
+        "A description with a line break or an emoji": "AC-007",
+        "The user cancels the edit after a model wrote a description": "AC-006",
+        "A sealed rule: its description can be read, and changing it follows the same lock as the rule's other fields": "AC-005"
+      },
+      "outOfScope": [
+        "The wider idea of making every change a draft.",
+        "Descriptions for usage cards and models.",
+        "Asking for a description while a rule is set up; it can be added at any time after."
+      ],
+      "decisions": [
+        "Descriptions have their own file | an older version refuses a rules file with a field it does not know, and blocking must never stop | REVERSIBLE",
+        "The plain description is made when it is shown and is not saved | it can never be out of date | REVERSIBLE",
+        "At most 200 characters | about four lines on the card | REVERSIBLE",
+        "The description slides to the right and the details come in from the left, at one card height | the user asked for the slide to the right, and cards must not grow | REVERSIBLE",
+        "Instant can save the user's own words but does not write new ones; asked to write one, it gives the plain one | Instant picks from fixed answers and cannot write | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {},
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

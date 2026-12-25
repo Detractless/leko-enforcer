@@ -39,7 +39,7 @@ impl App {
     /// Draws the composer and keeps the passive input aligned with it.
     pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
         if reply_notes::stale(&self.ctrl.thread, visible) { self.end_note(true); }
-        self.ctrl.footer.flat = self.ctrl.thread.rules.is_picker();
+        self.ctrl.thread.rules.trim_footer(&mut self.ctrl.footer);
         if visible {
             let has_text = !self.typer.text().trim().is_empty() || !self.ctrl.footer.pending_text.is_empty();
             self.card.render_footer(&self.ctrl.footer, &self.ctrl.thread.menu, self.palette, has_text, now);

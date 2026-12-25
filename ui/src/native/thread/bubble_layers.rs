@@ -74,6 +74,9 @@ pub struct BubbleLayers {
     live: Option<Retained<CATextLayer>>,
     live_font: Option<Retained<NSFont>>,
     live_at: (f64, f64, f64),
+    /// The top of the newest reply when it is a rule card (so a tall card stops with its top in
+    /// view); infinite for plain replies, which follow their newest line.
+    pub live_top: f64,
     last_body: String,
     /// The newest reply bubble's full text, frame and scale, underlined once fully revealed.
     live_hint: Option<(String, (f64, f64, f64, f64), f64)>,
@@ -90,7 +93,7 @@ pub struct BubbleLayers {
 
 impl BubbleLayers {
     pub fn new(content: &CALayer) -> BubbleLayers {
-        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), last_body: String::new(), live_hint: None, live_parts: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0, drawn: Vec::new() }
+        BubbleLayers { content: content.retain(), layers: Vec::new(), live: None, live_font: None, live_at: (0.0, 0.0, 0.0), live_top: f64::INFINITY, last_body: String::new(), live_hint: None, live_parts: None, hints: TermHints::default(), thumbs: ThumbRows::default(), inline: Default::default(), count: 0, drawn: Vec::new() }
     }
 
     /// Frees every bubble layer and its text.
@@ -100,6 +103,7 @@ impl BubbleLayers {
         self.inline.reset();
         (self.live, self.live_font, self.live_hint, self.live_parts, self.count) = (None, None, None, None, 0);
         self.last_body.clear();
+        self.live_top = f64::INFINITY;
         self.hints.clear_marks();
         self.drawn.clear();
     }
@@ -195,6 +199,7 @@ impl BubbleLayers {
             self.live_parts = parts.map(|parts| (parts.clone(), b.reply.split_whitespace().count()));
             if parts.is_none() { self.live_hint = Some((said.to_string(), (at.0, at.1, at.2, th), scale)); }
             self.live_at = (at.1, at.2, 0.0);
+            self.live_top = y;
             self.live_font = Some(font);
             self.live = Some(text.clone());
         } else if let Some(parts) = parts {
@@ -204,10 +209,10 @@ impl BubbleLayers {
         }
         self.keep(&text);
         // Terms in the inspector's wrapped values are asked about like those in the prompt.
-        let values: Vec<(crate::native::Rect, String, f64)> = self.inline.facts.iter()
+        let values: Vec<(crate::native::Rect, String, f64, bool)> = self.inline.facts.iter()
             .filter(|(_, v)| v["kind"] == "text" && v["wrap"] == true && v["ink"] == crate::native::inline_rules::card_shell::shell_layers::g255(p.ink))
-            .filter_map(|(r, v)| Some((*r, v["text"].as_str()?.to_string(), v["pt"].as_f64()?))).collect();
-        for (r, t, pt) in values { self.hints.underline(&self.content, &t, &NSFont::systemFontOfSize_weight(pt, 0.0), r, p.ink, scale); }
+            .filter_map(|(r, v)| Some((*r, v["text"].as_str()?.to_string(), v["pt"].as_f64()?, v["right"] == true))).collect();
+        for (r, t, pt, right) in values { self.hints.underline(&self.content, &t, &NSFont::systemFontOfSize_weight(pt, 0.0), r, right, p.ink, scale); }
         bottom
     }
 
@@ -233,7 +238,7 @@ impl BubbleLayers {
         // Term hints only in Maeve's finished reply bubbles, never on status labels.
         let frame = (PAD_LEFT + inset.1 + lead, y + inset.0, body_w, th);
         if !b.label && b.live { self.live_hint = Some((b.reply.clone(), frame, scale)); }
-        if !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, p.ink, scale); }
+        if !b.label && !b.live { self.hints.underline(&self.content, &b.reply, &font, frame, false, p.ink, scale); }
         if b.live {
             self.live_at = (y + inset.0, body_w, inset.0);
             self.live_font = Some(font);
@@ -259,7 +264,7 @@ impl BubbleLayers {
             self.last_body = body.to_string();
             if self.live_hint.as_ref().is_some_and(|(full, ..)| full == body) {
                 let (full, frame, scale) = self.live_hint.take().unwrap_or_default();
-                self.hints.underline(&self.content, &full, font, frame, ink, scale);
+                self.hints.underline(&self.content, &full, font, frame, false, ink, scale);
             }
         }
         layer.setForegroundColor(Some(&cg(ink)));

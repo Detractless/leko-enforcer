@@ -51,6 +51,32 @@ impl Edit {
     /// True when `choice` is staged for `field`.
     pub fn is_staged(&self, field: &str, choice: &str) -> bool { self.staged_picks.iter().any(|(f, c)| f == field && c == choice) }
 
+    /// The choice of `field` that is set now: the staged one, else the one the current value names.
+    fn set_choice<'a>(&self, field: &'a EditField) -> Option<&'a Choice> {
+        let staged = self.staged_picks.iter().find(|(f, _)| *f == field.field).map(|(_, c)| c.as_str());
+        match staged {
+            Some(c) => field.choices.iter().find(|k| k.choice == c),
+            None => field.choices.iter().find(|k| k.label.eq_ignore_ascii_case(field.value.trim()) || k.choice == field.value),
+        }
+    }
+
+    /// True when `choice` of `field` is the one drawn filled.
+    pub fn is_filled(&self, field: &EditField, choice: &Choice) -> bool { self.set_choice(field).is_some_and(|c| c.id == choice.id) }
+
+    /// The value text of row `i`. A closed row shows the staged choice's label, else its value. An
+    /// open row shows no value (its choices say it), unless no choice matches the value: then the
+    /// value stays, so nothing is hidden.
+    pub fn shown_value(&self, i: usize) -> String {
+        let Some(field) = self.fields.get(i) else { return String::new() };
+        let staged = self.staged_picks.iter().any(|(f, _)| *f == field.field);
+        let set = self.set_choice(field);
+        if self.is_open(i) && set.is_some() { return String::new(); }
+        match set { Some(c) if staged => c.label.clone(), _ => field.value.clone() }
+    }
+
+    /// True when row `i` shows its choices.
+    pub fn is_open(&self, i: usize) -> bool { self.expanded == Some(i) && self.fields.get(i).is_some_and(|f| !f.locked && !f.choices.is_empty()) }
+
     /// Takes the fields of an in-place reply and keeps the open row.
     pub fn update(&mut self, fresh: Edit) {
         let expanded = self.expanded.filter(|&i| i < fresh.fields.len());
@@ -68,8 +94,12 @@ impl Edit {
                 }
                 _ => Act::None,
             },
-            Hit::Choice(i, k) => match self.fields.get(i).filter(|f| !f.locked).and_then(|f| f.choices.get(k)) {
-                Some(c) => Act::Send(pick_line("rule_form", &c.id)),
+            // A pick closes its row; the voice's in-place reply brings the staged value.
+            Hit::Choice(i, k) => match self.fields.get(i).filter(|f| !f.locked).and_then(|f| f.choices.get(k)).map(|c| c.id.clone()) {
+                Some(id) => {
+                    self.expanded = None;
+                    Act::Send(pick_line("rule_form", &id))
+                }
                 None => Act::None,
             },
             Hit::Bar(i) => Act::Send(pick_line("edit_card", if i == 0 { "cancel_edit" } else { "save_changes" })),
@@ -99,7 +129,10 @@ mod tests {
         assert_eq!(e.click(Hit::FieldRow(0)), Act::None, "no choices");
         assert_eq!(e.click(Hit::FieldRow(2)), Act::Redraw);
         assert_eq!(e.expanded, Some(2));
+        assert_eq!(e.shown_value(2), "", "an open row shows no value, only its choices");
         assert_eq!(e.click(Hit::Choice(2, 0)), Act::Send(r#"{"action":"footer_pick","id":"set:penalty:force_minimize_penalty","node":"rule_form"}"#.into()));
+        assert_eq!(e.expanded, None, "a pick closes the row");
+        assert_eq!(e.shown_value(2), "Force Minimize", "the closed row shows the staged choice");
         assert_eq!(e.click(Hit::Choice(1, 0)), Act::None, "no pick on a locked row");
         assert_eq!(e.click(Hit::Bar(1)), Act::Send(r#"{"action":"footer_pick","id":"save_changes","node":"edit_card"}"#.into()));
         assert!(parse(&json!({ "rule_form": { "fields": [] } })).is_none());

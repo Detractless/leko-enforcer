@@ -70,8 +70,9 @@ fn laid_out(text: &str, font: &NSFont, w: f64, h: f64) -> CFRetained<CTFrame> {
 fn blank(unit: u16) -> bool { matches!(unit, 0x20 | 0x09 | 0x0A | 0x0D | 0xA0) }
 
 /// Lays `text` out in a frame of `frame`'s size with `font`, the way the text layer does, and
-/// returns one piece per term per line. No terms or no lines give no pieces.
-pub fn pieces(text: &str, spans: &[Span], font: &NSFont, frame: Rect) -> Vec<Piece> {
+/// returns one piece per term per line. No terms or no lines give no pieces. `right` is true for a
+/// text layer aligned right: each line then ends at the frame's right edge, not starts at its left.
+pub fn pieces(text: &str, spans: &[Span], font: &NSFont, frame: Rect, right: bool) -> Vec<Piece> {
     if spans.is_empty() || text.is_empty() || frame.2 <= 0.0 || frame.3 <= 0.0 { return Vec::new(); }
     let units: Vec<u16> = text.encode_utf16().collect();
     autoreleasepool(|_| {
@@ -90,7 +91,8 @@ pub fn pieces(text: &str, spans: &[Span], font: &NSFont, frame: Rect) -> Vec<Pie
             let range = unsafe { line.string_range() };
             let (from, to) = (range.location.max(0) as usize, (range.location + range.length).max(0) as usize);
             let (mut ascent, mut descent) = (0.0, 0.0);
-            unsafe { line.typographic_bounds(&mut ascent, &mut descent, std::ptr::null_mut()) };
+            let width = unsafe { line.typographic_bounds(&mut ascent, &mut descent, std::ptr::null_mut()) };
+            let shift = if right { (frame.2 - (width - unsafe { line.trailing_whitespace_width() })).max(0.0) } else { 0.0 };
             let baseline = top + ascent;
             top += ascent + descent;
             for (k, span) in spans.iter().enumerate() {
@@ -100,7 +102,7 @@ pub fn pieces(text: &str, spans: &[Span], font: &NSFont, frame: Rect) -> Vec<Pie
                 if a >= b { continue; }
                 let x0 = unsafe { line.offset_for_string_index(a as isize, std::ptr::null_mut()) };
                 let x1 = unsafe { line.offset_for_string_index(b as isize, std::ptr::null_mut()) };
-                let x = frame.0 + origin.x + x0;
+                let x = frame.0 + origin.x + shift + x0;
                 let (i0, i1) = ink_edges(&units[a..b], font);
                 let ink = if i1 > i0 { (x + i0, x + i1) } else { (x, x + x1 - x0) };
                 let area = (x, baseline - ascent, x1 - x0, ascent + descent);
@@ -148,4 +150,28 @@ pub fn layer(parent: &CALayer, pieces: &[Piece], ink: Gray, scale: f64) -> Optio
     named(&line, "term-underline");
     parent.addSublayer(&line);
     Some(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::term_hints::term_spans::find;
+
+    /// AC-003: words at the right end of a row get their line and hover spot under them.
+    #[test]
+    fn a_line_for_right_side_words_starts_under_the_words() {
+        let text = "Open the Seal";
+        let font = NSFont::systemFontOfSize_weight(12.0, 0.0);
+        let frame = (10.0, 5.0, 300.0, 20.0);
+        let spans = find(text);
+        assert_eq!(spans.len(), 1);
+        let left = pieces(text, &spans, &font, frame, false);
+        let right = pieces(text, &spans, &font, frame, true);
+        let edge = frame.0 + frame.2;
+        let (l, r) = (left[0], right[0]);
+        assert!(l.area.0 + l.area.2 < edge - 100.0, "left-aligned words end near the left");
+        assert!((r.area.0 + r.area.2 - edge).abs() < 1.5, "right-aligned words end at the right edge: {:?}", r.area);
+        assert!(r.ink.0 > l.ink.0 + 100.0 && r.ink.1 <= edge + 1.0 && r.ink.1 > edge - 4.0, "the line sits under them: {:?}", r.ink);
+        assert!((r.area.2 - l.area.2).abs() < 0.01, "the same width");
+    }
 }

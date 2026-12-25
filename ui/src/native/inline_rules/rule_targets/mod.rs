@@ -89,7 +89,7 @@ impl Picker {
     pub fn visible(&self, query: &str) -> Vec<usize> { (0..self.items.len()).filter(|&i| matches(query, &self.items[i].name)).collect() }
 
     pub fn placeholder(&self) -> String {
-        if self.apps { format!("Search {} apps...", self.items.len()) } else { "Search open tabs or filter sites..".to_string() }
+        if self.apps { format!("Search {} apps...", self.items.len()) } else { "Search open tabs or filter sites...".to_string() }
     }
 
     /// The chosen names, joined by commas, in list order.

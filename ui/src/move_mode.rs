@@ -211,7 +211,7 @@ mod tests {
     fn saved_position_restores_on_available_display() {
         let path = std::env::temp_dir().join(format!("leko-move-test-{}.json", std::process::id()));
         save(&path, (950.0, 500.0, 60.0, 24.0)).unwrap();
-        assert_eq!(restore_slot("bottom-center", &path, &[(0.0, 0.0, 1000.0, 900.0)]), (934.0, 500.0, 60.0, 24.0), "pulled back onto its screen");
+        assert_eq!(restore_slot("bottom-center", &path, &[(0.0, 0.0, 1000.0, 900.0)]), (904.0, 500.0, 90.0, 36.0), "pulled back onto its screen");
         save(&path, (3000.0, 500.0, 60.0, 24.0)).unwrap();
         assert_eq!(restore_slot("bottom-center", &path, &[(0.0, 0.0, 1000.0, 900.0)]), crate::native::rest_pill::saved_spot::anchor_spot("bottom-center", &[(0.0, 0.0, 1000.0, 900.0)]), "a gone screen falls back to the anchor");
         std::fs::remove_file(path).unwrap();

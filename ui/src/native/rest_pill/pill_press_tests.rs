@@ -84,10 +84,10 @@ fn the_pill_is_the_same_size_with_the_same_word_in_every_state() {
     for state in STATES {
         let mut c = in_state(state);
         let (buf, word) = rig.show(&mut c, &DARK);
-        assert_eq!(rig.size(), (60.0, 24.0), "{state}: 60 by 24");
+        assert_eq!(rig.size(), (90.0, 36.0), "{state}: 90 by 36");
         assert_eq!(word.as_deref(), Some(WORD), "{state}: the word is Leko");
-        let b = painted_box(&buf, 120);
-        assert_eq!((b.2 - b.0, b.3 - b.1), (120, 48), "{state}: the painted shape is 60 by 24 points");
+        let b = painted_box(&buf, 180);
+        assert_eq!((b.2 - b.0, b.3 - b.1), (180, 72), "{state}: the painted shape is 90 by 36 points");
         boxes.push(b);
     }
     assert!(boxes.windows(2).all(|w| w[0] == w[1]), "every state paints the same box");
@@ -181,10 +181,10 @@ fn a_click_on_the_pill_opens_the_bar_and_never_listens() {
 fn a_click_just_outside_the_pill_goes_to_what_is_under_it() {
     let slot = pill_at(500.0, 400.0);
     assert_eq!(panel_window(slot), slot, "the resting window covers only the pill");
-    assert_eq!((slot.2, slot.3), (60.0, 24.0));
+    assert_eq!((slot.2, slot.3), (90.0, 36.0));
     let takes = |p: (f64, f64)| takes_clicks(inside(slot, p), false, false, takes_point(slot, None, p));
-    for inside_pt in [(500.0, 400.0), (530.0, 412.0), (559.0, 423.0)] { assert!(takes(inside_pt), "{inside_pt:?} is on the pill"); }
-    for outside in [(499.0, 412.0), (560.0, 412.0), (530.0, 399.0), (530.0, 424.0), (440.0, 412.0), (530.0, 500.0)] {
+    for inside_pt in [(500.0, 400.0), (545.0, 418.0), (589.0, 435.0)] { assert!(takes(inside_pt), "{inside_pt:?} is on the pill"); }
+    for outside in [(499.0, 412.0), (590.0, 412.0), (530.0, 399.0), (530.0, 436.0), (440.0, 412.0), (530.0, 500.0)] {
         assert!(!takes(outside), "{outside:?} passes through");
     }
     println!("a click just outside the pill goes to what is under it: ok");

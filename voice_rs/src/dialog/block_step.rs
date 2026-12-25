@@ -20,8 +20,26 @@ pub fn plain(text: &str) -> String {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// Words that open a yes and phrases that may follow it without changing what it agrees to.
+const YES_LEADS: &[&str] = &["yes", "yep", "yeah", "yup"];
+const YES_TAILS: &[&[&str]] = &[&["delete", "it"], &["delete", "that"], &["please"], &["do", "it"], &["go", "ahead"], &["confirm"], &["thanks"]];
+
+/// A yes: one of the plain forms, or a yes lead with only safe tails ("yes, delete it").
+/// Anything else after the lead ("yes but keep it", "yes delete the other one") is not a yes.
 pub fn is_yes(said: &str) -> bool {
-    YES.contains(&said)
+    if YES.contains(&said) {
+        return true;
+    }
+    let words: Vec<&str> = said.split(' ').collect();
+    if words.len() < 2 || !YES_LEADS.contains(&words[0]) {
+        return false;
+    }
+    let mut rest = &words[1..];
+    while !rest.is_empty() {
+        let Some(tail) = YES_TAILS.iter().find(|t| rest.starts_with(t)) else { return false };
+        rest = &rest[tail.len()..];
+    }
+    true
 }
 
 /// A no or a natural cancel, with only lead words ("no, never mind") and polite tails around it.
@@ -131,4 +149,19 @@ pub fn explicit_cancel(text: &str) -> bool {
     let said = plain(text);
     let said = said.trim_start_matches("no ").trim_start_matches("none ");
     matches!(said, "cancel" | "cancel that" | "never mind" | "forget it" | "forget that" | "scratch that")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yes_with_a_safe_tail_counts_and_yes_with_another_thing_does_not() {
+        for yes in ["yes, delete it.", "yes delete that", "yes please", "yes, do it", "yeah go ahead", "yes please delete it", "yes", "go ahead", "yes confirm"] {
+            assert!(is_yes(&plain(yes)), "{yes}");
+        }
+        for not in ["yes, delete the other one", "yes but keep it", "yes delete youtube", "delete it", "no", "yes delete it and the other one", "yesterday"] {
+            assert!(!is_yes(&plain(not)), "{not}");
+        }
+    }
 }

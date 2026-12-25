@@ -81,7 +81,7 @@ test('the pill stays on its spot while the bar opens over it, grows and shuts wi
     assert.equal(listening.last.state, 'listening');
     assert.ok(!listening.moving.has('capsule:bounds'), 'the pill does not grow or shrink with the voice state');
     const slotSize = listening.last.slot.slice(2);
-    assert.deepEqual(slotSize, [60, 24], 'the pill is 60 x 24');
+    assert.deepEqual(slotSize, [90, 36], 'the pill is 90 x 36');
     assert.ok(near(listening.last.anchor.capsule.live[2], slotSize[0]) && near(listening.last.anchor.capsule.live[3], slotSize[1]), `the pill always fills its ${slotSize[0]} x ${slotSize[1]} slot`);
     assert.ok(near(idle.last.anchor.capsule.live[2], slotSize[0]) && near(idle.last.anchor.capsule.live[3], slotSize[1]), 'the same size at rest');
 
@@ -186,7 +186,7 @@ test('the window frame, the pill anchor and the card are applied in one step wit
   const pill = source('pill_layers.rs');
   assert.match(pill, /CATransaction::setDisableActions\(true\);\s*self\.view\.apply\(look\(p, is_solid\(ctrl\)\), \(slot\.0, slot\.1\)\);/, 'the pill is placed with animations off');
   const draw = source('rest_pill/pill_draw.rs');
-  assert.match(draw, /self\.body\.setFrame\(rect\(at\.0, at\.1, PILL_W, PILL_H\)\)/, 'the pill always fills its 60 x 24 slot; it does not grow');
+  assert.match(draw, /self\.body\.setFrame\(rect\(at\.0, at\.1, PILL_W, PILL_H\)\)/, 'the pill always fills its 90 x 36 slot; it does not grow');
   assert.ok(draw.includes('PillView::new(parent: &CALayer') || draw.includes('pub fn new(parent: &CALayer'), 'the pill is one body layer added to the canvas');
   assert.doesNotMatch(pill + draw, /addSublayer\(&(dash|label|bars)\)/, 'no loose mark is parented to the canvas');
   assert.match(source('rest_pill/grow_layers.rs'), /CABasicAnimation::animationWithKeyPath/, 'the grow is its own explicit animation');

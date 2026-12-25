@@ -132,7 +132,7 @@ mod tests {
         for (x, y) in [(690.0, 500.0), (400.0, 700.0), (1374.0, 400.0), (0.0, 25.0), (690.0, 820.0)] {
             let (pill, bar) = (pill_at(x, y), bar_for(pill_at(x, y), 300.0));
             let (first, last) = (grow_at(pill, bar, 0.0), grow_at(pill, bar, SECS));
-            assert_eq!((first.rect, first.corner), (pill, 12.0), "starts as the pill {pill:?}");
+            assert_eq!((first.rect, first.corner), (pill, 18.0), "starts as the pill {pill:?}");
             assert_eq!((last.rect, last.corner), (bar, 22.0), "ends as the bar {pill:?}");
             let moved = (pill.0 + pill.2 / 2.0 - (bar.0 + bar.2 / 2.0)).abs() > 1e-9 || pill.1 + pill.3 != bar.1 + bar.3;
             let mut before = first;
@@ -146,8 +146,8 @@ mod tests {
             }
         }
         let (near, low) = (pill_at(1374.0, 400.0), pill_at(690.0, 820.0));
-        assert!(bar_for(near, 200.0).0 + 174.0 != near.0 + 30.0, "a pill at the edge makes the bar shift sideways");
-        assert!(bar_for(low, 200.0).1 + 200.0 != low.1 + 24.0, "a pill at the foot makes the bar lift");
+        assert!(bar_for(near, 200.0).0 + 174.0 != near.0 + 45.0, "a pill at the edge makes the bar shift sideways");
+        assert!(bar_for(low, 200.0).1 + 200.0 != low.1 + 36.0, "a pill at the foot makes the bar lift");
         println!("the grow runs from the pill rect to the bar rect in a quarter second: ok");
     }
 
@@ -159,7 +159,7 @@ mod tests {
             let (first, last) = (shrink_at(pill, bar, 0.0), shrink_at(pill, bar, SECS));
             assert_eq!((first.rect, first.corner), (bar, 22.0), "starts as the bar at {h} tall");
             assert_eq!(first.rect.3, h, "not cut to 76");
-            assert_eq!((last.rect, last.corner), (pill, 12.0), "ends as the pill");
+            assert_eq!((last.rect, last.corner), (pill, 18.0), "ends as the pill");
             for i in 0..=24 {
                 let t = SECS * i as f64 / 24.0;
                 let (s, g) = (shrink_at(pill, bar, t), grow_at(pill, bar, SECS - t));

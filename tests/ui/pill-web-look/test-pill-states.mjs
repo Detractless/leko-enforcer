@@ -31,12 +31,12 @@ test('one_unified_pill_replaces_the_circle_ui', () => {
   assert.equal(existsSync(resolve(ROOT, 'ui/src/web')), false, 'the WebView pill is gone');
   assert.ok(existsSync(resolve(ROOT, 'ui/src/native/app.rs')), 'the native AppKit pill is the one pill');
 });
-test('idle_pill_is_a_sixty_by_twenty_four_pill', () => {
+test('idle_pill_is_a_ninety_by_thirty_six_pill', () => {
   const [idle] = headless([{ event: 'idle', now_ms: 0, duration_ms: 0 }]);
   assert.equal(idle.state, 'idle');
   assert.equal(idle.text, '');
-  assert.equal(idle.width, 60);
-  assert.equal(idle.height, 24);
+  assert.equal(idle.width, 90);
+  assert.equal(idle.height, 36);
   assert.equal(idle.dash, false);
   assert.equal(idle.bars, 0);
 });
@@ -48,10 +48,10 @@ test('blocked_flash_keeps_the_pill_size', () => {
   ]);
   assert.equal(flash.state, 'blocked');
   assert.equal(flash.text, 'Rule is on');
-  assert.equal(flash.width, 60);
-  assert.equal(flash.height, 24);
+  assert.equal(flash.width, 90);
+  assert.equal(flash.height, 36);
   assert.equal(settled.state, 'idle');
-  assert.equal(settled.width, 60);
+  assert.equal(settled.width, 90);
 });
 test('dictation_states_flow_from_hold_to_idle', () => {
   const states = headless([
@@ -62,7 +62,7 @@ test('dictation_states_flow_from_hold_to_idle', () => {
     { event: 'idle', now_ms: 300, duration_ms: 0 },
   ]);
   assert.deepEqual(states.map((state) => state.state), ['held', 'listening', 'thinking', 'speaking', 'idle']);
-  assert.deepEqual(states.map((state) => [state.width, state.height, state.bars]), states.map(() => [60, 24, 0]));
+  assert.deepEqual(states.map((state) => [state.width, state.height, state.bars]), states.map(() => [90, 36, 0]));
   assert.equal(states[2].text, '');
   assert.equal(states[3].text, '');
 });
@@ -121,7 +121,7 @@ test('hover_events_change_nothing_and_the_pill_keeps_its_size', () => {
     { t: 30, op: 'hover', on: true }, { t: 40, op: 'hover', on: false },
     msg(100, st('speaking')), msg(120, { type: 'audio_level', level: 1 }), msg(1000, st('speaking')),
   ]);
-  for (const i of [1, 2, 3, 4, 6, 7]) assert.deepEqual(out[i].size, [60, 24], `step ${i}: the same size`);
+  for (const i of [1, 2, 3, 4, 6, 7]) assert.deepEqual(out[i].size, [90, 36], `step ${i}: the same size`);
   assert.deepEqual([out[3].posts, out[4].posts], [[], []], 'hover sends no word');
   const palette = src('native/palette.rs');
   assert.match(palette, /const WEIGHTS_7/);
@@ -168,8 +168,8 @@ test('quiet_timer_tracks_active_time_limit_and_returns_idle', () => {
   );
   assert.equal(onStart.state, 'timer');
   assert.equal(onStart.text, '03:05');
-  assert.equal(onStart.width, 60);
-  assert.equal(onStart.height, 24);
+  assert.equal(onStart.width, 90);
+  assert.equal(onStart.height, 36);
   assert.equal(onStop.state, 'idle');
   assert.equal(onStop.timer, '');
   assert.equal(onStop.dash, false);
@@ -297,7 +297,7 @@ test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   const fromThinking = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'ptt_end', now_ms: 300 }, { event: 'thinking', now_ms: 320 }, { event: 'stop', now_ms: 500 }, { event: 'check', now_ms: 2000 }]);
   assert.deepEqual(fromThinking.map((s) => s.state), ['held', 'listening', 'thinking', 'stopped', 'idle']);
   assert.equal(fromThinking[3].text, '');
-  assert.equal(fromThinking[3].width, 60);
+  assert.equal(fromThinking[3].width, 90);
   assert.equal(fromThinking[3].bars, 0);
   const fromSpeaking = headless([{ event: 'speaking', now_ms: 0 }, { event: 'stop', now_ms: 200 }, { event: 'check', now_ms: 1600 }]);
   assert.deepEqual(fromSpeaking.map((s) => s.state), ['speaking', 'stopped', 'idle']);

@@ -24,21 +24,25 @@ pub fn body(m: Measure, edit: &Edit) -> Scene {
     for (i, field) in edit.fields.iter().enumerate() {
         let (_, lh) = m(&field.label, SMALL_PT, LABEL_W);
         // A long value wraps inside its room and makes the row taller.
-        let (_, vh) = m(&field.value, BODY_PT, value_w);
+        // A closed row shows the staged choice; an open one shows only its choices.
+        let value = edit.shown_value(i);
+        let vh = if value.is_empty() { 0.0 } else { m(&value, BODY_PT, value_w).1 };
         let row_h = ROW_H.max(vh + 12.0);
         out.text((LABEL_X, y + (row_h - lh) / 2.0, LABEL_W, lh), &field.label, SMALL_PT, Paint::Muted, 1.0, false, true);
-        out.text((VALUE_X, y + (row_h - vh) / 2.0, value_w, vh), &field.value, BODY_PT, Paint::Ink, 1.0, false, true);
+        if !value.is_empty() { out.text((VALUE_X, y + (row_h - vh) / 2.0, value_w, vh), &value, BODY_PT, Paint::Ink, 1.0, false, true); }
         if field.locked {
             out.icon(IconKind::Padlock, (CARD_W - PAD_R - 11.0, y + (row_h - 11.0) / 2.0, 11.0, 11.0), Paint::Muted, LOCK_OPACITY);
         }
-        out.hits.push(((0.0, y, CARD_W, row_h), Hit::FieldRow(i)));
+        let row = ((0.0, y, CARD_W, row_h), Hit::FieldRow(i));
         y += row_h;
-        if edit.expanded == Some(i) && !field.locked && !field.choices.is_empty() {
+        if edit.is_open(i) {
             let mut x = VALUE_X;
+            // With no value to show, the first choice sits beside the label.
+            if value.is_empty() { y -= (row_h + PILL_H) / 2.0; }
             for (k, choice) in field.choices.iter().enumerate() {
                 let w = (m(&choice.label, BODY_PT, 1.0e4).0 + 24.0).ceil();
                 if x + w > CARD_W - PAD_R && x > VALUE_X { x = VALUE_X; y += PILL_H + 6.0; }
-                let staged = edit.is_staged(&field.field, &choice.choice);
+                let staged = edit.is_filled(field, choice);
                 let (fill, stroke, ink) = if staged { (Paint::Ink, Paint::Ink, Paint::Fill) } else { (Paint::Clear, Paint::CloseBorder, Paint::Ink) };
                 out.boxed((x, y, w, PILL_H), [PILL_H / 2.0; 4], fill, stroke, 1.0, "choice-pill");
                 let (tw, th) = m(&choice.label, BODY_PT, 1.0e4);
@@ -48,6 +52,8 @@ pub fn body(m: Measure, edit: &Edit) -> Scene {
             }
             y += PILL_H + 8.0;
         }
+        // After its choices: the first area under a click wins, and a choice may sit on the row.
+        out.hits.push(row);
     }
     let btns = [Btn { label: "Cancel".into(), primary: false, opacity: 1.0, hit: Hit::Bar(0) }, Btn { label: "Save Changes".into(), primary: true, opacity: 1.0, hit: Hit::Bar(1) }];
     out.h = y + bar(m, y, &ready_note(edit.staged), &btns, &mut out);
@@ -91,5 +97,49 @@ mod tests {
         assert_eq!(ready_note(1), "1 change ready");
         let primary = open.pieces.iter().any(|p| matches!(p, Piece::Box { fill: Paint::Ink, name: "bar-button", .. }));
         assert!(primary && texts(&open).contains(&"Save Changes".to_string()) && texts(&open).contains(&"Cancel".to_string()));
+        assert_eq!(texts(&closed).iter().filter(|t| *t == "value").count(), 3, "a closed row shows its value");
+        assert_eq!(texts(&open).iter().filter(|t| *t == "value").count(), 3, "a value that is no choice stays shown, so nothing is hidden");
+    }
+
+    fn penalty_card(value: &str, staged: &[(&str, &str)], expanded: Option<usize>) -> Edit {
+        let mut f = field("penalty", false, &[("force_close_penalty", "Force Close"), ("force_minimize_penalty", "Force Minimize"), ("warn", "Warn")]);
+        f.value = value.into();
+        let staged_picks: Vec<_> = staged.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        Edit { fields: vec![f], staged: staged_picks.len(), staged_picks, expanded }
+    }
+
+    fn filled(scene: &Scene) -> Vec<String> {
+        let boxes: Vec<_> = scene.pieces.iter().filter_map(|p| match p { Piece::Box { fill: Paint::Ink, name: "choice-pill", r, .. } => Some(*r), _ => None }).collect();
+        scene.pieces.iter().filter_map(|p| match p {
+            Piece::Text { text, r, .. } if boxes.iter().any(|b| r.0 >= b.0 && r.0 <= b.0 + b.2 && r.1 >= b.1 && r.1 <= b.1 + b.3) => Some(text.clone()),
+            _ => None,
+        }).collect()
+    }
+
+    /// AC-004: an open row shows each choice once, the set one filled, and a pick closes it.
+    #[test]
+    fn an_open_row_shows_each_choice_once_and_a_pick_closes_it() {
+        let count = |s: &Scene, t: &str| texts(s).iter().filter(|x| *x == t).count();
+        let closed = body(&fake, &penalty_card("Force Close", &[], None));
+        assert_eq!(count(&closed, "Force Close"), 1, "a closed row shows the value once");
+        let open = body(&fake, &penalty_card("Force Close", &[], Some(0)));
+        for label in ["Force Close", "Force Minimize", "Warn"] { assert_eq!(count(&open, label), 1, "{label} shows once: {:?}", texts(&open)); }
+        assert_eq!(filled(&open), vec!["Force Close".to_string()], "the current value's choice is filled");
+        let mid = |want: &str| open.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } if text == want => Some(r.1 + r.3 / 2.0), _ => None }).unwrap();
+        assert!((mid("PENALTY") - mid("Force Close")).abs() < 1.0, "the first choice sits beside the label");
+        let order: Vec<Hit> = open.hits.iter().map(|(_, h)| *h).filter(|h| !matches!(h, Hit::Bar(_))).collect();
+        assert_eq!(order, [Hit::Choice(0, 0), Hit::Choice(0, 1), Hit::Choice(0, 2), Hit::FieldRow(0)], "a click on a choice picks it, not the row");
+        let staged = [("penalty", "force_minimize_penalty")];
+        let open_staged = body(&fake, &penalty_card("Force Close", &staged, Some(0)));
+        for label in ["Force Close", "Force Minimize", "Warn"] { assert_eq!(count(&open_staged, label), 1, "{label} shows once"); }
+        assert_eq!(filled(&open_staged), vec!["Force Minimize".to_string()], "the staged choice is filled");
+        let shut = body(&fake, &penalty_card("Force Close", &staged, None));
+        assert_eq!((count(&shut, "Force Minimize"), count(&shut, "Force Close")), (1, 0), "a closed row shows the staged choice as its value");
+        let odd = body(&fake, &penalty_card("Custom", &[], Some(0)));
+        assert_eq!(count(&odd, "Custom"), 1, "a value that matches no choice stays shown");
+        assert!(filled(&odd).is_empty());
+        let mut e = penalty_card("Force Close", &[], Some(0));
+        assert!(matches!(e.click(Hit::Choice(0, 1)), crate::native::inline_rules::Act::Send(_)));
+        assert_eq!(e.expanded, None, "a pick closes the row");
     }
 }

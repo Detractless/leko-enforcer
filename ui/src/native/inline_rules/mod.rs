@@ -99,6 +99,16 @@ impl RuleViews {
 
     pub fn is_picker(&self) -> bool { matches!(self.view, View::Picker(_)) }
 
+    /// Tells the footer which bottom buttons the open card already has: a picker, edit, delete
+    /// or usage card has them all; the ready-to-save card has its own Cancel and Save Rule.
+    pub fn trim_footer(&self, f: &mut crate::native::footer::mode::FooterState) {
+        f.flat = matches!(self.view, View::Picker(_) | View::Edit(_) | View::Delete(_) | View::Usage(_));
+        f.hide = match &self.view {
+            View::Setup(s) if s.review => &["cancel_rule", "save_rule"],
+            _ => &[],
+        };
+    }
+
     /// True for the cards with an inline search box.
     pub fn is_searchable(&self) -> bool { matches!(self.view, View::Viewer(_) | View::Picker(_)) }
 
@@ -155,7 +165,8 @@ impl RuleViews {
             Act::Leave => (self.query, self.searching, self.list_offset) = (String::new(), false, 0.0),
             _ => {}
         }
-        if matches!(act, Act::Search | Act::ClearSearch | Act::Leave | Act::Redraw) { self.rev += 1; }
+        // A pick on the edit card closes its row at once.
+        if matches!(act, Act::Search | Act::ClearSearch | Act::Leave | Act::Redraw) || matches!((&act, &self.view), (Act::Send(_), View::Edit(_))) { self.rev += 1; }
         act
     }
 

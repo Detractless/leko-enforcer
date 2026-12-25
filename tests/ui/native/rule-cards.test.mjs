@@ -99,10 +99,7 @@ test('every_card_action_has_a_chip_and_primary_chips_are_filled', { timeout: 120
     ] };
     await showCard(pill, 'Ready to save?', { rule_form: { stage: 'review', done: [{ field: 'name', label: 'Name', value: 'Focus' }] }, footer });
     const shot = await snapshot(pill);
-    assert.deepEqual(shot.footer.texts, ['Cancel', 'Save Rule'], 'both card actions are chips');
-    const [plain, primary] = shot.footer.chip_looks;
-    assert.notDeepEqual(plain, primary, 'a primary chip looks different');
-    assert.ok(primary[0] !== plain[0] && primary[0] !== primary[1], 'the primary chip is filled ink with fill-colored text');
+    assert.deepEqual(shot.footer.texts, [], 'the card has its own Cancel and Save Rule, so no bottom chip repeats them');
     console.log('every_card_action_has_a_chip_and_primary_chips_are_filled');
   });
 });

@@ -1,4 +1,4 @@
-//! The pill at rest: one 60 by 24 pill saying "Leko", the same in every state, that opens the
+//! The pill at rest: one 90 by 36 pill saying "Leko", the same in every state, that opens the
 //! bar on a click and moves on a drag. Its measures, its picture and its saved spot live here,
 //! and so does the grow that turns the pill into the bar and back.
 

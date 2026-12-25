@@ -110,7 +110,11 @@ pub struct InlineLayers {
 }
 
 fn fill_of(p: &Palette, which: Paint) -> Option<objc2_core_foundation::CFRetained<objc2_core_graphics::CGColor>> {
-    (which != Paint::Clear).then(|| cg(paint(p, which)))
+    match which {
+        Paint::Clear => None,
+        Paint::Danger => Some(crate::native::settings_pages::page_layers::exit_red(p)),
+        _ => Some(cg(paint(p, which))),
+    }
 }
 
 /// Draws `piece` into `parent`, moved by `(ox, oy)`.
@@ -144,12 +148,12 @@ fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, piece: &Piece
             }
             if *right { layer.setAlignmentMode(unsafe { kCAAlignmentRight }); }
             set_text(&layer, text);
-            layer.setForegroundColor(Some(&cg(paint(p, *which))));
+            layer.setForegroundColor(fill_of(p, *which).as_deref());
             layer.setOpacity(*opacity);
             layer.setFrame(rect(r.0 + ox, r.1 + oy, r.2, r.3));
             named(&layer, "text");
             keep.push((&*layer as &CALayer).retain());
-            facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "text", "text": text, "pt": pt, "ink": g255(paint(p, *which)), "opacity": opacity, "wrap": wrap })));
+            facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "text", "text": text, "pt": pt, "ink": g255(paint(p, *which)), "opacity": opacity, "wrap": wrap, "right": right })));
         }
         Piece::Mono { r, text, pt, paint: which } => {
             let font = NSFont::monospacedDigitSystemFontOfSize_weight(*pt, 0.0);
@@ -283,10 +287,7 @@ impl InlineLayers {
         let (_, list) = self.list.as_ref()?;
         let next = list.wheel(self.offset, x - self.origin.0, y - self.origin.1, dy)?;
         self.offset = next;
-        if let Some(inner) = &self.inner {
-            let f = inner.frame();
-            inner.setFrame(rect(f.origin.x, -next, f.size.width, f.size.height));
-        }
+        if let Some(inner) = &self.inner { super::inner_scroll::slide(inner, next); }
         Some(next)
     }
 

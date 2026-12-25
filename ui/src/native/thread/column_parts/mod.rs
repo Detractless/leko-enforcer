@@ -255,7 +255,7 @@ mod tests {
             assert_eq!((lay.chips.len(), lay.chips[0].0), (1, current));
             let chip = lay.chips[0].1;
             assert!(holds(span, prev) && holds(span, chip) && holds(span, next), "the chip row leaves the column");
-            assert!(prev.0 + prev.2 <= chip.0 && chip.0 + chip.2 <= next.0 && next.0 + next.2 == 360.0);
+            assert!(chip.0 + chip.2 <= prev.0 && prev.0 + prev.2 <= next.0 && next.0 + next.2 == 360.0);
         }
         // Drawn for real under a thread: the bar and its buttons land where the layout says.
         autoreleasepool(|_| {

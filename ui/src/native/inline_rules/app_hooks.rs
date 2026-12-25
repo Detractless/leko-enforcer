@@ -63,8 +63,49 @@ impl App {
         if rules.submit_search() { self.typer.set_text(""); }
     }
 
+    /// A press anywhere on the card or bar. `inline` is the card piece under it, if any. The search
+    /// box, its clear button, the list's own picks and the buttons on a listed rule keep the search
+    /// (a pick from a filtered list must still work); any other press ends it, and the next draw
+    /// puts the set-aside draft back in the message bar. Ticks live in the picker and stay.
+    pub(super) fn press_away(&mut self, inline: Option<Hit>) { self.ctrl.thread.rules.press_away(inline); }
+
     /// Esc while searching: the first press clears the text, the next one leaves search mode.
     pub(super) fn search_escape(&mut self) {
         if !self.typer.text().is_empty() { self.typer.set_text(""); } else { self.ctrl.thread.rules.end_search(); }
+    }
+}
+
+impl crate::native::inline_rules::RuleViews {
+    /// The decision behind `App::press_away`.
+    pub fn press_away(&mut self, inline: Option<Hit>) {
+        let keeps = matches!(inline, Some(Hit::Search | Hit::Clear | Hit::Pick(_) | Hit::Custom | Hit::Toggle(_) | Hit::Pencil(_) | Hit::Trash(_)));
+        if self.searching && !keeps { self.end_search(); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::inline_rules::View;
+    use serde_json::json;
+
+    #[test]
+    fn a_click_outside_ends_the_search_and_keeps_the_ticks() {
+        let mut rules = crate::native::inline_rules::RuleViews::default();
+        rules.from_reply(&json!({ "target_picker": { "kind": "apps", "items": [{ "id": "app:/Arc", "name": "Arc" }, { "id": "app:/Figma", "name": "Figma" }], "chosen": [] } }));
+        rules.click(Hit::Search);
+        rules.click(Hit::Pick(0));
+        rules.set_query("fig");
+        rules.click(Hit::Pick(1));
+        rules.press_away(Some(Hit::Search));
+        assert!(rules.searching, "a press on the search box keeps it");
+        rules.press_away(Some(Hit::Pick(1)));
+        assert!(rules.searching, "a pick from the filtered list keeps it");
+        rules.press_away(None);
+        assert!(!rules.searching && rules.query.is_empty(), "a press elsewhere ends it");
+        let View::Picker(p) = &rules.view else { panic!("picker") };
+        assert!(p.is_checked("app:/Arc") && p.is_checked("app:/Figma"), "every tick stays");
+        rules.click(Hit::Search);
+        assert!(rules.searching, "the search opens again");
     }
 }

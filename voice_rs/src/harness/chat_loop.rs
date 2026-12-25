@@ -1,13 +1,16 @@
-//! One message through a picked cloud model. The model is asked once; when it only looked things up
-//! it is asked one more time with the real results. A change is answered with the app's own words
-//! for what happened, never the model's. A message never causes more than two asks.
+//! One message through a picked model. The model is asked once; when a cloud model only looked things
+//! up it is asked one more time with the real results. For a model on this Mac the app's own words
+//! for the result are the answer, which is quicker and never changes a number; it is asked again only
+//! after a call the app does not do. A change is answered with the app's own words for what happened,
+//! never the model's.
 
 use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::chat_prompt::{build, Ask};
-use super::model_reply::{read, Call, Said};
+use super::chat_prompt::{build, build_again, build_on_this_mac, Ask};
+use super::model_reply::{read, read_on_this_mac, Call, Said};
+use super::talk_memory::plain_length;
 use super::{rule_lines, tool_run};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::model_choice::model_actions::says_signed_out;
@@ -21,6 +24,8 @@ pub struct Turn<'a> {
     pub input: &'a TurnIn<'a>,
     pub settings: &'a Settings,
     pub cli: &'a Path,
+    /// True for a model that runs on this Mac.
+    pub on_this_mac: bool,
     pub cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -34,17 +39,25 @@ pub enum Talked {
     Cancelled,
 }
 
-/// Asks once and reads the reply; the error is how the message ends when it cannot be used.
-fn ask(turn: &Turn, prompt: &str) -> Result<Said, Talked> {
-    let failed = |signed_out: bool| Talked::Back { why: "failed", signed_out };
+/// Why one ask gave nothing to carry out.
+enum Unusable {
+    /// How the message ends.
+    End(Talked),
+    /// The model answered with something the app does not do: its reply and the reason.
+    Refused { text: String, why: String },
+}
+
+/// Asks once and reads the reply.
+fn ask(turn: &Turn, prompt: &str) -> Result<(Said, String), Unusable> {
+    let failed = |signed_out: bool| Unusable::End(Talked::Back { why: "failed", signed_out });
     let (code, stdout, stderr, file) = match invoke(turn.settings, turn.cli, Role::Live, prompt, turn.cancelled) {
-        Outcome::Cancelled => return Err(Talked::Cancelled),
-        Outcome::Timeout => return Err(Talked::Back { why: "timeout", signed_out: false }),
+        Outcome::Cancelled => return Err(Unusable::End(Talked::Cancelled)),
+        Outcome::Timeout => return Err(Unusable::End(Talked::Back { why: "timeout", signed_out: false })),
         Outcome::SpawnFail(_) => return Err(failed(false)),
         Outcome::Done { code, stdout, stderr, file } => (code, stdout, stderr, file),
     };
     if (turn.cancelled)() {
-        return Err(Talked::Cancelled);
+        return Err(Unusable::End(Talked::Cancelled));
     }
     let signed_out = || [&stdout, &stderr, file.as_deref().unwrap_or("")].iter().any(|text| says_signed_out(text));
     let text = match (code, model_text(turn.settings, &stdout, file.as_deref())) {
@@ -55,21 +68,74 @@ fn ask(turn: &Turn, prompt: &str) -> Result<Said, Talked> {
     if !text.contains('{') && says_signed_out(&text) {
         return Err(failed(true));
     }
-    read(&text).map_err(|why| {
-        eprintln!("[leko-voice] harness: the reply was refused: {why}");
-        failed(false)
-    })
+    let got = if turn.on_this_mac { read_on_this_mac(&text, plain_length(turn.input.text).is_some()) } else { read(&text) };
+    match got {
+        Ok(said) => Ok((said, text)),
+        Err(why) => Err(Unusable::Refused { text, why }),
+    }
+}
+
+/// One ask whose calls fit the real rules. The calls of a model on this Mac are first put right with
+/// what the message says, and it may not make a change the user only asks about. With `strict` a call
+/// that would change nothing, a rule the user did not name, a rule turned the wrong way, or a new
+/// rule without the schedule the user gave is refused as well.
+fn checked(turn: &Turn, prompt: &str, talk: &[Value], strict: bool) -> Result<Said, Unusable> {
+    let (mut said, text) = ask(turn, prompt)?;
+    let (snap, now, message) = (turn.input.snap(), &turn.input.now, turn.input.text);
+    if turn.on_this_mac {
+        tool_run::mend(&mut said.calls, message, &snap, now);
+    }
+    let calls = &said.calls;
+    let mut wrong = tool_run::check(calls, &snap, now).err();
+    if turn.on_this_mac {
+        wrong = wrong.or_else(|| tool_run::only_asked(calls, message));
+    }
+    if strict {
+        wrong = wrong
+            .or_else(|| tool_run::unnamed_rule(calls, message, talk, &snap))
+            .or_else(|| tool_run::turned_wrong(calls, message))
+            .or_else(|| tool_run::no_schedule(calls, message))
+            .or_else(|| calls.iter().find_map(|call| tool_run::idle(call, &snap, now)));
+    }
+    match wrong {
+        Some(why) => Err(Unusable::Refused { text, why }),
+        None => Ok(said),
+    }
+}
+
+/// The usable reply and how many asks it took. A model on this Mac that sent a call the app does not
+/// do hears why and may try once more; small models get most of these right the second time.
+fn usable(turn: &Turn, prompt: &str, talk: &[Value]) -> Result<(Said, u32), Talked> {
+    let mut asks = 1;
+    let mut got = checked(turn, prompt, talk, turn.on_this_mac);
+    if let (true, Err(Unusable::Refused { text, why })) = (turn.on_this_mac, &got) {
+        if let Some(again) = build_again(prompt, text, why) {
+            asks = 2;
+            got = checked(turn, &again, talk, false);
+        }
+    }
+    match got {
+        Ok(said) => Ok((said, asks)),
+        Err(Unusable::End(end)) => Err(end),
+        Err(Unusable::Refused { why, .. }) => {
+            eprintln!("[leko-voice] harness: the reply was refused: {why}");
+            Err(Talked::Back { why: "failed", signed_out: false })
+        }
+    }
 }
 
 /// Runs the look-ups and asks once more with what they gave. The app's own lines are the answer
 /// when the second ask does not work.
 fn look_up(ctx: &mut TurnContext, turn: &Turn, calls: &[Call], talk: &[Value], rules: &[Value]) -> Result<String, Talked> {
     let lines: Vec<String> = calls.iter().map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
+    if turn.on_this_mac {
+        return Ok(lines.join(" "));
+    }
     let results: Vec<Value> = calls.iter().zip(&lines).map(|(call, line)| json!({"tool": call.tool(), "result": line})).collect();
     let prompt = build(&Ask { message: turn.input.text, talk, rules, now: &turn.input.now, results: Some(&results) });
     match ask(turn, &prompt) {
-        Err(Talked::Cancelled) => Err(Talked::Cancelled),
-        Ok(said) if !said.say.is_empty() && said.calls.is_empty() => Ok(said.say),
+        Err(Unusable::End(Talked::Cancelled)) => Err(Talked::Cancelled),
+        Ok((said, _)) if !said.say.is_empty() && said.calls.is_empty() => Ok(said.say),
         _ => Ok(lines.join(" ")),
     }
 }
@@ -80,30 +146,33 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     let talk = ctx.talk.lines(now);
     let snap = turn.input.snap();
     let rules = rule_lines::lines(&snap, &turn.input.now);
-    let prompt = build(&Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None });
-    let said = match ask(turn, &prompt) {
-        Ok(said) => said,
+    let first = Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None };
+    let prompt = if turn.on_this_mac { build_on_this_mac(&first) } else { build(&first) };
+    let (said, asks) = match usable(turn, &prompt, &talk) {
+        Ok(got) => got,
         Err(end) => return end,
     };
-    if let Err(why) = tool_run::check(&said.calls, &turn.input.snap()) {
-        eprintln!("[leko-voice] harness: the calls were refused: {why}");
-        return Talked::Back { why: "failed", signed_out: false };
-    }
     // The talk moved on: an older rule card is no longer what "it" means.
     if ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.is_applied()) {
         ctx.dialog.frame.draft = None;
     }
+    // Small models make a rule out of a complaint; one with no time from the user is asked about.
+    let when = if turn.on_this_mac { tool_run::ask_when(&said.calls, turn.input.text, &talk, &snap) } else { None };
+    if let Some(speech) = when {
+        return Talked::Answered { speech, predicted: "conversation_or_help", asks, tools: Vec::new() };
+    }
     let tools: Vec<&'static str> = said.calls.iter().map(Call::tool).collect();
     let (speech, predicted, asks) = if said.calls.is_empty() {
-        (said.say, "conversation_or_help", 1)
+        let say = if turn.on_this_mac { rule_lines::without_ids(&said.say, &snap) } else { said.say };
+        (say, "conversation_or_help", asks)
     } else if said.calls.iter().all(Call::reads) {
         match look_up(ctx, turn, &said.calls, &talk, &rules) {
-            Ok(speech) => (speech, "inspect_state", 2),
+            Ok(speech) => (speech, "inspect_state", if turn.on_this_mac { asks } else { 2 }),
             Err(end) => return end,
         }
     } else {
         let lines: Vec<String> = said.calls.iter().map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
-        (lines.join(" "), "change_state", 1)
+        (lines.join(" "), "change_state", asks)
     };
     Talked::Answered { speech, predicted, asks, tools }
 }

@@ -105,21 +105,22 @@ fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: 
     }
     // One of the three built-in tools, or a model the user added; anything else is not a tool.
     let built_in = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen);
-    let (name, found) = match (built_in, built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten()) {
-        (Some(tool), _) => (shown(tool).to_string(), find_tool(tool)),
+    let (name, found, on_this_mac) = match (built_in, built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten()) {
+        (Some(tool), _) => (shown(tool).to_string(), find_tool(tool), false),
         (None, Some(entry)) => {
             // A local model's runner is kept while it is picked; start it again if it ended.
             if entry.is_local() && super::local_runner::llama_found() {
                 super::local_runner::ensure(pill_config, &chosen);
             }
             let found = settings_for(&entry, &add_model::dir_of(pill_config), &add_model::helper());
-            (entry.name, found)
+            let on_this_mac = entry.is_local();
+            (entry.name, found, on_this_mac)
         }
         (None, None) => return Ok(Asked::NotUsed),
     };
     let Some((settings, cli)) = found else { return Ok(Asked::Back(name, "failed")) };
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-    match talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, cancelled: &cancelled }) {
+    match talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, on_this_mac, cancelled: &cancelled }) {
         Talked::Cancelled => Err(DecisionError::Runtime("turn cancelled".to_string())),
         Talked::Back { why, signed_out } => {
             // A signed out tool goes back to connect; a timeout or any other failure leaves it ready.

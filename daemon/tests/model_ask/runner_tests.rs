@@ -93,26 +93,33 @@ fn gone_soon(pid: &str) -> bool {
 
 /// A stand-in for the runner's web side on the port the helper chose. It answers one request.
 fn listen_as_runner(port: u64, password: &str) -> std::thread::JoinHandle<(String, String)> {
+    listen_and_say(port, password, vec![json!({ "content": "hello from here" })])
+}
+
+/// The same with these messages as the answers, one per request; gives the last request.
+fn listen_and_say(port: u64, password: &str, messages: Vec<Value>) -> std::thread::JoinHandle<(String, String)> {
     let listener = TcpListener::bind(("127.0.0.1", port as u16)).unwrap();
     let want = format!("Bearer {password}");
-    std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut data = Vec::new();
-        let mut buf = [0u8; 4096];
-        let end = loop {
-            let n = stream.read(&mut buf).unwrap();
-            data.extend_from_slice(&buf[..n]);
-            if let Some(i) = data.windows(4).position(|w| w == b"\r\n\r\n") { break i + 4; }
-        };
-        let head = String::from_utf8_lossy(&data[..end]).to_string();
-        let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
-        while data.len() < end + len { let n = stream.read(&mut buf).unwrap(); data.extend_from_slice(&buf[..n]); }
-        let body = String::from_utf8_lossy(&data[end..]).to_string();
-        let ok = head.lines().any(|l| l.eq_ignore_ascii_case(&format!("authorization: {want}")));
-        let (code, reply) = if ok { (200, json!({ "choices": [{ "message": { "content": "hello from here" } }] }).to_string()) } else { (401, "{}".to_string()) };
-        let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
-        (head, body)
-    })
+    std::thread::spawn(move || messages.into_iter().map(|message| answer_one(&listener, &want, message)).last().unwrap())
+}
+
+fn answer_one(listener: &TcpListener, want: &str, message: Value) -> (String, String) {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut data = Vec::new();
+    let mut buf = [0u8; 4096];
+    let end = loop {
+        let n = stream.read(&mut buf).unwrap();
+        data.extend_from_slice(&buf[..n]);
+        if let Some(i) = data.windows(4).position(|w| w == b"\r\n\r\n") { break i + 4; }
+    };
+    let head = String::from_utf8_lossy(&data[..end]).to_string();
+    let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+    while data.len() < end + len { let n = stream.read(&mut buf).unwrap(); data.extend_from_slice(&buf[..n]); }
+    let body = String::from_utf8_lossy(&data[end..]).to_string();
+    let ok = head.lines().any(|l| l.eq_ignore_ascii_case(&format!("authorization: {want}")));
+    let (code, reply) = if ok { (200, json!({ "choices": [{ "message": message }] }).to_string()) } else { (401, "{}".to_string()) };
+    let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+    (head, body)
 }
 
 #[test]
@@ -245,6 +252,48 @@ fn the_local_words_print_usage_and_report_a_missing_runner() {
         assert!(text(&out.stderr).contains("is not running") && text(&out.stderr).trim().lines().count() == 1, "{}", text(&out.stderr));
     }
     assert!(started.elapsed() < Duration::from_secs(10), "the missing runner was waited for");
+}
+
+#[test]
+fn a_request_with_tools_is_passed_on_and_the_calls_come_back_in_the_shape_every_model_uses() {
+    let rig = rig();
+    let call = |name: &str, arguments: Value| json!({ "type": "function", "function": { "name": name, "arguments": arguments } });
+    let made = json!({ "sites": ["x.com"], "apps": [], "name": null, "always": false, "minutes": 0, "days": ["sat", "sun"], "start": "08:00", "end": "12:00" });
+    let mut both = made.clone();
+    both["always"] = json!(true);
+    let clean = json!({ "say": "", "tools": [{ "sites": ["x.com"], "days": ["sat", "sun"], "start": "08:00", "end": "12:00", "tool": "add_rule" }] });
+    let off = json!({ "say": "One moment.", "tools": [{ "rule": "yt", "on": false, "tool": "turn_rule" }] });
+    let answers = [
+        // Empty keys, `always` false and `minutes` 0 count as not given; `on` false is a real value.
+        (json!({ "content": null, "tool_calls": [call("add_rule", json!(made.to_string()))] }), Some(clean.to_string())),
+        // Written out hours win over an `always` beside them.
+        (json!({ "content": "", "tool_calls": [call("add_rule", both)] }), Some(clean.to_string())),
+        (json!({ "content": "One moment.", "tool_calls": [call("turn_rule", json!({ "rule": "yt", "on": false }))] }), Some(off.to_string())),
+        (json!({ "content": "You have one rule.", "tool_calls": [] }), Some("You have one rule.".to_string())),
+        // Nothing, a call cut off halfway and a call left in the text are no answer.
+        (json!({ "content": "" }), None),
+        (json!({ "content": "", "tool_calls": [call("turn_rule", json!("{\"rule\":"))] }), None),
+        (json!({ "content": "<tool_call>{\"name\":\"turn_rule\"}" }), None),
+    ];
+    let own = json!({ "messages": [{ "role": "system", "content": "how" }, { "role": "user", "content": "hi" }], "tools": [{ "type": "function" }] });
+    // Asked once more after no answer: the second one counts, and twice nothing is reported.
+    let nothing = || json!({ "content": "" });
+    let mut talks: Vec<(Vec<Value>, Option<String>)> = vec![(vec![nothing(), json!({ "content": "Fine." })], Some("Fine.".to_string()))];
+    talks.extend(answers.into_iter().map(|(message, want)| (if want.is_some() { vec![message] } else { vec![message, nothing()] }, want)));
+    for (message, want) in talks {
+        let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let record = json!({ "id": rig.id, "port": port, "password": "pw", "runner_pid": std::process::id(), "program": "x" });
+        std::fs::write(rig.record(), record.to_string()).unwrap();
+        let seen = listen_and_say(port as u64, "pw", message.clone());
+        let out = rig.lab.run(&["ask", &rig.id], None, &[], &own.to_string());
+        let sent: Value = serde_json::from_str(&seen.join().unwrap().1).unwrap();
+        assert_eq!((&sent["messages"], &sent["tools"]), (&own["messages"], &own["tools"]));
+        assert_eq!(sent["chat_template_kwargs"]["enable_thinking"], true);
+        match want {
+            Some(want) => assert_eq!(json_out(&out)["result"], want.as_str(), "{message:?}"),
+            None => assert!(!out.status.success() && text(&out.stderr).contains("gave no answer"), "{message:?}"),
+        }
+    }
 }
 
 #[test]

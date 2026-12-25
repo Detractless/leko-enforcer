@@ -57,7 +57,8 @@ pub fn target_words(target: &Target) -> String {
     if what.is_empty() { kind.to_string() } else { format!("{kind}: {what}") }
 }
 
-fn clock(minute: u32) -> String {
+/// Minutes after midnight as "09:00".
+pub fn clock(minute: u32) -> String {
     format!("{:02}:{:02}", minute / 60, minute % 60)
 }
 

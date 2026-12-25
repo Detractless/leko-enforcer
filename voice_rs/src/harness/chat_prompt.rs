@@ -1,5 +1,6 @@
-//! The text sent to a picked cloud model: how to answer, the tools it may ask for, and the request
-//! with the message, the talk so far, the rules and the time. Nothing else about the Mac is sent.
+//! The text sent to a picked model: how to answer, the tools it may ask for, and the request with
+//! the message, the talk so far, the rules and the time. Nothing else about the Mac is sent. A cloud
+//! model gets one text; a model on this Mac gets the talk as real messages and the tools beside them.
 
 use leko_core::domain::ProofNow;
 use serde_json::{json, Value};
@@ -45,6 +46,10 @@ Rules for you:
 Request:
 "#;
 
+/// How a model on this Mac answers, as lines, and its tools. Small models read the tools from their
+/// own place. The wording was chosen by a test with real talks; change it only with a new one.
+const ON_THIS_MAC: &str = include_str!("../../dialogue/local_model_request.json");
+
 /// What goes into one request.
 pub struct Ask<'a> {
     pub message: &'a str,
@@ -69,4 +74,39 @@ pub fn build(ask: &Ask) -> String {
         request["results"] = json!(results);
     }
     format!("{HOW_TO_ANSWER}{request}\n")
+}
+
+/// The whole request for a model on this Mac, as one JSON object with `messages` and `tools`. The
+/// old talk comes first as real messages, and the newest message is the last thing the model reads.
+pub fn build_on_this_mac(ask: &Ask) -> String {
+    let here = ask.now.moment.utc.with_timezone(&ask.now.moment.zone);
+    let own: Value = serde_json::from_str(ON_THIS_MAC).unwrap_or_default();
+    let how: Vec<&str> = own["system"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let mut messages = vec![json!({"role": "system", "content": how.join("\n")})];
+    messages.extend(ask.talk.iter().map(|line| json!({"role": line["from"], "content": line["text"]})));
+    // An empty list reads like a list that is missing, so having no rules is said in words.
+    let rules = if ask.rules.is_empty() { own["no_rules"].as_str().unwrap_or_default().to_string() } else { json!(ask.rules).to_string() };
+    let newest = format!("[rules] {rules}\n[time] {}\n\n{}", here.format("%A %H:%M"), ask.message);
+    messages.push(json!({"role": "user", "content": newest}));
+    json!({"messages": messages, "tools": own["tools"]}).to_string()
+}
+
+/// The request `first` with the calls of `reply` and why the app did not do them, for one more try.
+/// None when the reply holds no calls to answer.
+pub fn build_again(first: &str, reply: &str, why: &str) -> Option<String> {
+    let mut request: Value = serde_json::from_str(first).ok()?;
+    let own: Value = serde_json::from_str(ON_THIS_MAC).ok()?;
+    let said: Value = serde_json::from_str(reply).ok()?;
+    let mut calls = Vec::new();
+    for (at, call) in said["tools"].as_array().filter(|calls| !calls.is_empty())?.iter().enumerate() {
+        let mut keys = call.as_object()?.clone();
+        let name = keys.remove("tool")?;
+        calls.push(json!({"id": format!("call-{at}"), "type": "function", "function": {"name": name, "arguments": Value::Object(keys).to_string()}}));
+    }
+    let told = own["again"].as_str()?.replace("{why}", why);
+    let answers: Vec<Value> = calls.iter().map(|call| json!({"role": "tool", "tool_call_id": call["id"], "content": told})).collect();
+    let messages = request["messages"].as_array_mut()?;
+    messages.push(json!({"role": "assistant", "content": "", "tool_calls": calls}));
+    messages.extend(answers);
+    Some(request.to_string())
 }

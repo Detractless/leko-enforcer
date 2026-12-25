@@ -1,7 +1,9 @@
 //! The one command line of the runner. It listens on this Mac only, the password is in the
 //! environment and never on the command line, the web page and the extra web addresses are off,
-//! and the model leaves memory after a quiet time. The context is 8192 tokens: the harness prompt
-//! is about 1000 tokens and an answer needs a few hundred more, so 8192 leaves plenty of room.
+//! and the model leaves memory after a quiet time. The context is 8192 tokens: the request with its
+//! tools is under 3000 tokens and an answer is cut off at 1600, so 8192 leaves room. A model that
+//! can think may do so for at most 250 tokens: at about 43 a second on an M4 that is 6 seconds, which
+//! keeps an answer with the start of the model well inside the 20 second limit.
 
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -9,11 +11,12 @@ use std::process::{Child, Command, Stdio};
 
 pub const CONTEXT: &str = "8192";
 pub const QUIET_SECONDS: &str = "300";
+pub const THINKING_TOKENS: &str = "250";
 
 /// The arguments, in order. Nothing here is secret.
 pub fn args(model: &Path, port: u16) -> Vec<String> {
     let port = port.to_string();
-    let mut list: Vec<String> = ["--host", "127.0.0.1", "--port", &port, "--no-ui", "--offline", "--sleep-idle-seconds", QUIET_SECONDS, "-np", "1", "-c", CONTEXT, "--no-slots", "--cors-origins", "localhost", "--cache-ram", "0", "--reasoning-budget", "0", "-m"]
+    let mut list: Vec<String> = ["--host", "127.0.0.1", "--port", &port, "--no-ui", "--offline", "--sleep-idle-seconds", QUIET_SECONDS, "-np", "1", "-c", CONTEXT, "--no-slots", "--cors-origins", "localhost", "--cache-ram", "0", "--jinja", "--reasoning-budget", THINKING_TOKENS, "-m"]
         .iter().map(|s| s.to_string()).collect();
     list.push(model.display().to_string());
     list

@@ -25,12 +25,16 @@ pub enum When {
     Always,
     Minutes(u32),
     Routine(Vec<u32>, Window),
+    /// Only the days or only an hour, for a saved rule: what is not named stays as the rule has it.
+    Part { days: Option<Vec<u32>>, start: Option<u32>, end: Option<u32> },
 }
 
 /// One checked tool call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Call {
     SeeUsage { name: Option<String>, period: Period },
+    /// `see_usage` of "most": the apps and the site used the most.
+    SeeMost { period: Period },
     ExplainWord { word: String },
     AddRule { sites: Vec<String>, apps: Vec<String>, when: When },
     SetSchedule { rule_id: String, when: When },
@@ -46,13 +50,13 @@ pub enum Call {
 impl Call {
     /// True for a tool that only looks something up.
     pub fn reads(&self) -> bool {
-        matches!(self, Call::SeeUsage { .. } | Call::ExplainWord { .. })
+        matches!(self, Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::ExplainWord { .. })
     }
 
     /// The rule the call is about, if it is about a saved one.
     pub fn rule_id(&self) -> Option<&str> {
         match self {
-            Call::SeeUsage { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
+            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
             Call::SetSchedule { rule_id, .. }
             | Call::SetSites { rule_id, .. }
             | Call::Rename { rule_id, .. }
@@ -67,7 +71,7 @@ impl Call {
     /// The name the model uses for the tool.
     pub fn tool(&self) -> &'static str {
         match self {
-            Call::SeeUsage { .. } => "see_usage",
+            Call::SeeUsage { .. } | Call::SeeMost { .. } => "see_usage",
             Call::ExplainWord { .. } => "explain_word",
             Call::AddRule { .. } => "add_rule",
             Call::SetSchedule { .. } => "set_schedule",
@@ -154,11 +158,16 @@ fn clock(keys: &Keys, key: &str) -> Result<u32, String> {
     read().ok_or_else(|| format!("{key} is not a time"))
 }
 
+/// The day names a model on this Mac uses, Monday first.
+const DAY_NAMES: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// Days as the numbers 1 to 7 or as the short names.
 fn days_of(keys: &Keys) -> Result<Vec<u32>, String> {
     let items = keys.get("days").and_then(Value::as_array).ok_or("days must be a list")?;
     let mut days = BTreeSet::new();
     for item in items {
-        let day = item.as_u64().filter(|day| (1..=7).contains(day)).ok_or("a day is not 1 to 7")?;
+        let named = || DAY_NAMES.iter().position(|name| item.as_str() == Some(name)).map(|at| at as u64 + 1);
+        let day = item.as_u64().or_else(named).filter(|day| (1..=7).contains(day)).ok_or("a day is not 1 to 7")?;
         days.insert(day as u32);
     }
     if days.is_empty() || days.len() != items.len() {
@@ -177,11 +186,13 @@ fn when_of(keys: &Keys) -> Result<When, String> {
             Ok(When::Minutes(minutes as u32))
         }
         (false, false, true) => {
-            let (start_minute, end_minute) = (clock(keys, "start")?, clock(keys, "end")?);
-            if start_minute == end_minute {
-                return Err("the start is the end".to_string());
+            let hour = |key: &str| has(key).then(|| clock(keys, key)).transpose();
+            let days = has("days").then(|| days_of(keys)).transpose()?;
+            match (days, hour("start")?, hour("end")?) {
+                (_, Some(start), Some(end)) if start == end => Err("the start is the end".to_string()),
+                (Some(days), Some(start_minute), Some(end_minute)) => Ok(When::Routine(days, Window { start_minute, end_minute })),
+                (days, start, end) => Ok(When::Part { days, start, end }),
             }
-            Ok(When::Routine(days_of(keys)?, Window { start_minute, end_minute }))
         }
         _ => Err("the schedule is not one of the three kinds".to_string()),
     }
@@ -198,6 +209,8 @@ fn period_of(keys: &Keys) -> Result<Period, String> {
     }
 }
 
+/// `see_usage` of what is used most: the agreed word, and the kinds small models write in its place.
+const MOST_WORDS: [&str; 7] = ["most", "site", "sites", "website", "websites", "app", "apps"];
 const WHEN_KEYS: [&str; 5] = ["always", "minutes", "days", "start", "end"];
 
 /// The keys a tool may have besides its name; None for a tool that is not on the list.
@@ -216,7 +229,8 @@ fn allowed(tool: &str) -> Option<Vec<&'static str>> {
     Some([own, timed].concat())
 }
 
-fn call(value: &Value) -> Result<Call, String> {
+/// One checked call. With `open` a new rule may come without its whole schedule.
+fn call(value: &Value, open: bool) -> Result<Call, String> {
     let keys = value.as_object().ok_or("a call must be an object")?;
     let tool = keys.get("tool").and_then(Value::as_str).ok_or("a call has no tool name")?;
     let allowed = allowed(tool).ok_or("the tool is not on the list")?;
@@ -226,6 +240,9 @@ fn call(value: &Value) -> Result<Call, String> {
     Ok(match tool {
         "see_usage" => {
             let of = text_of(keys, "of", 60)?;
+            if MOST_WORDS.contains(&of.to_lowercase().as_str()) {
+                return Ok(Call::SeeMost { period: period_of(keys)? });
+            }
             Call::SeeUsage { name: (!of.eq_ignore_ascii_case("mac")).then_some(of), period: period_of(keys)? }
         }
         "explain_word" => Call::ExplainWord { word: text_of(keys, "word", 60)? },
@@ -235,7 +252,11 @@ fn call(value: &Value) -> Result<Call, String> {
             if apps.iter().any(|app| app.is_empty() || app.chars().count() > 60) || (sites.is_empty() && apps.is_empty()) {
                 return Err("a new rule needs a site or an app".to_string());
             }
-            Call::AddRule { sites, apps, when: when_of(keys)? }
+            let when = if open && !WHEN_KEYS.iter().any(|key| keys.contains_key(*key)) { When::Part { days: None, start: None, end: None } } else { when_of(keys)? };
+            if !open && matches!(when, When::Part { .. }) {
+                return Err("a new rule needs its days, its start and its end".to_string());
+            }
+            Call::AddRule { sites, apps, when }
         }
         "set_schedule" => Call::SetSchedule { rule_id: rule_of(keys)?, when: when_of(keys)? },
         "add_sites" | "remove_sites" => {
@@ -266,7 +287,22 @@ fn object_in(text: &str) -> Option<Keys> {
 /// Reads one reply. Plain sentences with no object are the answer itself; an error means nothing
 /// in the reply may be used.
 pub fn read(text: &str) -> Result<Said, String> {
-    let Some(keys) = object_in(text) else {
+    read_keys(text, object_in(text), false)
+}
+
+/// The same for a model on this Mac. A new rule may lack its schedule, so the app can ask for it.
+/// When the message names just a length, a clock time beside the minutes says nothing.
+pub fn read_on_this_mac(text: &str, only_length: bool) -> Result<Said, String> {
+    let mut keys = object_in(text);
+    let calls = keys.as_mut().and_then(|keys| keys.get_mut("tools")).and_then(Value::as_array_mut);
+    for call in calls.into_iter().flatten().filter_map(Value::as_object_mut).filter(|call| only_length && call.contains_key("minutes")) {
+        ["days", "start", "end"].iter().for_each(|key| drop(call.remove(*key)));
+    }
+    read_keys(text, keys, true)
+}
+
+fn read_keys(text: &str, keys: Option<Keys>, open: bool) -> Result<Said, String> {
+    let Some(keys) = keys else {
         let say = one_line(text, SAY_CHARS);
         if say.is_empty() || say.starts_with('{') || say.contains("\"tool") {
             return Err("the reply cannot be read".to_string());
@@ -282,7 +318,7 @@ pub fn read(text: &str) -> Result<Said, String> {
     };
     let calls = match keys.get("tools") {
         None => Vec::new(),
-        Some(value) => value.as_array().ok_or("tools must be a list")?.iter().map(call).collect::<Result<Vec<_>, _>>()?,
+        Some(value) => value.as_array().ok_or("tools must be a list")?.iter().map(|value| call(value, open)).collect::<Result<Vec<_>, _>>()?,
     };
     if calls.len() > MAX_CALLS || (calls.is_empty() && say.is_empty()) {
         return Err("too many calls, or nothing at all".to_string());

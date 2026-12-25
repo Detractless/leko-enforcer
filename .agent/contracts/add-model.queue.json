@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "add-model",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-25",
   "minFreeMb": 3000,
   "contracts": [
@@ -231,7 +231,8 @@
     }
   },
   "checkpoints": {
-    "add-model-cloud": "17c7d15a41374c5e3253ae199e533a33948cf17b"
+    "add-model-cloud": "17c7d15a41374c5e3253ae199e533a33948cf17b",
+    "add-model-local": "8bf1a469ee25aaed661f3feeead44aa1c4400dea"
   },
   "amendments": {
     "add-model-local": [

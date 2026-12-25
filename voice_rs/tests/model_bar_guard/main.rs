@@ -120,9 +120,11 @@ fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
     assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
 }
 
-/// The two named swaps (file, cited name, name that replaces it): "Exit" no longer sends
-/// `app_exit`, and a press off the rows no longer shuts a page (a hold on the top row does).
-const SWAPS: [(&str, &str, &str); 2] = [
+/// The three named swaps (file, cited name, name that replaces it): "Exit" no longer sends
+/// `app_exit`, a press off the rows no longer shuts a page (a hold on the top row does), and the
+/// Settings page also lists Time style and Models.
+const SWAPS: [(&str, &str, &str); 3] = [
+    ("ui/src/native/settings_pages/page_rows.rs", "the_settings_page_lists_mute_voice_a_line_and_exit_and_nothing_else", "the_settings_page_lists_its_rows_a_line_and_exit_and_nothing_else"),
     ("ui/src/native/settings_pages/page_rows.rs", "exit_sends_app_exit_once_and_closes_the_card", "exit_shuts_the_bar_to_the_pill_and_sends_no_app_exit"),
     ("ui/src/native/settings_pages/page_stack.rs", "a_press_off_the_rows_shuts_the_page_and_holding_it_does_not_open_it_again", "a_hold_on_the_top_row_shuts_the_pages_once_and_a_longer_hold_does_not_open_them_again"),
 ];
@@ -133,7 +135,7 @@ fn current_name<'a>(file: &str, name: &'a str) -> &'a str {
 }
 
 /// AC-013 of `settings-rows`, AC-016 of `open-in-place` and AC-009 of `settings-back-arrow`: every
-/// test name the finished bar contracts cite as evidence still exists, with the two named swaps above.
+/// test name the finished bar contracts cite as evidence still exists, with the three named swaps above.
 #[test]
 fn every_test_named_by_the_finished_bar_contracts_still_exists() {
     let root = root();
@@ -153,7 +155,7 @@ fn every_test_named_by_the_finished_bar_contracts_still_exists() {
             checked += 1;
         }
     }
-    assert_eq!(swapped, 2, "each of the two named swaps was used once");
+    assert_eq!(swapped, 3, "each of the three named swaps was used once");
     assert_eq!(checked, 18 + 16 + 4 + 14 + 10 + 10 + 15, "the seven finished contracts name 87 tests");
 }
 

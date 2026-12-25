@@ -155,10 +155,10 @@ export async function withDebugPill(body, config) {
   }
 }
 
-/** Moves the pill near the bottom or top edge of its screen and returns the new slot. */
-export async function place(pill, where) {
+/** Moves the pill near the bottom or top edge of its screen and returns the new slot. `lift` raises the bottom spot. */
+export async function place(pill, where, lift = 0) {
   const v = (await snapshot(pill)).visible;
-  const y = where === 'top' ? v[1] + 20 : v[1] + v[3] - 50;
+  const y = where === 'top' ? v[1] + 20 : v[1] + v[3] - 50 - lift;
   await debug(pill, { debug: 'slot', x: Math.round(v[0] + v[2] / 2 - 80), y });
   return (await snapshot(pill)).slot;
 }

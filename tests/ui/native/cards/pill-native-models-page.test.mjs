@@ -39,11 +39,11 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     assert.equal(page.menu.open, true, 'the page is open');
     assert.equal(page.menu.rows.length, 5, 'one tappable row per model and the Add model row');
     assert.equal(page.card[3], rest.card[3] + 148, 'the page is 224 pt tall: 148 pt taller than the closed bar');
-    // A click on the back arrow steps back to Settings: three rows again, 75 pt taller than the closed bar.
+    // A click on the back arrow steps back to Settings: four rows again, 107 pt taller than the closed bar.
     await click(pill, corner(page, { models: 4 }).backPt, 40);
     await sleep(400);
     const back = await snapshot(pill);
-    assert.deepEqual([back.menu.open, back.menu.rows.length, back.card[3]], [true, 3, rest.card[3] + 75], 'the title steps back to Settings and the page stays open');
+    assert.deepEqual([back.menu.open, back.menu.rows.length, back.card[3]], [true, 4, rest.card[3] + 107], 'the title steps back to Settings and the page stays open');
     // Esc on the Models page steps back one page and never shuts the card or ends the chat.
     const sent = actionCount(pill);
     await click(pill, corner(back, 'settings').rowPt(2));
@@ -51,7 +51,7 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(400);
     const esc = await snapshot(pill);
-    assert.deepEqual([esc.menu.open, esc.menu.rows.length, !!esc.card], [true, 3, true], 'Esc steps back to Settings');
+    assert.deepEqual([esc.menu.open, esc.menu.rows.length, !!esc.card], [true, 4, true], 'Esc steps back to Settings');
     assert.ok(!actionsFrom(pill, sent).includes('thread_end'), 'Esc on the page does not end the chat');
     // A click in another app shuts both pages, and the next open starts on Settings, not on Models.
     await click(pill, corner(esc, 'settings').rowPt(2));
@@ -60,7 +60,7 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     await sleep(300);
     assert.equal((await snapshot(pill)).menu.open, false, 'both pages are shut');
     const again = await openMenu(pill, corner(await snapshot(pill)).barPt);
-    assert.equal(again.menu.rows.length, 3, 'the next open is Settings');
+    assert.equal(again.menu.rows.length, 4, 'the next open is Settings');
   }, { modelList: MIXED, hiddenModels: [] });
 });
 

@@ -10,6 +10,7 @@ import { ROOT, click, corner, debug, footprintBytes, openMenu, actionsFrom, outp
 
 const MB = 1024 * 1024;
 const W = 372; // the card column's width in points
+const BACK = W - 54; // the middle of the back arrow: both 28 pt arrows sit side by side at the right end
 const NODE = 'ask_target_kind';
 const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
 /** The real options of one maeve.toml question, in order. */
@@ -116,7 +117,7 @@ test('the panel takes keys only while typing and the front app stays in front', 
     const lines = () => outputLines(pill).filter((l) => l.action === 'footer_text');
 
     // Back from the first option wraps to the last one, a type option. Clicking it opens the input.
-    await click(pill, cell(shown, 16));
+    await click(pill, cell(shown, BACK));
     assert.match((await snapshot(pill)).footer.texts[0], /^Something else 4\/4$/);
     await click(pill, cell(shown, W / 2));
     let s = await snapshot(pill);
@@ -138,7 +139,7 @@ test('the panel takes keys only while typing and the front app stays in front', 
 
     // The bar comes back with a new reply; the type option opens the typing line again.
     const again = await ask(pill, FOUR);
-    await click(pill, cell(again, 16));
+    await click(pill, cell(again, BACK));
     await click(pill, cell(again, W / 2));
     await debug(pill, { debug: 'footer_key', code: 36 });
     assert.equal(lines().length, 0, 'an empty box sends nothing');
@@ -152,7 +153,7 @@ test('the panel takes keys only while typing and the front app stays in front', 
     // A barge-in closes type mode and gives up key focus.
     await closeCard(pill);
     const next = await ask(pill, FOUR);
-    await click(pill, cell(next, 16));
+    await click(pill, cell(next, BACK));
     await click(pill, cell(next, W / 2));
     assert.equal((await snapshot(pill)).typing_field, true, 'type mode is open again');
     pill.send({ type: 'state', state: 'listening' });
@@ -254,7 +255,7 @@ test('the pill stays on its pixel when the footer appears', { timeout: 120_000 }
     assert.equal(where(plain), where(rest), 'a card with no footer leaves the pill where it was');
     assert.equal(where(withFooter), where(rest), 'the footer appearing leaves the pill on its pixel');
     assert.equal(withFooter.card[3], plain.card[3] + 34, 'the card grew by exactly the chip row (CHIPS_H = 34 in ui/src/native/footer/layout.rs; the message bar is there with or without options)');
-    await click(pill, cell(withFooter, 16));
+    await click(pill, cell(withFooter, BACK));
     await click(pill, cell(withFooter, W / 2));
     assert.equal((await snapshot(pill)).typing_field, true, 'the typing line is open for the type option');
     assert.equal(where(await snapshot(pill)), where(rest), 'the morph leaves the pill on its pixel');

@@ -11,7 +11,7 @@ use super::chosen_model::{read_object, save, write_key, KEY, NAMES};
 use super::model_list::{self as list, ids_of, shown_ready, Entry, HIDDEN, MODELS, SIGNED_OUT};
 use super::model_setup::open_page;
 use super::model_tools::find_tool;
-use super::picked_model::{here, load_id, ready_added, set_wanted, Where};
+use super::picked_model::{here, load_id, ready_added, ready_own, set_wanted, Where};
 
 /// True for the words this file handles.
 pub fn is_action(word: &str) -> bool {
@@ -49,9 +49,10 @@ fn hidden_of(path: &Path) -> Vec<String> {
     read_object(path).map(|c| ids_of(&c, HIDDEN)).unwrap_or_default()
 }
 
-/// The listed on-device models that are ready and shown (the ones that were added).
+/// The listed models that are ready and shown (the ones that were added): downloaded ones, then
+/// the cloud models and tools the user added.
 fn added_ids(path: &Path, place: &Where) -> Vec<String> {
-    read_object(path).map(|c| ready_added(&c, place).into_iter().map(|a| a.id).collect()).unwrap_or_default()
+    read_object(path).map(|c| ready_added(&c, place).into_iter().map(|a| a.id).chain(ready_own(&c)).collect()).unwrap_or_default()
 }
 
 /// The ids of every model that is ready and not hidden, built-in or added, in list order.

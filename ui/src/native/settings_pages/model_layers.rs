@@ -121,7 +121,7 @@ impl ModelLayers {
     pub(super) fn top_frames(&self) -> (objc2_core_foundation::CGRect, objc2_core_foundation::CGRect) { (self.title.frame(), self.back.frame()) }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice) {
+    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String]) {
         let old: Vec<_> = unsafe { self.content.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
@@ -143,7 +143,8 @@ impl ModelLayers {
             let plus = action == Action::AddModel;
             let (x, room) = entry.as_ref().map_or((if plus { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD }, r.2 - 2.0 * BUTTON_PAD), |e| (label_x(e), label_room(e)));
             label.setFrame(rect(x, (ROW_H - 18.0) / 2.0, room, 18.0));
-            set_text(&label, &entry.as_ref().map_or_else(|| action.label().to_string(), |e| fit_name(&e.name, room)));
+            let words = if let Action::FormRow(i) = action { form.get(i).cloned().unwrap_or_default() } else { action.label().to_string() };
+            set_text(&label, &entry.as_ref().map_or(words, |e| fit_name(&e.name, room)));
             let kind = entry.as_ref().map(|e| mark_of(choice, e));
             let extra = matches!(kind, Some(Mark::Download | Mark::Ring(_))).then(|| RowExtra::new(&group, self.scale));
             let mark = match kind {
@@ -175,9 +176,10 @@ impl ModelLayers {
         if shown {
             let (rows, choice) = (menu.lists.page_rows(), menu.lists.choice());
             let rings: Vec<bool> = choice.entries().iter().map(|e| matches!(mark_of(choice, e), Mark::Ring(_))).collect();
-            let key = format!("{:?}", (&rows, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
+            let form = menu.lists.form_lines();
+            let key = format!("{:?}", (&rows, &form, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
             if key != self.key {
-                self.build(&rows, choice);
+                self.build(&rows, choice, &form);
                 set_text(&self.title, menu.lists.page_title());
                 self.key = key;
             }

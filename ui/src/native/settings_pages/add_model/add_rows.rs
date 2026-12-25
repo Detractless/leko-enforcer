@@ -4,12 +4,16 @@
 
 use crate::native::model_strip::model_states::ModelChoice;
 use crate::native::model_strip::strip_lists::{Page, StripLists};
+use crate::native::settings_pages::add_model::form::{form_fields::Way, form_state::Form};
 use crate::native::settings_pages::page_rows::{Action, PageRow};
 
-/// The page's rows, top to bottom.
+/// The page's rows, top to bottom: the two ways to add a cloud model (always there), a line, then
+/// one row for each model that can be downloaded, or the one dimmed note when there is none.
 pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
-    if choice.add_models.is_empty() { return vec![PageRow::Item(Action::Note(2))]; }
-    (0..choice.add_models.len()).map(|i| PageRow::Item(Action::AddEntry(i))).collect()
+    let ways = [PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Line];
+    if choice.add_models.is_empty() { return [ways.to_vec(), vec![PageRow::Item(Action::Note(2))]].concat(); }
+    let listed = (0..choice.add_models.len()).map(|i| PageRow::Item(Action::AddEntry(i)));
+    ways.into_iter().chain(listed).collect()
 }
 
 /// A tap on row `i`: the download starts (the model gets its row with the ring) and the word to
@@ -24,6 +28,20 @@ pub fn tap(choice: &mut ModelChoice, i: usize) -> Option<String> {
 impl StripLists {
     /// The "Add model" row of the Models page opens this page from its first row.
     pub fn show_add_page(&mut self) { (self.page, self.scroll) = (Page::Add, 0.0); }
+
+    /// A tap on "API key" or "Command-line tool": that form opens, empty, on top of the Add page.
+    pub fn open_form(&mut self, way: Way) {
+        (self.form, self.page, self.scroll) = (Some(Form::new(way)), Page::Form, 0.0);
+    }
+
+    /// The rows of the open form, one tappable row for each field and the state row last.
+    pub fn form_rows(&self) -> Vec<PageRow> {
+        let count = self.form.as_ref().map_or(0, |f| f.rows().len());
+        (0..count).map(|i| PageRow::Item(Action::FormRow(i))).collect()
+    }
+
+    /// The text of each row of the open form.
+    pub fn form_lines(&self) -> Vec<String> { self.form.as_ref().map(Form::lines).unwrap_or_default() }
 
     /// A tap on row `i` of the Add model page: the download starts, the page steps back to Models
     /// and the word to send comes back.
@@ -81,17 +99,17 @@ mod tests {
         // The page lists one row for each model that is not on this Mac, with its size.
         let c = add_page(two());
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Add));
-        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddEntry(0)), Item(Action::AddEntry(1))]);
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Line, Item(Action::AddEntry(0)), Item(Action::AddEntry(1))]);
         let sizes: Vec<(&str, &str)> = c.thread.menu.lists.choice().add_models.iter().map(|a| (a.name.as_str(), a.size.as_str())).collect();
         assert_eq!(sizes, [("Tiny", "850 MB"), ("Big", "1.5 GB")]);
         // A model already on this Mac (it has a row) is not offered again.
         let listed = ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready")], "addModels": [{"id": "tiny", "name": "Tiny", "size": "850 MB"}]}));
-        assert_eq!(rows(&listed).len(), 1);
-        // With nothing to add the page shows one dimmed row and a tap on it does nothing.
+        assert_eq!(rows(&listed).len(), 4, "the two ways, a line and one model");
+        // With nothing to add the page shows one dimmed row under the ways and a tap on it does nothing.
         let mut c = add_page(json!([]));
-        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::Note(2))]);
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Line, Item(Action::Note(2))]);
         assert_eq!(Action::Note(2).label(), "No models to add");
-        c.menu_row(0, 3.0);
+        c.menu_row(2, 3.0);
         assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "nothing is sent and the page stays");
         let mut none = ModelChoice::default();
         assert_eq!(tap(&mut none, 0), None);
@@ -104,11 +122,11 @@ mod tests {
         let gone = json!([{"id": "claude", "name": "Claude"}, {"id": "tiny", "name": "Tiny", "size": "850 MB"}]);
         let mut c = add_page(gone);
         let choice = c.thread.menu.lists.choice();
-        assert_eq!(c.thread.menu.lists.page_rows(), [PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))], "the removed model is listed");
+        assert_eq!(c.thread.menu.lists.page_rows()[3..], [PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))], "the removed model is listed");
         assert_eq!((choice.add_models[0].name.as_str(), choice.add_models[0].size.as_str()), ("Claude", ""), "its name and no size");
         assert_eq!((side_text(choice, Action::AddEntry(0)), side_text(choice, Action::AddEntry(1))), (String::new(), "850 MB".to_string()), "no '0 MB' and no percent");
         assert_eq!(entry_of(choice, Action::AddEntry(0)).and_then(|e| icon_of(&e)), Some(Icon::Claude), "its own icon");
-        c.menu_row(0, 3.0);
+        c.menu_row(2, 3.0);
         assert_eq!(c.take_posts(), ["get_model_claude"], "one word");
         assert_eq!(c.thread.menu.lists.page, Page::Models, "back on the Models page");
         let choice = c.thread.menu.lists.choice();
@@ -119,7 +137,7 @@ mod tests {
     #[test]
     fn a_tap_on_add_starts_the_download_and_steps_back_to_models() {
         let mut c = add_page(two());
-        c.menu_row(1, 3.0);
+        c.menu_row(3, 3.0);
         assert_eq!(c.take_posts(), ["get_model_big"], "exactly one word");
         assert_eq!(c.thread.menu.lists.page, Page::Models, "the page steps back to Models");
         let choice = c.thread.menu.lists.choice();
@@ -131,10 +149,10 @@ mod tests {
         assert_eq!(mark_of(choice, &choice.entries()[at]), Mark::Ring(7));
         // Up, Down, Return, Space and Esc work on the page as on the others.
         let mut c = add_page(two());
-        c.page_key(125, 5.0);
-        assert_eq!(c.thread.menu.hot, Hot::Row(0));
+        for _ in 0..3 { c.page_key(125, 5.0); }
+        assert_eq!(c.thread.menu.hot, Hot::Row(2), "past the two ways");
         c.page_key(125, 6.0);
-        assert_eq!(c.thread.menu.hot, Hot::Row(1));
+        assert_eq!(c.thread.menu.hot, Hot::Row(3));
         c.page_key(126, 7.0);
         c.page_key(36, 8.0);
         assert_eq!((c.take_posts(), c.thread.menu.lists.page), (vec!["get_model_tiny".to_string()], Page::Models), "Return on the lit row");
@@ -147,5 +165,35 @@ mod tests {
         c.key("cancel", 10.0);
         assert_eq!(c.thread.menu.lists.page, Page::Models, "Esc steps back one page");
         assert!(c.take_posts().is_empty());
+    }
+
+    #[test]
+    fn the_add_model_page_always_offers_the_ways_to_add() {
+        use PageRow::Item;
+        assert_eq!((Action::AddKey.label(), Action::AddTool.label()), ("API key", "Command-line tool"));
+        // Whatever the list holds, the two ways are the first rows.
+        for add in [two(), json!([]), json!([{"id": "claude", "name": "Claude"}])] {
+            let c = add_page(add);
+            assert_eq!(c.thread.menu.lists.page_rows()[..2], [Item(Action::AddKey), Item(Action::AddTool)]);
+            assert_eq!((c.thread.menu.lists.page_action(0), c.thread.menu.lists.page_action(1)), (Some(Action::AddKey), Some(Action::AddTool)));
+        }
+        assert_eq!(rows(&ModelChoice::default())[..2], [Item(Action::AddKey), Item(Action::AddTool)], "even with no list at all");
+        // A tap opens the form and sends nothing; Esc comes back to the page and drops what was typed.
+        for (row, title) in [(0, "API key"), (1, "Command-line tool")] {
+            let mut c = add_page(json!([]));
+            c.menu_row(row, 3.0);
+            assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.page_title()), (Page::Form, title));
+            assert!(c.take_posts().is_empty(), "opening a form sends nothing");
+            assert_eq!(c.thread.menu.lists.page_items(), if row == 0 { 4 } else { 3 }, "a row for each field and the state row");
+            if row == 0 { c.page_key_text(48, None, false, 3.5); } // the first row of the key form is the service
+            c.page_key_text(0, Some('x'), false, 4.0);
+            assert!(c.thread.menu.lists.form_lines().iter().any(|l| l.contains('x')), "the letter went in");
+            assert_eq!(c.page_key_text(53, None, false, 5.0), None, "Esc is passed on");
+            c.escape(6.0);
+            assert_eq!(c.thread.menu.lists.page, Page::Add);
+            assert!(c.thread.menu.lists.form.is_none(), "the typed text is gone");
+            c.menu_row(row, 7.0);
+            assert!(c.thread.menu.lists.form_lines().iter().all(|l| !l.contains('x')), "a new form starts empty");
+        }
     }
 }

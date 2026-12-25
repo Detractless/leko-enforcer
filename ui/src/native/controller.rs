@@ -41,6 +41,8 @@ pub struct Controller {
     /// True when a click on the pill opened the bar: the typing line asks for the caret once.
     /// A bar opened by a spoken message never sets it, so the app in front keeps its keys.
     pub caret_asked: bool,
+    /// The add forms sent and not answered yet, oldest first; a form that was left keeps its number.
+    pub(crate) form_runs: Vec<u64>,
     local: Option<(f64, Local)>,
     pressed_at: f64,
     local_pressed: bool,
@@ -55,7 +57,7 @@ impl Controller {
         Controller { state: "idle".into(), quiet, card: CardFlow::new(), ..Default::default() }
     }
 
-    fn post(&mut self, action: &str) { self.posts.push(action.to_string()); }
+    pub(crate) fn post(&mut self, action: &str) { self.posts.push(action.to_string()); }
 
     pub fn take_posts(&mut self) -> Vec<String> { std::mem::take(&mut self.posts) }
     /// What the pill draws. It rests as soon as speech ends, even while the card stays open.

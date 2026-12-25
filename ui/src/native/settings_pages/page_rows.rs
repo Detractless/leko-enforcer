@@ -6,9 +6,10 @@
 /// What a tappable row does. `Entry` is a model row of the Models page (its place in the written
 /// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file,
 /// 2: nothing to add). `AddModel` opens the Add model page, `AddEntry` is a row of it. `GetInfo`
-/// and `Remove` are the two rows of one model's own page.
+/// and `Remove` are the two rows of one model's own page. `AddKey` and `AddTool` open the two
+/// forms of the Add model page, `FormRow` is a row of an open form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove }
+pub enum Action { Mute, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), GetInfo, Remove, AddKey, AddTool, FormRow(usize) }
 
 impl Action {
     /// The row's words; a model row has its name in the list instead.
@@ -17,8 +18,10 @@ impl Action {
             Action::Mute => "Mute voice",
             Action::Models => "Models",
             Action::Exit => "Exit",
-            Action::Entry(_) | Action::AddEntry(_) => "",
+            Action::Entry(_) | Action::AddEntry(_) | Action::FormRow(_) => "",
             Action::AddModel => "Add model",
+            Action::AddKey => "API key",
+            Action::AddTool => "Command-line tool",
             Action::GetInfo => "Get info",
             Action::Remove => "Remove",
             Action::Note(2) => "No models to add",

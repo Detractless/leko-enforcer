@@ -4,6 +4,7 @@
 
 use super::Controller;
 use crate::native::model_strip::strip_lists::{Open, Page, BACK_ROW};
+use crate::native::settings_pages::add_model::form::form_fields::Way;
 use crate::native::settings_pages::page_rows::Action;
 use crate::native::thread::corner_menu::Hot;
 use crate::native::thread::hold_rule::{self, Phase};
@@ -99,6 +100,7 @@ impl Controller {
     /// A hold gone all the way round opens the menu; on an open page it shuts every page instead,
     /// once (the hold is spent), so holding on opens nothing again.
     pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
+        self.form_poll();
         if !self.thread.menu.hold.step(now, at, down) { return; }
         if self.thread.menu.lists.settings() { self.thread.menu.close(); } else { self.open_menu(); }
     }
@@ -179,6 +181,9 @@ impl Controller {
                 Some(Action::Entry(i)) => { if let Some(word) = self.thread.menu.lists.tap_entry(i) { self.post(&word); } }
                 Some(Action::AddModel) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.show_add_page(); }
                 Some(Action::AddEntry(i)) => { if let Some(word) = self.thread.menu.lists.tap_add(i) { self.thread.menu.hot = Hot::None; self.post(&word); } }
+                Some(Action::AddKey) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::Key); }
+                Some(Action::AddTool) => { self.thread.menu.hot = Hot::Row(0); self.thread.menu.lists.open_form(Way::Tool); }
+                Some(Action::FormRow(i)) => self.form_tap(i),
                 Some(Action::GetInfo) => { self.thread.menu.hot = Hot::None; self.thread.menu.lists.open_info(); }
                 Some(Action::Remove) => self.remove_tap(now),
                 _ => {}

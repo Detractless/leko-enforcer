@@ -2,7 +2,7 @@
 //! Plain words with no drawing, so every model and state is checked in a fast test.
 
 use super::super::model_rows::fit_name;
-use crate::native::model_strip::model_states::{Entry, ModelChoice, State};
+use crate::native::model_strip::model_states::{Entry, ModelChoice, State, Via};
 use crate::native::model_strip::strip_lists::StripLists;
 use crate::native::model_strip::strip_sizes::{name_width, BAR_W, BUTTON_PAD, ROWS_X};
 
@@ -14,7 +14,7 @@ const SENT_TO: &str = "Your message and your rules are sent to";
 /// The kind, the state and the place of `entry`. A download in progress reads "Downloading"
 /// even before the written list says so.
 pub fn lines(entry: &Entry, choice: &ModelChoice) -> [String; 3] {
-    let kind = if entry.device { "Local" } else { "Cloud via CLI" };
+    let kind = match (entry.device, entry.via) { (_, Via::Key) => "Cloud via API key", (true, _) => "Local", _ => "Cloud via CLI" };
     let busy = entry.state == State::Loading || choice.fetch.percent(&entry.id).is_some();
     let state = match entry.state {
         _ if busy => "Downloading",
@@ -47,7 +47,7 @@ mod tests {
     use crate::native::model_strip::strip_lists::Page;
     use crate::native::settings_pages::one_model::fixtures::{mixed, models_page};
 
-    fn entry(id: &str, device: bool, state: State) -> Entry { Entry { id: id.into(), name: id.into(), device, state } }
+    fn entry(id: &str, device: bool, state: State) -> Entry { Entry { id: id.into(), name: id.into(), device, state, via: Via::Nothing } }
 
     #[test]
     fn get_info_shows_kind_state_and_where_the_message_goes_for_each_model_and_state() {
@@ -57,6 +57,9 @@ mod tests {
         assert_eq!(l(&entry("tiny", true, State::Missing)), ["Local", "Not downloaded", "Runs on this Mac"]);
         assert_eq!(l(&entry("tiny", true, State::Loading))[1], "Downloading");
         assert_eq!(l(&Entry { name: "Claude".into(), ..entry("claude", false, State::Ready) }), ["Cloud via CLI", "Ready", "Your message and your rules are sent to Claude"]);
+        let mine = Entry { name: "Mine".into(), via: Via::Key, ..entry("own-mine", false, State::Ready) };
+        assert_eq!(l(&mine), ["Cloud via API key", "Ready", "Your message and your rules are sent to Mine"]);
+        assert_eq!(l(&Entry { via: Via::Tool, ..mine })[0], "Cloud via CLI");
         let gemini = Entry { name: "Gemini".into(), ..entry("gemini", false, State::Connect) };
         assert_eq!(l(&gemini), ["Cloud via CLI", "Not set up", "Your message and your rules are sent to Gemini"], "a tool that is not set up is never Ready");
         // A download the bar started shows as Downloading before the list says so.

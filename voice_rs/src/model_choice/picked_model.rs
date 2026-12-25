@@ -106,9 +106,17 @@ pub fn ready_added(cfg: &Value, place: &Where) -> Vec<Added> {
     }).collect()
 }
 
+/// The ids of the models the user added (a cloud model or a command-line tool) that are ready in
+/// the saved list. They have no folder; the helper program answers for them.
+pub fn ready_own(cfg: &Value) -> Vec<String> {
+    let rows = cfg.get(model_list::KEY).and_then(Value::as_array).cloned().unwrap_or_default();
+    let ready = |r: &Value| r.get("kind").is_some() && r.get("state").and_then(Value::as_str) == Some("ready");
+    rows.iter().filter(|r| ready(r)).filter_map(|r| r.get("id")?.as_str().filter(|id| id.starts_with("own-")).map(str::to_string)).collect()
+}
+
 /// True for the four built-in names and for a ready listed model.
 pub fn can_pick(cfg: &Value, id: &str, place: &Where) -> bool {
-    NAMES.contains(&id) || ready_added(cfg, place).iter().any(|a| a.id == id)
+    NAMES.contains(&id) || ready_added(cfg, place).iter().any(|a| a.id == id) || ready_own(cfg).iter().any(|a| a == id)
 }
 
 /// Who answers a turn that needs an on-device model: the picked one when it is on-device and ready,
@@ -137,6 +145,12 @@ pub fn sync(path: &Path) {
 /// A refusal prints its one line and returns it; nothing else is changed.
 pub fn pick(path: &Path, id: &str) -> Result<(), String> {
     let cfg = read_object(path).unwrap_or_else(|| json!({}));
+    if ready_own(&cfg).iter().any(|a| a == id) {
+        write_key(path, KEY, json!(id)).inspect_err(|why| eprintln!("[leko-voice] pill-config: {why}"))?;
+        set_wanted(None);
+        model_list::refresh(path);
+        return Ok(());
+    }
     let Some(found) = ready_added(&cfg, &here()).into_iter().find(|a| a.id == id) else {
         let line = format!("[leko-voice] model: {id} is not ready, the choice stays");
         eprintln!("{line}");
@@ -167,6 +181,7 @@ pub fn settle(path: &Path) -> Option<String> {
     let target = match () {
         _ if added.iter().any(|a| a.id == raw) => None,
         _ if builtin && !instant_gone => None,
+        _ if !builtin && ready_own(&cfg).contains(&raw) => None,
         _ if builtin => added.first().map(|a| a.id.clone()),
         _ => first,
     };

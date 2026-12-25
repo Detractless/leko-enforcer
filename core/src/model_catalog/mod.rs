@@ -1,6 +1,7 @@
 //! The models that can be downloaded: one fixed list, `docs/spec/model_catalog.toml`, built into
 //! the app. The download worker and the voice service both read it here. An empty list is valid.
 
+pub mod added_list;
 pub mod catalog_entry;
 
 use std::path::PathBuf;

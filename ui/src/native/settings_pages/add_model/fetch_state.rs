@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use crate::native::model_strip::model_states::{Entry, ModelChoice, State};
+use crate::native::model_strip::model_states::{Entry, ModelChoice, State, Via};
 use crate::native::settings_pages::model_rows::{entry_of, mark_of, Mark};
 use crate::native::settings_pages::page_rows::Action;
 
@@ -68,7 +68,7 @@ impl ModelChoice {
         let mut list = self.entries();
         if !list.iter().any(|e| e.id == id) {
             let at = list.iter().rposition(|e| e.device).map_or(0, |i| i + 1);
-            list.insert(at, Entry { id: id.to_string(), name: name.to_string(), device: true, state: State::Missing });
+            list.insert(at, Entry { id: id.to_string(), name: name.to_string(), device: true, state: State::Missing, via: Via::Nothing });
         }
         self.list = Some(list);
         self.add_models.retain(|a| a.id != id);

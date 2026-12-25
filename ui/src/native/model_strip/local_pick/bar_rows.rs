@@ -2,7 +2,7 @@
 //! ones in list order), then the outside tools in their fixed order. A tap sends the row's word.
 
 use super::picked_added::{fit_name, intern};
-use crate::native::model_strip::model_states::ALL;
+use crate::native::model_strip::model_states::{Entry, Via, ALL};
 use crate::native::model_strip::strip_lists::{Icon, ListRow, Open, StripLists};
 use crate::native::model_strip::strip_sizes::{self, StripHit, ROW_H};
 use crate::native::settings_pages::page_rows::{Action, PageRow};
@@ -11,11 +11,12 @@ use crate::native::settings_pages::page_sizes::{self, MAX_ROWS};
 /// The three hints a row can carry, written once for every row.
 pub const HINT_LOCAL: &str = "Local";
 pub const HINT_CLOUD: &str = "Cloud via CLI";
+pub const HINT_CLOUD_KEY: &str = "Cloud via API key";
 pub const HINT_NOT_SET_UP: &str = "not set up";
 
 impl ListRow {
     /// True for a model that runs on this Mac: Instant and every added one.
-    pub fn is_local(&self) -> bool { self.model.map_or(true, |m| !m.is_tool()) }
+    pub fn is_local(&self) -> bool { self.model.map_or(self.hint == HINT_LOCAL, |m| !m.is_tool()) }
 }
 
 impl StripLists {
@@ -64,10 +65,12 @@ impl StripLists {
             ListRow { label: m.name(), hint, icon: Some(m.icon()), dim: !ready, model: Some(m), word: m.word() }
         });
         let (device, tools): (Vec<ListRow>, Vec<ListRow>) = built_in.partition(|r| r.model.is_some_and(|m| !m.is_tool()));
-        let added = self.config.added_offered().into_iter().filter(|e| Some(e.id.as_str()) != added_shown).map(|e| {
-            ListRow { label: intern(&fit_name(&e.name)), hint: HINT_LOCAL.to_string(), icon: Some(Icon::Cube), dim: false, model: None, word: intern(&format!("model_{}", e.id)) }
-        });
-        device.into_iter().chain(added).chain(tools).collect()
+        let (cloud, local): (Vec<&Entry>, Vec<&Entry>) = self.config.added_offered().into_iter().filter(|e| Some(e.id.as_str()) != added_shown).partition(|e| e.via != Via::Nothing);
+        let row = |e: &&Entry| {
+            let hint = match e.via { Via::Key => HINT_CLOUD_KEY, Via::Tool => HINT_CLOUD, Via::Nothing => HINT_LOCAL };
+            ListRow { label: intern(&fit_name(&e.name)), hint: hint.to_string(), icon: Some(Icon::Cube), dim: false, model: None, word: intern(&format!("model_{}", e.id)) }
+        };
+        device.into_iter().chain(local.iter().map(row)).chain(tools).chain(cloud.iter().map(row)).collect()
     }
 
     /// A tap on model row `row` of the list as shown (scrolled rows count): the model goes into the
@@ -100,6 +103,24 @@ mod tests {
     fn shape(lists: &StripLists) -> Vec<String> {
         let mut rows = lists.model_rows().into_iter().map(|r| r.label.to_string());
         lists.list_parts().iter().map(|p| if *p == PageRow::Line { "-".to_string() } else { rows.next().unwrap_or_default() }).collect()
+    }
+
+    #[test]
+    fn added_cloud_models_are_listed_below_the_tools_with_their_kind() {
+        let item = |id: &str, group: &str, kind: Option<&str>| {
+            let mut v = json!({"id": id, "name": id, "group": group, "state": "ready"});
+            if let Some(k) = kind { v["kind"] = json!(k); }
+            v
+        };
+        let list = vec![item("instant", "device", None), item("qwen", "device", None), item("claude", "tool", None), item("own-keyed", "tool", Some("key")), item("own-cli", "tool", Some("tool"))];
+        let mut lists = StripLists::default();
+        lists.follow(ModelChoice::from_value(&json!({"chosenModel": "instant", "modelList": list})));
+        let rows = lists.model_rows();
+        let seen: Vec<(&str, &str)> = rows.iter().map(|r| (r.label, r.hint.as_str())).collect();
+        assert_eq!(seen, [("qwen", HINT_LOCAL), ("Claude", HINT_CLOUD), ("own-keyed", HINT_CLOUD_KEY), ("own-cli", HINT_CLOUD)]);
+        assert!(rows.iter().skip(2).all(|r| !r.is_local()) && rows[0].is_local());
+        assert_eq!(shape(&lists), ["qwen", "-", "Claude", "own-keyed", "own-cli"]);
+        assert_eq!(rows[2].word, "model_own-keyed");
     }
 
     #[test]

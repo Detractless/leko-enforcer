@@ -17,6 +17,10 @@ path = "src/main.rs"
 name = "leko-model-fetch"
 path = "src/model_fetch/main.rs"
 
+[[bin]]
+name = "leko-model-ask"
+path = "src/model_ask/main.rs"
+
 [dependencies]
 axum = "0.8"
 chrono = { version = "0.4", features = ["std", "clock"] }

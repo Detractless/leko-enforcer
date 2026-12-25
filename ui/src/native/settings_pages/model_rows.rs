@@ -4,7 +4,7 @@
 //! file that cannot be read, the page holds one dimmed note row and no switch.
 
 use super::page_rows::{Action, PageRow};
-use crate::native::model_strip::model_states::{Entry, Model, ModelChoice, State};
+use crate::native::model_strip::model_states::{Entry, Model, ModelChoice, State, Via};
 use crate::native::model_strip::strip_lists::Icon;
 use crate::native::model_strip::strip_sizes::{name_width, BUTTON_PAD, BAR_W, ICON_GAP, ICON_W, ROWS_X, SWITCH_W};
 
@@ -28,7 +28,7 @@ pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
 pub fn entry_of(choice: &ModelChoice, action: Action) -> Option<Entry> {
     match action {
         Action::Entry(i) => choice.entries().get(i).cloned(),
-        Action::AddEntry(i) => choice.add_models.get(i).map(|a| Entry { id: a.id.clone(), name: a.name.clone(), device: true, state: State::Missing }),
+        Action::AddEntry(i) => choice.add_models.get(i).map(|a| Entry { id: a.id.clone(), name: a.name.clone(), device: true, state: State::Missing, via: Via::Nothing }),
         _ => None,
     }
 }
@@ -46,7 +46,7 @@ pub fn mark_of(choice: &ModelChoice, entry: &Entry) -> Mark {
 
 /// The 15 pt icon of a model row: the known models have their own, an unknown on-device model the bolt.
 pub fn icon_of(entry: &Entry) -> Option<Icon> {
-    Model::parse(&entry.name).filter(|m| m.id() == entry.id).map(Model::icon).or(entry.device.then_some(Icon::Bolt))
+    Model::parse(&entry.name).filter(|m| m.id() == entry.id).map(Model::icon).or(entry.device.then_some(Icon::Bolt)).or((entry.via != Via::Nothing).then_some(Icon::Cube))
 }
 
 /// A tap on model row `i`. A switch flips at once and its word comes back (the last shown ready
@@ -157,7 +157,7 @@ mod tests {
     fn a_long_name_ends_in_dots_and_never_runs_under_the_mark() {
         let long = "ABCDEFGHIJKLMNOPQRSTUVWX";
         assert_eq!(long.chars().count(), 24);
-        let e = Entry { id: "long".into(), name: long.into(), device: false, state: State::Ready };
+        let e = Entry { id: "long".into(), name: long.into(), device: false, state: State::Ready, via: Via::Nothing };
         let (room, x) = (label_room(&e), label_x(&e));
         assert!(x + room + ICON_GAP <= BAR_W - 2.0 * ROWS_X - BUTTON_PAD - SWITCH_W + 0.01, "the name's room ends before the mark");
         let shown = fit_name(long, room);
@@ -260,7 +260,7 @@ mod tests {
             assert_eq!(c.thread.menu.lists.choice().fetch.hint("instant"), None, "{status}: the page shut");
         }
         // With a hint and a 24 character name the name ends in dots and nothing overlaps.
-        let e = Entry { id: "long".into(), name: "ABCDEFGHIJKLMNOPQRSTUVWX".into(), device: true, state: State::Missing };
+        let e = Entry { id: "long".into(), name: "ABCDEFGHIJKLMNOPQRSTUVWX".into(), device: true, state: State::Missing, via: Via::Nothing };
         for (_, hint) in hints {
             let room = hint_room(&e, hint);
             let shown = fit_name(&e.name, room);

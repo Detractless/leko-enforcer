@@ -81,6 +81,7 @@ pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
     // The shade of a hold on the bar is redrawn as often as a moving list.
     let frame = if ctrl.thread.menu.hold.active(now) { thread::corner_menu::LIST_FRAME_MS } else { frame };
     if ctrl.animating() || ctrl.thread.menu.hold.active(now) { next = Some(next.map_or(now + frame, |x| x.min(now + frame))); }
+    if ctrl.form_waiting() { let at = now + 100.0; next = Some(next.map_or(at, |x| x.min(at))); }
     if ctrl.hold_active() { let at = now + controller::WATCHDOG_MS; next = Some(next.map_or(at, |x| x.min(at))); }
     next
 }

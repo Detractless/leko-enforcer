@@ -33,6 +33,8 @@ pub fn live_activity() -> SharedActivity {
 pub struct ListExtras {
     pub rows: Vec<Value>,
     pub add: Vec<Value>,
+    /// Rows put after every other row: the models the user added.
+    pub tail: Vec<Value>,
 }
 
 impl ListExtras {
@@ -63,6 +65,7 @@ impl ListExtras {
         let mut items = list.as_array().cloned().unwrap_or_default();
         let at = items.iter().position(|e| e["id"] == "instant").map_or(items.len(), |i| i + 1);
         items.splice(at..at, self.rows.iter().cloned());
+        items.extend(self.tail.iter().cloned());
         Value::Array(items)
     }
 }
@@ -76,7 +79,7 @@ mod tests {
         let none = ListExtras::build(&Catalog::default(), Path::new("/nonexistent"), &Activity::default());
         let base = json!([{"id":"instant"},{"id":"claude"}]);
         assert_eq!(none.merged(base.clone()), base);
-        let extras = ListExtras { rows: vec![json!({"id":"tiny"})], add: vec![] };
+        let extras = ListExtras { rows: vec![json!({"id":"tiny"})], ..ListExtras::default() };
         assert_eq!(extras.merged(base), json!([{"id":"instant"},{"id":"tiny"},{"id":"claude"}]));
     }
 }

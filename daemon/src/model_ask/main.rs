@@ -1,0 +1,62 @@
+//! `leko-model-ask add | ask <id> | remove <id>`: the one program that touches an added model's
+//! key, its list or a model service. Results are one JSON line on the output; a failure is one
+//! plain line on the error output. Exit codes: 0 done, 1 failed, 2 wrong words.
+
+mod add_word;
+mod ask_word;
+mod fail;
+mod options;
+mod remove_word;
+mod stdin_text;
+
+mod model_keys {
+    pub mod key_rules;
+    pub mod key_store;
+}
+mod model_services {
+    pub mod model_names;
+    pub mod service_call;
+    pub mod service_table;
+}
+mod model_tools {
+    pub mod tool_find;
+    pub mod tool_run;
+}
+
+use fail::Fail;
+use options::Word;
+
+fn end_with(fail: Fail, show_why: bool) -> ! {
+    eprintln!("{}", fail.line);
+    if show_why { println!("{}", serde_json::json!({ "ok": false, "why": fail.why, "close": fail.close })); }
+    std::process::exit(1);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let opts = match options::parse(&args) {
+        Ok(o) => o,
+        Err(why) => {
+            eprintln!("{why}\n{}", options::USAGE);
+            std::process::exit(2);
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(r) => r,
+        Err(_) => end_with(Fail::new("service_error", "the program could not start"), false),
+    };
+    match &opts.word {
+        Word::Add => match runtime.block_on(add_word::run(&opts)) {
+            Ok(added) => println!("{}", added.line()),
+            Err(fail) => end_with(fail, true),
+        },
+        Word::Ask(id) => match runtime.block_on(ask_word::run(&opts, id)) {
+            Ok(line) => println!("{line}"),
+            Err(fail) => end_with(fail, false),
+        },
+        Word::Remove(id) => match remove_word::run(&opts, id) {
+            Ok(was_there) => println!("{}", serde_json::json!({ "ok": true, "removed": was_there })),
+            Err(fail) => end_with(fail, true),
+        },
+    }
+}

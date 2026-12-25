@@ -197,10 +197,10 @@ fn the_ring_the_hints_and_the_add_model_page_are_gray_in_dark_and_light() {
         s["add"] = json!(true);
         let out = scene.play(&s);
         let (x, y, w, _) = bar_in_window(&out, &scene);
-        let add_rows = vec![PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))];
+        let add_rows = vec![PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Line, PageRow::Item(Action::AddEntry(0)), PageRow::Item(Action::AddEntry(1))];
         let win = &out["layout"]["window"];
         let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
-        assert_eq!(out["layout"]["bar"]["rows"], json!(2), "{theme}: {out}");
+        assert_eq!(out["layout"]["bar"]["rows"], json!(4), "{theme}: {out}");
         assert_eq!(tinted_in(&buf, pw, SCALE, (x, y, w, page_h_of(&add_rows))), 0, "{theme}: the Add model page is neutral gray");
     }
 }

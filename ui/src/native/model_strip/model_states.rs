@@ -43,9 +43,13 @@ impl Model {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State { Ready, Missing, Connect, Loading }
 
-/// One entry of the written list.
+/// How a cloud model the user added is reached: by an API key or by a command-line tool of their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Via { #[default] Nothing, Key, Tool }
+
+/// One entry of the written list; `via` is set only for a cloud model the user added.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry { pub id: String, pub name: String, pub device: bool, pub state: State }
+pub struct Entry { pub id: String, pub name: String, pub device: bool, pub state: State, pub via: Via }
 
 /// A listed model with no row yet, as `addModels` names it; `size` is the text to show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +92,7 @@ impl ModelChoice {
     pub fn entries(&self) -> Vec<Entry> {
         self.list.clone().unwrap_or_else(|| ALL.iter().map(|m| {
             let state = if !m.is_tool() || self.tools.contains(m) { State::Ready } else { State::Connect };
-            Entry { id: m.id(), name: m.name().to_string(), device: !m.is_tool(), state }
+            Entry { id: m.id(), name: m.name().to_string(), device: !m.is_tool(), state, via: Via::Nothing }
         }).collect())
     }
 
@@ -117,10 +121,10 @@ impl ModelChoice {
     /// At most one model is shown (never true for an older file), so the strip has no list to open.
     pub fn lone(&self) -> bool { self.offered().len() + self.added_offered().len() <= 1 }
 
-    /// The added models the bar may offer: on-device entries that are not built in, ready and not hidden.
+    /// The added models the bar may offer: on-device entries and added cloud ones that are not built in, ready and not hidden.
     pub fn added_offered(&self) -> Vec<&Entry> {
         let Some(list) = &self.list else { return Vec::new() };
-        list.iter().filter(|e| e.device && ALL.iter().all(|m| m.id() != e.id) && self.is_id_offered(&e.id)).collect()
+        list.iter().filter(|e| (e.device || e.via != Via::Nothing) && ALL.iter().all(|m| m.id() != e.id) && self.is_id_offered(&e.id)).collect()
     }
 
     /// `want` when it is offered, else the first model that is, else Instant.
@@ -136,7 +140,8 @@ fn entry_of(v: &serde_json::Value) -> Option<Entry> {
     let id = v.get("id")?.as_str()?.to_string();
     let name = v.get("name").and_then(|n| n.as_str()).unwrap_or(&id).to_string();
     let state = match v.get("state").and_then(|s| s.as_str()) { Some("ready") => State::Ready, Some("connect") => State::Connect, Some("loading") => State::Loading, _ => State::Missing };
-    Some(Entry { name, device: v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id })
+    let via = match v.get("kind").and_then(|k| k.as_str()) { Some("key") => Via::Key, Some("tool") => Via::Tool, _ => Via::Nothing };
+    Some(Entry { name, device: v.get("group").and_then(|g| g.as_str()) == Some("device"), state, id, via })
 }
 
 fn add_of(v: &serde_json::Value) -> Option<AddModel> {

@@ -191,6 +191,12 @@ impl App {
         let newline_mod = event.modifierFlags().intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option);
         let plain = !event.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
         let letter = event.charactersIgnoringModifiers().and_then(|s| s.to_string().chars().next()).filter(|_| plain);
+        // Cmd-V in an open add form pastes the clipboard into the lit row.
+        const KEY_V: u16 = 9;
+        if !plain && event.keyCode() == KEY_V && self.ctrl.footer.settings && event.modifierFlags().intersects(NSEventModifierFlags::Command) {
+            let pasted = crate::native::settings_pages::add_model::form::form_send::clipboard();
+            if self.ctrl.form_paste(&pasted) { refresh_soon(); return Some(true); }
+        }
         self.footer_code(event.keyCode(), newline_mod, letter)
     }
 
@@ -198,7 +204,7 @@ impl App {
     pub(super) fn footer_code(&mut self, code: u16, newline_mod: bool, letter: Option<char>) -> Option<bool> {
         if !self.ctrl.card.visible() || !self.typer.is_open() { return None; }
         // The Settings page takes the keys (arrows, Return, Space); Esc goes on to shut it.
-        if self.ctrl.footer.settings { let taken = self.ctrl.page_key(code, crate::native::now_ms()); refresh_soon(); return taken; }
+        if self.ctrl.footer.settings { let taken = self.ctrl.page_key_text(code, letter, newline_mod, crate::native::now_ms()); refresh_soon(); return taken; }
         // A long list: a letter jumps, arrows step, while the box is empty and not in type mode.
         let searching = self.ctrl.thread.rules.searching;
         if searching && code == 53 { self.search_escape(); refresh_soon(); return Some(true); }

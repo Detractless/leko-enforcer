@@ -91,6 +91,7 @@ pub fn refresh_with_extras(path: &Path, dir: &Path, look: &dyn Fn(&str) -> bool,
     let entries = removed_list::drop_removed(build(dir, look, &signed_out), &removed);
     let mut extras = extras.clone();
     extras.add.extend(removed_list::offers(&removed));
+    extras.tail = super::add_model::added_rows::rows(path);
     let extras = &extras;
     if config_ok(path) {
         let tools = model_tools::found_with(&|t| look(t));

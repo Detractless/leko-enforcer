@@ -2,6 +2,7 @@
 //! tools that are set up. The main loop makes one call for every word the bar sends that is about
 //! the mute choice or the model.
 
+pub mod add_model;
 pub mod chosen_model;
 pub mod downloads;
 pub mod model_actions;

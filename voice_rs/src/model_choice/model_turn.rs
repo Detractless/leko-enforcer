@@ -10,8 +10,10 @@ use leko_glide::scoring::Scorer;
 use leko_glide::{DecisionError, TurnRouteOutcome};
 use serde_json::json;
 
-use super::chosen_model::{load, INSTANT};
+use super::add_model::{self, added_settings::settings_for};
+use super::chosen_model::INSTANT;
 use super::model_tools::find_tool;
+use super::picked_model::load_id;
 use crate::dialog::actions::setup_answers::pick_answer;
 use crate::dialog::actions::turn_steps::{self, TurnIn};
 use crate::dialog::rule_edit::undo_chips::OUTCOME_NODES;
@@ -28,7 +30,8 @@ enum Asked {
     NotUsed,
     /// The harness answered: the action label and the reply.
     Answered(&'static str, String),
-    Back(&'static str, &'static str),
+    /// The tool did not do its part: the name it is shown by and why ("timeout" or "failed").
+    Back(String, &'static str),
 }
 
 /// The step's result: the turn is over (predicted label and speech), or Instant's outcome goes on
@@ -54,10 +57,10 @@ fn shown(tool: &str) -> &'static str {
 }
 
 /// The one line that starts the reply when the tool did not do its part; `by` is the model that answered.
-fn lead_line(tool: &str, why: &str, by: &str) -> Option<String> {
+fn lead_line(name: &str, why: &str, by: &str) -> Option<String> {
     match why {
-        "timeout" => Some(format!("{} took too long, so {by} answered.", shown(tool))),
-        "failed" => Some(format!("{} did not answer, so {by} answered.", shown(tool))),
+        "timeout" => Some(format!("{name} took too long, so {by} answered.")),
+        "failed" => Some(format!("{name} did not answer, so {by} answered.")),
         _ => None,
     }
 }
@@ -96,24 +99,33 @@ fn for_a_tool(ctx: &TurnContext, text: &str) -> bool {
 }
 
 fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: Option<&AtomicBool>, log: &mut TurnLog) -> Result<Asked, DecisionError> {
-    let chosen = load(pill_config);
+    let chosen = load_id(pill_config);
     if chosen == INSTANT || !for_a_tool(ctx, before.text) {
         return Ok(Asked::NotUsed);
     }
-    let tool: &'static str = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen).unwrap_or(INSTANT);
-    let Some((settings, cli)) = find_tool(tool) else { return Ok(Asked::Back(tool, "failed")) };
+    // One of the three built-in tools, or a model the user added; anything else is not a tool.
+    let built_in = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen);
+    let (name, found) = match (built_in, built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten()) {
+        (Some(tool), _) => (shown(tool).to_string(), find_tool(tool)),
+        (None, Some(entry)) => {
+            let found = settings_for(&entry, &add_model::dir_of(pill_config), &add_model::helper());
+            (entry.name, found)
+        }
+        (None, None) => return Ok(Asked::NotUsed),
+    };
+    let Some((settings, cli)) = found else { return Ok(Asked::Back(name, "failed")) };
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     match talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, cancelled: &cancelled }) {
         Talked::Cancelled => Err(DecisionError::Runtime("turn cancelled".to_string())),
         Talked::Back { why, signed_out } => {
             // A signed out tool goes back to connect; a timeout or any other failure leaves it ready.
-            if signed_out {
+            if let (true, Some(tool)) = (signed_out, built_in) {
                 super::model_actions::signed_out(pill_config, tool);
             }
-            Ok(Asked::Back(tool, why))
+            Ok(Asked::Back(name, why))
         }
         Talked::Answered { speech, predicted, asks, tools } => {
-            log.base = Some(json!({"engine": tool, "utterance": before.text, "outcome": predicted, "path": "harness"}));
+            log.base = Some(json!({"engine": chosen, "utterance": before.text, "outcome": predicted, "path": "harness"}));
             log.extra.push(("asks".to_string(), json!(asks)));
             log.extra.push(("tools".to_string(), json!(tools)));
             Ok(Asked::Answered(predicted, speech))
@@ -143,8 +155,8 @@ pub fn decide(
     let (active_text, out) = match asked {
         Asked::Answered(predicted, speech) => return Ok(Decided::Done { predicted: predicted.to_string(), speech: Some(speech) }),
         other => {
-            if let Asked::Back(tool, why) = other {
-                lead = lead_line(tool, why, &by);
+            if let Asked::Back(name, why) = other {
+                lead = lead_line(&name, why, &by);
                 log.extra.push(("model_fallback".to_string(), json!(why)));
             }
             // The worker runs on the folder of the model that decides; Instant uses its own.

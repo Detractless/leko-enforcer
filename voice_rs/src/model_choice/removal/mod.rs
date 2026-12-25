@@ -47,7 +47,7 @@ impl Ctx<'_> {
         let built = removed_list::drop_removed(build(self.instant_dir, self.look, &ids_of(cfg, SIGNED_OUT)), removed);
         let added = self.catalog.entries.iter().filter(|e| Some(e.id.as_str()) != skip && !hidden.contains(&e.id));
         let added = added.filter(|e| folder_of(self.catalog, self.models_dir, &e.id).is_some_and(|dir| device_ready(&dir)));
-        shown_ready(&built, &hidden).len() + added.count()
+        shown_ready(&built, &hidden).len() + added.count() + super::picked_model::ready_own(cfg).len()
     }
 
     fn place(&self) -> Where {
@@ -152,6 +152,9 @@ fn real_trash(_: &Path) -> Result<(), String> {
 /// Carries out one `remove_model_<id>` word of the running service.
 pub fn apply(word: &str, sink: &BarSink, settings: &Path) {
     if let Some(id) = word.strip_prefix("remove_model_") {
+        if super::add_model::added_forget::forget(settings, id) {
+            return;
+        }
         super::downloads::live(sink, settings).remove(id, &real_trash);
     }
 }

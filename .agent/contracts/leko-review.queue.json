@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "leko-review",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-25",
   "minFreeMb": 3000,
   "contracts": [
@@ -327,7 +327,8 @@
   "checkpoints": {
     "card-fixes": "850a8e32d21bf7ecf2fb211ce2ef8fd349cdbfc8",
     "times-and-lists": "5726323dc30bb41f2bd2bcdf4e30238b83544c4a",
-    "model-pages": "12d3d892f0169c8a9766134b9e0dbe717eb6b921"
+    "model-pages": "12d3d892f0169c8a9766134b9e0dbe717eb6b921",
+    "rule-descriptions": "d669d1568a4f61419e68b3c14470080273acdd98"
   },
   "amendments": {
     "rule-descriptions": [

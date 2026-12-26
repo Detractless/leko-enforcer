@@ -119,10 +119,15 @@ pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, _fits: bo
         return out;
     } else if entry.device && !a.path.is_empty() {
         let path = std::path::Path::new(&a.path);
+        if !candidate { put("State", state_text(entry, choice).to_string()); }
         put("File", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
         put("Folder", path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default());
+        return out;
     } else if entry.device {
-        put("Comes with", "Leko".to_string());
+        // Instant: its state, and its size on disk when its files are here and the size is known.
+        if !candidate { put("State", state_text(entry, choice).to_string()); }
+        if entry.state == State::Ready { put("Size", size_text(a.bytes)); }
+        return out;
     } else if !entry.device {
         // A cloud model: the description, then State and where messages go side by side (its kind is in the title row's corner).
         drop(put);
@@ -266,13 +271,13 @@ mod tests {
         let list = facts(&bare, &choice, true);
         assert!(list.is_empty(), "nothing is known: no maker, date, size, license or description, and no state for a model not added: {list:?}");
         assert_eq!(kind_of(&bare), "Local on disk");
-        // A file model shows its file name and folder; Instant shows that it comes with Leko.
+        // A file model shows its file name and folder; Instant shows its state.
         let file = json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": "/data/a/notes.gguf" });
         let choice = ModelChoice::from_value(&json!({ "modelList": [{ "id": "instant", "name": "Instant", "group": "device", "state": "ready" }, file] }));
         let at = |id: &str| facts(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice, false);
         assert_eq!((get(&at("own-notes"), "File"), get(&at("own-notes"), "Folder"), get(&at("own-notes"), "Type")), (Some("notes.gguf"), Some("/data/a"), None), "no Type row: the kind is in the corner");
         assert_eq!(choice.entries().iter().map(kind_of).collect::<Vec<_>>(), ["Local on disk", "Local on disk"], "Instant and a file say Local on disk");
-        assert_eq!((get(&at("instant"), "Comes with"), get(&at("instant"), "Company")), (Some("Leko"), None));
+        assert_eq!((get(&at("instant"), "Comes with"), get(&at("instant"), "Size"), get(&at("instant"), "State")), (None, None, Some("Ready")), "Instant says no Comes with; with no size it has no Size");
         // A size that is not known is not written, a long description stops at three lines ending in dots, and no word claims nothing leaves.
         assert_eq!((size_text(0), size_text(320_000_000), size_text(1_900_000_000)), (String::new(), "320 MB".to_string(), "1.9 GB".to_string()));
         let long = "word ".repeat(200);

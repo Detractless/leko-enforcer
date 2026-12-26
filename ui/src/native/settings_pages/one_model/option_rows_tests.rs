@@ -3,7 +3,8 @@
 
 use super::super::fixtures::{entry, mixed, models_page};
 use super::*;
-use crate::native::model_strip::model_states::ModelChoice;
+use crate::native::model_strip::model_states::{Entry, ModelChoice};
+use super::super::side_facts;
 use crate::native::settings_pages::page_rows::PageRow;
 use serde_json::json;
 
@@ -204,4 +205,66 @@ fn the_last_ready_model_shows_remove_dimmed_and_a_click_sends_nothing() {
     // The settings change while the page is open: Instant is hidden and Claude becomes the last.
     c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &["instant"]));
     assert!(c.thread.menu.lists.remove_dimmed());
+}
+
+fn instant_page(row: serde_json::Value) -> crate::native::controller::Controller {
+    let mut c = models_page(ModelChoice::from_value(&json!({ "modelList": [row, entry("claude", "Claude", "tool", "ready")] })));
+    assert!(c.thread.menu.lists.open_one(0));
+    c
+}
+
+fn kinds(c: &crate::native::controller::Controller) -> Vec<PageRow> {
+    c.thread.menu.lists.page_rows().into_iter().filter(|r| matches!(r, PageRow::Facts(_) | PageRow::Quiet(_) | PageRow::Text(_))).collect()
+}
+
+#[test]
+fn instant_shows_state_and_size_as_cells_and_never_comes_with() {
+    let c = instant_page(json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready", "bytes": 494_078_530u64 }));
+    let facts = c.thread.menu.lists.fact_list();
+    assert_eq!(facts, [("State".to_string(), "Ready".to_string()), ("Size".to_string(), "494 MB".to_string())]);
+    assert!(facts.iter().all(|f| f.0 != "Comes with" && f.1 != "Leko"), "no Comes with Leko: {facts:?}");
+    assert_eq!(kinds(&c), [PageRow::Facts(0)], "one row of cells and no old list row");
+    let places = side_facts::spread(side_facts::run_len(&facts, 0), 400.0);
+    assert_eq!(places, [(0.0, 200.0), (200.0, 200.0)], "side by side, value above label");
+}
+
+#[test]
+fn instant_with_no_size_shows_one_state_cell_and_no_size_cell() {
+    let no_size = |row: serde_json::Value| instant_page(row).thread.menu.lists.fact_list();
+    let ready = |extra: serde_json::Value| { let mut r = entry("instant", "Instant", "device", "ready"); r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); r };
+    let state = [("State".to_string(), "Ready".to_string())];
+    assert_eq!(no_size(ready(json!({}))), state, "an older voice program sends no size");
+    assert_eq!(no_size(ready(json!({ "bytes": 0 }))), state, "0 is no size, never 0 MB");
+    let gone = no_size(json!({ "id": "instant", "name": "Instant", "group": "device", "state": "missing", "bytes": 120_000_000u64 }));
+    assert_eq!(gone, [("State".to_string(), "Not downloaded".to_string())], "files not on this Mac: one cell");
+    let c = instant_page(ready(json!({})));
+    assert_eq!(kinds(&c), [PageRow::Facts(0)]);
+    assert!(c.thread.menu.lists.fact_list().iter().all(|f| !f.1.trim().is_empty() && !f.1.starts_with("0 ")), "no empty or zero cell");
+}
+
+#[test]
+fn cloud_and_hugging_face_pages_and_every_button_are_unchanged() {
+    use super::super::fixtures::{buttons, hub_row, one_page};
+    let pair = |l: &str, v: &str| (l.to_string(), v.to_string());
+    // A cloud page: State and Messages go to share one row; Remove only.
+    let mut c = models_page(mixed());
+    assert!(c.thread.menu.lists.open_one(1));
+    assert_eq!(c.thread.menu.lists.fact_list(), [pair("State", "Ready"), pair("Messages go to", "Anthropic")]);
+    assert_eq!((kinds(&c), buttons(&c)), (vec![PageRow::Facts(0)], vec![Action::Remove]));
+    // An added Hugging Face model (its file not there): State and Size, the link and Remove.
+    let c = one_page(hub_row("Qwen/Qwen3-4B-GGUF", "/m/q.gguf"));
+    assert_eq!(c.thread.menu.lists.fact_list(), [pair("State", "Ready"), pair("Size", "2.5 GB")]);
+    assert_eq!((kinds(&c), buttons(&c)), (vec![PageRow::Facts(0)], vec![Action::CopyLink, Action::Remove]));
+    let rows = c.thread.menu.lists.page_rows();
+    assert!(crate::native::settings_pages::page_sizes::pills_w(&rows) <= crate::native::model_strip::strip_sizes::BAR_W);
+    // Instant has no Remove.
+    let c = instant_page(json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready", "bytes": 5_000_000u64 }));
+    assert!(buttons(&c).is_empty(), "Instant still has no Remove");
+    // A model found in Browse: its date, license and test as cells, with the page and Add.
+    let mut c = models_page(mixed());
+    let about = crate::native::model_strip::model_states::About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000, since: "2025-05-05".into(), license: "mit".into(), tested: true, ..Default::default() };
+    c.thread.menu.lists.open_candidate(Candidate { entry: Entry { id: "a/B-GGUF".into(), name: "B".into(), device: true, state: crate::native::model_strip::model_states::State::Missing, via: crate::native::model_strip::model_states::Via::Nothing, about }, words: "{}".into(), block: 0 });
+    let labels: Vec<_> = c.thread.menu.lists.fact_list().into_iter().map(|f| f.0).collect();
+    assert_eq!(labels, ["Made by", "Size", "Upload date", "License", "Leko"]);
+    assert_eq!((buttons(&c), kinds(&c).len()), (vec![Action::OpenPage, Action::Add], 2), "the maker line, then one row of four cells");
 }

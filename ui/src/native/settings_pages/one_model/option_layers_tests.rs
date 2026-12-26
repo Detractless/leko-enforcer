@@ -2,7 +2,8 @@
 //! four facts fit the wide page, and the same page adds a new model and removes an added one.
 
 use super::*;
-use crate::native::model_strip::model_states::{About, Entry, State, Via};
+use crate::native::model_strip::model_states::{About, Entry, ModelChoice, State, Via};
+use serde_json::json;
 use crate::native::model_strip::strip_layers::StripLayers;
 use crate::native::model_strip::strip_lists::{Open, Page};
 use crate::native::palette::{DARK, LIGHT};
@@ -129,6 +130,42 @@ fn sure_is_solid_red_with_words_that_read_in_both_looks() {
             assert!(ratio >= 4.5, "{look}: the words read at {ratio:.2} to 1 against the red");
             let want = if look == "light" { [1.0; 3] } else { [0.0; 3] };
             assert!(ink.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.002), "{look}: white on the light look, black on the dark: {ink:?}");
+        }
+    });
+}
+
+/// How many text layers below `layer` draw exactly `word`.
+fn count_of(layer: &CALayer, word: &str) -> usize {
+    let Some(subs) = (unsafe { layer.sublayers() }) else { return 0 };
+    subs.iter().map(|sub| {
+        let here = sub.clone().downcast::<CATextLayer>().ok().and_then(|t| t.string()).and_then(|s| s.downcast::<objc2_foundation::NSString>().ok()).is_some_and(|s| s.to_string() == word);
+        count_of(&sub, word) + usize::from(here)
+    }).sum()
+}
+
+#[test]
+fn instant_and_a_file_model_draw_cells_in_both_looks() {
+    objc2::rc::autoreleasepool(|_| {
+        let instant = json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready", "bytes": 494_078_530u64 });
+        let file = crate::native::settings_pages::one_model::fixtures::file_row("/data/made-up/notes.gguf");
+        for (look, p) in [("light", &LIGHT), ("dark", &DARK)] {
+            for (page, row, shown) in [("instant", 0usize, vec![("Ready", "State"), ("494 MB", "Size")]), ("file", 1, vec![("Ready", "State"), ("notes.gguf", "File"), ("/data/made-up", "Folder")])] {
+                let mut c = models_page(ModelChoice::from_value(&json!({ "modelList": [instant.clone(), file.clone()] })));
+                assert!(c.thread.menu.lists.open_one(row));
+                let card = CALayer::new();
+                let mut strip = StripLayers::new(&card, 2.0);
+                strip.render(&c.thread.menu, p, 300.0);
+                for (value, label) in shown {
+                    let (v, l) = (text_of(&card, value).unwrap_or_else(|| panic!("{look} {page}: {value} is drawn")), text_of(&card, label).unwrap_or_else(|| panic!("{look} {page}: {label} is drawn")));
+                    assert_eq!((count_of(&card, value), count_of(&card, label)), (1, 1), "{look} {page}: {label} is drawn once, with no old row under it");
+                    let (vc, lc) = (rgb(&v.foregroundColor().unwrap()), rgb(&l.foregroundColor().unwrap()));
+                    let (ink, muted) = (rgb(&cg(p.ink)), rgb(&cg(p.muted)));
+                    assert!(vc.iter().zip(ink).all(|(a, b)| (a - b).abs() < 0.002), "{look} {page}: {value} is in the page's ink");
+                    assert!(lc.iter().zip(muted).all(|(a, b)| (a - b).abs() < 0.002), "{look} {page}: {label} is grey");
+                    assert!(l.frame().origin.y > v.frame().origin.y && l.frame().size.height < v.frame().size.height, "{look} {page}: the label is small and under the value");
+                }
+                assert_eq!((count_of(&card, "Comes with"), count_of(&card, "Leko")), (0, 0), "{look} {page}: no old words");
+            }
         }
     });
 }

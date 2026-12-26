@@ -34,6 +34,32 @@ pub struct Entry {
     pub name: &'static str,
     pub group: &'static str,
     pub state: &'static str,
+    /// The size on disk of the on-device model's folder; 0 for a tool or when it is not known.
+    pub bytes: u64,
+}
+
+/// The most files the size of a folder counts.
+const MOST_FILES: usize = 2000;
+
+/// The bytes of the regular files in `dir` and its sub-folders. Links are never followed (a link
+/// is not counted), at most `MOST_FILES` files are looked at, and a folder that cannot be read,
+/// anywhere in it, gives 0: a wrong size is worse than none.
+pub fn folder_bytes(dir: &Path) -> u64 {
+    let (mut total, mut files, mut todo) = (0u64, 0usize, vec![dir.to_path_buf()]);
+    while let Some(folder) = todo.pop() {
+        let Ok(read) = std::fs::read_dir(&folder) else { return 0 };
+        for item in read {
+            let Ok(item) = item else { return 0 };
+            let Ok(meta) = std::fs::symlink_metadata(item.path()) else { return 0 };
+            if meta.is_dir() { todo.push(item.path()); }
+            else if meta.is_file() {
+                files += 1;
+                if files > MOST_FILES { return total; }
+                total += meta.len();
+            }
+        }
+    }
+    total
 }
 
 /// True when the folder passes the engine's own file check. A missing, empty or half filled folder
@@ -60,12 +86,18 @@ pub fn build(dir: &Path, look: &dyn Fn(&str) -> bool, signed_out: &[String]) -> 
             "device" => if device_ready(dir) { "ready" } else { "missing" },
             _ => if look(id) && !signed_out.iter().any(|s| s == id) { "ready" } else { "connect" },
         };
-        Entry { id, name, group, state }
+        let bytes = if group == "device" { folder_bytes(dir) } else { 0 };
+        Entry { id, name, group, state, bytes }
     }).collect()
 }
 
+/// The rows as `modelList` holds them; `bytes` only for a row that has a size.
 pub fn to_json(entries: &[Entry]) -> Value {
-    Value::Array(entries.iter().map(|e| json!({ "id": e.id, "name": e.name, "group": e.group, "state": e.state })).collect())
+    Value::Array(entries.iter().map(|e| {
+        let mut row = json!({ "id": e.id, "name": e.name, "group": e.group, "state": e.state });
+        if e.bytes > 0 { row["bytes"] = json!(e.bytes); }
+        row
+    }).collect())
 }
 
 /// False, with one plain line that names the file, when the file exists but is empty or broken.
@@ -148,4 +180,56 @@ pub const NEEDS_MODEL: &str = "That needs a local model. Open Models to get one.
 /// For a spoken message: the one `models_needed` event when no model is ready, else None.
 pub fn spoken_gate(path: &Path) -> Option<Value> {
     none_ready(path).then(|| json!({ "type": "models_needed" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn instant_row(dir: &Path) -> Value {
+        let rows = to_json(&build(dir, &|_| false, &[]));
+        rows.as_array().unwrap().iter().find(|r| r["id"] == "instant").unwrap().clone()
+    }
+
+    #[test]
+    fn instant_carries_the_size_of_its_folder_and_none_when_the_folder_is_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("made-up-model");
+        assert!(instant_row(&dir).get("bytes").is_none(), "a missing folder writes none");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        assert!(instant_row(&dir).get("bytes").is_none(), "an empty folder writes none");
+        std::fs::write(dir.join("a.bin"), vec![0u8; 1000]).unwrap();
+        std::fs::write(dir.join("sub").join("b.bin"), vec![0u8; 234]).unwrap();
+        assert_eq!(instant_row(&dir)["bytes"], 1234, "the files of the folder and of its sub-folders");
+        std::fs::write(dir.join("sub").join("c.bin"), vec![0u8; 66]).unwrap();
+        assert_eq!(instant_row(&dir)["bytes"], 1300, "measured each time, not fixed");
+        // A link to a big folder somewhere else is never followed.
+        let outside = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("big.bin"), vec![0u8; 50_000]).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("link-dir")).unwrap();
+            std::os::unix::fs::symlink(outside.join("big.bin"), dir.join("link-file")).unwrap();
+        }
+        assert_eq!(instant_row(&dir)["bytes"], 1300, "links are not followed");
+        // Tools never carry a size; at most 2000 files are looked at.
+        let rows = to_json(&build(&dir, &|_| true, &[]));
+        assert!(rows.as_array().unwrap().iter().filter(|r| r["group"] == "tool").all(|r| r.get("bytes").is_none()));
+        let many = tmp.path().join("many");
+        std::fs::create_dir_all(&many).unwrap();
+        for n in 0..2100 { std::fs::write(many.join(format!("f{n}")), [0u8; 1]).unwrap(); }
+        assert_eq!(folder_bytes(&many), 2000, "it stops at 2000 files");
+        // A folder that cannot be read halfway gives no size.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = dir.join("sub");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let unreadable = std::fs::read_dir(&locked).is_err();
+            let got = folder_bytes(&dir);
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if unreadable { assert_eq!(got, 0, "a folder that cannot be read gives none"); }
+        }
+    }
 }

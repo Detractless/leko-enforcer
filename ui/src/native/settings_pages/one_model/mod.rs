@@ -36,13 +36,12 @@ pub fn rows(lists: &StripLists) -> Vec<PageRow> {
     // The facts scroll in a room of their own height (up to a most); the buttons sit in a bar below that never moves.
     let facts = lists.fact_list();
     let mut rows = vec![PageRow::Fit(FACTS_H)];
-    // A cloud model and a Hugging Face model show their facts side by side; a file and Instant, one per line.
-    let hub = !e.device || !e.about.repo.is_empty();
+    // Every model shows its facts as cells, side by side.
     let mut i = 0;
     while i < facts.len() {
         let f = &facts[i];
         if i > 0 && !f.0.is_empty() && facts[i - 1].0.is_empty() { rows.push(PageRow::Line); }
-        if hub && side_facts::is_cell(&f.0) {
+        if side_facts::is_cell(&f.0) {
             rows.push(PageRow::Facts(i as u8));
             i += side_facts::run_len(&facts, i);
             continue;
@@ -76,7 +75,7 @@ pub fn scene(lists: &mut StripLists) {
 /// `candidate` (found in Browse, not added) and `big` (found, but too big for this Mac).
 pub fn scene_kind(lists: &mut StripLists, kind: &str) {
     use serde_json::json;
-    let instant = json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready" });
+    let instant = json!({ "id": "instant", "name": "Instant", "group": "device", "state": "ready", "bytes": 494_000_000u64 });
     let words = if kind == "long" { "A small chat model that is quick on a laptop and good at short answers. It reads and writes in many languages, follows plain instructions well, and keeps a long talk in mind without slowing down. It is a good first model to try on a Mac with little memory, and it also does simple code and short summaries." } else { "A small chat model that is quick on a laptop and good at short answers." };
     let about = json!({ "maker": "Qwen", "author": "unsloth", "since": "2025-05-05", "license": "apache-2.0", "description": words, "tested": true });
     let hub = json!({ "id": "own-qwen", "name": "Qwen3 4B", "group": "tool", "kind": "hub", "state": "ready", "repo": "Qwen/Qwen3-4B-GGUF", "file": "q.gguf", "bytes": 2_497_280_256u64, "path": "/etc/hosts", "about": about });

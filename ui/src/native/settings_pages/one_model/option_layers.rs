@@ -117,7 +117,8 @@ impl OneLayers {
                         value.setFrame(rect(x, r.1 + 3.0, w - CELL_GAP, 16.0));
                         label.setFrame(rect(x, r.1 + 20.0, w - CELL_GAP, 14.0));
                         (value.setTruncationMode(unsafe { kCATruncationEnd }), label.setTruncationMode(unsafe { kCATruncationEnd }));
-                        (set_text(&label, &name), set_text(&value, &side_facts::shown(&text, w - CELL_GAP)));
+                        let cut = if name == side_facts::FOLDER { side_facts::shown_start(&text, w - CELL_GAP) } else { side_facts::shown(&text, w - CELL_GAP) };
+                        (set_text(&label, &name), set_text(&value, &cut));
                         words.push(Words { label, value, y: r.1, h: r.3, grey: false });
                     }
                 }

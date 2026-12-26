@@ -93,7 +93,7 @@ impl Grow {
         }
     }
 
-    /// The pill is drawn only at rest, and the logo with it.
+    /// The pill is drawn only at rest, and the mark with it.
     pub fn pill_drawn(&self) -> bool { self.phase == Phase::Rest }
 
     /// The bar's contents are drawn while it opens and is open, never while it shrinks.

@@ -99,10 +99,10 @@ test('semantic_state_colors_and_thinking_dots_are_configured', () => {
   assert.match(palette, /pub fn dot_pulse/);
   assert.match(palette, /index as f64 \* 180\.0/);
   assert.match(palette, /cycle = 1200\.0/);
-  // The pill itself no longer draws dots (only the logo); the pulse math stays in the palette.
+  // The pill itself no longer draws dots (only its mark); the pulse math stays in the palette.
   assert.doesNotMatch(src('native/pill_layers.rs'), /dot_pulse|make\(3, DOT/);
   const out = replay([msg(0, st('thinking')), { t: 1000, op: 'query' }]);
-  assert.deepEqual([out[1].state, out[1].logo], ['thinking', 45], 'thinking keeps the logo');
+  assert.deepEqual([out[1].state, out[1].eye], ['thinking', 26], 'thinking keeps the eye');
 });
 
 test('headless_tests_never_grab_the_microphone_or_open_windows', () => {

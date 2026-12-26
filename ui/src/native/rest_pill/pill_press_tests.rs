@@ -1,4 +1,4 @@
-//! What the pill does under the pointer and the mouse: it never changes size or logo, it ignores
+//! What the pill does under the pointer and the mouse: it never changes size or mark, it ignores
 //! the pointer resting on it, it never listens to a press, a click opens the bar (which hides it and
 //! takes its place), and the window around it takes clicks only on the pill itself.
 
@@ -30,12 +30,12 @@ impl Rig {
         Rig { layers: PillLayers::new(&top), root }
     }
 
-    /// Draws the pill for `ctrl`: its pixels, and whether its logo layer carries a picture.
-    fn show(&mut self, ctrl: &mut Controller, p: &Palette) -> (Vec<u8>, bool) {
+    /// Draws the pill for `ctrl`: its pixels, and the gray level its mark is drawn in.
+    fn show(&mut self, ctrl: &mut Controller, p: &Palette) -> (Vec<u8>, Option<f64>) {
         autoreleasepool(|_| {
             self.layers.render(ctrl, p, (0.0, 0.0, PILL_W, PILL_H), 0.0);
             let (buf, _, _) = draw(&self.root, PILL_W, PILL_H).expect("a bitmap");
-            (buf, unsafe { self.layers.view().logo.contents() }.is_some())
+            (buf, self.layers.view().mark_level())
         })
     }
 
@@ -76,16 +76,19 @@ fn sources() -> [(&'static str, &'static str); 6] {
 }
 
 #[test]
-fn the_pill_is_the_same_size_with_the_same_logo_in_every_state() {
+fn the_pill_is_the_same_size_with_the_same_mark_in_every_state() {
     let mut rig = Rig::new();
     let mut boxes = Vec::new();
     for state in STATES {
         let mut c = in_state(state);
-        let (buf, logo) = rig.show(&mut c, &DARK);
+        let (buf, mark) = rig.show(&mut c, &DARK);
         assert_eq!(rig.size(), (55.0, 55.0), "{state}: 55 by 55");
-        assert!(logo, "{state}: the logo is on it");
-        // Only listening through the shortcut fills the box, and the logo changes over with it.
-        assert_eq!(rig.layers.view().shows_light_logo(), !matches!(state, "held" | "listening"), "{state}: the logo that shows on the fill");
+        // Only listening through the shortcut fills the box, and the mark changes over with it.
+        let solid = matches!(state, "held" | "listening");
+        assert_eq!(mark, Some(if solid { DARK.fill.level } else { DARK.ink.level }), "{state}: the mark that shows on the fill");
+        // The mark is drawn: the middle of the lash line and the middle of a corner slash.
+        let level = |x: usize, y: usize| buf[(y * 110 + x) * 4] as f64 / 255.0;
+        assert_eq!((Some(level(55, 60)), Some(level(22, 22))), (mark, mark), "{state}: the eye and the slashes are on it");
         let b = painted_box(&buf, 110);
         assert_eq!((b.2 - b.0, b.3 - b.1), (110, 110), "{state}: the painted shape is 55 by 55 points");
         boxes.push(b);
@@ -96,20 +99,20 @@ fn the_pill_is_the_same_size_with_the_same_logo_in_every_state() {
     for (name, text) in sources() {
         for needle in old { assert!(!text.contains(needle), "{name} still has {needle}"); }
     }
-    println!("the pill is the same size with the same logo in every state: ok");
+    println!("the pill is the same size with the same mark in every state: ok");
 }
 
 #[test]
 fn the_pointer_over_the_pill_changes_nothing_and_sends_no_word() {
     let mut rig = Rig::new();
     let mut c = Controller::new(false);
-    let (before, logo) = rig.show(&mut c, &DARK);
+    let (before, mark) = rig.show(&mut c, &DARK);
     let size = rig.size();
     // The pointer rests on the pill for a second: the controller has nothing to hear, and the
     // picture and the size stay exactly as they were.
     for t in [100.0, 400.0, 1000.0] { c.advance(t); }
-    let (after, logo_after) = rig.show(&mut c, &DARK);
-    assert_eq!((rig.size(), logo_after), (size, logo), "no growth, same logo");
+    let (after, mark_after) = rig.show(&mut c, &DARK);
+    assert_eq!((rig.size(), mark_after), (size, mark), "no growth, same mark");
     assert_eq!(before, after, "no color change");
     assert!(c.take_posts().is_empty(), "no word is sent");
     // The cursor stays the plain arrow: over the pill nothing is hit, and only hit parts of the

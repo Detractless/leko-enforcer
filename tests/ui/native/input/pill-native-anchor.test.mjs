@@ -15,8 +15,8 @@ const LONG = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1} of a long r
  * never animates: it has one fixed size.
  */
 const ALLOWED = /^(grow-shape:grow-(size|place|corner|show)|[^:]+:grow-contents|card:opacity|card\/\*:contents)$/;
-/** The layer named "capsule" is the pill; its one child is the logo. */
-const MARKS = ['logo'];
+/** The layer named "capsule" is the pill; its one child is the mark (a closed eye and four corner slashes). */
+const MARKS = ['mark'];
 const near = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
 const same = (a, b) => a.length === b.length && a.every((v, i) => near(v, b[i]));
 /** A light sample: where things really are on screen, with no bitmap written. */

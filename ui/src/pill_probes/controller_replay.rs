@@ -5,7 +5,7 @@
 
 use crate::move_mode;
 use crate::native::controller::{Controller, Source};
-use crate::native::rest_pill::pill_sizes::{LOGO_SIDE, PILL_H, PILL_W};
+use crate::native::rest_pill::pill_sizes::{EYE_W, PILL_H, PILL_W};
 use crate::native::{inside, next_wake, takes_clicks, Rect};
 use serde_json::{json, Value};
 use std::io::BufRead;
@@ -92,7 +92,7 @@ impl Sim {
         let c = &mut self.ctrl;
         let posts = c.take_posts();
         let out = json!({
-            "t": self.now, "state": c.state, "visual": c.visual_state(), "size": [PILL_W, PILL_H], "logo": LOGO_SIDE,"hold": c.hold_active(),
+            "t": self.now, "state": c.state, "visual": c.visual_state(), "size": [PILL_W, PILL_H], "eye": EYE_W, "hold": c.hold_active(),
             "posts": posts, "wakes": self.wakes,
             "next_wake": next_wake(c, self.now), "slot": [self.slot.0, self.slot.1, self.slot.2, self.slot.3],
             "click_through": !clicks,

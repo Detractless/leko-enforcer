@@ -8,7 +8,7 @@
     "remove-check-and-forms",
     "browse-scroll-bar"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "build both parts as shown, run the on-screen tests once, install the app and the helper, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -163,9 +163,16 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib -- --nocapture && /Users/calibro/.cargo/bin/cargo test --locked -p leko-daemon --bin leko-model-ask -- --nocapture",
       "time": "2026-12-26T08:11:53.414Z",
       "criteria": 13
+    },
+    "browse-scroll-bar": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib -- --nocapture && /Users/calibro/.cargo/bin/cargo build --locked -p leko-pill && LEKO_PILL_BIN=target/ladder/debug/leko-pill node --test tests/ui/native/cards/pill-native-browse-scroll.test.mjs tests/ui/native/cards/pill-native-add-form.test.mjs",
+      "time": "2026-12-26T08:33:24.687Z",
+      "criteria": 7
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "remove-check-and-forms": "92e9a586259cb10216adca0340b2ae8c8306fb33"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

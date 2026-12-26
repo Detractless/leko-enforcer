@@ -103,6 +103,25 @@ mod tests {
     }
 
     #[test]
+    fn a_model_in_parts_never_shows_the_size_of_one_part() {
+        let f = |n: &str, b: u64| json!({ "rfilename": n, "size": b, "lfs": { "size": b, "sha256": "ab" } });
+        let sibs = vec![
+            f("Sub-L/N-IQ3_S-00001-of-00004.gguf", 47_718_550_176), f("Sub-L/N-IQ3_S-00004-of-00004.gguf", 13_338_053_216),
+            f("Sub-M/N-Q4-00001-of-00002.gguf", 30_000_000_000), f("Sub-M/N-Q4-00002-of-00002.gguf", 800_000_000),
+            f("extra/N-Draft-Q4_K_M.gguf", 687_590_912), f("vision/mmproj-N-F16.gguf", 1_128_046_944),
+            f("vision/N-vocab.gguf", 9_426_880), json!({ "rfilename": "dir/N-direction.gguf", "size": 16_928 }),
+        ];
+        let model = json!({ "id": "a/Huge-GGUF", "gguf": { "total": 1_171_080_448u64 }, "siblings": sibs });
+        let found: Value = serde_json::from_str(&list_line(&json!([model]), "x", 16_000_000_000, 100_000_000_000)).unwrap();
+        let row = &found["models"][0];
+        assert_eq!((row["parts"].clone(), row.get("size").is_none(), row["too_big"].clone()), (json!(true), true, json!(false)));
+        // A model whose own name holds "-of-" is not taken for parts, and shows its size.
+        let named = json!({ "id": "a/Mix-GGUF", "gguf": { "total": 4_000_000_000u64 }, "siblings": [f("mix-of-experts-Q4.gguf", 2_000_000_000)] });
+        let found: Value = serde_json::from_str(&list_line(&json!([named]), "x", 16_000_000_000, 100_000_000_000)).unwrap();
+        assert_eq!((found["models"][0]["parts"].clone(), found["models"][0]["size"].is_string()), (json!(false), true));
+    }
+
+    #[test]
     fn parts_get_no_size_no_room_is_its_own_cause_and_a_maker_prefix_goes() {
         assert_eq!(without_maker_prefix("LiquidAI_LFM2.5 1.2B", Some("LiquidAI"), None), "LFM2.5 1.2B");
         assert_eq!(without_maker_prefix("Akahsizrr_voltron 1.1 mini", None, Some("akahsizrr")), "voltron 1.1 mini");

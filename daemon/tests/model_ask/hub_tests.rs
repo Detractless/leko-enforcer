@@ -102,6 +102,23 @@ fn each_kind_of_model_that_cannot_run_is_refused_with_its_reason() {
     nothing_saved(&lab);
 }
 
+#[test]
+fn a_model_with_no_room_is_named_with_its_real_size_and_cannot_be_added() {
+    let lab = Lab::new();
+    let server = serve(model_page(vec![file("x-Q4_K_M.gguf", 6_327_738_208), file("x-Q8_0.gguf", 9_573_973_632), file("x.imatrix.gguf", 10_735_008)]));
+    let out = look(&lab, "owner/x-GGUF", &server.url, MAC, "6859000000");
+    assert!(!out.status.success());
+    let said = json_out(&out);
+    assert_eq!((said["ok"].clone(), said["why"].as_str(), said["bytes"].as_u64(), said["size"].as_str()), (false.into(), Some("no_room"), Some(6_327_738_208), Some("6.3 GB")), "{said}");
+    nothing_saved(&lab);
+    // The confirm of the real file is refused too, and a helper file is never added in its place.
+    let confirm = json!({ "kind": "hub", "name": "x-GGUF", "repo": "owner/x-GGUF", "revision": COMMIT, "file": "x-Q4_K_M.gguf", "bytes": 6_327_738_208u64, "sha256": SHA });
+    let out = lab.run(&["add"], None, &["--memory-bytes", MAC, "--free-bytes", "6859000000"], &confirm.to_string());
+    assert!(!out.status.success());
+    assert_eq!(json_out(&out)["why"], "no_room");
+    assert_eq!(lab.list_ids().len(), 0);
+}
+
 fn model_file(version: u32, total: usize) -> Vec<u8> {
     let mut bytes = b"GGUF".to_vec();
     bytes.extend(version.to_le_bytes());

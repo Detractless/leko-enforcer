@@ -51,7 +51,11 @@ use options::Word;
 
 fn end_with(fail: Fail, show_why: bool) -> ! {
     eprintln!("{}", fail.line);
-    if show_why { println!("{}", serde_json::json!({ "ok": false, "why": fail.why, "close": fail.close })); }
+    if show_why {
+        let mut said = serde_json::json!({ "ok": false, "why": fail.why, "close": fail.close });
+        if let Some(bytes) = fail.bytes { said["bytes"] = serde_json::json!(bytes); said["size"] = serde_json::json!(leko_core::model_catalog::size_text(bytes)); }
+        println!("{said}");
+    }
     std::process::exit(1);
 }
 

@@ -33,7 +33,10 @@ pub fn about_line(repo: &str, answer: &Value, readme: Option<&str>, memory: u64,
             out["add"] = json!(fail.why);
             out["too_big"] = json!(fail.why == "no_memory");
             // A model in parts has no size to guess: the count covers one part only.
-            if let (Some(p), true) = (model_facts::params(answer), fail.why != "split_files") { out["size"] = json!(fit_guess::about_text(p)); }
+            if let Some(bytes) = fail.bytes {
+                out["bytes"] = json!(bytes);
+                out["size"] = json!(size_text(bytes));
+            } else if let (Some(p), true) = (model_facts::params(answer), fail.why != "split_files") { out["size"] = json!(fit_guess::about_text(p)); }
         }
     }
     out.to_string()

@@ -34,7 +34,7 @@ pub fn program(opts: &Options) -> Result<std::path::PathBuf, Fail> {
 
 /// The model file of a local entry.
 pub fn model_file(opts: &Options, id: &str) -> Result<std::path::PathBuf, Fail> {
-    let list = added_list::load(&opts.support_dir).map_err(|line| Fail { why: "list_broken", line, close: Vec::new() })?;
+    let list = added_list::load(&opts.support_dir).map_err(|line| Fail::new("list_broken", &line))?;
     let entry = list.find(id).ok_or_else(|| Fail::new("unknown_model", "that model is not in the list"))?;
     let path = match entry.kind.as_str() {
         local_entry::FILE => std::path::PathBuf::from(entry.text("path").unwrap_or("")),

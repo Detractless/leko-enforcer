@@ -41,7 +41,7 @@ fn fields_of(pairs: &[(&str, &str)]) -> Map<String, Value> {
 pub async fn run(opts: &Options) -> Result<Added, Fail> {
     let input = stdin_text::read_capped(8 * 1024)?;
     let req: Value = serde_json::from_str(&input).map_err(|_| Fail::new("bad_request", "the request is not readable"))?;
-    let list = added_list::load(&opts.support_dir).map_err(|line| Fail { why: "list_broken", line, close: Vec::new() })?;
+    let list = added_list::load(&opts.support_dir).map_err(|line| Fail::new("list_broken", &line))?;
     match req.get("kind").and_then(Value::as_str) {
         Some("key") => add_key(opts, &req, list).await,
         Some("tool") => add_tool(opts, &req, list),
@@ -70,10 +70,10 @@ async fn add_key(opts: &Options, req: &Value, list: AddedList) -> Result<Added, 
         return Err(Fail::new("no_model", "the service has no model with that name").with_close(model_names::close_names(&model, &names)));
     }
     let store = opts.key_store();
-    store.save(&id, &key).map_err(|line| Fail { why: "keychain", line, close: Vec::new() })?;
+    store.save(&id, &key).map_err(|line| Fail::new("keychain", &line))?;
     if let Err(line) = added_list::save(&opts.support_dir, &next) {
         let _ = store.delete(&id);
-        return Err(Fail { why: "list_save", line, close: Vec::new() });
+        return Err(Fail::new("list_save", &line));
     }
     Ok(Added { id, name: model, already })
 }
@@ -88,7 +88,7 @@ fn add_tool(opts: &Options, req: &Value, list: AddedList) -> Result<Added, Fail>
     let mut next = list;
     let (id, already) = next.add(&name, "tool", fields_of(&[("command", &command), ("args", &args)]));
     if !already {
-        added_list::save(&opts.support_dir, &next).map_err(|line| Fail { why: "list_save", line, close: Vec::new() })?;
+        added_list::save(&opts.support_dir, &next).map_err(|line| Fail::new("list_save", &line))?;
     }
     let name = next.find(&id).map(|e| e.name.clone()).unwrap_or(name);
     Ok(Added { id, name, already })

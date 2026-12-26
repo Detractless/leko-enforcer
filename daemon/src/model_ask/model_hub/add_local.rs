@@ -60,7 +60,7 @@ pub fn run(opts: &Options, req: &Value, list: AddedList, kind: &str) -> Result<A
     let mut next = list;
     let (id, already) = next.add(&name, kind, fields);
     if !already {
-        added_list::save(&opts.support_dir, &next).map_err(|line| Fail { why: "list_save", line, close: Vec::new() })?;
+        added_list::save(&opts.support_dir, &next).map_err(|line| Fail::new("list_save", &line))?;
     }
     let name = next.find(&id).map(|e| e.name.clone()).unwrap_or(name);
     Ok(Added { id, name, already })

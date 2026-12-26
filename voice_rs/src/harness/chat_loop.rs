@@ -149,7 +149,7 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     let rules = rule_lines::lines(&snap, &turn.input.now);
     let first = Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None };
     let prompt = if turn.on_this_mac { build_on_this_mac(&first) } else { build(&first) };
-    let (said, asks) = match usable(turn, &prompt, &talk) {
+    let (mut said, asks) = match usable(turn, &prompt, &talk) {
         Ok(got) => got,
         Err(end) => return end,
     };
@@ -166,17 +166,30 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
         ctx.dialog.frame.draft = Some(draft);
         return Talked::Answered { speech, predicted: "conversation_or_help", asks, tools: Vec::new() };
     }
+    // A message that plainly asks to see the rules or the usage gets the card when the model sent no tool,
+    // and the usage card when all the model did was look up the whole Mac's time in words.
+    let asked = crate::dialog::model_calls::show_asked::read(turn.input.text);
+    let usage_asked = matches!(asked, Some(crate::dialog::model_calls::shown_card::Shown::Usage(_)));
+    if said.calls.is_empty() || (usage_asked && said.calls.iter().all(|call| matches!(call, Call::SeeUsage { name: None, .. }))) {
+        said.calls = asked.map(Call::Show).into_iter().collect();
+    }
     let tools: Vec<&'static str> = said.calls.iter().map(Call::tool).collect();
+    // With no change in the reply, the first show is the answer: the app's card and line, no second ask.
+    let show = said.calls.iter().find(|call| matches!(call, Call::Show(_))).filter(|_| said.calls.iter().all(Call::reads));
     let (speech, predicted, asks) = if said.calls.is_empty() {
         let say = if turn.on_this_mac { rule_lines::without_ids(&said.say, &snap) } else { said.say };
         (say, "conversation_or_help", asks)
+    } else if let Some(show) = show {
+        (tool_run::run(show, &mut ctx.dialog.frame, turn.input), "inspect_state", asks)
     } else if said.calls.iter().all(Call::reads) {
         match look_up(ctx, turn, &said.calls, &talk, &rules) {
             Ok(speech) => (speech, "inspect_state", if turn.on_this_mac { asks } else { 2 }),
             Err(end) => return end,
         }
     } else {
-        let lines: Vec<String> = said.calls.iter().map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
+        // A show beside a change is not run: the change's own card is the one on screen.
+        let changes = said.calls.iter().filter(|call| !matches!(call, Call::Show(_)));
+        let lines: Vec<String> = changes.map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
         (lines.join(" "), "change_state", asks)
     };
     Talked::Answered { speech, predicted, asks, tools }

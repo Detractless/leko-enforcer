@@ -14,7 +14,7 @@
     "model-show-cards",
     "model-change-drafts"
   ],
-  "position": 5,
+  "position": 6,
   "approval": {
     "words": "build all eight parts with the recommended answers, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -547,6 +547,11 @@
       "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib -- the_field_paints_no_bar_character_and_lights_when_it_has_the_cursor typing_waits_for_a_pause_and_an_old_answer_never_replaces_a_newer_one return_escape_and_the_down_arrow_from_the_box_do_what_they_did a_pasted_name_or_link_still_adds_by_exact_name the_box_sits_inside_the_field_and_long_text_stays_on_one_line && node --test tests/ui/native/cards/pill-native-browse-search.test.mjs",
       "time": "2026-12-26T04:29:38.360Z",
       "criteria": 7
+    },
+    "model-show-cards": {
+      "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_shows && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test harness_chat && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_choice",
+      "time": "2026-12-26T04:48:14.489Z",
+      "criteria": 8
     }
   },
   "checkpoints": {
@@ -554,7 +559,8 @@
     "model-file-pick": "163828834f16caa7631ef165172447f4ad115554",
     "usage-full-list": "040ffbdf3533f2a7d0d01d1dce8d069421919ec3",
     "site-recording-note": "74f94b63a6389b1067d8f630a9a0fed9976e6a1a",
-    "wide-model-pages": "88ee6fdcb1704aff046e11bbdfeaef737bacd5ff"
+    "wide-model-pages": "88ee6fdcb1704aff046e11bbdfeaef737bacd5ff",
+    "browse-typing-box": "62eca596b18a89e56150c56868d142751b225046"
   },
   "amendments": {
     "wide-model-pages": [

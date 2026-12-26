@@ -298,6 +298,7 @@ pub fn run(call: &Call, frame: &mut DialogueFrame, input: &TurnIn) -> String {
         Call::SeeMost { period } => return look_up(Look::Most, *period, &words_of(input.text), path, now),
         Call::SeeAll { period } => return look_up(Look::All, *period, &words_of(input.text), path, now),
         Call::ExplainWord { word } => return terms::named(word).map_or_else(|| explain::unknown(word), explain::explain),
+        Call::Show(shown) => return crate::dialog::model_calls::show_run::run(shown, frame, input),
         Call::AddRule { sites, apps, when } => return add_rule(frame, sites, apps, when, input),
         Call::Delete { rule_id } => return delete(frame, rule_id, input),
         Call::SetSites { rule_id, sites, remove: true } if takes_all(rule_id, sites, &input.snap()) => return delete(frame, rule_id, input),

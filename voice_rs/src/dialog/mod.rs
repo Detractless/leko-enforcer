@@ -33,6 +33,7 @@ pub mod block_step;
 pub mod candidates;
 pub mod quick_add;
 pub mod history;
+pub mod model_calls;
 pub mod setup;
 pub mod slots;
 pub mod spec;

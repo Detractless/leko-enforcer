@@ -67,7 +67,7 @@ fn both_request_forms_offer_the_full_usage_list() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/dialogue/local_model_request.json");
     let local: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let tools = local["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 13, "no new tool");
+    assert_eq!(tools.len(), 14, "show is the one new tool");
     let usage = tools.iter().find(|tool| tool["function"]["name"] == "see_usage").expect("the usage look-up");
     let of = usage["function"]["parameters"]["properties"]["of"]["description"].as_str().unwrap();
     assert!(of.contains("the word all"), "{of}");

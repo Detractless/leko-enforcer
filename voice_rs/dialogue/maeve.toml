@@ -370,6 +370,8 @@ list_all_off = "You have {count}. Nothing is on."
 # saved rule, on or off; the table below shows which are on. {n} is a number above 1.
 table_summary = "You have {n} rules. You can manage them below, or ask me to make a change."
 table_summary_one = "You have 1 rule. You can manage it below, or ask me to make a change."
+# A picked model asked to show one rule: its card opens below the line. {name} is the rule's name.
+show_rule = "Here is {name}."
 # No rule is saved at all.
 # was: turn_context.rs:187 "You have no active rules right now." (unified)
 list_none_plain = "You have no rules yet."

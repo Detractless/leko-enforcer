@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use leko_core::models::Window;
 use serde_json::{Map, Value};
 
+use crate::dialog::model_calls::shown_card::Shown;
 use crate::dialog::usage_answers::period_words::Period;
 
 /// The most tool calls one reply may hold.
@@ -38,6 +39,8 @@ pub enum Call {
     /// `see_usage` of "all": every app and site of the period, up to 10 of each.
     SeeAll { period: Period },
     ExplainWord { word: String },
+    /// A card for the rules, one rule or the usage, with the app's own line in place of the model's words.
+    Show(Shown),
     AddRule { sites: Vec<String>, apps: Vec<String>, when: When },
     SetSchedule { rule_id: String, when: When },
     SetSites { rule_id: String, sites: Vec<String>, remove: bool },
@@ -54,13 +57,14 @@ pub enum Call {
 impl Call {
     /// True for a tool that only looks something up.
     pub fn reads(&self) -> bool {
-        matches!(self, Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. })
+        matches!(self, Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. } | Call::Show(_))
     }
 
     /// The rule the call is about, if it is about a saved one.
     pub fn rule_id(&self) -> Option<&str> {
         match self {
             Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
+            Call::Show(shown) => shown.rule_id(),
             Call::SetSchedule { rule_id, .. }
             | Call::SetSites { rule_id, .. }
             | Call::Rename { rule_id, .. }
@@ -78,6 +82,7 @@ impl Call {
         match self {
             Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } => "see_usage",
             Call::ExplainWord { .. } => "explain_word",
+            Call::Show(_) => "show",
             Call::AddRule { .. } => "add_rule",
             Call::SetSchedule { .. } => "set_schedule",
             Call::SetSites { remove: false, .. } => "add_sites",
@@ -226,6 +231,7 @@ fn allowed(tool: &str) -> Option<Vec<&'static str>> {
     let own: &[&str] = match tool {
         "see_usage" => &["of", "period"],
         "explain_word" => &["word"],
+        "show" => &["what", "rule", "period"],
         "add_rule" => &["sites", "apps"],
         "set_schedule" | "delete_rule" | "seal_rule" | "ask_pass" | "start_pomodoro" => &["rule"],
         "add_sites" | "remove_sites" => &["rule", "sites"],
@@ -258,6 +264,7 @@ fn call(value: &Value, open: bool) -> Result<Call, String> {
             Call::SeeUsage { name: (!of.eq_ignore_ascii_case("mac")).then_some(of), period: period_of(keys)? }
         }
         "explain_word" => Call::ExplainWord { word: text_of(keys, "word", 60)? },
+        "show" => Call::Show(Shown::read(keys)?),
         "add_rule" => {
             let apps: Vec<String> = list_of(keys, "apps", MAX_APPS)?.into_iter().map(|app| app.trim().to_string()).collect();
             let sites = sites_of(keys)?;

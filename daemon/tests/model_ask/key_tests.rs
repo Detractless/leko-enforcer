@@ -64,10 +64,11 @@ fn the_key_is_only_ever_on_the_input_and_in_the_key_store() {
     let out = lab2.add(Some(&echo.url), &key_request("openai", "gpt-4o", KEY));
     assert!(!out.status.success());
     assert!(!text(&out.stdout).contains("SECRETKEY") && !text(&out.stderr).contains("SECRETKEY"));
-    // A key that cannot be written safely is refused and never echoed.
-    for bad in ["has space", "has\"quote", "has'quote", "has\\slash", "", "k".repeat(1001).as_str()] {
+    // A key that is empty, too long or not plain printable letters is refused and never echoed.
+    // (A space, a quote or a backslash inside a key is taken: the key goes to the Keychain as hex.)
+    for bad in ["has\ttab", "has\u{e9}accent", "", "k".repeat(1001).as_str()] {
         let out = lab2.add(Some(&echo.url), &key_request("openai", "gpt-4o", bad));
-        assert_eq!(json_out(&out)["why"], "bad_key", "{bad:?}");
+        assert_eq!(json_out(&out)["why"], "key_chars", "{bad:?}");
         assert!(!text(&out.stdout).contains(bad) || bad.is_empty());
     }
     assert!(lab2.stored_keys().is_empty() && !lab2.list_file().exists());

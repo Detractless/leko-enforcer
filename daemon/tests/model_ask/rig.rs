@@ -121,7 +121,8 @@ case "$1" in
         set -- $line
         if [ "$1" = add-generic-password ]; then
           key="$8"; key="${key#\"}"; key="${key%\"}"
-          printf '%s\n' "$key" > "$D/keys/$4"
+          if [ "$7" = -X ]; then printf '%s' "$key" | xxd -r -p > "$D/keys/$4"; echo >> "$D/keys/$4"
+          else printf '%s\n' "$key" > "$D/keys/$4"; fi
         fi
       done; exit 0 ;;
   find-generic-password) [ -f "$D/keys/$3" ] && { cat "$D/keys/$3"; exit 0; }; exit 44 ;;

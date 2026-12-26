@@ -190,4 +190,6 @@ test('the window frame, the pill anchor and the card are applied in one step wit
   assert.ok(draw.includes('PillView::new(parent: &CALayer') || draw.includes('pub fn new(parent: &CALayer'), 'the pill is one body layer added to the canvas');
   assert.doesNotMatch(pill + draw, /addSublayer\(&(dash|label|bars)\)/, 'no loose mark is parented to the canvas');
   assert.match(source('rest_pill/grow_layers.rs'), /CABasicAnimation::animationWithKeyPath/, 'the grow is its own explicit animation');
+  // A view taken out of the window cross-fades the whole root layer ("root:transition") unless actions are off.
+  assert.match(source('footer/type_field.rs'), /setDisableActions\(true\)\);\s*let _: \(\) = msg_send!\[&\*scroll, removeFromSuperview\];\s*CATransaction::commit\(\);/, 'the typing box leaves the window with animations off');
 });

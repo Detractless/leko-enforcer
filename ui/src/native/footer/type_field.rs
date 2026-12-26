@@ -8,7 +8,7 @@ use crate::native::palette::{Gray, Palette};
 use crate::native::rest_pill::grow_layers::fade_in;
 use block2::RcBlock;
 use core::ptr::NonNull;
-use objc2_quartz_core::CALayer;
+use objc2_quartz_core::{CALayer, CATransaction};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -324,7 +324,10 @@ impl TypeField {
                 let _: () = msg_send![&*center, removeObserver: &*token];
             }
             let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>];
+            // AppKit cross-fades the whole root layer when a view leaves it, unless actions are off.
+            (CATransaction::begin(), CATransaction::setDisableActions(true));
             let _: () = msg_send![&*scroll, removeFromSuperview];
+            CATransaction::commit();
         }
     }
 }

@@ -89,7 +89,15 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     if frame.undo.is_some() && normalize(text) == "undo" {
         return false;
     }
-    if normalize(text).is_empty() || frame.pending_question.is_some() || frame.edit.is_some() {
+    if normalize(text).is_empty() {
+        return false;
+    }
+    // A draft or question a model made waits for the user's yes or no, which the app reads itself;
+    // any other message goes to the model and the old draft is dropped.
+    if let Some(answered) = crate::dialog::model_calls::draft_calls::is_answer(frame, text) {
+        return !answered;
+    }
+    if frame.pending_question.is_some() || frame.edit.is_some() {
         return false;
     }
     // The user's own words for a description are saved as they are, as Instant does; a model is

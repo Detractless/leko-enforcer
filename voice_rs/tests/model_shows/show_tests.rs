@@ -268,14 +268,18 @@ fn a_change_wins_over_a_show_and_the_first_of_two_shows_is_shown() {
         // A change and a show: the change is done, in either order, and its own card is shown.
         let rename = json!({"tool": "rename_rule", "rule": "yt", "name": "Work focus"});
         let (said, card) = turn(&mut chat, "Rename Block YouTube to Work focus and show my rules", reply("Banana.", json!([rename, show("rules")])));
-        assert!(!said.contains("Banana") && said.contains("Work focus"), "{}: {said}", form(local));
-        assert_eq!(chat.saved()[0].name, "Work focus", "{}: the change was made", form(local));
+        assert!(!said.contains("Banana") && said.contains("Block YouTube"), "{}: {said}", form(local));
+        assert_eq!(chat.saved()[0].name, "Block YouTube", "{}: the change waits for the user's yes", form(local));
         let card = card.expect("a card");
         assert!(card.get("rules_table").is_none(), "{}: not the table from before the change: {card}", form(local));
         assert_eq!(card["rule_form"]["rule_id"], "yt", "{}: the change's own card", form(local));
         assert_eq!(chat.last_row()["tools"], json!(["rename_rule", "show"]));
+        chat.say("yes");
+        assert_eq!(chat.saved()[0].name, "Work focus", "{}: the user's yes saved it", form(local));
         let off = json!({"tool": "turn_rule", "rule": "yt", "on": false});
         let (_, card) = turn(&mut chat, "Turn off Work focus and show my usage", reply("Banana.", json!([show("usage"), off])));
+        assert!(chat.saved()[0].enabled, "{}: a question first", form(local));
+        chat.say("yes");
         assert!(!chat.saved()[0].enabled, "{}", form(local));
         assert!(card.is_none_or(|card| card.get("usage_card").is_none()), "{}: not the usage card", form(local));
         // Two shows: the first one is shown.

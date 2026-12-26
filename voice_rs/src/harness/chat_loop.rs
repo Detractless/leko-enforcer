@@ -158,6 +158,11 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     if ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.is_applied() || draft.asked_by_model) {
         ctx.dialog.frame.draft = None;
     }
+    // A question or an edit card an earlier reply made is dropped: this message was not its answer.
+    let frame = &mut ctx.dialog.frame;
+    if frame.model_asked || frame.edit.as_ref().is_some_and(|mode| mode.by_model) {
+        crate::dialog::model_calls::draft_calls::drop_waiting(frame);
+    }
     // Small models make a rule out of a complaint; one with no time from the user is asked about. The
     // question is opened with its buttons, and a sentence that is not one of them comes back here.
     let when = if turn.on_this_mac { tool_run::ask_when(&said.calls, turn.input.text, &talk, &snap) } else { None };
@@ -188,9 +193,9 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
         }
     } else {
         // A show beside a change is not run: the change's own card is the one on screen.
-        let changes = said.calls.iter().filter(|call| !matches!(call, Call::Show(_)));
-        let lines: Vec<String> = changes.map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
-        (lines.join(" "), "change_state", asks)
+        // Every change waits for the user's yes: a draft or a question comes first.
+        let changes: Vec<&Call> = said.calls.iter().filter(|call| !call.reads()).collect();
+        (crate::dialog::model_calls::draft_calls::run(&changes, &mut ctx.dialog.frame, turn.input), "change_state", asks)
     };
     Talked::Answered { speech, predicted, asks, tools }
 }

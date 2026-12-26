@@ -124,7 +124,7 @@ pub(crate) fn every_reply_writes_a_log_row_with_a_turn_id_and_old_rows_still_rea
         assert_eq!(row.v, 2);
         assert_eq!(row.ts_ms, now_ms);
         assert_eq!(row.turn_id, 42 + offset as u64, "the numbering goes on after the last row in the file");
-        assert_eq!(row.spec_version, "2026.12.25");
+        assert_eq!(row.spec_version, "2026.12.26");
     }
     assert_eq!(new_rows[2].playbook_id, "seed.what_time");
     assert!(new_rows[0].playbook_id.is_empty() && new_rows[3].playbook_id.is_empty());

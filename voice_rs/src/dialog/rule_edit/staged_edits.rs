@@ -14,6 +14,8 @@ use super::build_edit::build;
 use super::description_edit;
 use super::read_edit::Edit;
 use crate::dialog::actions::turn_steps::TurnIn;
+use crate::dialog::block_step::{is_no, is_yes};
+use crate::dialog::model_calls::waiting_edit;
 use crate::dialog::actions::undo_step::{note_words, save_noted, words_change};
 use crate::dialog::actions::{joined, DialogueFrame};
 use crate::dialog::rule_form::{card_payloads, description_entry, payload};
@@ -39,7 +41,7 @@ pub fn parse_set(id: &str) -> Option<(String, String)> {
 }
 
 /// The edit a staged choice stands for; None for a choice the field does not offer.
-fn to_edit(field: &str, choice: &str) -> Option<Edit> {
+pub fn to_edit(field: &str, choice: &str) -> Option<Edit> {
     Some(match (field, choice) {
         ("penalty", "force_close_penalty") => Edit::Penalty(Penalty::ForceClosePenalty),
         ("penalty", "force_minimize_penalty") => Edit::Penalty(Penalty::ForceMinimize),
@@ -49,7 +51,8 @@ fn to_edit(field: &str, choice: &str) -> Option<Edit> {
         ("enabled", "on") => Edit::Enabled(true),
         ("enabled", "off") => Edit::Enabled(false),
         ("name", name) => Edit::Rename(name.trim().to_string()),
-        _ => return None,
+        // A picked model's new schedule or sites wait here too.
+        _ => return waiting_edit::read(field, choice),
     })
 }
 
@@ -63,7 +66,7 @@ fn choice_words(field: &str, choice: &str) -> String {
         ("sharing", "separate") => "Separate".to_string(),
         ("enabled", "on") => "On".to_string(),
         ("enabled", "off") => "Off".to_string(),
-        _ => choice.to_string(),
+        _ => waiting_edit::plain(field, choice),
     }
 }
 
@@ -81,7 +84,7 @@ fn choices(field: &str) -> Vec<Value> {
 
 /// True when the edit gate refuses `edit` on `old` right now. A queued edit counts as refused: it
 /// would not land in the one save.
-fn refuses(old: &Rule, work: &Rule, edit: &Edit, rules_path: &Path, now: &ProofNow) -> Option<bool> {
+pub fn refuses(old: &Rule, work: &Rule, edit: &Edit, rules_path: &Path, now: &ProofNow) -> Option<bool> {
     let change = build(work, edit, now)?;
     let proposed = ProposedEdit { field: change.field.to_string(), direction: change.direction };
     Some(allow_edit(old, &proposed, &now.moment, &passive(old, rules_path, now)) != EditDecision::Allowed)
@@ -111,7 +114,14 @@ pub fn card(rule: &Rule, staged: &[(String, String)], rules_path: &Path, now: &P
                 entry["choices"] = Value::Array(choices(&field));
             }
         }
-        let picks: Vec<Value> = staged.iter().map(|(f, c)| json!({ "field": f, "choice": c, "label": choice_words(f, c) })).collect();
+        // Each waiting change is said in words beside what the rule has now, never as a code.
+        let picks: Vec<Value> = staged
+            .iter()
+            .map(|(f, c)| {
+                let label = if waiting_edit::read(f, c).is_some() { waiting_edit::words(rule, f, c, now) } else { choice_words(f, c) };
+                json!({ "field": f, "choice": c, "label": label, "now": waiting_edit::has_now(rule, f) })
+            })
+            .collect();
         form.insert("staged".to_string(), Value::from(picks.len()));
         form.insert("staged_changes".to_string(), Value::Array(picks));
     }
@@ -161,6 +171,8 @@ fn change_words(field: &str, choice: &str) -> String {
         ("enabled", "on") => spec::say("staged.change_on", &[]),
         ("enabled", "off") => spec::say("staged.change_off", &[]),
         ("name", name) => spec::say("staged.change_name", &[("value", name)]),
+        (waiting_edit::SITES_ADD, sites) => spec::say("staged.change_sites_add", &[("value", &waiting_edit::sites_said(sites))]),
+        (waiting_edit::SITES_REMOVE, sites) => spec::say("staged.change_sites_remove", &[("value", &waiting_edit::sites_said(sites))]),
         _ => spec::say("staged.change_set", &[("field", field), ("value", &choice_words(field, choice))]),
     }
 }
@@ -251,13 +263,13 @@ pub fn cancel(frame: &mut DialogueFrame, rules_path: &Path) -> String {
 
 /// The words of the edit card's two chips, said or tapped.
 pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<String> {
-    frame.edit.as_ref()?;
+    let by_model = frame.edit.as_ref()?.by_model;
     let padded = format!(" {said} ");
     let has = |phrase: &str| padded.contains(&format!(" {phrase} "));
-    if has("save changes") || said == "save" {
+    if has("save changes") || said == "save" || (by_model && is_yes(said)) {
         return Some(save(frame, input));
     }
-    if has("cancel") || has("never mind") {
+    if has("cancel") || has("never mind") || (by_model && is_no(said)) {
         return Some(cancel(frame, input.rules_path));
     }
     None

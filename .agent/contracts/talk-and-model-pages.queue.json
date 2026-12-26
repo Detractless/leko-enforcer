@@ -14,11 +14,13 @@
     "model-show-cards",
     "model-change-drafts"
   ],
-  "position": 6,
+  "position": 7,
   "approval": {
     "words": "build all eight parts with the recommended answers, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-26",
-    "branch": "feat/talk-and-model-pages"
+    "branch": "feat/talk-and-model-pages",
+    "resumeWords": "queue resume talk-and-model-pages delete target/ladder/debug whenever space is short, update the spec lock hashes, then finish as approved",
+    "resumed": "2026-12-26"
   },
   "snapshots": {
     "greeting-to-model": {
@@ -552,6 +554,11 @@
       "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_shows && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test harness_chat && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_choice",
       "time": "2026-12-26T04:48:14.489Z",
       "criteria": 8
+    },
+    "model-change-drafts": {
+      "command": "CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_drafts && CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test harness_chat && CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_shows && CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_choice && CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib a_waiting_schedule_sites_and_name_change_are_shown_in_words",
+      "time": "2026-12-26T05:40:58.873Z",
+      "criteria": 11
     }
   },
   "checkpoints": {
@@ -560,7 +567,8 @@
     "usage-full-list": "040ffbdf3533f2a7d0d01d1dce8d069421919ec3",
     "site-recording-note": "74f94b63a6389b1067d8f630a9a0fed9976e6a1a",
     "wide-model-pages": "88ee6fdcb1704aff046e11bbdfeaef737bacd5ff",
-    "browse-typing-box": "62eca596b18a89e56150c56868d142751b225046"
+    "browse-typing-box": "62eca596b18a89e56150c56868d142751b225046",
+    "model-show-cards": "7439aab67d7990f92afd840ab885d6073d298f76"
   },
   "amendments": {
     "wide-model-pages": [

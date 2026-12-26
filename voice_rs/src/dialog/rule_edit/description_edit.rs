@@ -157,11 +157,11 @@ pub fn stage_from_model(frame: &mut DialogueFrame, rule: &Rule, words: &str, inp
     if !allowed(rule, input.rules_path, &input.now) {
         return refused(rule);
     }
-    let staged = match frame.edit.take() {
-        Some(mode) if mode.rule_id == rule.id => mode.staged,
-        _ => Vec::new(),
+    let (staged, by_model) = match frame.edit.take() {
+        Some(mode) if mode.rule_id == rule.id => (mode.staged, mode.by_model),
+        _ => (Vec::new(), false),
     };
-    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: None, staged });
+    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: None, staged, by_model });
     if let Some(mode) = frame.edit.as_mut() {
         mode.staged.retain(|(field, _)| field != "description");
         mode.staged.push(("description".to_string(), description_file::clean(words)));

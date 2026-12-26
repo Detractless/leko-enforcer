@@ -96,6 +96,7 @@ fn an_unknown_tool_or_a_bad_value_is_refused_and_nothing_changes() {
     refused(&mut chat, " ");
     // The same model with a good call still works afterwards.
     chat.say_to("give me my videos back", reply("", json!([off])));
+    chat.say("yes");
     assert!(!chat.saved()[0].enabled);
 }
 

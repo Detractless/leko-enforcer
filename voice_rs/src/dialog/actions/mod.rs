@@ -45,6 +45,8 @@ pub enum PendingQuestion {
     FocusBlock { sites: Vec<String> },
     /// "Block Reddit is off. Want me to turn it on for an hour so you can focus?"
     TurnOnFor { rule_id: String },
+    /// "Turn off Block YouTube and Block Reddit?" after a picked model asked to turn rules on or off.
+    TurnRules { rule_ids: Vec<String>, on: bool },
 }
 
 impl PendingQuestion {
@@ -60,6 +62,7 @@ impl PendingQuestion {
             PendingQuestion::DeleteAll { rule_ids } => format!("deleting rules {}", rule_ids.join(", ")),
             PendingQuestion::FocusBlock { sites } => format!("an offer to block {} for an hour", say_sites(sites)),
             PendingQuestion::TurnOnFor { rule_id } => format!("an offer to turn rule {rule_id} on for an hour"),
+            PendingQuestion::TurnRules { rule_ids, on } => format!("turning rules {} {}", rule_ids.join(", "), if *on { "on" } else { "off" }),
         }
     }
 }
@@ -67,6 +70,9 @@ impl PendingQuestion {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DialogueFrame {
     pub pending_question: Option<PendingQuestion>,
+    /// True while `pending_question` was asked for a change a picked model wanted: only the user's
+    /// own answer to it is read by the app, any other message goes to the model.
+    pub model_asked: bool,
     pub draft: Option<RuleDraft>,
     /// The rule this thread saved or changed last; follow ups go to it when no draft is open.
     pub last_rule_id: Option<String>,
@@ -114,6 +120,8 @@ pub struct EditMode {
     pub field: Option<String>,
     /// Changes picked on the edit card and not saved yet: (field, choice) in the order picked.
     pub staged: Vec<(String, String)>,
+    /// True when the staged changes are a picked model's draft: "yes" saves and "no" cancels them.
+    pub by_model: bool,
 }
 
 impl DialogueFrame {
@@ -145,6 +153,7 @@ impl DialogueFrame {
 
     fn drop_waiting(&mut self) {
         let dropped = self.pending_question.take().is_some();
+        self.model_asked = false;
         self.open = None;
         self.next_open = None;
         self.misses = 0;

@@ -38,7 +38,7 @@ fn app_named(name: &str, apps: &[InstalledApp]) -> Option<InstalledApp> {
 /// A part of a schedule made whole with what the rule has now: the days and hours of its one window,
 /// or every day for a rule that runs all the time. A new end for a rule that runs once is the minutes
 /// from now until then. None when that leaves a gap.
-fn whole(when: &When, view: &RuleView, now: &ProofNow) -> Option<When> {
+pub fn whole(when: &When, view: &RuleView, now: &ProofNow) -> Option<When> {
     let When::Part { days, start, end } = when else { return Some(when.clone()) };
     let (had_days, had) = match &view.rule.schedule.time_based {
         TimeBasedSchedule::OneTimeSchedule { .. } if days.is_none() && start.is_none() => {
@@ -220,7 +220,8 @@ pub fn ask_when(calls: &[Call], message: &str, talk: &[Value], snap: &LiveSetupS
     (doubts(message) || !told || part).then(|| RuleDraft { sites: sites.clone(), apps, asked_by_model: true, ..RuleDraft::default() })
 }
 
-fn add_rule(frame: &mut DialogueFrame, sites: &[String], apps: &[String], when: &When, input: &TurnIn) -> String {
+/// The new rule a model asked for as a draft with its sites, its apps and the schedule it named.
+pub fn new_draft(sites: &[String], apps: &[String], when: &When, input: &TurnIn) -> RuleDraft {
     let installed = input.apps.apps();
     let mut draft = RuleDraft {
         sites: sites.to_vec(),
@@ -234,7 +235,12 @@ fn add_rule(frame: &mut DialogueFrame, sites: &[String], apps: &[String], when: 
         // The reader refuses a new rule with only a part, and a draft with no length is only asked about.
         When::Part { .. } => {}
     }
-    let reply = apply_rule::apply(frame, draft, input.rules_path, &input.now);
+    draft
+}
+
+/// A new rule from a model's request, saved at once (the Instant path).
+fn add_rule(frame: &mut DialogueFrame, sites: &[String], apps: &[String], when: &When, input: &TurnIn) -> String {
+    let reply = apply_rule::apply(frame, new_draft(sites, apps, when, input), input.rules_path, &input.now);
     match when {
         // Said with its days and hours, so a wrong one is heard at once.
         When::Routine(days, window) => reply.replace(&spec::say("rules.span.routine", &[]), &routine_words(days, std::slice::from_ref(window))),
@@ -283,7 +289,7 @@ fn delete(frame: &mut DialogueFrame, rule_id: &str, input: &TurnIn) -> String {
 }
 
 /// True when `sites` are all the rule has, so taking them away would leave an empty rule.
-fn takes_all(rule_id: &str, sites: &[String], snap: &LiveSetupSnapshot) -> bool {
+pub fn takes_all(rule_id: &str, sites: &[String], snap: &LiveSetupSnapshot) -> bool {
     snap.rule(rule_id).is_some_and(|view| {
         let mut have = view.sites.iter().chain(&view.sections).peekable();
         have.peek().is_some() && have.all(|site| sites.contains(site))

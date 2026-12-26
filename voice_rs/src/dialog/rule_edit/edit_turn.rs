@@ -128,7 +128,7 @@ pub fn start(frame: &mut DialogueFrame, rule_id: &str, field: Option<&str>, rule
         frame.edit = None;
         return spec::say("edit.row_gone", &[]);
     };
-    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: field.map(str::to_string), staged: Vec::new() });
+    frame.edit = Some(EditMode { rule_id: rule.id.clone(), field: field.map(str::to_string), staged: Vec::new(), by_model: false });
     frame.last_rule_id = Some(rule.id.clone());
     staged_edits::open(frame, &rule, rules_path, now);
     if field.is_some() {

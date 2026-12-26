@@ -242,6 +242,13 @@ pub fn draft_form(draft: &crate::dialog::rule_draft::RuleDraft, node: &str) -> O
     } else {
         ""
     };
+    // A picked model's draft was not answered step by step, so the card says its days and hours in words.
+    let said = match (&draft.routine, draft.minutes) {
+        (Some((days, window)), _) if draft.asked_by_model => Some(format!("{}, {} to {}", day_names(days), clock(window.start_minute), clock(window.end_minute))),
+        (None, Some(minutes)) if draft.asked_by_model && schedule == "One-Time" => Some(format!("One-Time: {}", crate::dialog::spoken_length::say_minutes(minutes))),
+        _ => None,
+    };
+    let schedule = said.as_deref().unwrap_or(schedule);
     let name = match &draft.name {
         Some(crate::dialog::rule_draft::NameChoice::Typed(text)) => text.clone(),
         _ => String::new(),

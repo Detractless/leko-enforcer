@@ -7,6 +7,7 @@ use crate::dialog::actions::apply_rule::{self, draft_targets};
 use crate::dialog::actions::confirm_steps;
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
+use crate::dialog::block_step::{is_no, is_yes};
 use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::spec;
 use crate::dialog::spec::dialogue_flow::ask;
@@ -32,7 +33,9 @@ fn says(said: &str, phrase: &str) -> bool {
 pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<String> {
     let draft = frame.draft.clone().filter(|draft| !draft.is_applied())?;
     frame.open = None;
-    if CANCEL.iter().any(|word| says(said, word)) {
+    // The user's own "yes" or "no" answers the draft a picked model made.
+    let by_model = draft.asked_by_model;
+    if CANCEL.iter().any(|word| says(said, word)) || (by_model && is_no(said)) {
         frame.draft = None;
         frame.misses = 0;
         let text = spec::say("outcome.cancelled_setup", &[]);
@@ -42,7 +45,7 @@ pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<S
     }
     let seal = says(said, "seal");
     let pass = says(said, "pass");
-    if !(seal || pass || says(said, "save")) {
+    if !(seal || pass || says(said, "save") || (by_model && is_yes(said))) {
         frame.draft = Some(draft.clone());
         if frame.misses >= 1 {
             frame.misses = 0;
@@ -53,7 +56,13 @@ pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<S
     }
     frame.misses = 0;
     frame.draft = None;
-    let saved = apply_rule::apply(frame, draft, input.rules_path, &input.now);
+    // A model's routine is said with its days and hours, so a wrong one is heard at once.
+    let routine = by_model.then(|| draft.routine.clone()).flatten();
+    let mut saved = apply_rule::apply(frame, draft, input.rules_path, &input.now);
+    if let Some((days, window)) = routine {
+        let words = crate::harness::rule_lines::routine_words(&days, std::slice::from_ref(&window));
+        saved = saved.replace(&spec::say("rules.span.routine", &[]), &words);
+    }
     if !frame.draft.as_ref().is_some_and(RuleDraft::is_applied) {
         return Some(saved);
     }

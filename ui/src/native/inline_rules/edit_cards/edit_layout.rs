@@ -76,7 +76,7 @@ mod tests {
     }
 
     fn edit(expanded: Option<usize>, staged: usize) -> Edit {
-        Edit { fields: vec![field("name", false, &[]), field("target", true, &[("a", "A")]), field("penalty", false, &[("force_close_penalty", "Force Close"), ("force_minimize_penalty", "Force Minimize")])], staged, staged_picks: vec![], expanded }
+        Edit { fields: vec![field("name", false, &[]), field("target", true, &[("a", "A")]), field("penalty", false, &[("force_close_penalty", "Force Close"), ("force_minimize_penalty", "Force Minimize")])], staged, staged_picks: vec![], waiting: vec![], expanded }
     }
 
     fn texts(scene: &Scene) -> Vec<String> {
@@ -115,9 +115,9 @@ mod tests {
         let mut note = field("description", false, &[]);
         (note.label, note.value) = ("Description (not saved)".into(), words.clone());
         fields.push(note);
-        let long = body(&fake, &Edit { fields: fields.clone(), staged: 1, staged_picks: vec![], expanded: None });
+        let long = body(&fake, &Edit { fields: fields.clone(), staged: 1, staged_picks: vec![], waiting: vec![], expanded: None });
         fields[6].value = "short".into();
-        let short = body(&fake, &Edit { fields, staged: 0, staged_picks: vec![], expanded: None });
+        let short = body(&fake, &Edit { fields, staged: 0, staged_picks: vec![], waiting: vec![], expanded: None });
         assert!(texts(&long).contains(&words), "the whole description is one wrapped text");
         assert!(texts(&long).contains(&"Description (not saved)".to_string()), "a model's words are marked as not saved");
         assert!(long.h - short.h <= 6.0 * 15.0 && long.h < 400.0, "the row grows by its lines only: {} against {}", long.h, short.h);
@@ -128,7 +128,7 @@ mod tests {
         let mut f = field("penalty", false, &[("force_close_penalty", "Force Close"), ("force_minimize_penalty", "Force Minimize"), ("warn", "Warn")]);
         f.value = value.into();
         let staged_picks: Vec<_> = staged.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
-        Edit { fields: vec![f], staged: staged_picks.len(), staged_picks, expanded }
+        Edit { fields: vec![f], staged: staged_picks.len(), staged_picks, waiting: vec![], expanded }
     }
 
     fn filled(scene: &Scene) -> Vec<String> {

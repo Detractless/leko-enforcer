@@ -280,7 +280,7 @@ mod tests {
         let long = "Websites: youtube.com, reddit.com, twitch.tv, x.com, instagram.com, tiktok.com";
         let choices = ["Force Close", "Force Minimize", "Warn First", "Lock Screen"].iter().map(|l| Choice { id: format!("set:p:{l}"), choice: l.to_string(), label: l.to_string() }).collect();
         let fields = vec![EditField { field: "penalty".into(), label: "PENALTY".into(), value: long.into(), locked: false, choices, names: Default::default() }, EditField { field: "seal".into(), label: "SEAL".into(), value: long.into(), locked: true, choices: vec![], names: Default::default() }];
-        let edit = Edit { fields, staged: 1, staged_picks: vec![], expanded: Some(0) };
+        let edit = Edit { fields, staged: 1, staged_picks: vec![], waiting: vec![], expanded: Some(0) };
         let step = |v: &str, chosen| Step { field: "target".into(), label: "TARGET".into(), value: v.into(), chosen, names: Default::default() };
         let setup = Setup { steps: vec![step(long, true), step("", false)], review: true };
         for body in [edit_layout::body(&fake, &edit), setup_layout::body(&fake, &setup)] {

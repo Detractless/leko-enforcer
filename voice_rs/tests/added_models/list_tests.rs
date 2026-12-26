@@ -165,7 +165,9 @@ fn the_question_a_model_on_this_mac_leads_to_is_open_with_its_buttons() {
     chat.say_to("The red part.", bare());
     let night = json!([{"tool": "add_rule", "sites": ["x.com"], "days": ["mon"], "start": "22:00", "end": "23:00"}]);
     let said = chat.say_to("Mondays from 10 to 11 at night, time based.", reply("", night));
-    assert!(said.contains("10:00 PM to 11:00 PM") && chat.saved().len() == 1 && chat.asks() == 2, "{said}");
+    assert!(chat.saved().is_empty() && chat.asks() == 2 && open(&chat) == "review_rule", "a draft first: {said}");
+    chat.yes();
+    assert!(serde_json::to_string(&chat.saved()[0].schedule).unwrap().contains("1320") && chat.saved().len() == 1);
     assert_ne!(open(&chat), "ask_schedule");
     // Words that answer something else leave no half made rule behind.
     chat.say_to("The blue part.", reply("", json!([{"tool": "add_rule", "sites": ["cnn.com"]}])));

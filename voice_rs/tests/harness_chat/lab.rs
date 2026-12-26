@@ -136,6 +136,20 @@ impl ChatLab {
         self.say(text)
     }
 
+    /// The user's own yes to the draft or question a change opened: the app reads it, no model is asked.
+    pub fn yes(&mut self) -> String {
+        let asks = self.asks();
+        let said = self.say("yes");
+        assert_eq!(self.asks(), asks, "the yes started no tool");
+        said
+    }
+
+    /// Scripts one reply, says `text` and gives the user's yes to what it opened; the reply to the yes.
+    pub fn say_to_yes(&mut self, text: &str, value: Value) -> String {
+        self.say_to(text, value);
+        self.yes()
+    }
+
     pub fn asks(&self) -> usize {
         self.lab.calls()
     }

@@ -9,13 +9,8 @@ use std::path::Path;
 use leko_core::domain::ProofNow;
 
 use super::{apply_rule, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
-use crate::dialog::applied_edit;
-use crate::dialog::rule_draft::{RuleDraft, Said};
-use crate::dialog::rule_edit;
-use crate::dialog::rule_form::shortcut;
-use crate::dialog::block_sites::named_sites;
 use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
-use crate::dialog::setup::rule_view::unlock_step;
+use crate::dialog::{applied_edit, block_sites::named_sites, rule_draft::{RuleDraft, Said}, rule_edit, rule_form::shortcut, setup::rule_view::unlock_step};
 use crate::dialog::setup::{snapshot, AppCatalog, LiveSetupSnapshot};
 use crate::dialog::slots::{read_aim, read_span, Span};
 use crate::dialog::spec::{self, dialogue_flow};
@@ -87,6 +82,7 @@ fn answer_yes(frame: &mut DialogueFrame, question: PendingQuestion, input: &Turn
         PendingQuestion::DeleteAll { rule_ids } => confirm_steps::delete_all_now(frame, &rule_ids, input.rules_path, &input.now),
         PendingQuestion::FocusBlock { sites } => focus_offer::block_now(frame, sites, input.rules_path, &input.now),
         PendingQuestion::TurnOnFor { rule_id } => focus_offer::turn_on_now(frame, &rule_id, input.rules_path, &input.now),
+        PendingQuestion::TurnRules { rule_ids, on } => turn_off::switch(frame, &rule_ids, on, &[], &input.snap(), input.rules_path, &input.now),
     }
 }
 
@@ -113,6 +109,7 @@ fn answer_clash(frame: &mut DialogueFrame, question: &PendingQuestion, input: &T
 
 pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
+    frame.model_asked = false;
     if let Some(reply) = crate::dialog::quick_add::answer(frame, input) {
         return Some(reply);
     }

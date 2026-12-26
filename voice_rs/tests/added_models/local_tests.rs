@@ -321,12 +321,14 @@ fn a_new_end_for_a_rule_that_runs_once_is_the_time_until_then() {
     let _lock = serial();
     let (mut chat, _helping) = setup_on_this_mac(vec![]);
     chat.say_to("the red part for an hour", reply("", json!([{"tool": "add_rule", "sites": ["x.com"], "minutes": 60}])));
+    chat.yes();
     let id = chat.saved()[0].id.clone();
     let clock = |at: chrono::DateTime<chrono_tz::Tz>| at.format("%H:%M").to_string();
     let now = crate::scripted_thread::start_now();
     let here = now.moment.utc.with_timezone(&now.moment.zone);
     let end = clock(here + chrono::Duration::minutes(180));
     chat.say_to("the blue part", reply("", json!([{"tool": "set_schedule", "rule": id, "end": end}])));
+    chat.yes();
     let leko_core::models::TimeBasedSchedule::OneTimeSchedule { start_at, end_at } = chat.saved()[0].schedule.time_based.clone() else { panic!("runs once") };
     let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
     let minutes = (at(&end_at) - at(&start_at)).num_minutes();

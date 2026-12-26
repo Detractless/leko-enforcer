@@ -22,6 +22,9 @@ pub struct Edit {
     pub staged: usize,
     /// The staged picks as (field, choice).
     pub staged_picks: Vec<(String, String)>,
+    /// The waiting changes no pill offers (a new schedule, sites, a name), as (row, words beside
+    /// what the rule has now): said in words, never as a code.
+    pub waiting: Vec<(String, String)>,
     /// The row whose choice pills are open.
     pub expanded: Option<usize>,
 }
@@ -45,7 +48,19 @@ pub fn parse(event: &Value) -> Option<Edit> {
     let fields: Vec<EditField> = form.get("fields").and_then(Value::as_array)?.iter().filter_map(read_field).collect();
     let picks: Vec<(String, String)> = form.get("staged_changes").and_then(Value::as_array).map(|a| a.iter().map(|c| (text(c, "field"), text(c, "choice"))).collect()).unwrap_or_default();
     let staged = form.get("staged").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(picks.len());
-    (!fields.is_empty()).then_some(Edit { fields, staged, staged_picks: picks, expanded: None })
+    let waiting = form.get("staged_changes").and_then(Value::as_array).map(|a| a.iter().filter_map(waiting_words).collect()).unwrap_or_default();
+    (!fields.is_empty()).then_some(Edit { fields, staged, staged_picks: picks, waiting, expanded: None })
+}
+
+/// The row a waiting change shows on and its words: "Add reddit.com (now YouTube)".
+fn waiting_words(pick: &Value) -> Option<(String, String)> {
+    let row = match text(pick, "field").as_str() {
+        "sites_add" | "sites_remove" => "target".to_string(),
+        other => other.to_string(),
+    };
+    let label = text(pick, "label");
+    let now = text(pick, "now");
+    (!label.is_empty()).then(|| (row, if now.is_empty() { label } else { format!("{label} (now {now})") }))
 }
 
 impl Edit {
@@ -72,6 +87,8 @@ impl Edit {
         let staged = self.staged_picks.iter().any(|(f, _)| *f == field.field);
         let set = self.set_choice(field);
         if self.is_open(i) && set.is_some() { return String::new(); }
+        // A waiting change no pill offers is said in words beside the current value.
+        if let (Some((_, words)), None) = (self.waiting.iter().find(|(row, _)| *row == field.field), set) { return words.clone(); }
         match set { Some(c) if staged => c.label.clone(), _ => field.value.clone() }
     }
 
@@ -119,6 +136,22 @@ mod tests {
             { "field": "name", "label": "Name", "value": "News", "locked": false, "choices": [] },
             { "field": "target", "label": "Target", "value": "x", "locked": true, "choices": [{ "id": "set:target:a", "choice": "a", "label": "A" }] },
             { "field": "penalty", "label": "Penalty", "value": "Force Close", "locked": false, "choices": [{ "id": "set:penalty:force_minimize_penalty", "choice": "force_minimize_penalty", "label": "Force Minimize" }] } ] } })
+    }
+
+    #[test]
+    fn a_waiting_schedule_sites_and_name_change_are_shown_in_words() {
+        let event = json!({ "rule_form": { "editing": true, "staged": 3, "staged_changes": [
+            { "field": "schedule", "choice": "routine:6,7:600-720", "label": "Weekends, 10:00 AM to 12:00 PM", "now": "Always On" },
+            { "field": "sites_add", "choice": "reddit.com", "label": "Add reddit.com", "now": "YouTube" },
+            { "field": "name", "choice": "Clips", "label": "Clips", "now": "Block YouTube" } ], "fields": [
+            { "field": "name", "label": "Name", "value": "Block YouTube", "locked": false, "choices": [] },
+            { "field": "target", "label": "Target", "value": "YouTube", "locked": false, "choices": [] },
+            { "field": "schedule", "label": "Schedule", "value": "Always On", "locked": false, "choices": [{ "id": "set:schedule:always_on", "choice": "always_on", "label": "Always On" }] } ] } });
+        let e = parse(&event).unwrap();
+        assert_eq!(e.shown_value(0), "Clips (now Block YouTube)");
+        assert_eq!(e.shown_value(1), "Add reddit.com (now YouTube)");
+        assert_eq!(e.shown_value(2), "Weekends, 10:00 AM to 12:00 PM (now Always On)");
+        assert!((0..3).all(|i| !e.shown_value(i).contains("routine:") && !e.shown_value(i).contains("sites_add")));
     }
 
     #[test]

@@ -82,6 +82,7 @@ fn an_open_question_or_an_offered_button_never_starts_the_tool() {
     for (i, words) in ["Add Seal", "seal it", "Add Pass", "add a pass", "Undo", "Show Rules"].into_iter().enumerate() {
         chat.lab.thread.ctx.dialog.frame.expire();
         chat.say_to("one more rule please", add(&format!("site{i}.com")));
+        chat.say("yes");
         assert_eq!((chat.asks(), chat.open_node().as_deref()), (i + 1, Some("rule_applied")), "{words}");
         let said = chat.say(words);
         assert_eq!(chat.asks(), i + 1, "{words} started the tool: {said}");

@@ -1856,6 +1856,19 @@ change_set = "set {field} to {value}"
 change_on = "turned on"
 change_off = "turned off"
 change_name = "renamed to {value}"
+change_sites_add = "added {value}"
+change_sites_remove = "removed {value}"
+# A change a picked model asked for, waiting on the edit card for the user's Save Changes.
+waiting = "Here is the change for {name}. Save Changes keeps it and Cancel drops it."
+# One line when the model's reply held changes to a second rule.
+left_out = "I left {name} out of this change. Ask for it next."
+
+# A picked model asked to turn rules on or off: one yes or no question names them all.
+[node.confirm_turn]
+say = "Turn {state} {names}?"
+option_set = "yes_no"
+yes_next = "end"
+no_next = "end"
 
 # The review stage after the name answer: nothing is saved until Save Rule.
 [node.review_rule]

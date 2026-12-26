@@ -13,7 +13,7 @@ use leko_voice::playbook::part_hashes::{all_hashes, dialogue_text, mismatches};
 #[test]
 fn the_policy_file_hashes_match_the_code_the_terms_the_ladder_and_the_dialogue() {
     let policy = spec_lock::compiled();
-    assert_eq!(policy.spec_version, "2026.12.25");
+    assert_eq!(policy.spec_version, "2026.12.26");
     let names: Vec<&str> = policy.hashes.keys().map(String::as_str).collect();
     let mut want = PART_NAMES.to_vec();
     want.sort();

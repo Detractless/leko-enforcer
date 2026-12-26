@@ -65,10 +65,13 @@ fn a_picked_tool_is_asked_first_even_when_instant_is_sure() {
     assert!(lab.recorded("stdin").contains(OFF), "the message is in the request");
     assert!(rule_on(&lab), "the tool's answer was used, not Instant's");
     assert_eq!(last_row(&lab)["engine"], "claude");
-    // A change goes through the app's own handler, for words Instant would not know.
+    // A change waits for the user's yes, then goes through the app's own handler with no new ask.
     lab.reply(&turn_off());
     say(&mut lab, "zorp the video site for me");
     assert_eq!(lab.calls(), 2);
+    assert!(rule_on(&lab), "the change waits for the user's yes");
+    say(&mut lab, "yes");
+    assert_eq!(lab.calls(), 2, "the app reads the yes itself");
     assert!(!rule_on(&lab), "the real handler turned the rule off");
 }
 

@@ -9,5 +9,6 @@ mod scripted_thread;
 #[allow(dead_code)]
 mod harness;
 
+mod greeting_turn_tests;
 mod model_turn_tests;
 mod turn_rig;

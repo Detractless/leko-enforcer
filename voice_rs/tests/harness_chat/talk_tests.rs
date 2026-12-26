@@ -49,6 +49,15 @@ fn the_talk_is_remembered_and_forgotten_after_15_minutes() {
 }
 
 #[test]
+fn the_cloud_request_says_how_to_answer_a_hello() {
+    let _lock = serial();
+    let mut chat = ChatLab::new();
+    chat.say_to("the red one", reply("Hello.", json!([])));
+    let prompt = chat.prompt(1);
+    assert!(prompt.contains("Answer a hello or a thanks in one short friendly sentence"), "{prompt}");
+}
+
+#[test]
 fn an_open_question_or_an_offered_button_never_starts_the_tool() {
     let _lock = serial();
     let mut chat = ChatLab::with(vec![youtube(Seal::NoSeal)]);

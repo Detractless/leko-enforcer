@@ -1,5 +1,7 @@
-//! The sentences Maeve answers before the router: a greeting, an "are you there" check and a
-//! thanks. The lists live in `voice_rs/dialogue/spoken_phrases.toml`, compiled in.
+//! The sentences of a greeting, an "are you there" check and a thanks, with their pre-written
+//! lines. Instant answers them at once. With another model picked, that model answers them; the
+//! pre-written line is used only when that model fails, is too slow or is gone, or while the app
+//! waits for an answer. The lists live in `voice_rs/dialogue/spoken_phrases.toml`, compiled in.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

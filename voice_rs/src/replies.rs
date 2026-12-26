@@ -142,7 +142,9 @@ fn turn_body(
     let started = ctx.clock.instant();
     ctx.expire_if_needed(started);
     let normalized = normalize_written_text(initial_transcript);
-    if let Some((predicted, reply)) = spec_wording::phrases::canned(&normalized) {
+    // The picked model answers a hello, a thanks or an ok itself; the pre-written line is Instant's.
+    let canned = spec_wording::phrases::canned(&normalized).filter(|_| !model_choice::model_turn::hears(ctx, &normalized, pill_config_path));
+    if let Some((predicted, reply)) = canned {
         if is_cancelled(cancel) {
             return Err(DecisionError::Runtime("turn cancelled".to_string()));
         }

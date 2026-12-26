@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use leko_core::model_catalog::added_list::AddedEntry;
 use leko_glide::scoring::Scorer;
 use leko_glide::{DecisionError, TurnRouteOutcome};
 use serde_json::json;
@@ -108,18 +109,29 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     }
 }
 
-fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: Option<&AtomicBool>, log: &mut TurnLog) -> Result<Asked, DecisionError> {
+/// The picked model when it is a tool to ask: its id, the built-in tool or the added entry, and
+/// whether it runs on this Mac. None for Instant and for anything that is not a tool.
+fn picked_tool(ctx: &TurnContext, text: &str, pill_config: &Path) -> Option<(String, Option<&'static str>, Option<AddedEntry>, bool)> {
     let chosen = load_id(pill_config);
     if chosen == INSTANT {
-        return Ok(Asked::NotUsed);
+        return None;
     }
     // One of the three built-in tools, or a model the user added; anything else is not a tool.
     let built_in = super::chosen_model::NAMES.iter().copied().find(|n| *n == chosen);
     let added = built_in.is_none().then(|| add_model::entry(pill_config, &chosen)).flatten();
     let on_this_mac = added.as_ref().is_some_and(|entry| entry.is_local());
-    if !for_a_tool(ctx, before.text, on_this_mac) {
+    (for_a_tool(ctx, text, on_this_mac) && (built_in.is_some() || added.is_some())).then_some((chosen, built_in, added, on_this_mac))
+}
+
+/// True when the picked model would be asked for this message, so no pre-written line may answer first.
+pub fn hears(ctx: &TurnContext, text: &str, pill_config: &Path) -> bool {
+    picked_tool(ctx, text, pill_config).is_some()
+}
+
+fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: Option<&AtomicBool>, log: &mut TurnLog) -> Result<Asked, DecisionError> {
+    let Some((chosen, built_in, added, on_this_mac)) = picked_tool(ctx, before.text, pill_config) else {
         return Ok(Asked::NotUsed);
-    }
+    };
     let (name, found) = match (built_in, added) {
         (Some(tool), _) => (shown(tool).to_string(), find_tool(tool)),
         (None, Some(entry)) => {
@@ -183,6 +195,12 @@ pub fn decide(
                 super::picked_model::set_wanted(d.dir.clone());
                 if d.dir.is_some() {
                     engine = d.id.clone();
+                }
+            }
+            // A hello, a thanks or an ok keeps its pre-written line when the model did not answer.
+            if lead.is_some() {
+                if let Some((predicted, reply)) = spec::spec_wording::phrases::canned(&before.text) {
+                    return Ok(Decided::Done { predicted: predicted.to_string(), speech: with_lead(lead.as_deref(), Some(reply)) });
                 }
             }
             let front = turn_steps::before_route(&mut ctx.dialog.frame, before).or_else(|| pick_answer(&mut ctx.dialog.frame, before));

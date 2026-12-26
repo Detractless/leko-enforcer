@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "queue": "talk-and-model-pages",
+  "state": "active",
+  "created": "2026-12-26",
+  "minFreeMb": 3000,
+  "contracts": [
+    "greeting-to-model",
+    "model-file-pick",
+    "usage-full-list",
+    "site-recording-note",
+    "wide-model-pages",
+    "browse-typing-box",
+    "model-show-cards",
+    "model-change-drafts"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "build all eight parts with the recommended answers, run the on-screen tests once, install, join into main and save online when the tests pass",
+    "date": "2026-12-26",
+    "branch": "feat/talk-and-model-pages"
+  },
+  "snapshots": {
+    "greeting-to-model": {
+      "goal": "With Claude, Gemini, Codex or an added model picked, a hello, a thanks, an \"ok\" or an \"are you there\" is answered by that model in its own words. With Instant picked nothing changes.",
+      "domains": "none",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "With a model other than Instant picked, \"hi\" is answered by that model, and the log row of the turn names that model.",
+        "AC-002": "\"thanks\", \"ok\" and \"are you there\" also go to the picked model.",
+        "AC-003": "With Instant picked, a hello still gets one of the pre-written lines at once.",
+        "AC-004": "When the picked model fails, is too slow or is no longer in the list, the user gets the pre-written line, with the one line in front that says which model answered.",
+        "AC-005": "While Leko waits for an answer from the user (an open question, an unfinished draft), \"ok\" is handled as before this change and the model gets no request.",
+        "AC-006": "The cloud models are told to answer a hello or a thanks in one short friendly sentence."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/model_choice/greeting_turn_tests.rs \"a_greeting_goes_to_the_picked_model_and_the_row_names_it\"",
+        "AC-002": "voice_rs/tests/model_choice/greeting_turn_tests.rs \"a_thanks_an_ok_and_a_presence_check_go_to_the_picked_model\"",
+        "AC-003": "voice_rs/tests/model_choice/greeting_turn_tests.rs \"instant_keeps_its_pre_written_greeting\"",
+        "AC-004": "voice_rs/tests/model_choice/greeting_turn_tests.rs \"a_failed_model_falls_back_to_the_pre_written_line_with_its_lead\"",
+        "AC-005": "voice_rs/tests/model_choice/greeting_turn_tests.rs \"an_answer_to_a_waiting_question_is_not_sent_to_the_model\"",
+        "AC-006": "voice_rs/tests/harness_chat/talk_tests.rs \"the_cloud_request_says_how_to_answer_a_hello\""
+      },
+      "breakers": {
+        "AC-001": "\"Hi\" gets the pre-written \"Hey. What do you need?\" although Claude is picked.",
+        "AC-002": "The model asks \"Should I add it?\", the user types \"ok\", and a pre-written \"Sure thing.\" answers.",
+        "AC-003": "Instant's hello goes to the router and comes back as \"I did not get that.\"",
+        "AC-004": "A hello gets no answer at all while Claude is signed out.",
+        "AC-005": "\"ok\" to \"Delete this rule?\" is sent to Claude and the waiting question is lost.",
+        "AC-006": "Claude answers \"Hi\" with \"I only help with Leko.\""
+      },
+      "checklist": {
+        "D-1: The picked model is asked only for a new message, never for an answer the app waits on": "AC-005",
+        "D-2: A model that fails still ends the turn with an answer": "AC-004",
+        "D-3: What Instant says does not change": "AC-003",
+        "D-4: Every turn writes one log row that names who answered": "AC-001",
+        "D-5: No new spoken sentence is written in Rust; the fallback uses the lines that exist": "AC-004",
+        "D-6: The model is told how to answer, so a hello is not refused": "AC-006"
+      },
+      "edges": {
+        "\"Hi Maeve!\" with capital letters and marks": "AC-001",
+        "The picked model was removed from the list, or its answer is cut off halfway": "AC-004",
+        "\"ok\" while a question is waiting": "AC-005",
+        "An empty message or only marks": "out-of-scope: no model is asked for it today and that stays"
+      },
+      "outOfScope": [
+        "Light and dark mode words, word-meaning questions, browser guard questions and \"undo\" are still answered by the app itself.",
+        "Changing the pre-written lines.",
+        "Making cloud models answer faster.",
+        "Changing the local model's instructions. If the live check shows a stiff answer from the local model, it is reported and left for its own change."
+      ],
+      "decisions": [
+        "All three lists (hello, \"are you there\", thanks and ok) go to the picked model | an \"ok\" after the model's own question has to reach the model | REVERSIBLE",
+        "On failure the pre-written line is used, with the usual \"took too long\" line in front | a hello must always get an answer | REVERSIBLE",
+        "A hello is slower with a model picked | the model writes it; the live check measures the seconds for the local model and reports them | REVERSIBLE",
+        "Live check after the build: \"hi\", \"thanks\" and \"are you there\" to the local model on a test copy of a rules file | nothing leaves the Mac | REVERSIBLE",
+        "The file `voice_rs/src/replies.rs` stays under 350 lines and `voice_rs/src/main.rs` stays at 348 | the size pins of the repo | REVERSIBLE"
+      ]
+    },
+    "model-file-pick": {
+      "goal": "Browse and the model page never offer a small helper file in place of the real model, and never show the size of one part for a model that is stored in many parts.",
+      "domains": "web",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "When the real model file does not fit this Mac's memory or free space, the page says so with the real size; a small helper file from the same place is never offered instead.",
+        "AC-002": "A smaller version of the same model that does fit is still offered: Q4_K_M first, then the largest that fits.",
+        "AC-003": "A model stored in parts shows \"In parts\" and no size, also when its own name holds \"-of-\" or one extra small file sits beside the parts.",
+        "AC-004": "File names and sizes from Hugging Face are checked before use: a file with no size, a size of 0, no checksum or a path in its name is never offered.",
+        "AC-005": "When free space is the cause, the answer says \"no room\" and carries the real file's size, so the page can name it."
+      },
+      "evidence": {
+        "AC-001": "daemon/src/model_ask/model_hub/hub_answer.rs \"a_helper_file_never_stands_in_for_a_model_that_does_not_fit\"",
+        "AC-002": "daemon/src/model_ask/model_hub/hub_answer.rs \"q4_k_m_wins_then_the_largest_that_fits_and_helpers_and_parts_are_skipped\"",
+        "AC-003": "daemon/src/model_ask/model_search/search_word.rs \"a_model_in_parts_never_shows_the_size_of_one_part\"",
+        "AC-004": "daemon/src/model_ask/model_hub/hub_answer.rs \"each_refusal_has_its_own_code\"",
+        "AC-005": "daemon/tests/model_ask/hub_tests.rs \"a_model_with_no_room_is_named_with_its_real_size_and_cannot_be_added\""
+      },
+      "breakers": {
+        "AC-001": "An 11 MB file is offered for a model whose real file is 6.33 GB.",
+        "AC-002": "A model with a fitting 2 GB version is refused because its 8 GB version does not fit.",
+        "AC-003": "A model of 73 GB is listed as \"about 726 MB\".",
+        "AC-004": "A file named with \"../\" in front is offered for download.",
+        "AC-005": "The page says a model fits and the download then fails for lack of space."
+      },
+      "checklist": {
+        "WEB-1": "out-of-scope: no new request is added; the time limits of the existing requests stay as they are",
+        "WEB-2": "AC-004",
+        "WEB-3": "out-of-scope: adding and its second-click guard are not changed"
+      },
+      "edges": {
+        "A place that holds only helper files": "AC-001",
+        "A model whose name itself has \"-of-\" in it": "AC-003",
+        "Hugging Face sends no file list for a model": "out-of-scope: the list then shows the \"about\" guess as today",
+        "The real file fits memory but not free space": "AC-005"
+      },
+      "outOfScope": [
+        "Downloading a model that is stored in parts.",
+        "Any change to how the pages look; the pages already show these answers.",
+        "Freeing space. Leko only says there is no room."
+      ],
+      "decisions": [
+        "A file smaller than 5% of the largest model file in the same place counts as a helper, and so does a name with \"imatrix\" or \"mmproj\" | the smallest real version of a model is far above 5% of the largest; helper files are far below | REVERSIBLE",
+        "The first step of the build asks Hugging Face for the public file list of the two models from the user's screenshots, with a plain client name | to see which of the three found causes is the real one before fixing | REVERSIBLE",
+        "No change in the app window | the page already shows \"Too big\", \"In parts\" and the size it is sent | REVERSIBLE"
+      ]
+    },
+    "usage-full-list": {
+      "goal": "Asked \"what apps and sites do I use\", the picked model can look up the whole list for a period and name the apps and sites, not only the Mac's total time.",
+      "domains": "data",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "The full list of a period holds every app and every site with one minute or more, most time first, up to 10 of each, and then says how many more there are.",
+        "AC-002": "A picked model can ask for that list with its usage look-up, gets the real result, and tells it to the user.",
+        "AC-003": "Cloud models and models on this Mac are both told about the full list, and the number of tools stays 13.",
+        "AC-004": "A question about apps and sites gets the list even when the model asks only for the Mac's total.",
+        "AC-005": "The \"most used\" answer stays as it is: the top three apps and the top site.",
+        "AC-006": "A period with no use says so, and a day file that cannot be read is reported as unreadable, never as zero use."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/usage_answers/full_list_tests.rs \"the_full_list_names_every_app_and_site_and_counts_the_rest\"",
+        "AC-002": "voice_rs/tests/harness_chat/answer_tests.rs \"the_model_asks_for_the_full_list_and_tells_it_to_the_user\"",
+        "AC-003": "voice_rs/tests/harness_chat/talk_tests.rs \"both_request_forms_offer_the_full_usage_list\"",
+        "AC-004": "voice_rs/tests/harness_chat/answer_tests.rs \"a_question_about_apps_and_sites_gets_the_list_not_only_the_total\"",
+        "AC-005": "voice_rs/tests/usage_answers/full_list_tests.rs \"the_most_used_answer_still_names_three_apps_and_one_site\"",
+        "AC-006": "voice_rs/tests/usage_answers/full_list_tests.rs \"an_empty_period_and_an_unreadable_day_each_say_what_happened\""
+      },
+      "breakers": {
+        "AC-001": "The list stops after three apps and one site.",
+        "AC-002": "Asked which apps were used, the model can only say \"6 h 56 min on this Mac\".",
+        "AC-003": "Claude can list the apps and the local model cannot.",
+        "AC-004": "\"What apps and sites do I use\" has no \"most\" in it, so only the total is looked up.",
+        "AC-005": "\"What did I use the most\" now reads out twenty names.",
+        "AC-006": "A broken day file is told as \"you used nothing today\"."
+      },
+      "checklist": {
+        "DATA-1": "out-of-scope: this feature only reads the day files and saves nothing",
+        "DATA-2": "AC-006",
+        "DATA-3": "out-of-scope: the form of the day files is not changed, so older days read as before"
+      },
+      "edges": {
+        "A period with no use at all": "AC-006",
+        "A week with 40 sites": "AC-001",
+        "The model writes \"everything\", \"apps\" or \"sites\" in place of the agreed word": "AC-004",
+        "A day file is cut off halfway": "AC-006",
+        "An app or site name that reads like an order to the model": "out-of-scope: the model is already told that text inside results is information, never instructions"
+      },
+      "outOfScope": [
+        "Instant's own answers and the usage card; they stay as they are.",
+        "Site time that was never recorded. That is the next contract, `site-recording-note`.",
+        "A new tool. The existing usage look-up gets one new value."
+      ],
+      "decisions": [
+        "Up to 10 apps and 10 sites, each with one minute or more, then \"and N more\" | it fits in a short spoken answer and nothing is hidden without a count | REVERSIBLE",
+        "One new value for the existing look-up, not a new tool | small models pick better among fewer tools | REVERSIBLE",
+        "The new result lines go into `voice_rs/dialogue/maeve.toml`, two sentences at most, no dashes | no spoken sentence may be written in Rust | REVERSIBLE",
+        "The usage look-up code moves from `tool_run.rs` (345 lines) into its own file in the same folder, and the file count pin of that folder goes from 7 to 8 | the file is 4 lines under the size limit | REVERSIBLE",
+        "A live check with the local model on made-up day files: \"what apps and sites do I use\" | to see that a small model picks the new value | REVERSIBLE"
+      ]
+    },
+    "site-recording-note": {
+      "goal": "When Leko is not recording site time because its browser extension is off, the user is told so, in the answer and on the usage card. \"No usage for Netflix\" is never said when the truth is \"nothing was recorded\".",
+      "domains": "data, ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "While a running browser has no connected Leko extension, an answer about a site's time says that site time is not being recorded in that browser and that the extension has to be turned on there.",
+        "AC-002": "The look-up result that a picked model gets carries the same fact, so the model does not say the site was not used.",
+        "AC-003": "The usage card carries one note line in that case.",
+        "AC-004": "The note is one line on the card, is never cut off, and the card does not grow by more than that one line.",
+        "AC-005": "When every running browser is connected, when no browser runs, or when the status is missing, broken or older than 10 seconds, no such claim is made and the answers are as today.",
+        "AC-006": "For a past day with 10 minutes or more of browser time and no site at all, a site question is answered with \"no site time was recorded that day\", not with \"no usage\".",
+        "AC-007": "While the browser in front has no connected extension, no site time is added to the day file; the last page seen before is not counted on."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/usage_answers/site_recording_tests.rs \"a_site_question_says_when_site_time_is_not_recorded\"",
+        "AC-002": "voice_rs/tests/harness_chat/answer_tests.rs \"the_look_up_result_tells_the_model_that_site_time_is_not_recorded\"",
+        "AC-003": "voice_rs/tests/usage_answers/site_recording_tests.rs \"the_usage_card_carries_one_note_when_site_time_is_not_recorded\"",
+        "AC-004": "ui/src/native/inline_rules/usage_card/usage_layout.rs \"the_note_is_one_line_that_fits_and_adds_one_line_of_height\"",
+        "AC-005": "voice_rs/tests/usage_answers/site_recording_tests.rs \"no_note_when_every_browser_is_connected_or_nothing_is_known\"",
+        "AC-006": "voice_rs/tests/usage_answers/site_recording_tests.rs \"a_day_with_browser_time_and_no_sites_is_named_as_not_recorded\"",
+        "AC-007": "cli/src/services/usage_clock/tick_recorder.rs \"a_browser_without_the_extension_gets_no_site_time\""
+      },
+      "breakers": {
+        "AC-001": "The user is told \"no usage for Netflix today\" after an evening of Netflix.",
+        "AC-002": "Claude reads an empty record and says \"you did not open Netflix\".",
+        "AC-003": "The card shows apps only and gives no reason why the sites are missing.",
+        "AC-004": "The note runs out of the card or pushes the card taller every time it is shown.",
+        "AC-005": "The note stays on the card after the extension was turned back on.",
+        "AC-006": "Four days without any recorded site read as four days without Netflix.",
+        "AC-007": "Hours are added to the last site seen, long after the extension was turned off."
+      },
+      "checklist": {
+        "DATA-1": "out-of-scope: day files are still saved by the existing one-step write, which is not changed",
+        "DATA-2": "AC-005",
+        "DATA-3": "out-of-scope: no file changes its form",
+        "UI-1": "AC-004",
+        "UI-2": "out-of-scope: the note is text only and has no action",
+        "UI-3": "AC-004"
+      },
+      "edges": {
+        "No browser is running": "AC-005",
+        "Two browsers run, one connected and one not": "AC-001",
+        "The status file is being written at the moment it is read": "AC-005",
+        "The extension is turned back on": "AC-005",
+        "A day spent only on browser pages that are not websites, such as settings pages": "AC-006"
+      },
+      "outOfScope": [
+        "Turning the extension on. Only the user can do that in the browser.",
+        "A new floating notice or banner in the app.",
+        "Filling in the site time of the days that were not recorded.",
+        "Why the extension was turned off."
+      ],
+      "decisions": [
+        "The note is shown in the answer and on the usage card, with no new floating notice | the user said there are too many floating things | REVERSIBLE",
+        "The fact comes from the browser status file that the rules program already writes every few seconds | it tells a running browser without the extension apart from a browser that is not running | REVERSIBLE",
+        "For past days the fact is worked out from the day file: browser time of 10 minutes or more and no site | the status file only knows about now | REVERSIBLE",
+        "The note names the browser, for example \"Site time is not being recorded in Vivaldi. Turn on the Leko extension there.\" | the user needs to know where to fix it | REVERSIBLE",
+        "The new lines go into `voice_rs/dialogue/maeve.toml`, two sentences at most, no dashes | no spoken sentence may be written in Rust | REVERSIBLE"
+      ]
+    },
+    "wide-model-pages": {
+      "goal": "Browse and the page of one model open wider and grow to the left, with roomy rows and the facts side by side. Every other page, the Models list too, stays exactly as it is.",
+      "domains": "ui, web",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "Browse and the page of one model are 420 points wide; every other page, the Models list too, is 348 as before.",
+        "AC-002": "A wide page grows to the left: its right edge stays where the narrow page had it, and near the left edge of the screen the whole page stays on screen.",
+        "AC-003": "The width changes in the same glide as the height, in both directions, and ends at exactly 420 or 348.",
+        "AC-004": "Each row is 46 points high and shows the name and the maker on the left, and the size and the upload date on the right, with an arrow to open it.",
+        "AC-005": "The page no longer has the line about search words and Hugging Face, and it still says in one plain line when it loads, finds nothing, is offline or is told to slow down.",
+        "AC-006": "The upload date of a row comes from Hugging Face and is shown only when it reads as a real date.",
+        "AC-007": "The page of a model from Hugging Face shows its name, one grey line with the maker and \"Local\", the description, and then the facts side by side with the value above a small grey label; the date is labelled \"Upload date\" and no file name is shown.",
+        "AC-008": "A downloaded model shows State, Size and Upload date, with the buttons Hugging Face page, Show in Finder and Remove; a cloud model shows \"Cloud via CLI\", State and where messages go, with Remove.",
+        "AC-009": "Nothing is cut off: a very long name ends with three dots, four facts fit in one row, and a fact that is not known is left out with the others spread over the row.",
+        "AC-010": "The arrow keys, Return and Escape work on both wide pages as they did.",
+        "AC-011": "The new label \"Upload date\" is in the vocabulary list."
+      },
+      "evidence": {
+        "AC-001": "ui/src/corner_column/page_width.rs \"only_browse_and_the_model_page_are_wide\"",
+        "AC-002": "ui/src/corner_column/open_in_place.rs \"a_wide_page_keeps_its_right_edge_and_stays_on_screen\"",
+        "AC-003": "ui/src/native/thread/corner_menu.rs \"the_width_glides_with_the_height_and_ends_exact\"",
+        "AC-004": "ui/src/native/settings_pages/browse_models/browse_rows.rs \"a_row_shows_name_maker_size_and_upload_date\"",
+        "AC-005": "ui/src/native/settings_pages/browse_models/browse_rows.rs \"loading_empty_offline_and_busy_each_have_their_own_line\"",
+        "AC-006": "daemon/src/model_ask/model_search/search_word.rs \"a_row_carries_a_checked_upload_date\"",
+        "AC-007": "ui/src/native/settings_pages/one_model/info_lines.rs \"a_hugging_face_model_shows_side_by_side_facts_with_upload_date_and_no_file_name\"",
+        "AC-008": "ui/src/native/settings_pages/one_model/info_lines.rs \"a_downloaded_and_a_cloud_model_each_show_their_own_facts\"",
+        "AC-009": "ui/src/native/settings_pages/one_model/option_layers.rs \"a_long_name_and_four_facts_fit_inside_the_wide_page\"",
+        "AC-010": "ui/src/native/settings_pages/browse_models/browse_send.rs \"arrow_keys_return_and_escape_work_on_the_wide_pages\"",
+        "AC-011": "voice_rs/tests/model_bar_guard/list_look_rules.rs \"the_upload_date_label_is_in_the_vocabulary\""
+      },
+      "breakers": {
+        "AC-001": "The Models list gets wider too.",
+        "AC-002": "The page jumps sideways, or hangs off the screen when the pill sits in the left corner.",
+        "AC-003": "The page snaps wide and then slides tall, or the Models list stays 420 after going back.",
+        "AC-004": "The rows are as tight as today, or the date is missing.",
+        "AC-005": "The removed line is still there, or the page stays empty without a word when the Mac is offline.",
+        "AC-006": "A row shows \"soon\" or a piece of page code where the date belongs.",
+        "AC-007": "The page is still a table, still says \"On Hugging Face since\" or still shows the file name.",
+        "AC-008": "A cloud model shows a size, or a downloaded model offers Add again.",
+        "AC-009": "The license runs into the date, or a long name pushes the buttons out of the page.",
+        "AC-010": "The wide page can only be used with the mouse.",
+        "AC-011": "The app shows a label that the one vocabulary does not know."
+      },
+      "checklist": {
+        "UI-1": "AC-005",
+        "UI-2": "AC-010",
+        "UI-3": "AC-009",
+        "WEB-1": "out-of-scope: no new request; the date comes with the list request that exists",
+        "WEB-2": "AC-006",
+        "WEB-3": "out-of-scope: adding a model and its second-click guard are not changed"
+      },
+      "edges": {
+        "The pill sits in the left corner, or the screen is small": "AC-002",
+        "A model with no date, no license or no description": "AC-009",
+        "A very long model name": "AC-009",
+        "The user goes from Browse to a model and back while the page still glides": "AC-003",
+        "Hugging Face sends a date in a new form": "AC-006"
+      },
+      "outOfScope": [
+        "The Models list page, the Add model pages and every Settings page: no change.",
+        "The search box itself. That is the next contract, `browse-typing-box`.",
+        "Stars, comments and download counts.",
+        "Wrong sizes and wrong files in the list. That is the contract `model-file-pick`."
+      ],
+      "decisions": [
+        "The wide pages are 420 points wide | 72 points more than the Models list reads as the same window growing; at 480 it reads as a different window | REVERSIBLE",
+        "\"Tested with Leko\" stays as a fourth fact, shown only for a model that is on Leko's tested list | the drawing left it out by mistake and four facts fit in one row at 420 | REVERSIBLE",
+        "A row shows the size as \"~5.7 GB\" | shorter than \"about\", as in the drawing | REVERSIBLE",
+        "The date keeps its meaning, the day the model's page was made on Hugging Face, and is now called \"Upload date\" | the user's word for it | REVERSIBLE",
+        "The line \"What you search for is sent to Hugging Face.\" is removed; search words still go to Hugging Face | the user asked for the line to go | REVERSIBLE",
+        "The window keeps one size for the widest page and the page is drawn inside it | the drawing code uses one fixed canvas width today | REVERSIBLE",
+        "The on-screen suite `pill-native-model-options` is brought up to the new look and run once, in the last step of the queue | on-screen tests run only once and only with the user's yes | REVERSIBLE"
+      ]
+    },
+    "browse-typing-box": {
+      "goal": "The search box on Browse is a real Mac text box: it has a blinking cursor, shows when it has focus, and lets the user select, copy and paste as anywhere else on the Mac.",
+      "domains": "ui",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "Opening Browse puts a real text box into the search field with a blinking cursor; typing, the arrow keys, select all, copy, cut and paste work in it.",
+        "AC-002": "The field is 36 points high with a border and a magnifier; the border is lit while the box has the cursor; an empty box shows its hint; no \"|\" is painted.",
+        "AC-003": "Typing still waits for a short pause before it searches, and an old answer never replaces a newer one.",
+        "AC-004": "From the box, Return, Escape and the down arrow do what they did: open or add, go back, and move into the list.",
+        "AC-005": "Leaving Browse, by going back, closing the bar or opening a model, takes the box away and gives typing back to the message bar; no cursor is left behind.",
+        "AC-006": "A pasted name or link still adds a model by its exact name, and a paste is cut to one line of at most 200 characters.",
+        "AC-007": "The box sits inside the field at the wide page's width, and text longer than the box scrolls in one line."
+      },
+      "evidence": {
+        "AC-001": "tests/ui/native/cards/pill-native-browse-search.test.mjs \"the search box is a real text box with a blinking cursor\"",
+        "AC-002": "ui/src/native/settings_pages/browse_models/browse_rows.rs \"the_field_paints_no_bar_character_and_lights_when_it_has_the_cursor\"",
+        "AC-003": "ui/src/native/settings_pages/browse_models/search_state.rs \"typing_waits_for_a_pause_and_an_old_answer_never_replaces_a_newer_one\"",
+        "AC-004": "ui/src/native/settings_pages/browse_models/browse_send.rs \"return_escape_and_the_down_arrow_from_the_box_do_what_they_did\"",
+        "AC-005": "tests/ui/native/cards/pill-native-browse-search.test.mjs \"leaving browse gives typing back to the message bar\"",
+        "AC-006": "ui/src/native/settings_pages/browse_models/browse_send.rs \"a_pasted_name_or_link_still_adds_by_exact_name\"",
+        "AC-007": "ui/src/native/settings_pages/browse_models/search_box.rs \"the_box_sits_inside_the_field_and_long_text_stays_on_one_line\""
+      },
+      "breakers": {
+        "AC-001": "The box only paints a \"|\" at the end of the text and no cursor ever blinks.",
+        "AC-002": "The user cannot tell whether typing will go into the box.",
+        "AC-003": "Every key press sends a request.",
+        "AC-004": "Return adds a line break in the box and nothing opens.",
+        "AC-005": "After Browse the message bar takes no keys, or a cursor blinks over another page.",
+        "AC-006": "Pasting a whole page of text fills the box and sends it all as a search.",
+        "AC-007": "Long text wraps under the field and covers the first row."
+      },
+      "checklist": {
+        "UI-1": "AC-002",
+        "UI-2": "AC-004",
+        "UI-3": "AC-007"
+      },
+      "edges": {
+        "The user leaves Browse while a search runs": "AC-005",
+        "A paste with line breaks or 5000 characters": "AC-006",
+        "The box is emptied again": "AC-002",
+        "The user clicks a row while the cursor is in the box": "AC-004",
+        "Text typed in another language with an input method": "out-of-scope: a real Mac text box handles it itself; it is not tested here"
+      },
+      "outOfScope": [
+        "The Add model pages. Their fields are still painted and keep the \"|\" for now.",
+        "The message bar's own typing box.",
+        "The older fault where the bar keeps taking keys after a sent answer."
+      ],
+      "decisions": [
+        "The box uses the same text box code as the message bar where it can, not a second copy | typing should behave the same everywhere | REVERSIBLE",
+        "Focus is shown by a lit border, not by the Mac's blue ring | it fits the dark look of the bar | REVERSIBLE",
+        "Two criteria are shown by one new on-screen test file, run once, in the foreground, at the close of this contract | a blinking cursor and real focus exist only in a real window | REVERSIBLE",
+        "The Add model pages are left for a later change | their folder is at its size limits, so they need their own small plan | REVERSIBLE"
+      ]
+    },
+    "model-show-cards": {
+      "goal": "Asked to see the rules, one rule or the usage, a picked model shows Leko's own card and says one short line. It no longer reads the rules out in a long message.",
+      "domains": "data, ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "With a model picked, a show call for the rules puts the rules table in the reply, and the answer is the app's own short count line; the rules are not read out.",
+        "AC-002": "A show call for one rule by its id puts that rule's card in the reply, with one short line that names the rule.",
+        "AC-003": "A show call for the usage of a period puts the usage card in the reply, the same card and opening line that Instant gives for \"show my usage\".",
+        "AC-004": "A show call asks the model once, saves nothing, leaves the rules file the same byte for byte, and the log row names the tool `show`.",
+        "AC-005": "Cloud models and models on this Mac are both offered the show tool and told to use it when the user asks to see, show or list the rules, one rule or the usage; neither is told any longer to answer those without a tool; the number of tools is 14.",
+        "AC-006": "A message that asks to show, list, see, display, open or view the rules or the usage gets the card even when the model answers in words and sends no tool; a question about the rules that asks for no showing is still answered in the model's own words.",
+        "AC-007": "With no rule yet, a show call gives the app's offer to make the first one; with a rules file or a day file that cannot be read, the reply says so plainly and no card is shown; a rule id that is not in the list is refused like any other unknown id.",
+        "AC-008": "A reply that holds a change and a show does the change and shows the change's own card; of two shows in one reply the first is shown."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/model_shows/show_tests.rs \"a_show_call_for_the_rules_opens_the_rules_table_with_the_short_line\"",
+        "AC-002": "voice_rs/tests/model_shows/show_tests.rs \"a_show_call_for_one_rule_opens_that_rules_card\"",
+        "AC-003": "voice_rs/tests/model_shows/show_tests.rs \"a_show_call_for_usage_opens_the_usage_card_of_that_period\"",
+        "AC-004": "voice_rs/tests/model_shows/show_tests.rs \"a_show_call_is_one_ask_changes_nothing_and_is_logged\"",
+        "AC-005": "voice_rs/tests/model_shows/show_tests.rs \"both_request_forms_offer_show_and_say_when_to_use_it\"",
+        "AC-006": "voice_rs/tests/model_shows/show_tests.rs \"a_plain_ask_to_show_gets_the_card_even_when_the_model_only_talks\"",
+        "AC-007": "voice_rs/tests/model_shows/show_tests.rs \"no_rules_an_unreadable_file_and_an_unknown_id_each_say_what_happened\"",
+        "AC-008": "voice_rs/tests/model_shows/show_tests.rs \"a_change_wins_over_a_show_and_the_first_of_two_shows_is_shown\""
+      },
+      "breakers": {
+        "AC-001": "\"Show me my rules\" is answered with three sentences that list every rule and no card.",
+        "AC-002": "\"Show me the Spotify rule\" opens the whole table, or the card of another rule.",
+        "AC-003": "\"Show my usage this week\" gets a sentence with one number and no card.",
+        "AC-004": "Showing a card costs a second slow ask, or the log cannot tell a shown card from plain talk.",
+        "AC-005": "Claude can show a card and the local model is still told \"with no tool\".",
+        "AC-006": "A small model that forgets the tool still reads the rules out, or \"do my rules run on weekends\" opens the table and is never answered.",
+        "AC-007": "A broken rules file is shown as an empty table that reads \"you have no rules\".",
+        "AC-008": "A rule is changed and the card on screen is the table from before the change."
+      },
+      "checklist": {
+        "DATA-1": "out-of-scope: a show call only reads; it saves nothing (AC-004 checks that)",
+        "DATA-2": "AC-007",
+        "DATA-3": "out-of-scope: the form of the rules file and the day files is not changed",
+        "UI-1": "AC-007",
+        "UI-2": "out-of-scope: no new card; the three cards keep the keyboard use they have",
+        "UI-3": "out-of-scope: no new card and no change to how the three cards are drawn"
+      },
+      "edges": {
+        "The user has no rule at all": "AC-007",
+        "The rules file is cut off halfway": "AC-007",
+        "The model sends a rule id it made up": "AC-007",
+        "The model sends a show together with a delete": "AC-008",
+        "The model talks and sends no tool for \"list my rules\"": "AC-006",
+        "\"Do not show my rules to anyone\"": "out-of-scope: it reads as an ask to show and would open the table; the reader is kept to the six words, and a wrong card changes nothing",
+        "The browser extension is off while the usage card is shown": "out-of-scope: the note on the card is the contract `site-recording-note`, and the same card code is used here"
+      },
+      "outOfScope": [
+        "Changes. A model's change still shows its own card; making every change wait for a yes is the next contract, `model-change-drafts`.",
+        "A card for the meaning of a word. `explain_word` still answers in words.",
+        "The words-only usage look-up `see_usage`. It stays for questions such as \"how long was I on YouTube\"; show is for \"show me\".",
+        "Giving a model only some tools at a time, or letting one tool unlock another. All 14 are offered in every request.",
+        "Instant's own answers. They already show these cards."
+      ],
+      "decisions": [
+        "One new tool `show` with a `what` value (rules, rule, usage), not three tools | small models pick better among fewer tools, so 13 becomes 14 and not 16 | REVERSIBLE",
+        "With a card shown, the answer is the app's own short line and the model's words are dropped | the card says it all, a second ask would be slow, and it is what a change already does | REVERSIBLE",
+        "The line for one rule is new in `voice_rs/dialogue/maeve.toml`, at most 2 sentences, no dashes | no spoken sentence may be written in Rust | REVERSIBLE",
+        "The show code lives in a new folder `voice_rs/src/dialog/model_calls/`, not in `src/harness` | `src/harness` is at its 8 file limit after `usage-full-list`, and `tool_run.rs` is 4 lines under the size limit | REVERSIBLE",
+        "New tests go in a new test folder `voice_rs/tests/model_shows/` that reuses the fake model of `tests/harness_chat/lab.rs` | `tests/harness_chat` is at its 8 file limit | REVERSIBLE",
+        "The local model's instructions change in one line and gain one tool, with a live check on a test copy of a rules file: 5 made-up sentences that ask to see something and 5 that ask for a change or only talk, counted before and after | its wording may only change with a new check on real talks; a worse count on the 5 change sentences pauses the queue | REVERSIBLE",
+        "The app's own reader for \"asks to show\" is six words (show, list, see, display, open, view) next to rules or usage | wide enough for the plain asks, narrow enough that a real question still reaches the model | REVERSIBLE"
+      ]
+    },
+    "model-change-drafts": {
+      "goal": "A change that a picked model asks for is first shown as a draft or a question in Leko's own cards. Nothing is saved until the user accepts it, and the model can never accept for the user.",
+      "domains": "data, ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "A new rule from a model opens the ready-to-save card with its sites, apps and schedule, and the rules file stays the same byte for byte; \"Save Rule\", said, typed or tapped, saves it once, and Add Seal and Add Pass work as they do after a guided setup.",
+        "AC-002": "Cancel, said, typed or tapped, drops the draft, writes nothing and says so.",
+        "AC-003": "A new schedule, added or removed sites and a new name for one rule open that rule's edit card with the change waiting, and the rules file stays the same byte for byte; Save Changes writes every waiting change in one save that one Undo takes back, and Cancel writes nothing.",
+        "AC-004": "The edit card shows a waiting change in words (the new days and hours, the sites added or removed, the new name) beside what the rule has now, and nothing is cut off.",
+        "AC-005": "Turning one rule or several rules on or off is one question that names them, with yes and no; nothing changes before yes, and no leaves everything as it was.",
+        "AC-006": "A seal asked for by a model is the app's own seal question, and nothing is sealed before yes; a delete keeps its yes or no question.",
+        "AC-007": "Only the user accepts: words such as \"save it\" or \"yes\" in the model's own reply do nothing, and the user's answer to a waiting draft or question is read by the app itself with no ask to the model.",
+        "AC-008": "A message that is not an answer to a waiting draft goes to the picked model; the old draft is dropped unsaved, and a change in the new reply becomes the new draft.",
+        "AC-009": "A seal still wins: a change that a seal does not allow is refused in plain words with no draft, and a seal that starts while a draft waits refuses the save; the rules file stays the same byte for byte both times.",
+        "AC-010": "Changes to two different rules in one reply, other than on or off, draft the changes of the first rule and say in one line that the other rule was left out; with a rules file that cannot be read no draft is opened and the reply says so.",
+        "AC-011": "Cloud models and models on this Mac are both told that every change waits for the user's yes, so neither says a change is done."
+      },
+      "evidence": {
+        "AC-001": "voice_rs/tests/model_drafts/draft_tests.rs \"a_new_rule_from_a_model_waits_on_the_ready_to_save_card\"",
+        "AC-002": "voice_rs/tests/model_drafts/draft_tests.rs \"cancel_drops_a_models_draft_and_writes_nothing\"",
+        "AC-003": "voice_rs/tests/model_drafts/draft_tests.rs \"a_models_change_waits_on_the_edit_card_until_save_changes\"",
+        "AC-004": "ui/src/native/inline_rules/edit_cards/mod.rs \"a_waiting_schedule_sites_and_name_change_are_shown_in_words\"",
+        "AC-005": "voice_rs/tests/model_drafts/question_tests.rs \"turning_rules_on_or_off_waits_for_one_yes\"",
+        "AC-006": "voice_rs/tests/model_drafts/question_tests.rs \"a_seal_from_a_model_is_asked_first_and_a_delete_still_is\"",
+        "AC-007": "voice_rs/tests/model_drafts/draft_tests.rs \"a_model_cannot_accept_its_own_draft\"",
+        "AC-008": "voice_rs/tests/model_drafts/draft_tests.rs \"a_new_message_replaces_a_waiting_draft_and_saves_nothing\"",
+        "AC-009": "voice_rs/tests/model_drafts/question_tests.rs \"a_seal_refuses_a_draft_and_a_late_seal_refuses_the_save\"",
+        "AC-010": "voice_rs/tests/model_drafts/question_tests.rs \"two_rules_in_one_reply_and_an_unreadable_file_each_say_what_happened\"",
+        "AC-011": "voice_rs/tests/model_drafts/draft_tests.rs \"both_request_forms_say_that_a_change_waits_for_the_user\""
+      },
+      "breakers": {
+        "AC-001": "The rule is live before the user saw it, as when a small model made a rule out of a complaint.",
+        "AC-002": "A cancelled draft is saved anyway, or comes back with the next message.",
+        "AC-003": "The schedule is changed at once and the card only reports it.",
+        "AC-004": "The card shows a code such as \"days=1,2,3\" or no sign that anything is waiting.",
+        "AC-005": "A model turns a rule off after \"let me think about it\" and the site is open.",
+        "AC-006": "A model seals a rule nobody asked to seal, and it cannot be undone until the seal ends.",
+        "AC-007": "A model drafts a rule and saves it in the same or the next reply.",
+        "AC-008": "With a draft open, \"no, make it 6 PM\" is answered by Instant, or two drafts are saved together.",
+        "AC-009": "A draft with a Save button is shown for a change that can never be saved, or a sealed rule gets looser.",
+        "AC-010": "The second rule is changed at once behind the first rule's card.",
+        "AC-011": "The model says \"Done, I turned it off\" while the question is still on screen."
+      },
+      "checklist": {
+        "DATA-1": "AC-003",
+        "DATA-2": "AC-010",
+        "DATA-3": "out-of-scope: the form of the rules file is not changed; a draft lives only in the talk and is never written",
+        "UI-1": "AC-009",
+        "UI-2": "AC-001",
+        "UI-3": "AC-004"
+      },
+      "edges": {
+        "The model sends two changes to the same rule in one reply": "AC-003",
+        "The model sends changes to two different rules": "AC-010",
+        "The user answers a draft with a new wish, not with save or cancel": "AC-008",
+        "A seal starts between the draft and the save": "AC-009",
+        "The model writes \"save rule\" in its own words": "AC-007",
+        "Leko is closed while a draft waits": "out-of-scope: a draft lives in the talk, so it is gone and nothing was saved; that is the safe side",
+        "A new rule from a local model with no time said": "out-of-scope: the app already asks \"when should it run\" first; that question stays, and its answer leads to the same ready-to-save card",
+        "The picked model fails and Instant answers": "out-of-scope: Instant keeps its own way; see Out of scope"
+      },
+      "outOfScope": [
+        "Instant. With Instant picked, or when a picked model fails and Instant answers, a full one-sentence command still saves at once, with Undo.",
+        "A pass and a pomodoro asked for by a model. Both are short, end by themselves and do what the same spoken command does, so they stay at once.",
+        "A description written by a model. It already waits on the edit card for Save Changes.",
+        "A new card. The ready-to-save card, the edit card and the yes or no questions are the ones Leko has.",
+        "Letting one tool unlock another, or offering only some tools at a time.",
+        "The better checks for \"let me think about it\" and \"always\" in a remark. Drafts catch those cases; the checks are their own change."
+      ],
+      "decisions": [
+        "The tools stay the same 14 and no \"propose\" tool is added: each change tool now drafts where it saved | the model learns nothing new, and one more tool is one more thing for a small model to get wrong | REVERSIBLE",
+        "A new rule uses the ready-to-save card of the guided setup, and a change uses the edit card with its waiting changes | both exist with Save and Cancel, so no new card has to be drawn | REVERSIBLE",
+        "On and off is asked as a yes or no question, also for one rule | one way for one rule and for several, and \"turn off YouTube and Reddit\" keeps working as one step | REVERSIBLE",
+        "A seal from a model goes to the app's own seal question | a seal cannot be taken back until it ends, so it is the one change that most needs a yes | REVERSIBLE",
+        "A message that is not an answer drops the waiting draft and goes to the model | the user talks to the model they picked, and an unsaved draft is the safe thing to lose | REVERSIBLE",
+        "The older tests that say a model's change is saved at once are rewritten to say it waits: 3 in `voice_rs/tests/harness_chat/change_tests.rs` and the ones in `voice_rs/tests/added_models/` that count on a saved change | this contract replaces points AC-004, AC-005 and the seal part of AC-006 of the closed contract `cloud-harness` | REVERSIBLE",
+        "The draft code lives in the folder `voice_rs/src/dialog/model_calls/` made by `model-show-cards`; the edit card's waiting changes learn days and hours, minutes and sites | `rule_edit/`, `rule_form/` and `actions/` are at their 8 file limit, and `turn_steps.rs` is at 349 lines, so the helper must make room without passing a limit | REVERSIBLE",
+        "New lines (the on and off question, the \"other rule was left out\" line) go into `voice_rs/dialogue/maeve.toml`, at most 2 sentences, no dashes | no spoken sentence may be written in Rust | REVERSIBLE",
+        "A live check with the local model on a test copy of a rules file: 5 made-up change sentences, each must end in a draft or a question and an unchanged file | to see the real model with the real cards before it is installed | REVERSIBLE",
+        "No on-screen run for this contract: the edit card's waiting lines are checked by a test without a window | no on-screen suite covers the edit card today (`pill-native-card` does not), and writing one is its own piece of work | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "greeting-to-model": {
+      "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_choice --test harness_chat",
+      "time": "2026-12-26T03:01:49.982Z",
+      "criteria": 6
+    }
+  },
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

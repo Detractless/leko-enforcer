@@ -190,7 +190,7 @@ impl BubbleLayers {
         let th = parts.map_or_else(|| measure(said, &font, CONTENT_W - 28.0).1, |parts| measure_rich(&headline(parts, p.ink), CONTENT_W - 28.0).1);
         let bottom = self.inline.draw(&self.content, &mut self.layers, v, p, y, th, scale);
         self.drawn.push(serde_json::json!({ "card": true, "live": b.live, "text": said }));
-        // A rule's page takes the whole card: its first line left with the list, drawn by the card.
+        // A rule's own card has no first line: its sentence is spoken, and the page takes the card.
         let (at, ink) = (self.inline.prompt, crate::native::inline_rules::card_shell::shell_layers::g255(p.ink));
         let text = text_layer(&self.content, &font, scale);
         text.setFrame(rect(at.0, at.1, at.2, th));
@@ -212,8 +212,8 @@ impl BubbleLayers {
         }
         self.keep(&text);
         // Terms in a card's wrapped values are asked about like those in the prompt: the dark ones,
-        // and the gray values on a rule's page. Nothing is marked while a page slides.
-        let asked = |f: &serde_json::Value| f["kind"] == "text" && f["wrap"] == true && !v.slide_moving() && (f["ink"] == ink || (v.prompt_hidden() && f["right"] == true));
+        // and the gray values on a rule's own card.
+        let asked = |f: &serde_json::Value| f["kind"] == "text" && f["wrap"] == true && (f["ink"] == ink || (v.prompt_hidden() && f["right"] == true));
         let values: Vec<(crate::native::Rect, String, f64, bool, bool)> = self.inline.facts.iter().filter(|(_, f)| asked(f))
             .filter_map(|(r, f)| Some((*r, f["text"].as_str()?.to_string(), f["pt"].as_f64()?, f["right"] == true, f["ink"] == ink))).collect();
         for (r, t, pt, right, dark) in values { self.hints.underline(&self.content, &t, &NSFont::systemFontOfSize_weight(pt, 0.0), r, right, if dark { p.ink } else { p.muted }, scale); }

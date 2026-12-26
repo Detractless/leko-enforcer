@@ -1,14 +1,14 @@
 //! The Rules Viewer card: a list of 32 px rows (a name, a lock when sealed, a switch and a small
-//! arrow), with a search box over it from seven rules up, and the slide that swaps the list for
-//! one rule's page. The list scrolls inside its own clipped viewport; its pieces and hits are
-//! list-local. The card ends where its content ends.
+//! arrow), with a search box over it from seven rules up; or, on the card of one rule, that rule's
+//! page. The list scrolls inside its own clipped viewport; its pieces and hits are list-local.
+//! The card ends where its content ends.
 
 use super::detail_slide::page;
 use super::Viewer;
 use crate::native::inline_rules::card_shell::inner_scroll::ListSpec;
 use crate::native::inline_rules::card_shell::names_list::{self, Names};
 use crate::native::inline_rules::card_shell::search_box::{self, SEARCH_H};
-use crate::native::inline_rules::card_shell::shell_layout::{compose, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_RADII, CARD_W, PAD_L, PAD_R, PAD_T, PROMPT_PT};
+use crate::native::inline_rules::card_shell::shell_layout::{compose, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_RADII, CARD_W, PAD_L, PAD_R, PAD_T};
 use crate::native::inline_rules::Hit;
 
 pub const ROW_H: f64 = 32.0;
@@ -74,42 +74,17 @@ pub fn body(m: Measure, viewer: &Viewer, query: &str, searching: bool) -> Scene 
     out
 }
 
-/// `spec` moved `dx` sideways and cut at the card's edges, with nothing on it to tap.
-fn slid(mut spec: ListSpec, dx: f64) -> ListSpec {
-    let (from, to) = ((spec.view.0 + dx).max(0.0), (spec.view.0 + dx + spec.view.2).min(CARD_W));
-    let inner = spec.view.0 + dx - from;
-    spec.pieces = spec.pieces.iter().map(|piece| piece.shifted(inner, 0.0)).collect();
-    (spec.view.0, spec.view.2, spec.hits) = (from, (to - from).max(0.0), Vec::new());
-    spec
-}
-
-/// The whole card. At rest it is the list under the card's first line, or one rule's page from
-/// the card's top edge (`names` in its place while the list of its target names is open). Between
-/// the two, the list leaves to the left with the first line as the page comes in from the right,
-/// in one area clipped at the card's edge: the card is then as tall as the taller of the two and
-/// nothing on it can be tapped.
+/// The whole card: the list under the card's first line, or, on the card of one rule, that rule's
+/// page from the card's top edge with no first line over it (`names` in its place while the list
+/// of its target names is open).
 pub fn card(m: Measure, viewer: &Viewer, (query, searching): (&str, bool), prompt_h: f64, names: Option<&Names>) -> Scene {
-    let rest = compose(prompt_h, body(m, viewer, query, searching));
-    let Some(i) = viewer.page() else { return rest };
-    let (p, mut sheet) = (viewer.slide.progress(), page(m, viewer, i));
+    if !viewer.single { return compose(prompt_h, body(m, viewer, query, searching)); }
+    let mut sheet = page(m, viewer, 0);
     if let Some(names) = names { sheet = names_list::body(m, names, sheet.h); }
-    let h = if p < 1.0 { rest.h.max(sheet.h) } else { sheet.h };
-    let mut out = Scene { h, ..Scene::default() };
-    out.boxed((0.0, 0.0, CARD_W, h), CARD_RADII, Paint::BotBubble, Paint::BotBorder, 1.0, "rule-card");
-    if p >= 1.0 {
-        out.pieces.extend(sheet.pieces);
-        (out.hits, out.list) = (sheet.hits, sheet.list);
-        return out;
-    }
-    let shift = (p * CARD_W).round();
-    let mut clip = ListSpec { view: (0.0, 0.0, CARD_W, h), content_h: h, ..ListSpec::default() };
-    let said = rest.prompt;
-    clip.pieces.push(Piece::Text { r: (said.0 - shift, said.1, said.2, said.3), text: viewer.said.clone(), pt: PROMPT_PT, paint: Paint::Ink, opacity: 1.0, right: false, wrap: true });
-    // The list card's own box stays put: only what is on it moves.
-    clip.pieces.extend(rest.pieces.iter().skip(1).map(|piece| piece.shifted(-shift, 0.0)));
-    clip.pieces.extend(sheet.pieces.iter().map(|piece| piece.shifted(CARD_W - shift, 0.0)));
-    out.list = rest.list.map(|spec| slid(spec, -shift));
-    out.moving = Some(clip);
+    let mut out = Scene { h: sheet.h, ..Scene::default() };
+    out.boxed((0.0, 0.0, CARD_W, sheet.h), CARD_RADII, Paint::BotBubble, Paint::BotBorder, 1.0, "rule-card");
+    out.pieces.extend(sheet.pieces);
+    (out.hits, out.list) = (sheet.hits, sheet.list);
     out
 }
 
@@ -127,36 +102,23 @@ mod tests {
     fn viewer(n: usize) -> Viewer {
         let mut rows = vec![row(1, "News", false, true), row(2, "A very long rule name that cannot fit in the list pane at all", true, false), row(3, "Video", false, true)];
         rows.extend((4..=n).map(|i| row(i, &format!("Rule {i}"), false, true)));
-        Viewer { rows, selected: None, slide: Default::default(), note: String::new(), said: "You have 3 rules.".into() }
+        Viewer { rows, single: false, note: String::new() }
     }
 
-    /// A tap on a row: the list and the first line leave to the left as the page comes in from
-    /// the right, clipped at the card's edge, at the taller of the two heights.
+    /// The card of one rule is its page in one box, whatever the first line would have taken; the
+    /// list of its target names takes the page's place at the same height.
     #[test]
-    fn the_list_leaves_left_as_the_page_comes_in_at_the_taller_height() {
-        let mut v = viewer(3);
-        let list = card(&fake, &v, ("", false), 14.0, None);
-        v.selected = Some("rule-003".into());
-        v.slide.flip(false);
-        assert_eq!(format!("{:?}", card(&fake, &v, ("", false), 14.0, None)), format!("{list:?}"), "nothing moves before the first picture");
-        v.slide.step(0.0);
-        v.slide.step(80.0);
-        let mid = card(&fake, &v, ("", false), 14.0, None);
-        v.slide.step(400.0);
-        let last = card(&fake, &v, ("", false), 14.0, None);
-        let area = mid.moving.as_ref().expect("an area that clips");
-        assert_eq!(area.view, (0.0, 0.0, CARD_W, mid.h));
-        assert_eq!(mid.h, list.h.max(last.h), "the taller of the two while it moves");
-        let x_of = |word: &str| area.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } | Piece::Strong { r, text, .. } if text.starts_with(word) => Some(r.0), _ => None }).unwrap_or(f64::NAN);
-        assert!(x_of("You have 3 rules.") < PAD_L, "the first line leaves with the list");
-        assert!(x_of("Video") > PAD_L + 22.0 && x_of("Schedule") < CARD_W, "the page comes in from the right");
-        assert_eq!(mid.pieces.len(), 1, "only the card's box stays put");
-        let rows = mid.list.as_ref().expect("the rows, still clipped");
-        assert!(mid.hits.is_empty() && rows.hits.is_empty(), "nothing is tapped mid move");
-        assert!(rows.view.0 == 0.0 && rows.view.2 < CARD_W - 16.0, "the rows are cut at the card's left edge");
-        assert!(last.moving.is_none() && last.list.is_none() && last.prompt.3 == 0.0, "the page has the whole card");
-        assert!(!last.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "You have 3 rules.")));
-        assert!(matches!(last.pieces.first(), Some(Piece::Box { r, name: "rule-card", .. }) if r.3 == last.h));
+    fn the_card_of_one_rule_is_its_page_in_one_box() {
+        let v = Viewer { rows: vec![row(3, "Video", false, true)], single: true, note: String::new() };
+        let one = card(&fake, &v, ("", false), 14.0, None);
+        assert!(one.list.is_none() && one.prompt.3 == 0.0, "no list and no first line");
+        assert_eq!((one.h, card(&fake, &v, ("vid", true), 60.0, None).h), (page(&fake, &v, 0).h, one.h), "as tall as the page, always");
+        assert!(matches!(one.pieces.first(), Some(Piece::Box { r, name: "rule-card", .. }) if r.3 == one.h));
+        assert_eq!(one.pieces.iter().filter(|p| matches!(p, Piece::Box { name: "rule-card", .. })).count(), 1);
+        assert!(!one.pieces.iter().any(|p| matches!(p, Piece::Box { name: "search-box", .. })), "no search on one rule");
+        let names = Names { list: vec!["a.com".into(), "b.com".into()], noun: "websites".into() };
+        let open = card(&fake, &v, ("", false), 14.0, Some(&names));
+        assert!(open.h == one.h && open.list.is_some() && open.hits.iter().any(|(_, h)| *h == Hit::NamesBack), "the names at the same height");
     }
 
     /// The card ends where its content ends, and the list shows five and a half rows at most.
@@ -165,7 +127,7 @@ mod tests {
         let card_of = |n: usize| card(&fake, &viewer(n), ("", false), 14.0, None);
         let three = card_of(3);
         assert_eq!(three.h, 11.0 + 14.0 + 11.0 + 1.0 + 8.0 + 3.0 * ROW_H + 8.0, "three rules: no room left over");
-        assert!(matches!(three.pieces.first(), Some(Piece::Box { name: "rule-card", .. })) && three.moving.is_none());
+        assert!(matches!(three.pieces.first(), Some(Piece::Box { name: "rule-card", .. })));
         let twelve = card_of(12);
         let spec = twelve.list.as_ref().unwrap();
         assert_eq!((spec.view.3, spec.content_h), (LIST_MAX_H, 12.0 * ROW_H));

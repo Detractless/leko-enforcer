@@ -1,8 +1,6 @@
-//! A rule's page on the Rules Viewer card, and the slide that brings it in. A tap on a rule's row
-//! wants its page; the screen's picture tick steps the move once per picture for `SLIDE_MS` and the
-//! redraws stop when it lands. With Reduce Motion on, the views change at once and nothing is left
-//! running. The page takes the whole card: a back arrow, the rule's name and its switch, the
-//! rule's own sentence, its rows, then Edit and Delete.
+//! The page of one rule, which is the whole of that rule's own card: a back arrow, the rule's name
+//! and its switch, its rows, then Edit and Delete. A tap on a rule's row in the list asks for this
+//! card as a message, so nothing slides: the list folds away and the card comes as a new reply.
 
 use super::viewer_layout::{toggle, ROW_H};
 use super::Viewer;
@@ -10,76 +8,10 @@ use crate::native::inline_rules::card_shell::names_list::{count_line, value_h, N
 use crate::native::inline_rules::card_shell::shell_layout::{IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_W, PAD_L, SMALL_PT};
 use crate::native::inline_rules::{Hit, RuleViews, View};
 
-/// How long the list takes to slide out and the page to slide in, as the bar's moves do.
-pub const SLIDE_MS: f64 = 200.0;
 /// The page's rows start where the list's names do, and their values end under the arrows.
 const ROW_X: f64 = 18.0;
 const ROW_END: f64 = CARD_W - 24.0;
 const LABEL_W: f64 = 64.0;
-
-/// Whether the Mac asks for less motion (System Settings, Accessibility, Display).
-#[cfg(all(not(test), target_os = "macos"))]
-pub fn reduce_motion() -> bool {
-    // NSWorkspace.accessibilityDisplayShouldReduceMotion, sent by name: the crate feature for it is off.
-    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
-    let on: objc2::runtime::Bool = unsafe { objc2::msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] };
-    on.as_bool()
-}
-
-#[cfg(all(not(test), not(target_os = "macos")))]
-pub fn reduce_motion() -> bool { false }
-
-#[cfg(test)]
-thread_local! { static PRETEND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-
-/// Test only: what the Mac says about Reduce Motion on this thread.
-#[cfg(test)]
-pub fn pretend_reduce(on: bool) { PRETEND.with(|p| p.set(on)); }
-
-#[cfg(test)]
-pub fn reduce_motion() -> bool { PRETEND.with(|p| p.get()) }
-
-/// Which view the card wants and how far across the move is drawn: 0 is the list, 1 the page.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Slide {
-    to_page: bool,
-    from: f64,
-    at: f64,
-    start: Option<f64>,
-    moving: bool,
-}
-
-impl Slide {
-    /// A row or the back arrow: the other view is wanted. With `reduce` it is shown at once.
-    pub fn flip(&mut self, reduce: bool) {
-        self.to_page = !self.to_page;
-        let goal = if self.to_page { 1.0 } else { 0.0 };
-        if reduce { (self.at, self.moving, self.start) = (goal, false, None); } else { (self.from, self.moving, self.start) = (self.at, true, None); }
-    }
-
-    /// Steps the move to `now`. True when the picture changed. The first step after a flip is its start.
-    pub fn step(&mut self, now: f64) -> bool {
-        if !self.moving { return false; }
-        let start = *self.start.get_or_insert(now);
-        let t = ((now - start) / SLIDE_MS).clamp(0.0, 1.0);
-        let goal = if self.to_page { 1.0 } else { 0.0 };
-        self.at = self.from + (goal - self.from) * (1.0 - (1.0 - t).powi(3));
-        if t >= 1.0 { (self.at, self.moving) = (goal, false); }
-        true
-    }
-
-    /// True while the move runs, so the screen keeps asking for pictures.
-    pub fn moving(&self) -> bool { self.moving }
-
-    /// How far across the card is drawn, from 0 (the list) to 1 (the page).
-    pub fn progress(&self) -> f64 { self.at }
-
-    /// True when the page is the view wanted, however far the move has come.
-    pub fn wants_page(&self) -> bool { self.to_page }
-
-    /// True when the page stands still and whole: the "+20" count can be tapped.
-    pub fn at_page(&self) -> bool { !self.moving && self.at >= 1.0 }
-}
 
 /// `name` in semibold inside `w`: whole when it fits, else cut with three dots.
 fn fitted(m: Measure, name: &str, w: f64) -> String {
@@ -153,43 +85,9 @@ pub fn page(m: Measure, viewer: &Viewer, i: usize) -> Scene {
 }
 
 impl RuleViews {
-    /// One step of the slide for the picture shown at `now`; the card redraws when it changed.
-    pub fn step_slide(&mut self, now: f64) {
-        if let View::Viewer(v) = &mut self.view {
-            if v.slide.step(now) { self.rev += 1; }
-        }
-    }
-
-    /// Picture probes only: the slide as it stands `ms` after a tap on the first rule (or the one
-    /// last opened), however often it is drawn.
-    pub fn slide_probe(&mut self, now: f64, ms: f64) {
-        if let View::Viewer(v) = &mut self.view {
-            if v.selected.is_none() { v.selected = v.rows.first().map(|r| r.id.clone()); }
-            v.slide = Slide::default();
-            v.slide.flip(false);
-            v.slide.step(now);
-            v.slide.step(now + ms);
-            self.rev += 1;
-        }
-    }
-
-    /// The arrow keys while no search is typing and no list of names is open: right opens the rule
-    /// last opened (the first one before any was), left goes back to the list. True when the key
-    /// was used.
-    pub fn chevron_key(&mut self, right: bool) -> bool {
-        if self.searching || self.names_open.is_some() { return false; }
-        let View::Viewer(v) = &self.view else { return false };
-        let Some(i) = v.current(&self.query).filter(|_| v.slide.wants_page() != right) else { return false };
-        self.click(if right { Hit::Row(i) } else { Hit::Chevron(i) });
-        true
-    }
-
-    /// True while the slide runs.
-    pub fn slide_moving(&self) -> bool { matches!(&self.view, View::Viewer(v) if v.slide.moving()) }
-
-    /// True while a rule's page shows or slides: the card's own first line is then the layout's to
-    /// draw (it leaves with the list), not the thread's.
-    pub fn prompt_hidden(&self) -> bool { matches!(&self.view, View::Viewer(v) if v.page().is_some()) }
+    /// True on a rule's own card: the page takes the whole card, so the reply's sentence is spoken
+    /// but not drawn.
+    pub fn prompt_hidden(&self) -> bool { matches!(&self.view, View::Viewer(v) if v.single) }
 }
 
 #[cfg(test)]
@@ -207,14 +105,20 @@ mod tests {
             { "id": "rule-002", "name": "Night", "target": "news.com", "schedule": "Always On", "seal": "Until Friday", "pass": "2 a day", "enabled": true, "sealed": true, "description": "Closes news.com all the time." } ] } })
     }
 
-    /// Where `word` starts on the card, in its own pieces or in the area that slides.
-    fn x_of(scene: &Scene, word: &str) -> f64 {
-        let moving = scene.moving.iter().flat_map(|area| area.pieces.iter());
-        scene.pieces.iter().chain(moving).find_map(|p| match p { Piece::Text { r, text, .. } | Piece::Strong { r, text, .. } if text.starts_with(word) => Some(r.0), _ => None }).unwrap_or(f64::NAN)
+    /// The card of the rule in row `i` of the table, as the voice sends it.
+    fn rule_card(i: usize, on: bool) -> serde_json::Value {
+        let mut view = table()["rules_table"]["rows"][i].clone();
+        view["enabled"] = json!(on);
+        json!({ "text": "Here is Video.", "settle": { "icon": "list", "text": "Showed Video." }, "rule_form": { "rule_id": view["id"], "editing": false, "fields": [], "view": view } })
     }
 
-    /// The page: a way back, the bold name and the switch; the rule's sentence; the rows that are
-    /// set, their values in gray on the right; a thin line; Edit, and a red Delete.
+    /// Where `word` starts on the card.
+    fn x_of(scene: &Scene, word: &str) -> f64 {
+        scene.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } | Piece::Strong { r, text, .. } if text.starts_with(word) => Some(r.0), _ => None }).unwrap_or(f64::NAN)
+    }
+
+    /// The page: a way back, the bold name and the switch; the rows that are set, their values in
+    /// gray on the right; a thin line; Edit, and a red Delete.
     #[test]
     fn the_page_lists_what_is_set_then_edit_and_a_red_delete() {
         let mut viewer = parse(&table()).unwrap();
@@ -251,85 +155,46 @@ mod tests {
         assert!(matches!(&page(&fake, &long, 0).pieces[1], Piece::Strong { r, text, .. } if text.ends_with('\u{2026}') && r.0 + r.2 <= CARD_W - 54.0), "a long name is cut with three dots before the switch");
     }
 
-    /// Right arrow opens the rule opened last (the first one before any was) and left goes back,
-    /// only on the rules card with no search typing; any other time the key is left alone.
+    /// A tap on a row is a message: the list stays as it is until the reply comes, and nothing on
+    /// it changes by itself.
     #[test]
-    fn the_arrow_keys_open_a_page_and_go_back() {
-        pretend_reduce(true);
+    fn a_row_asks_for_its_rules_card_and_the_list_stays_put() {
         let mut v = RuleViews::default();
-        assert!(!v.chevron_key(true), "no card, no key");
         v.from_reply(&table());
-        assert!(!v.chevron_key(false), "left does nothing on the list");
+        let first = v.scene(&fake, 14.0).unwrap();
+        assert!(x_of(&first, "Schedule").is_nan() && !v.prompt_hidden() && v.is_searchable(), "the list shows first");
         let rev = v.rev;
-        assert!(v.chevron_key(true) && v.rev > rev);
-        assert_eq!(x_of(&v.scene(&fake, 14.0).unwrap(), "Video"), PAD_L + 22.0, "the first rule's page");
-        assert!(!v.chevron_key(true), "right does nothing on a page");
-        assert!(v.chevron_key(false) && x_of(&v.scene(&fake, 14.0).unwrap(), "Schedule").is_nan(), "back to the list");
-        v.click(Hit::Row(1));
-        v.click(Hit::Chevron(1));
-        assert!(v.chevron_key(true));
-        assert_eq!(x_of(&v.scene(&fake, 14.0).unwrap(), "Night"), PAD_L + 22.0, "the rule opened last");
-        assert!(v.chevron_key(false));
-        v.click(Hit::Search);
-        assert!(!v.chevron_key(true), "while a search types the arrows stay with the box");
-        pretend_reduce(false);
+        assert_eq!(v.click(Hit::Row(1)), Act::Send(r#"{"action":"footer_pick","id":"show:rule-002","node":"rules_table"}"#.into()));
+        assert_eq!((v.rev, format!("{:?}", v.scene(&fake, 14.0).unwrap())), (rev, format!("{first:?}")), "the list waits for the reply");
     }
 
-    /// A row slides its rule's page in over the list and the first line, and the top strip slides
-    /// it out again; the card draws its own first line while that leaves.
+    /// The card of one rule: its page from the card's top edge, with no first line and no search.
+    /// Its switch is answered in place; a table sent in place is not this card's.
     #[test]
-    fn a_row_slides_its_page_in_and_the_way_back_slides_it_out() {
-        pretend_reduce(false);
+    fn the_card_of_one_rule_is_its_page_and_its_switch_flips_in_place() {
         let mut v = RuleViews::default();
-        v.from_reply(&table());
-        let first = v.scene(&fake, 14.0).unwrap();
-        assert!(first.moving.is_none() && x_of(&first, "Schedule").is_nan() && !v.prompt_hidden(), "the list shows first");
-        assert!(!v.slide_moving());
-        assert_eq!(v.click(Hit::Row(0)), Act::Leave);
-        assert!(v.slide_moving(), "the move needs pictures");
-        v.step_slide(1000.0);
-        v.step_slide(1100.0);
-        let mid = v.scene(&fake, 14.0).unwrap();
-        assert!(v.prompt_hidden(), "the card draws its own first line while that leaves");
-        assert!(x_of(&mid, "You have 2 rules.") < PAD_L, "the list and its line leave to the left");
-        assert!(x_of(&mid, "Schedule") > ROW_X && x_of(&mid, "Schedule") < CARD_W, "the page comes in from the right");
-        assert!(mid.hits.is_empty() && mid.h == first.h.max(page(&fake, parse(&table()).as_ref().unwrap(), 0).h), "nothing is tapped mid move");
-        v.step_slide(1300.0);
-        assert!(!v.slide_moving(), "the pictures stop when it lands");
+        v.from_reply(&rule_card(0, true));
+        assert!(v.prompt_hidden() && !v.is_searchable() && v.report()["kind"] == "viewer");
+        assert_eq!(v.settle.as_ref().map(|s| s.text.as_str()), Some("Showed Video."), "it folds to its own line later");
         let open = v.scene(&fake, 14.0).unwrap();
-        assert_eq!((x_of(&open, "Schedule"), x_of(&open, "Video")), (ROW_X, PAD_L + 22.0));
-        assert!(open.moving.is_none() && x_of(&open, "You have").is_nan() && v.prompt_hidden(), "the page has the whole card");
-        assert!(open.hits.iter().any(|(_, h)| *h == Hit::Count), "the count works on the page");
-        assert_eq!(v.click(Hit::Chevron(0)), Act::Redraw);
-        v.step_slide(2000.0);
-        v.step_slide(2100.0);
-        assert!(x_of(&v.scene(&fake, 14.0).unwrap(), "Schedule") > ROW_X, "back: the page leaves to the right");
-        v.step_slide(2400.0);
-        assert!(!v.slide_moving() && !v.prompt_hidden());
-        assert_eq!(format!("{:?}", v.scene(&fake, 14.0).unwrap()), format!("{first:?}"), "back where it started");
-    }
-
-    /// With Reduce Motion the views change at once. Going to a page and back, the list keeps its
-    /// place; only a tap out of a search starts it at the top.
-    #[test]
-    fn with_reduce_motion_the_views_change_at_once() {
-        pretend_reduce(true);
-        let mut v = RuleViews::default();
+        assert!(matches!(open.pieces.first(), Some(Piece::Box { r, name: "rule-card", .. }) if r.3 == open.h), "one box, as tall as the page");
+        assert_eq!((x_of(&open, "Video"), x_of(&open, "Schedule")), (PAD_L + 22.0, ROW_X));
+        assert!(x_of(&open, "Here is").is_nan() && open.prompt.3 == 0.0 && open.list.is_none(), "the sentence is spoken, not drawn");
+        assert_eq!(open.h, v.scene(&fake, 60.0).unwrap().h, "a longer sentence changes nothing");
+        assert!(open.hits.iter().any(|(_, h)| *h == Hit::Count), "the count works on the card");
+        let track = |s: &Scene| s.pieces.iter().find_map(|p| match p { Piece::Box { fill, name: "toggle-track", .. } => Some(*fill), _ => None });
+        assert_eq!(track(&open), Some(Paint::Ink));
+        assert_eq!(v.click(Hit::Toggle(0)), Act::Send(r#"{"action":"footer_pick","id":"toggle:rule-001","node":"rule_card"}"#.into()));
+        assert_eq!(v.click(Hit::Chevron(0)), Act::Send(r#"{"action":"footer_pick","id":"list","node":"rule_card"}"#.into()));
+        let mut flipped = rule_card(0, false);
+        assert!(!v.in_place(&flipped), "no in_place flag means a new turn");
+        flipped["in_place"] = json!(true);
+        assert!(v.in_place(&flipped) && v.prompt_hidden());
+        assert_eq!(track(&v.scene(&fake, 14.0).unwrap()), Some(Paint::Hover), "the switch is off, on the same card");
+        let mut list = table();
+        list["in_place"] = json!(true);
+        assert!(!v.in_place(&list), "the list is a card of its own");
         v.from_reply(&table());
-        let first = v.scene(&fake, 14.0).unwrap();
-        v.list_offset = 40.0;
-        v.click(Hit::Row(0));
-        assert!(!v.slide_moving() && v.list_offset == 40.0, "nothing to animate, and the list keeps its place");
-        let open = v.scene(&fake, 14.0).unwrap();
-        assert!(open.moving.is_none() && x_of(&open, "Schedule") == ROW_X && open.h != first.h, "the card is as tall as the page");
-        v.click(Hit::Chevron(0));
-        assert!(!v.slide_moving() && v.list_offset == 40.0);
-        assert_eq!(format!("{:?}", v.scene(&fake, 14.0).unwrap()), format!("{first:?}"));
-        v.click(Hit::Search);
-        v.set_query("vid");
-        v.list_offset = 40.0;
-        v.click(Hit::Row(0));
-        assert_eq!((v.query.as_str(), v.searching, v.list_offset), ("", false, 0.0), "a tap out of a search ends it");
-        pretend_reduce(false);
+        assert!(!v.in_place(&flipped) && !v.prompt_hidden(), "and a rule's card never swaps into the list");
     }
 }

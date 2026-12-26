@@ -82,7 +82,7 @@ fn picker_edit_and_saved_labels_are_unchanged() {
     let mut a = Thread::open();
     a.install(&[("Xcode", "com.apple.dt.Xcode")]);
     a.walk(&["make a rule", "apps", "specific apps"]);
-    assert_eq!(a.payload().unwrap()["settle"]["text"], "Showed 1 apps.");
+    assert_eq!(a.payload().unwrap()["settle"]["text"], "Showed 1 app.");
 
     let mut e = Thread::with(vec![site_rule("rule-001", "No_TV", &["tv.com"], Seal::NoSeal)]);
     e.pick(r#"{"action":"footer_pick","node":"rules_table","id":"edit:rule-001"}"#).expect("the pick runs");

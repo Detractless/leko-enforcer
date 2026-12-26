@@ -110,6 +110,7 @@ fn a_show_call_for_one_rule_opens_that_rules_card() {
         let card = card.expect("a card");
         assert!(card.get("rules_table").is_none(), "not the whole table");
         assert_eq!(card["rule_form"]["rule_id"], "sp", "{}", form(local));
+        assert_eq!(card["rule_form"]["view"]["id"], "sp", "the pill draws the rule's own card: {}", form(local));
         assert!(said.contains("Block Spotify") && !said.contains("Banana"), "{said}");
     }
 }

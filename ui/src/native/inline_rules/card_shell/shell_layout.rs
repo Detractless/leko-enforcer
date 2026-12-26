@@ -142,8 +142,6 @@ pub struct Scene {
     pub pieces: Vec<Piece>,
     pub hits: Vec<(R, Hit)>,
     pub list: Option<ListSpec>,
-    /// Pieces drawn in an area clipped at the card's edge while they slide; they never scroll.
-    pub moving: Option<ListSpec>,
     /// The prompt's text rect, set by `compose`.
     pub prompt: R,
     /// What answers the pointer without a click, and the pieces that light or dim for it.
@@ -177,7 +175,6 @@ pub fn compose(prompt_h: f64, body: Scene) -> Scene {
     out.pieces.extend(body.pieces.iter().map(|piece| piece.shifted(0.0, dy)));
     out.hits = body.hits.iter().map(|(r, hit)| ((r.0, r.1 + dy, r.2, r.3), *hit)).collect();
     out.list = body.list.map(|list| list.shifted(0.0, dy));
-    out.moving = body.moving.map(|area| area.shifted(0.0, dy));
     out.zones = body.zones.iter().map(|z| Zone { area: z.area.shifted(0.0, dy), ..z.clone() }).collect();
     // The container and the hairline come first, so every body piece sits two places later.
     out.marks = body.marks.iter().map(|m| Mark { piece: m.piece + 2, ..*m }).collect();

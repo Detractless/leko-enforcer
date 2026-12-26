@@ -6,6 +6,8 @@ use std::path::Path;
 
 use super::super::footer::line::FooterLine;
 use crate::dialog::actions::confirm_steps;
+use crate::dialog::actions::setup_answers::rule_list;
+use crate::dialog::model_calls::show_run;
 use crate::dialog::rule_edit::read_edit::Edit;
 use crate::dialog::rule_edit::{edit_turn, staged_edits};
 use crate::dialog::rule_form::{draft_jump, payload};
@@ -23,8 +25,11 @@ use crate::turn_context::TurnContext;
 pub enum Action {
     /// Change one field of the rule being edited or just made.
     Jump(&'static str),
-    /// A table row action on the rule with this id.
+    /// A table row action on the rule with this id. `show` opens the rule's own card and `switch`
+    /// is the toggle on that card.
     Row(&'static str, String),
+    /// The way back from a rule's card to the rules table.
+    List,
     /// Stage one change on the edit card: the field and the choice.
     Set(String, String),
     /// A pick on the usage card: the field it sets and the value.
@@ -33,7 +38,22 @@ pub enum Action {
 
 /// True for the nodes a card sends its actions on.
 pub fn is_card_node(node: &str) -> bool {
-    node == "rule_form" || node == "rules_table" || node == "usage_card"
+    node == "rule_form" || node == "rules_table" || node == "rule_card" || node == "usage_card"
+}
+
+/// A pick on the card of one rule: `list` goes back to the rules table, edit and delete act as
+/// they do on a table row, and its switch is answered with the same card.
+fn rule_card_action(id: &str) -> Option<Action> {
+    if id == "list" {
+        return Some(Action::List);
+    }
+    let (verb, rule_id) = payload::row_action(id)?;
+    let verb = match verb {
+        "toggle" => "switch",
+        "edit" | "delete" => verb,
+        _ => return None,
+    };
+    Some(Action::Row(verb, rule_id.to_string()))
 }
 
 /// The action of a footer line; None for any other line, an unknown field or a malformed id.
@@ -44,6 +64,7 @@ pub fn parse(line: &FooterLine) -> Option<Action> {
             .map(Action::Jump)
             .or_else(|| staged_edits::parse_set(id).map(|(field, choice)| Action::Set(field, choice))),
         "rules_table" => payload::row_action(id).map(|(action, rule_id)| Action::Row(action, rule_id.to_string())),
+        "rule_card" => rule_card_action(id),
         "usage_card" => usage_card_picks::parse(id).map(|(field, value)| Action::Usage(field, value)),
         _ => None,
     }
@@ -52,14 +73,15 @@ pub fn parse(line: &FooterLine) -> Option<Action> {
 /// True for a pick that answers in place when it lands: a toggle, a staged edit or a usage flip.
 /// Its turn opens no question bubble, so the card it changes stays on screen.
 pub fn answers_in_place(line: &FooterLine) -> bool {
-    matches!(parse(line), Some(Action::Row("toggle", _) | Action::Set(..) | Action::Usage(..)))
+    matches!(parse(line), Some(Action::Row("toggle" | "switch", _) | Action::Set(..) | Action::Usage(..)))
 }
 
 /// The short words the user's bubble shows for `action`.
 pub fn words(action: &Action) -> String {
     match action {
         Action::Jump(field) => format!("Change the {field}"),
-        Action::Row(verb, rule_id) => format!("{verb} {}", rule_id.replace("rule-", "rule ")),
+        Action::List => "show rules".to_string(),
+        Action::Row(verb, rule_id) => format!("{} {}", if *verb == "switch" { "toggle" } else { verb }, rule_id.replace("rule-", "rule ")),
         Action::Set(field, choice) => format!("Set {field} to {}", choice.replace('_', " ")),
         Action::Usage(field, value) => format!("Show {field} {value}"),
     }
@@ -72,6 +94,7 @@ fn card_reply(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Opti
     let frame = &mut ctx.dialog.frame;
     match action {
         Action::Usage(field, value) => Some(usage_card_picks::switch(frame, field, value).then(String::new)),
+        Action::List => Some(Some(rule_list(frame, &snapshot(rules_path, &ctx.apps, &now)))),
         Action::Jump(field) if frame.edit.is_none() && frame.draft.as_ref().is_some_and(|d| !d.is_applied()) => {
             Some(draft_jump::run(frame, field, rules_path))
         }
@@ -95,7 +118,7 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
     let (rule_id, verb) = match action {
         Action::Jump(field) => (frame_rule?, *field),
         Action::Row(verb, rule_id) => (rule_id.clone(), *verb),
-        Action::Set(..) | Action::Usage(..) => return None,
+        Action::Set(..) | Action::Usage(..) | Action::List => return None,
     };
     let Some(rule) = store.rules.iter().find(|rule| rule.id == rule_id) else {
         return matches!(action, Action::Row(..)).then(|| spec::say("edit.row_gone", &[]));
@@ -118,19 +141,24 @@ fn reply_for(ctx: &mut TurnContext, action: &Action, rules_path: &Path) -> Optio
         }
         "edit" => edit_turn::start(frame, &rule_id, None, rules_path, &now),
         "rename" => edit_turn::start(frame, &rule_id, Some("name"), rules_path, &now),
-        "toggle" => {
+        "show" => show_run::rule_card(frame, &snap(), &rule_id, rules_path).unwrap_or_else(|| spec::say("edit.row_gone", &[])),
+        "toggle" | "switch" => {
             let applied = edit_turn::apply_to(&rule_id, &Edit::Enabled(!enabled), rules_path, &now);
             frame.last_rule_id = Some(rule_id.clone());
             let after = load_rules(rules_path).ok();
             let changed = after.as_ref().and_then(|s| s.rules.iter().find(|r| r.id == rule_id)).is_some_and(|r| r.enabled != enabled);
             let current = snap();
-            if let Some(after) = after {
+            if verb == "switch" {
+                // The switch on a rule's own card is answered with that card, never the table.
+                show_run::rule_card(frame, &current, &rule_id, rules_path);
+            } else if let Some(after) = after {
                 let locked: Vec<bool> = after.rules.iter().map(|r| current.rule(&r.id).is_some_and(|view| view.sealed_now)).collect();
                 let table = payload::rules_table_gated(&after.rules, &locked);
-                let mut table = crate::dialog::rule_form::description_entry::add_to_table(table, &after.rules, &current.descriptions);
-                // A toggle that landed answers in place; one the seal refused is a new, spoken turn.
-                table["in_place"] = Value::from(changed);
-                frame.payload = Some(table);
+                frame.payload = Some(crate::dialog::rule_form::description_entry::add_to_table(table, &after.rules, &current.descriptions));
+            }
+            // A toggle that landed answers in place; one the seal refused is a new, spoken turn.
+            if let Some(card) = frame.payload.as_mut() {
+                card["in_place"] = Value::from(changed);
             }
             if changed { String::new() } else { applied.result.reply }
         }

@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
     Pick(usize), Custom, Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
-    /// The top strip of a rule's page in the viewer: back to the list.
+    /// The top strip of a rule's own card: it asks for the list again.
     Chevron(usize),
     /// The "+N" of a long target list, and the way back out of the list it opens.
     Count, NamesBack,
@@ -33,7 +33,7 @@ pub enum Hit {
 
 /// What the app does after a click.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Act { None, Redraw, Send(String), Search, ClearSearch, Leave }
+pub enum Act { None, Redraw, Send(String), Search, ClearSearch }
 
 /// The `footer_pick` wire line of `id` on footer `node`.
 pub fn pick_line(node: &str, id: &str) -> String { json!({ "action": "footer_pick", "id": id, "node": node }).to_string() }
@@ -79,13 +79,14 @@ impl RuleViews {
         (self.query, self.searching, self.list_offset, self.rev, self.names_open) = (String::new(), false, 0.0, self.rev + 1, None);
     }
 
-    /// An `in_place` reply: the same kind of card swaps its data and keeps the search, offset and
-    /// selection. True when it was taken in place, false when the reply is a normal new turn.
+    /// An `in_place` reply: the same kind of card swaps its data and keeps the search and offset.
+    /// True when it was taken in place, false when the reply is a normal new turn. The list of
+    /// rules and the card of one rule are two kinds: neither swaps into the other.
     pub fn in_place(&mut self, event: &Value) -> bool {
         if event.get("in_place").and_then(Value::as_bool) != Some(true) { return false; }
         let shown = self.names().cloned();
         match (&mut self.view, read(event)) {
-            (View::Viewer(old), View::Viewer(fresh)) => old.update(fresh),
+            (View::Viewer(old), View::Viewer(fresh)) if old.single == fresh.single => *old = fresh,
             (View::Edit(old), View::Edit(fresh)) => old.update(fresh),
             (View::Usage(old), View::Usage(fresh)) => *old = fresh,
             _ => return false,
@@ -118,15 +119,17 @@ impl RuleViews {
         };
     }
 
-    /// True for the cards with an inline search box.
-    pub fn is_searchable(&self) -> bool { matches!(self.view, View::Viewer(_) | View::Picker(_)) }
+    /// True for the cards with an inline search box: the list of rules and the pickers.
+    pub fn is_searchable(&self) -> bool {
+        match &self.view { View::Viewer(v) => !v.single, View::Picker(_) => true, _ => false }
+    }
 
     /// The whole card for a `prompt_h` tall prompt; None when there is no card.
     pub fn scene(&self, m: Measure, prompt_h: f64) -> Option<Scene> {
         let body = match &self.view {
             View::None => return None,
             View::Setup(s) => rule_setup::setup_layout::body(m, s),
-            // A rule's page takes the whole card, so the viewer builds its card itself.
+            // The card of one rule has no first line, so the viewer builds its card itself.
             View::Viewer(v) => return Some(rules_viewer::viewer_layout::card(m, v, (&self.query, self.searching), prompt_h, self.names().filter(|_| self.names_open.is_some()))),
             View::Edit(e) => edit_cards::edit_layout::body(m, e),
             View::Delete(d) => edit_cards::delete_card::body(m, d),
@@ -157,7 +160,7 @@ impl RuleViews {
         }
     }
 
-    /// A click on `hit`. Search starts the search, Leave ends it, and the rest follow the card.
+    /// A click on `hit`. Search starts the search, and the rest follow the card.
     pub fn click(&mut self, hit: Hit) -> Act {
         if let Some(act) = self.names_click(hit) { return act; }
         if hit == Hit::Custom { return if self.submit_search() { Act::Redraw } else { Act::None }; }
@@ -173,12 +176,10 @@ impl RuleViews {
         match act {
             Act::Search => self.searching = true,
             Act::ClearSearch => (self.query, self.list_offset) = (String::new(), 0.0),
-            // Out of a search the list starts at its top; with no search it keeps its place.
-            Act::Leave => (self.list_offset, self.query, self.searching) = (if self.query.is_empty() { self.list_offset } else { 0.0 }, String::new(), false),
             _ => {}
         }
         // A pick on the edit card closes its row at once.
-        if matches!(act, Act::Search | Act::ClearSearch | Act::Leave | Act::Redraw) || matches!((&act, &self.view), (Act::Send(_), View::Edit(_))) { self.rev += 1; }
+        if matches!(act, Act::Search | Act::ClearSearch | Act::Redraw) || matches!((&act, &self.view), (Act::Send(_), View::Edit(_))) { self.rev += 1; }
         act
     }
 

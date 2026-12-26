@@ -45,9 +45,15 @@ pub fn add_outcome(mut payload: Value, icon: &str, text: &str) -> Value {
     payload
 }
 
+/// The line of `key` for `n` things; exactly one thing has its own `<key>_one` line.
+fn counted(key: &str, n: usize) -> String {
+    let one = format!("{key}_one");
+    spec::say(if n == 1 { &one } else { key }, &[("n", &n.to_string())])
+}
+
 /// The settle summary of a rules table of `n` rows.
 pub fn rules_settle(n: usize) -> Value {
-    settle("list", &spec::say("card.settle_rules", &[("n", &n.to_string())]))
+    settle("list", &counted("card.settle_rules", n))
 }
 
 /// The settle summary of an edit card.
@@ -157,12 +163,12 @@ pub fn target_picker(node: &str, draft: &RuleDraft, tabs: &Candidates, apps: &Ap
     let (kind, items, chosen, icon, text) = match node {
         "pick_app" => {
             let items = app_items(apps);
-            let text = spec::say("card.settle_apps", &[("n", &items.len().to_string())]);
+            let text = counted("card.settle_apps", items.len());
             ("apps", items, draft.apps.iter().map(app_id).collect::<Vec<_>>(), "apps", text)
         }
         "pick_site" => {
             let items = site_items(tabs);
-            let text = spec::say("card.settle_sites", &[("n", &items.len().to_string())]);
+            let text = counted("card.settle_sites", items.len());
             ("sites", items, draft.sites.clone(), "apps", text)
         }
         _ => return None,

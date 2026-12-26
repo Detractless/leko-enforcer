@@ -1,10 +1,11 @@
-//! The Rules Viewer card's data: the rows of a `rules_table` payload, the selected row, the
-//! search filter and what a click sends. An `in_place` reply swaps the rows without a new turn.
+//! The Rules Viewer card's data: the rows of a `rules_table` payload, or the one rule of a
+//! `rule_form` payload that carries a `view` (that rule's own card), the search filter and what a
+//! click sends. Every click but the search is a message; an `in_place` reply swaps the rows
+//! without a new turn.
 
 pub mod detail_slide;
 pub mod viewer_layout;
 
-use detail_slide::{reduce_motion, Slide};
 use super::card_shell::names_list::Names;
 use super::card_shell::search_box::matches;
 use super::{pick_line, Act, Hit};
@@ -29,14 +30,10 @@ pub struct Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Viewer {
     pub rows: Vec<Row>,
-    /// The id of the rule whose page is open, or was open last.
-    pub selected: Option<String>,
-    /// Whether the list or that rule's page shows, and how far the slide between them has come.
-    pub slide: Slide,
+    /// True for the card of one rule: its page takes the whole card and there is no list.
+    pub single: bool,
     /// The one line about a damaged descriptions file, or empty.
     pub note: String,
-    /// The card's own first line, which leaves with the list when a page slides in.
-    pub said: String,
 }
 
 fn text(v: &Value, key: &str) -> String { v.get(key).and_then(Value::as_str).unwrap_or("").to_string() }
@@ -57,11 +54,15 @@ fn read_row(v: &Value) -> Option<Row> {
     })
 }
 
-/// The viewer of a `rules_table` payload with at least one row; None otherwise.
+/// The card of the one rule in a `rule_form` payload with a `view`, else the viewer of a
+/// `rules_table` payload with at least one row; None otherwise.
 pub fn parse(event: &Value) -> Option<Viewer> {
-    let rows: Vec<Row> = event.get("rules_table")?.get("rows")?.as_array()?.iter().filter_map(read_row).collect();
     let note = text(event, "description_note");
-    (!rows.is_empty()).then_some(Viewer { rows, selected: None, slide: Slide::default(), note, said: text(event, "text") })
+    if let Some(row) = event.get("rule_form").and_then(|form| form.get("view")).and_then(read_row) {
+        return Some(Viewer { rows: vec![row], single: true, note });
+    }
+    let rows: Vec<Row> = event.get("rules_table")?.get("rows")?.as_array()?.iter().filter_map(read_row).collect();
+    (!rows.is_empty()).then_some(Viewer { rows, single: false, note })
 }
 
 impl Viewer {
@@ -70,46 +71,20 @@ impl Viewer {
         (0..self.rows.len()).filter(|&i| matches(query, &self.rows[i].name)).collect()
     }
 
-    /// The row a key press opens: the one opened last if it is still listed, else the first listed.
-    pub fn current(&self, query: &str) -> Option<usize> {
-        let shown = self.visible(query);
-        let chosen = self.selected.as_ref().and_then(|id| shown.iter().copied().find(|&i| self.rows[i].id == *id));
-        chosen.or_else(|| shown.first().copied())
-    }
-
-    /// The row whose page shows or slides; None while only the list is on the card.
-    pub fn page(&self) -> Option<usize> {
-        let id = self.selected.as_ref().filter(|_| self.slide.progress() > 0.0)?;
-        self.rows.iter().position(|r| r.id == *id)
-    }
-
-    /// Takes the rows of an in-place reply. An open page stays open while its rule is still there;
-    /// when the rule is gone the card is back on its list. The first line stays as it was said.
-    pub fn update(&mut self, fresh: Viewer) {
-        let keep = self.selected.clone().filter(|id| fresh.rows.iter().any(|r| r.id == *id));
-        let slide = if keep.is_some() { self.slide } else { Slide::default() };
-        *self = Viewer { selected: keep, slide, said: std::mem::take(&mut self.said), ..fresh };
-    }
-
-    /// A click. A row opens its rule's page and the page's top strip goes back to the list. Toggle,
-    /// edit and delete always send: a refused one is explained out loud by the voice.
-    pub fn click(&mut self, hit: Hit) -> Act {
-        let id = |i: usize| self.rows.get(i).map(|r| r.id.clone());
+    /// A click. A row of the list asks for its rule's own card, and that card's top strip asks for
+    /// the list again: both are messages, answered by a new card. Toggle, edit and delete always
+    /// send too: a refused one is explained out loud by the voice.
+    pub fn click(&self, hit: Hit) -> Act {
+        let node = if self.single { "rule_card" } else { "rules_table" };
+        let send = |i: usize, verb: &str| self.rows.get(i).map_or(Act::None, |r| Act::Send(pick_line(node, &format!("{verb}:{}", r.id))));
         match hit {
             Hit::Search => Act::Search,
             Hit::Clear => Act::ClearSearch,
-            Hit::Row(i) => match id(i) {
-                Some(id) => {
-                    self.selected = Some(id);
-                    if !self.slide.wants_page() { self.slide.flip(reduce_motion()); }
-                    Act::Leave
-                }
-                None => Act::None,
-            },
-            Hit::Toggle(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("toggle:{id}")))),
-            Hit::Pencil(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("edit:{id}")))),
-            Hit::Trash(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("delete:{id}")))),
-            Hit::Chevron(_) if self.slide.wants_page() => { self.slide.flip(reduce_motion()); Act::Redraw }
+            Hit::Row(i) if !self.single => send(i, "show"),
+            Hit::Toggle(i) => send(i, "toggle"),
+            Hit::Pencil(i) => send(i, "edit"),
+            Hit::Trash(i) => send(i, "delete"),
+            Hit::Chevron(_) if self.single => Act::Send(pick_line(node, "list")),
             _ => Act::None,
         }
     }
@@ -126,33 +101,32 @@ mod tests {
             { "id": "rule-002", "name": "Video", "enabled": false, "sealed": true } ] } })
     }
 
+    fn line(node: &str, id: &str) -> Act { Act::Send(format!(r#"{{"action":"footer_pick","id":"{id}","node":"{node}"}}"#)) }
+
     #[test]
-    fn rows_filter_select_and_send_their_lines() {
-        let mut v = parse(&event()).unwrap();
-        assert_eq!(v.rows[0].penalty, "Force Close, Strict");
+    fn rows_filter_and_every_click_sends_its_line() {
+        let v = parse(&event()).unwrap();
+        assert_eq!((v.rows[0].penalty.as_str(), v.single), ("Force Close, Strict", false));
         assert_eq!(v.visible("vid"), vec![1]);
-        assert_eq!(v.current(""), Some(0));
-        assert_eq!((v.page(), v.click(Hit::Chevron(0))), (None, Act::None), "the list has no way back");
-        detail_slide::pretend_reduce(true);
-        assert_eq!(v.click(Hit::Row(1)), Act::Leave);
-        assert_eq!((v.current(""), v.page()), (Some(1), Some(1)), "a row opens its rule's page");
-        assert_eq!(v.current("news"), Some(0), "a rule that is filtered out falls back");
-        assert_eq!(v.click(Hit::Toggle(1)), Act::Send(r#"{"action":"footer_pick","id":"toggle:rule-002","node":"rules_table"}"#.into()));
-        assert_eq!(v.click(Hit::Trash(0)), Act::Send(r#"{"action":"footer_pick","id":"delete:rule-001","node":"rules_table"}"#.into()));
-        v.said = "You have 2 rules.".into();
-        let mut fresh = parse(&event()).unwrap();
-        fresh.rows[1].enabled = true;
-        v.update(fresh);
-        assert!(v.rows[1].enabled && v.selected.as_deref() == Some("rule-002"));
-        assert_eq!((v.page(), v.said.as_str()), (Some(1), "You have 2 rules."), "the page stays open and the first line stays");
-        assert_eq!((v.click(Hit::Chevron(1)), v.page()), (Act::Redraw, None), "the top strip goes back");
-        assert_eq!(v.selected.as_deref(), Some("rule-002"), "the rule opened last is remembered");
-        v.click(Hit::Row(1));
-        let mut gone = parse(&event()).unwrap();
-        gone.rows.pop();
-        v.update(gone);
-        assert_eq!((v.page(), v.slide.wants_page()), (None, false), "a page whose rule is gone gives way to the list");
-        detail_slide::pretend_reduce(false);
+        assert_eq!(v.click(Hit::Chevron(0)), Act::None, "the list has no way back");
+        assert_eq!(v.click(Hit::Row(1)), line("rules_table", "show:rule-002"), "a row asks for its rule's card");
+        assert_eq!(v.click(Hit::Toggle(1)), line("rules_table", "toggle:rule-002"));
+        assert_eq!(v.click(Hit::Trash(0)), line("rules_table", "delete:rule-001"));
+        assert_eq!((v.click(Hit::Row(7)), v.click(Hit::Search)), (Act::None, Act::Search));
         assert!(parse(&json!({ "rules_table": { "rows": [] } })).is_none());
+    }
+
+    /// A `rule_form` with a `view` is the card of that one rule; without one it is not a viewer.
+    #[test]
+    fn a_rule_form_with_a_view_is_one_rules_own_card() {
+        let form = |view: Value| json!({ "description_note": "Left alone.", "rule_form": { "rule_id": "rule-002", "editing": false, "fields": [], "view": view } });
+        let v = parse(&form(event()["rules_table"]["rows"][1].clone())).unwrap();
+        assert_eq!((v.single, v.rows.len(), v.rows[0].name.as_str(), v.note.as_str()), (true, 1, "Video", "Left alone."));
+        assert_eq!(v.click(Hit::Chevron(0)), line("rule_card", "list"), "the top strip asks for the list");
+        assert_eq!(v.click(Hit::Toggle(0)), line("rule_card", "toggle:rule-002"));
+        assert_eq!(v.click(Hit::Pencil(0)), line("rule_card", "edit:rule-002"));
+        assert_eq!(v.click(Hit::Trash(0)), line("rule_card", "delete:rule-002"));
+        assert_eq!((v.click(Hit::Row(0)), v.click(Hit::Toggle(1))), (Act::None, Act::None), "the card has no list to pick from");
+        assert!(parse(&form(Value::Null)).is_none() && parse(&form(json!({ "name": "No id" }))).is_none(), "a saved rule's fields alone draw no card");
     }
 }

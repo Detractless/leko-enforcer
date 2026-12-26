@@ -14,7 +14,7 @@ impl App {
             Act::Send(line) => emit_line(&line),
             Act::Search => self.focus_search(),
             Act::ClearSearch => { self.typer.set_text(""); self.focus_search(); }
-            Act::Redraw | Act::Leave | Act::None => {}
+            Act::Redraw | Act::None => {}
         }
     }
 

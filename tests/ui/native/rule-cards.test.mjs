@@ -1,8 +1,8 @@
-// The Wave 1.5 rule cards on a live debug pill: the viewer's rows, a rule's page with its switch,
-// Edit and Delete, the inline search that shares the one composer field, and the composer chips.
+// The Wave 1.5 rule cards on a live debug pill: the viewer's rows, a rule's own card with its
+// switch, Edit and Delete, the inline search that shares the one composer field, and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debug, place, sleep, snapshot, withDebugPill } from './pill-probe.mjs';
+import { debug, place, sleep, snapshot, state, waitFor, withDebugPill } from './pill-probe.mjs';
 import { hitRect, press, report, showCard, texts, wire } from './rule-card-probe.mjs';
 
 const rows = (videoOn) => [
@@ -14,56 +14,74 @@ const table = (videoOn, extra = {}) => ({ rules_table: { rows: rows(videoOn) }, 
 // Seven rules: the number from which the list gets its search box.
 const more = ['Music', 'Games', 'Shopping', 'Chat'].map((name, i) => ({ id: `rule-01${i}`, name, target: `${name.toLowerCase()}.example`, schedule: 'Always On', penalty: 'Force Close', enabled: true, sealed: false }));
 const long = { rules_table: { rows: [...rows(true), ...more] } };
-const picks = (pill) => wire(pill, 'footer_pick').map((l) => l.id);
-/** The bold name at the top of a rule's page, and the fill of the first switch drawn. */
+const picks = (pill) => wire(pill, 'footer_pick').map((l) => `${l.node} ${l.id}`);
+/** The bold name at the top of a rule's own card, and the fill of the first switch drawn. */
 const title = (r) => r.pieces.find((p) => p.strong)?.text;
 const track = (r) => r.pieces.find((p) => p.kind === 'box' && p.name === 'toggle-track')?.fill;
+/** The card of one rule, as the voice answers a pick of its row. */
+const ruleCard = (row, extra = {}) => ({ rule_form: { rule_id: row.id, editing: false, fields: [], view: { ...row, seal: 'N/A', pass: 'N/A' } }, settle: { icon: 'list', text: `Showed ${row.name}.` }, ...extra });
+const listed = { settle: { icon: 'list', text: 'Showed 3 rules.' } };
 
 test('viewer_toggle_updates_in_place_and_buttons_send_actions', { timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
-    let r = await showCard(pill, 'You have three rules.', table(false));
+    let r = await showCard(pill, 'You have three rules.', table(false, listed));
     assert.equal(r.view.kind, 'viewer');
-    const turns = (await snapshot(pill)).turns;
 
     // Three rules need no search box, and every row is a way into its rule.
     assert.equal(hitRect(r, 'Search'), undefined, 'no search box under seven rules');
     for (const row of ['Row(0)', 'Row(1)', 'Row(2)']) assert.ok(hitRect(r, row), `${row} is a hit`);
 
-    // A row opens its rule's page: the bold name, what is set, then Edit and Delete.
+    // A row is a message: it sends show:rule-002 and the list waits for the answer.
     r = await press(pill, r, 'Row(1)');
-    await sleep(300);
+    assert.deepEqual(picks(pill), ['rules_table show:rule-002']);
+    assert.ok(hitRect(r, 'Row(0)') && title(r) === undefined, 'the list stays until the reply comes');
+
+    // The answer is the rule's own card: the list folds to its line and the card comes under it.
+    const sent = Date.now();
+    pill.send(state('thinking', { query: 'show rule 002' }));
+    pill.send({ type: 'reply_card', text: 'Here is Video.', query: 'show rule 002', duration_ms: 200, ...ruleCard(rows(false)[1]) });
+    await waitFor(async () => title(await report(pill)) === 'Video', 5000, 10);
+    console.log(`rule card drawn ${Date.now() - sent} ms after the reply`);
+    pill.send(state('idle'));
+    await sleep(900);
     r = await report(pill);
-    assert.equal(title(r), 'Video', `page title: ${texts(r)}`);
-    for (const label of ['Target', 'Schedule', 'Penalty', 'Edit', 'Delete']) assert.ok(texts(r).includes(label), `${label} row`);
-    for (const label of ['Seal', 'Pass']) assert.ok(!texts(r).includes(label), `no ${label} row when none is set`);
+    assert.equal(title(r), 'Video', `card title: ${texts(r)}`);
+    for (const label of ['Target', 'Schedule', 'Penalty', 'Seal', 'Pass', 'Edit', 'Delete']) assert.ok(texts(r).includes(label), `${label} row`);
     assert.ok(texts(r).includes('Weekdays, 9:00 AM to 5:00 PM'), 'a long value shows whole');
-    assert.equal(hitRect(r, 'Row(0)'), undefined, 'the list has left the card');
+    assert.ok(!texts(r).includes('Here is Video.'), 'the sentence is spoken, not drawn');
+    assert.equal(hitRect(r, 'Row(0)'), undefined, 'the list is not on this card');
+    let drawn = (await debug(pill, { debug: 'bubbles' })).bubbles;
+    assert.deepEqual(drawn.filter((d) => d.icon === 'list').map((d) => [d.card, d.text]), [[false, 'Showed 3 rules.']], 'the list folded to one line');
+    assert.equal(drawn.at(-1).card, true, 'the rule is a card of its own');
+    const turns = (await snapshot(pill)).turns;
     const off = track(r);
 
-    // The switch sends toggle:rule-002 and the in_place reply flips it on the open page, no new turn.
-    r = await press(pill, r, 'Toggle(1)');
-    assert.deepEqual(picks(pill), ['toggle:rule-002']);
-    pill.send({ type: 'reply_card', text: 'Video is on.', query: 'Turn Video on.', duration_ms: 200, ...table(true, { in_place: true }) });
+    // The switch sends toggle:rule-002 and the in_place reply flips it on the same card, no new turn.
+    r = await press(pill, r, 'Toggle(0)');
+    assert.equal(picks(pill).at(-1), 'rule_card toggle:rule-002');
+    pill.send({ type: 'reply_card', text: 'Video is on.', query: 'Turn Video on.', duration_ms: 200, ...ruleCard(rows(true)[1], { in_place: true }) });
     await sleep(700);
     r = await report(pill);
-    assert.equal(title(r), 'Video', 'the page stays open');
+    assert.equal(title(r), 'Video', 'the same card');
     assert.notEqual(track(r), off, 'the switch now shows on');
     assert.equal((await snapshot(pill)).turns, turns, 'no new turn');
 
-    // Edit and Delete send edit: and delete:.
-    r = await press(pill, r, 'Pencil(1)');
-    r = await press(pill, r, 'Trash(1)');
-    assert.deepEqual(picks(pill), ['toggle:rule-002', 'edit:rule-002', 'delete:rule-002']);
+    // Edit, Delete and the top strip are messages too.
+    r = await press(pill, r, 'Pencil(0)');
+    r = await press(pill, r, 'Trash(0)');
+    r = await press(pill, r, 'Chevron(0)');
+    assert.deepEqual(picks(pill).slice(2), ['rule_card edit:rule-002', 'rule_card delete:rule-002', 'rule_card list']);
 
-    // The top strip goes back to the list; a sealed rule's page dims its Delete.
-    r = await press(pill, r, 'Chevron(1)');
-    await sleep(300);
-    r = await report(pill);
+    // The list comes back as a new card and the rule's card folds to its line; a sealed rule's
+    // card dims its Delete.
+    r = await showCard(pill, 'You have three rules.', table(true, listed), 'show rules');
     assert.ok(hitRect(r, 'Row(2)'), 'the list is back');
+    drawn = (await debug(pill, { debug: 'bubbles' })).bubbles;
+    assert.ok(drawn.some((d) => !d.card && d.text === 'Showed Video.'), `the rule's card folded: ${JSON.stringify(drawn)}`);
     r = await press(pill, r, 'Row(2)');
-    await sleep(300);
-    r = await report(pill);
+    assert.equal(picks(pill).at(-1), 'rules_table show:rule-003');
+    r = await showCard(pill, 'Here is Night.', ruleCard(rows(true)[2]), 'show rule 003');
     assert.equal(title(r), 'Night');
     const trash = r.pieces.filter((p) => p.kind === 'icon' && p.icon === 'Trash');
     assert.ok(trash.length && Math.abs(trash.at(-1).opacity - 0.45) < 0.01, 'Delete at 0.45 when sealed');

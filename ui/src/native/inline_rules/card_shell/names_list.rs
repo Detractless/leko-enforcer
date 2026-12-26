@@ -97,12 +97,12 @@ pub fn body(m: Measure, names: &Names, h: f64) -> Scene {
 }
 
 impl RuleViews {
-    /// The names behind the count of the open card: those of the rule whose page is open, or the
-    /// one rule's a setup, edit or delete card is about. None when the card shows them all already.
+    /// The names behind the count of the open card: those of the one rule a rule's own card, a
+    /// setup, edit or delete card is about. None when the card shows them all already.
     pub fn names(&self) -> Option<&Names> {
         let names = match &self.view {
-            // Only a rule's page has the count, so the list opens from it and goes back to it.
-            View::Viewer(v) if v.slide.at_page() => &v.rows[v.page()?].names,
+            // Only a rule's own card has the count, so the list opens from it and goes back to it.
+            View::Viewer(v) if v.single => &v.rows.first()?.names,
             View::Viewer(_) => return None,
             View::Setup(s) => &s.steps.iter().find(|s| s.names.opens())?.names,
             View::Edit(e) => &e.fields.iter().find(|f| f.names.opens())?.names,
@@ -153,12 +153,9 @@ mod tests {
         json!({ "rules_table": { "rows": [{ "id": "rule-001", "name": "Video", "target": target, "targets": names(n), "noun": "websites", "enabled": true }] } })
     }
 
-    /// The count is on the rule's page: a tap on its row shows it, at once.
-    fn open_details(v: &mut RuleViews) {
-        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
-        pretend_reduce(true);
-        v.click(Hit::Row(0));
-        pretend_reduce(false);
+    /// The count is on the rule's own card, which a tap on its row asks for.
+    fn rule_card(n: usize) -> serde_json::Value {
+        json!({ "rule_form": { "rule_id": "rule-001", "editing": false, "fields": [], "view": table(n)["rules_table"]["rows"][0] } })
     }
 
     #[test]
@@ -166,7 +163,7 @@ mod tests {
         let mut v = RuleViews::default();
         v.from_reply(&table(21));
         assert!(v.names().is_none() && v.click(Hit::Count) == Act::None, "the list has no count");
-        open_details(&mut v);
+        v.from_reply(&rule_card(21));
         let closed = v.scene(&fake, 14.0).unwrap();
         assert!(closed.hits.iter().any(|(_, h)| *h == Hit::Count), "the count is a tap area");
         assert!(closed.pieces.iter().any(|p| matches!(p, Piece::Strong { text, .. } if text == "+20")), "the card shows the count");
@@ -228,20 +225,19 @@ mod tests {
     #[test]
     fn going_back_restores_the_card_and_new_names_or_a_search_close_the_list() {
         let mut v = RuleViews::default();
-        v.from_reply(&table(21));
-        open_details(&mut v);
+        v.from_reply(&rule_card(21));
         v.list_offset = 40.0;
         assert_eq!(v.click(Hit::Count), Act::Redraw);
         assert_eq!(v.list_offset, 0.0, "the names start at the top");
         v.list_offset = 90.0;
-        let mut same = table(21);
+        let mut same = rule_card(21);
         same["in_place"] = json!(true);
         assert!(v.in_place(&same) && v.names_open.is_some(), "the same names stay open");
         assert_eq!(v.list_offset, 90.0);
         assert_eq!(v.click(Hit::NamesBack), Act::Redraw);
         assert_eq!(v.list_offset, 40.0, "the card's own list is where it was");
         assert_eq!(v.click(Hit::Count), Act::Redraw);
-        let mut changed = table(9);
+        let mut changed = rule_card(9);
         changed["in_place"] = json!(true);
         assert!(v.in_place(&changed) && v.names_open.is_none(), "other names close the list");
         assert_eq!(v.click(Hit::Count), Act::Redraw);
@@ -265,7 +261,7 @@ mod tests {
     #[test]
     fn one_target_shows_only_its_name_and_has_no_count() {
         let mut v = RuleViews::default();
-        v.from_reply(&table(1));
+        v.from_reply(&rule_card(1));
         let scene = v.scene(&fake, 14.0).unwrap();
         assert!(!scene.hits.iter().any(|(_, h)| *h == Hit::Count));
         assert_eq!(v.click(Hit::Count), Act::None);

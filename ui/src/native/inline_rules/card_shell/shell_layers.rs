@@ -236,7 +236,6 @@ impl InlineLayers {
             self.inner = Some(inner);
             self.list = Some((view, list.clone()));
         }
-        if let Some(area) = &scene.moving { clipped(parent, keep, area, (ox, oy), 0.0, p, scale, &mut self.facts); }
         self.bottom = oy + scene.h;
         // The tip is made last, so it lies over every piece of the card.
         if !self.zones.is_empty() { self.tip = Some(tip_layers(parent, keep, p, scale)); }

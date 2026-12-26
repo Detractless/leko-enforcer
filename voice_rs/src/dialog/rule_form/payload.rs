@@ -281,25 +281,37 @@ pub fn rules_table_gated(rules: &[Rule], locked: &[bool]) -> Value {
         .enumerate()
         .map(|(i, rule)| {
             let sealed = locked.get(i).copied().unwrap_or(rule.seal != leko_core::models::Seal::NoSeal);
-            let denied = locked.get(i).copied().unwrap_or(false);
-            let actions: Vec<&str> = ROW_ACTIONS.iter().copied().filter(|a| !(denied && matches!(*a, "toggle" | "delete"))).collect();
-            target_entries(json!({
-                "id": rule.id,
-                "name": rule.name,
-                "target": target_words(&rule.target),
-                "schedule": schedule_words(rule),
-                "penalty": penalty_words(rule).unwrap_or_else(|| UNSET.to_string()),
-                "seal": seal_words(rule),
-                "pass": pass_words(rule),
-                "enabled": rule.enabled,
-                "sealed": sealed,
-                "actions": actions,
-            }), &rule.target)
+            table_row(rule, sealed, locked.get(i).copied().unwrap_or(false))
         })
         .collect();
     let on = rules.iter().filter(|rule| rule.enabled).count();
     let card = json!({ "rules_table": { "rows": rows, "on": on, "off": rules.len() - on } });
     with_settle_value(card, card_payloads::rules_settle(rules.len()))
+}
+
+/// One row of the rules table. `sealed` shows its lock; a `denied` row carries no action that weakens it.
+fn table_row(rule: &Rule, sealed: bool, denied: bool) -> Value {
+    let actions: Vec<&str> = ROW_ACTIONS.iter().copied().filter(|a| !(denied && matches!(*a, "toggle" | "delete"))).collect();
+    target_entries(json!({
+        "id": rule.id,
+        "name": rule.name,
+        "target": target_words(&rule.target),
+        "schedule": schedule_words(rule),
+        "penalty": penalty_words(rule).unwrap_or_else(|| UNSET.to_string()),
+        "seal": seal_words(rule),
+        "pass": pass_words(rule),
+        "enabled": rule.enabled,
+        "sealed": sealed,
+        "actions": actions,
+    }), &rule.target)
+}
+
+/// The card of one rule the user asked to see: its Rule Form with the rule's table row as `view`.
+/// Only a payload with `view` draws the rule's own card; `locked` gates it as the table gates a row.
+pub fn rule_view(rule: &Rule, locked: bool) -> Value {
+    let mut card = rule_form(rule, false);
+    card["rule_form"]["view"] = table_row(rule, locked, locked);
+    card
 }
 
 /// The footer pick id of a field jump: `jump:<field>`.
@@ -313,9 +325,10 @@ pub fn jump_field(id: &str) -> Option<&'static str> {
     FIELDS.iter().copied().find(|known| *known == field)
 }
 
-/// The action and rule id of a row pick id such as `edit:rule-003`; None for anything else.
+/// The action and rule id of a row pick id such as `edit:rule-003`; None for anything else. A click
+/// on the row itself is `show`: it opens the rule's own card.
 pub fn row_action(id: &str) -> Option<(&'static str, &str)> {
     let (action, rule_id) = id.split_once(':')?;
-    let action = ROW_ACTIONS.iter().copied().find(|known| *known == action)?;
+    let action = ROW_ACTIONS.iter().copied().chain(["show"]).find(|known| *known == action)?;
     (rule_id.starts_with("rule-") && rule_id.len() > 5).then_some((action, rule_id))
 }

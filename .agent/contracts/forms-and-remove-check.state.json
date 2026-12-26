@@ -1,0 +1,9 @@
+{
+  "status": "dropped",
+  "created": "2026-12-26",
+  "opened": "2026-12-26",
+  "authorizedBy": "build both parts as shown, do the one made-up Keychain check, run the on-screen tests once, install the app and the helper, join into main and save online when the tests pass",
+  "dropped": "2026-12-26",
+  "reason": "replaced by remove-check-and-forms",
+  "archive": "archived"
+}

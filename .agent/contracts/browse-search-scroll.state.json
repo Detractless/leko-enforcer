@@ -1,0 +1,7 @@
+{
+  "status": "dropped",
+  "created": "2026-12-26",
+  "dropped": "2026-12-26",
+  "reason": "queue \"forms-remove-browse\" dropped: its first contract has no folder line for two new files",
+  "archive": "archived"
+}

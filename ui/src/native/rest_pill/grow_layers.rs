@@ -266,10 +266,10 @@ mod tests {
             for key in [SIZE, PLACE, CORNER_KEY] {
                 assert_eq!(basic(shape, key).duration(), 0.24, "{key} takes 0.24 s");
             }
-            assert_eq!(size_of(&basic(shape, SIZE), true), (90.0, 36.0), "the size starts as the pill");
+            assert_eq!(size_of(&basic(shape, SIZE), true), (75.0, 30.0), "the size starts as the pill");
             assert_eq!(size_of(&basic(shape, SIZE), false), (348.0, 76.0), "and ends as the bar as drawn, with or without a reply above it");
             let corner = |from: bool| { let a = basic(shape, CORNER_KEY); let v = if from { a.fromValue() } else { a.toValue() }.unwrap(); v.downcast::<NSNumber>().ok().unwrap().as_f64() };
-            assert_eq!((corner(true), corner(false)), (18.0, 22.0), "the corner goes 18 to 22");
+            assert_eq!((corner(true), corner(false)), (15.0, 22.0), "the corner goes 15 to 22");
             rig.show(100.0);
             let shape = rig.grow.layers().layer();
             assert_eq!(shape.opacity(), 0.0, "the open bar keeps no box behind its parts: the shape shows only while it moves");
@@ -302,7 +302,7 @@ mod tests {
         let shape = rig.grow.layers().layer();
         assert!(matches!(step.event, Event::Shrink { .. }) && step.card.is_none(), "the shrink starts and the contents are gone");
         for key in [SIZE, PLACE, CORNER_KEY] { assert_eq!(basic(shape, key).duration(), 0.24); }
-        assert_eq!((size_of(&basic(shape, SIZE), true), size_of(&basic(shape, SIZE), false)), ((348.0, 76.0), (90.0, 36.0)), "from the bar as drawn to the pill");
+        assert_eq!((size_of(&basic(shape, SIZE), true), size_of(&basic(shape, SIZE), false)), ((348.0, 76.0), (75.0, 30.0)), "from the bar as drawn to the pill");
         for now in [401.0, 500.0, 639.0] {
             let step = rig.show(now);
             assert!(rig.pill_hidden() && step.room.is_some() && step.take.is_some() && !step.pill, "at {now} the pill stays undrawn and the window keeps the bar's size");

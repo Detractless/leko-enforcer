@@ -5,9 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ROOT, msg, render, replay, sleep, startPill, state, waitFor } from '../pill-probe.mjs';
 
-const SAME = [90, 36];
+const SAME = [75, 30];
 
-test('every pill state is the same 90x36 pill saying Leko, with the same timing as before', () => {
+test('every pill state is the same 75x30 pill saying Leko, with the same timing as before', () => {
   const out = replay([
     { t: 0, op: 'msg', msg: state('idle') },
     { t: 10, op: 'mouse', x: 5, y: 5 },

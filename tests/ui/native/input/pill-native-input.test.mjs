@@ -26,7 +26,7 @@ test('a drag moves and saves the pill, and never opens the card or talks', () =>
   writeFileSync(join(dir, 'pill-position.json'), JSON.stringify([3000, 2000, 60, 24]));
   const back = replay([{ t: 0, op: 'screens', screens: [[0, 0, 1280, 800]] }, { t: 10, op: 'restart' }], env)[1].slot;
   const edges = [back[0], back[1], back[0] + back[2], back[1] + back[3]];
-  assert.deepEqual([back[2], back[3]], [90, 36], 'the pill keeps its size');
+  assert.deepEqual([back[2], back[3]], [75, 30], 'the pill keeps its size');
   assert.ok(edges[0] >= 0 && edges[2] <= 1280 && edges[1] >= 0 && edges[3] <= 800, `the ${back[2]}x${back[3]} pill is on screen: ${edges}`);
 });
 
@@ -41,7 +41,7 @@ test('clicks pass through the clear area and the pointer on the pill changes not
   assert.equal(out[0].click_through, true, 'clicks pass through away from the pill');
   assert.deepEqual(out.map((r) => r.posts), [[], [], [], [], [], []], 'the pointer sends no word');
   assert.equal(out[1].click_through, false, 'the pill takes clicks under the cursor');
-  assert.deepEqual(out.map((r) => r.size), out.map(() => [90, 36]), 'the pill never changes size under the pointer');
+  assert.deepEqual(out.map((r) => r.size), out.map(() => [75, 30]), 'the pill never changes size under the pointer');
   assert.equal(out[4].click_through, true);
 });
 

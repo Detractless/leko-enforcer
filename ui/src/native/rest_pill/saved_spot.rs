@@ -75,9 +75,9 @@ mod tests {
         let screens = [(0.0, 0.0, 1000.0, 900.0), (1000.0, 0.0, 800.0, 700.0)];
         let from = pill_at(500.0, 400.0);
         let at = |mouse: (f64, f64), grab: (f64, f64)| drag_slot(from, grab, mouse, &screens);
-        assert_eq!(at((995.0, 895.0), (520.0, 410.0)), (904.0, 858.0, 90.0, 36.0), "6 pt from the right and bottom edges");
-        assert_eq!(at((5.0, 5.0), (520.0, 410.0)), (6.0, 45.0, 90.0, 36.0), "6 pt from the left, 45 pt under the top");
-        assert_eq!(at((1790.0, 690.0), (520.0, 410.0)), (1704.0, 658.0, 90.0, 36.0), "the second screen has its own edges");
+        assert_eq!(at((995.0, 895.0), (520.0, 410.0)), (919.0, 864.0, 75.0, 30.0), "6 pt from the right and bottom edges");
+        assert_eq!(at((5.0, 5.0), (520.0, 410.0)), (6.0, 45.0, 75.0, 30.0), "6 pt from the left, 45 pt under the top");
+        assert_eq!(at((1790.0, 690.0), (520.0, 410.0)), (1719.0, 664.0, 75.0, 30.0), "the second screen has its own edges");
         assert_eq!(at((1010.0, 300.0), (555.0, 410.0)).0, 1006.0, "the pill stays on the screen the pointer is on");
         for s in screens {
             for (fx, fy) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (0.02, 0.98), (0.98, 0.02)] {
@@ -100,7 +100,7 @@ mod tests {
         // The old slot (200, 300, 74, 97): its lower edge is at y 397 with its middle at x 237.
         for (name, body) in [("two", "[200,300]"), ("three", "[200,264,36]")] {
             let pill = restore("bottom-center", &file(name, body), &screens);
-            assert_eq!(pill, (192.0, 361.0, 90.0, 36.0), "{name} numbers");
+            assert_eq!(pill, (199.5, 367.0, 75.0, 30.0), "{name} numbers");
             assert_eq!((pill.0 + pill.2 / 2.0, pill.1 + pill.3), (237.0, 397.0), "the lower edge's middle stays put");
         }
         println!("a spot saved by the robot build puts the pill at the robots lower middle: ok");
@@ -113,9 +113,9 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         save(&path, pill_at(321.5, 654.0)).unwrap();
         let numbers: Vec<f64> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(numbers, vec![321.5, 654.0, 90.0, 36.0], "the pill's rectangle as four numbers");
-        assert_eq!(read(&path), Some((321.5, 654.0, 90.0, 36.0)));
-        assert_eq!(restore("bottom-center", &path, &screens), (321.5, 654.0, 90.0, 36.0), "the same point");
+        assert_eq!(numbers, vec![321.5, 654.0, 75.0, 30.0], "the pill's rectangle as four numbers");
+        assert_eq!(read(&path), Some((321.5, 654.0, 75.0, 30.0)));
+        assert_eq!(restore("bottom-center", &path, &screens), (321.5, 654.0, 75.0, 30.0), "the same point");
         // Only a drag writes: a click, a second click and a held press leave a missing file missing.
         let other = std::env::temp_dir().join(format!("leko-pill-spot-{}-never.json", std::process::id()));
         let _ = std::fs::remove_file(&other);
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn a_missing_or_broken_spot_falls_back_to_the_anchor_setting_and_stays_on_screen() {
         let screens = [(0.0, 0.0, 1440.0, 900.0)];
-        assert_eq!(anchor_spot("bottom-center", &screens), (675.0, 824.0, 90.0, 36.0), "bottom middle, where the old slot's lower middle was");
+        assert_eq!(anchor_spot("bottom-center", &screens), (682.5, 830.0, 75.0, 30.0), "bottom middle, where the old slot's lower middle was");
         let missing = std::env::temp_dir().join("leko-pill-spot-no-such-file.json");
         let bad = [("empty", ""), ("broken", "{not json"), ("one", "[100]"), ("five", "[1,2,3,4,5]"), ("text", "[\"a\",\"b\"]"), ("gone", "[5000,400,60,24]")];
         for anchor in ANCHORS {
@@ -145,23 +145,26 @@ mod tests {
             for (name, body) in bad { assert_eq!(restore(anchor, &file(name, body), &screens), want, "{anchor}: {name}"); }
         }
         let far = file("far", "[5000,400,60,24]");
-        assert_eq!(restore("bottom-center", &far, &[(0.0, 0.0, 1440.0, 900.0), (4000.0, 0.0, 2000.0, 900.0)]), (5000.0, 400.0, 90.0, 36.0), "its screen is back");
-        assert_eq!(restore("bottom-center", &file("edge", "[1400,880,60,24]"), &screens), (1344.0, 858.0, 90.0, 36.0), "a spot half off its screen is pulled back on");
+        assert_eq!(restore("bottom-center", &far, &[(0.0, 0.0, 1440.0, 900.0), (4000.0, 0.0, 2000.0, 900.0)]), (5000.0, 400.0, 75.0, 30.0), "its screen is back");
+        assert_eq!(restore("bottom-center", &file("edge", "[1400,880,60,24]"), &screens), (1359.0, 864.0, 75.0, 30.0), "a spot half off its screen is pulled back on");
         println!("a missing or broken spot falls back to the anchor setting and stays on screen: ok");
     }
 
-    /// AC-007: a spot saved for the 60 by 24 pill keeps the whole 90 by 36 pill on the screen.
+    /// AC-007: a spot saved for an older, bigger or smaller pill keeps the whole 75 by 30 pill on the screen.
     #[test]
     fn a_spot_saved_at_the_edge_keeps_the_bigger_pill_on_the_screen() {
         let screens = [(0.0, 0.0, 1440.0, 900.0), (1440.0, 0.0, 1000.0, 800.0)];
         // Each spot is the old pill pressed into an edge or corner of a screen.
-        for (name, body) in [("right", "[1374,400,60,24]"), ("bottom", "[700,870,60,24]"), ("corner", "[1374,870,60,24]"), ("second", "[2374,770,60,24]"), ("top", "[10,45,60,24]")] {
+        for (name, body) in [("right", "[1374,400,60,24]"), ("bottom", "[700,870,60,24]"), ("corner", "[1374,870,60,24]"), ("second", "[2374,770,60,24]"), ("top", "[10,45,60,24]"), ("big corner", "[1344,858,90,36]"), ("big middle", "[600,400,90,36]")] {
             let pill = restore("bottom-center", &file(name, body), &screens);
-            assert_eq!((pill.2, pill.3), (90.0, 36.0), "{name}: the bigger size");
+            assert_eq!((pill.2, pill.3), (75.0, 30.0), "{name}: the pill's size now");
             let on = screens.iter().any(|s| pill.0 >= s.0 && pill.1 >= s.1 && pill.0 + pill.2 <= s.0 + s.2 && pill.1 + pill.3 <= s.1 + s.3);
             assert!(on, "{name}: {pill:?} is wholly on one screen");
         }
         let corner = restore("bottom-center", &file("corner2", "[1374,870,60,24]"), &screens);
         assert_eq!((corner.0 + corner.2, corner.1 + corner.3), (1434.0, 894.0), "kept 6 pt from the corner");
+        let big = |body: &str| restore("bottom-center", &file("big", body), &screens);
+        assert_eq!(big("[1344,858,90,36]"), (1344.0, 858.0, 75.0, 30.0), "a 90 by 36 spot keeps its top-left corner");
+        assert_eq!(big("[600,400,90,36]"), (600.0, 400.0, 75.0, 30.0), "in the middle of the screen it does not move");
     }
 }

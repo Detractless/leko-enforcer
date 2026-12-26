@@ -1,5 +1,5 @@
 //! Drawn check of the pill at rest: through the probe's scene, the picture is a gray pill of
-//! 90 by 36 points, upright, with no color in it, in the dark and the light theme.
+//! 75 by 30 points, upright, with no color in it, in the dark and the light theme.
 
 use super::render_check::{draw, Scene};
 use serde_json::json;
@@ -39,7 +39,7 @@ fn measure_picture(buf: &[u8], w: usize, h: usize) -> Picture {
 
 fn sized(p: &Picture) -> bool {
     let (l, t, r, b) = p.bbox;
-    ((r - l) as f64 - 90.0 * PX).abs() <= PX && ((b - t) as f64 - 36.0 * PX).abs() <= PX
+    ((r - l) as f64 - 75.0 * PX).abs() <= PX && ((b - t) as f64 - 30.0 * PX).abs() <= PX
 }
 
 fn good(p: &Picture) -> bool { sized(p) && p.tinted == 0 && p.upright }
@@ -50,17 +50,17 @@ fn rest(theme: &str) -> (Vec<u8>, usize, usize) {
     let out = scene.play(&json!({ "t": 0.0, "theme": theme }));
     let win = &out["layout"]["window"];
     let n = |i: usize| win[i].as_f64().unwrap_or_else(|| panic!("{out}"));
-    assert_eq!((n(2), n(3)), (90.0, 36.0), "the resting window covers the pill only");
+    assert_eq!((n(2), n(3)), (75.0, 30.0), "the resting window covers the pill only");
     draw(&scene.root, n(2), n(3)).expect("a bitmap")
 }
 
 #[test]
-fn the_resting_picture_is_a_gray_pill_of_ninety_by_thirty_six_in_dark_and_light() {
+fn the_resting_picture_is_a_gray_pill_of_seventy_five_by_thirty_in_dark_and_light() {
     let mut seen: Vec<Vec<u8>> = Vec::new();
     for theme in ["dark", "light"] {
         let (buf, w, h) = rest(theme);
         let shot = measure_picture(&buf, w, h);
-        assert!(sized(&shot), "{theme}: the painted shape is 90 by 36 within 1 pt: {:?}", shot.bbox);
+        assert!(sized(&shot), "{theme}: the painted shape is 75 by 30 within 1 pt: {:?}", shot.bbox);
         assert_eq!(shot.tinted, 0, "{theme}: every pixel is neutral gray");
         assert!(shot.upright, "{theme}: the pill stands upright");
 
@@ -78,5 +78,5 @@ fn the_resting_picture_is_a_gray_pill_of_ninety_by_thirty_six_in_dark_and_light(
         seen.push(buf);
     }
     assert_ne!(seen[0], seen[1], "light differs from dark");
-    println!("the resting picture is a gray pill of ninety by thirty six in dark and light: ok");
+    println!("the resting picture is a gray pill of seventy five by thirty in dark and light: ok");
 }

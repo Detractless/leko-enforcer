@@ -185,7 +185,7 @@ impl PillLayers {
 
     pub fn set_scale(&mut self, scale: f64) { self.view.set_scale(scale); }
 
-    /// Draws one frame. `slot` is the 90x36 pill in window coordinates.
+    /// Draws one frame. `slot` is the 75x30 pill in window coordinates.
     pub fn render(&mut self, ctrl: &mut Controller, p: &Palette, slot: Rect, _now: f64) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);

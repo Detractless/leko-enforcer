@@ -1,5 +1,5 @@
-//! The resting pill's picture: a 90 by 36 pill with round ends and a 1 pt edge, carrying the word
-//! "Leko" in 12 pt semibold. It wears the bar's fill, edge and word colors, in dark and in light,
+//! The resting pill's picture: a 75 by 30 pill with round ends and a 1 pt edge, carrying the word
+//! "Leko" in 15 pt semibold. It wears the bar's fill, edge and word colors, in dark and in light,
 //! and turns solid (fill and word swap) only while it listens through the shortcut, bar shut.
 
 use super::pill_sizes::{CORNER, EDGE, PILL_H, PILL_W, WORD, WORD_PT, WORD_WEIGHT};
@@ -128,31 +128,31 @@ mod tests {
     fn byte(g: Gray) -> i32 { (g.level * 255.0).round() as i32 }
 
     #[test]
-    fn the_pill_is_ninety_by_thirty_six_with_round_ends_and_the_word_leko() {
+    fn the_pill_is_seventy_five_by_thirty_with_round_ends_and_the_word_leko() {
         let rig = Rig::new();
         let shot = rig.shoot(look(&DARK, false));
         let (l, t, r, b) = shot.painted();
-        assert_eq!(((r - l) as f64 / PX, (b - t) as f64 / PX), (90.0, 36.0), "the pill is 90 by 36");
-        assert_eq!((rig.view.body.cornerRadius(), rig.view.body.borderWidth()), (18.0, 1.0), "round ends and a 1 pt edge");
+        assert_eq!(((r - l) as f64 / PX, (b - t) as f64 / PX), (75.0, 30.0), "the pill is 75 by 30");
+        assert_eq!((rig.view.body.cornerRadius(), rig.view.body.borderWidth()), (15.0, 1.0), "round ends and a 1 pt edge");
         assert_eq!(shot.at(0, 0)[3], 0, "the corner is cut away by the round end");
-        assert!(shot.at(0, 36)[3] > 200 && shot.at(179, 36)[3] > 200, "the middle of each end is painted");
+        assert!(shot.at(0, 30)[3] > 200 && shot.at(149, 30)[3] > 200, "the middle of each end is painted");
         let (fill, edge) = (byte(DARK.fill), byte(DARK.border));
-        assert_eq!((shot.level(90, 0), shot.level(90, 1), shot.level(90, 2)), (edge, edge, fill), "the edge is 1 pt thick");
+        assert_eq!((shot.level(75, 0), shot.level(75, 1), shot.level(75, 2)), (edge, edge, fill), "the edge is 1 pt thick");
         let word = rig.view.word.string().and_then(|s| s.downcast::<NSString>().ok()).map(|s| s.to_string());
         assert_eq!(word.as_deref(), Some("Leko"), "the word is Leko");
-        assert_eq!(rig.view.word.fontSize(), 18.0);
+        assert_eq!(rig.view.word.fontSize(), 15.0);
         let face = word_font().fontName().to_string();
-        assert!(face.contains("Semibold") || face.contains("Demi"), "18 pt semibold: {face}");
+        assert!(face.contains("Semibold") || face.contains("Demi"), "15 pt semibold: {face}");
         let (x0, y0, x1, y1) = shot.word_box(fill).expect("the word is drawn");
-        let (left, right) = (x0 as f64 / PX, 90.0 - x1 as f64 / PX);
+        let (left, right) = (x0 as f64 / PX, 75.0 - x1 as f64 / PX);
         assert!(left >= 8.0 && right >= 8.0, "at least 8 pt each side: {left} and {right}");
         assert!((left - right).abs() <= 2.0, "centred across: {left} and {right}");
-        assert!(((y0 + y1) as f64 / PX / 2.0 - 18.0).abs() <= 3.0, "centred down: rows {y0} to {y1}");
-        assert!((y1 - y0) as f64 / PX >= 11.0, "the word is big: rows {y0} to {y1}");
+        assert!(((y0 + y1) as f64 / PX / 2.0 - 15.0).abs() <= 3.0, "centred down: rows {y0} to {y1}");
+        assert!((y1 - y0) as f64 / PX >= 9.0, "the word is big: rows {y0} to {y1}");
         // Nothing else: the ends beside the word hold the plain fill and nothing is drawn above or below it.
-        for x in (24..28).chain(152..156) { for y in 28..44 { assert_eq!(shot.level(x, y), fill, "pixel {x},{y}"); } }
-        for x in 50..130 { for y in (2..6).chain(66..70) { assert_eq!(shot.level(x, y), fill, "pixel {x},{y}"); } }
-        println!("the pill is ninety by thirty six with round ends and the word leko: ok");
+        for x in (20..24).chain(126..130) { for y in 22..38 { assert_eq!(shot.level(x, y), fill, "pixel {x},{y}"); } }
+        for x in 40..110 { for y in (2..6).chain(54..58) { assert_eq!(shot.level(x, y), fill, "pixel {x},{y}"); } }
+        println!("the pill is seventy five by thirty with round ends and the word leko: ok");
     }
 
     #[test]
@@ -165,8 +165,8 @@ mod tests {
             let look = look(p, false);
             assert_eq!((byte(look.fill), byte(look.edge), byte(look.word)), (fill, edge, word));
             let shot = rig.shoot(look);
-            assert_eq!(shot.level(14, 24), fill, "the fill");
-            assert_eq!(shot.level(60, 1), edge, "the edge");
+            assert_eq!(shot.level(14, 30), fill, "the fill");
+            assert_eq!(shot.level(75, 1), edge, "the edge");
             assert!((shot.strongest(fill) - word).abs() <= 2, "the word: {} against {word}", shot.strongest(fill));
             seen.push(shot.buf.clone());
         }
@@ -200,7 +200,7 @@ mod tests {
         let rig = Rig::new();
         let (plain, solid) = (rig.shoot(look(&DARK, false)), rig.shoot(look(&DARK, true)));
         assert_eq!(plain.painted(), solid.painted(), "the same size");
-        assert_eq!((plain.level(14, 24), solid.level(14, 24)), (byte(DARK.fill), byte(DARK.ink)), "the fill swapped");
+        assert_eq!((plain.level(14, 30), solid.level(14, 30)), (byte(DARK.fill), byte(DARK.ink)), "the fill swapped");
         assert!((solid.strongest(byte(DARK.ink)) - byte(DARK.fill)).abs() <= 2, "the word swapped");
         let word = rig.view.word.string().and_then(|s| s.downcast::<NSString>().ok()).map(|s| s.to_string());
         assert_eq!(word.as_deref(), Some("Leko"), "the same word");

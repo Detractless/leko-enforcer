@@ -21,7 +21,7 @@ mod tests {
     #[test]
     fn blocked_and_enforced_events_show_the_same_pill_state() {
         assert_eq!(shown("blocked", Some("Study")), shown("enforced", Some("Study")));
-        assert_eq!(shown("enforced", Some("Study")), ("blocked".to_string(), "Study is on".to_string(), 90, 36));
+        assert_eq!(shown("enforced", Some("Study")), ("blocked".to_string(), "Study is on".to_string(), 75, 30));
         assert_eq!(shown("blocked", None).1, "Rule is on");
         assert_eq!(shown("enforced", Some("A very long rule name")).1, "Rule is on");
         println!("blocked and enforced events show the same pill state: ok");

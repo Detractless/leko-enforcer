@@ -104,7 +104,8 @@ impl PageLayers {
     /// Draws the page down to `full` points from the bar's top. A page that is folding away
     /// (`shown` false) keeps its rows, fading as the bar's lower edge covers them, and loses its title.
     pub fn render(&self, menu: &CornerMenu, p: &Palette, full: f64, shown: bool) {
-        self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
+        // In a bar still wider than this page (the glide back from a wide page) it keeps its own place.
+        self.holder.setFrame(rect(menu.page_shift(BAR_W), 0.0, BAR_W, full));
         self.title.setHidden(!shown);
         self.back.setHidden(!shown);
         self.title.setForegroundColor(Some(&cg(p.ink)));

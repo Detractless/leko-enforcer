@@ -173,6 +173,9 @@ impl CornerMenu {
     /// How far the page as drawn now reaches past the narrow page's left and right sides.
     pub fn page_reach(&self) -> (f64, f64) { page_width::reach(self.drawn_w(), self.short_left) }
 
+    /// Where a page `own_w` wide sits inside the bar as drawn now, so it stands still while the width glides.
+    pub fn page_shift(&self, own_w: f64) -> f64 { page_width::shift(self.drawn_w(), own_w, self.short_left) }
+
     /// Moves the drawn list height to `now`. A list that opened, folded or changed since the
     /// last step starts from where it is drawn, fast at first and slowing to a stop. The width
     /// of the page glides in the same steps.

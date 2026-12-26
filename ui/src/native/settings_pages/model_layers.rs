@@ -216,7 +216,8 @@ impl ModelLayers {
             }
             (self.choice, self.offset) = (choice.clone(), menu.lists.scroll);
         }
-        self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
+        // In a bar still wider than this page (the glide back from a wide page) it keeps its own place.
+        self.holder.setFrame(rect(menu.page_shift(BAR_W), 0.0, BAR_W, full));
         let (top, view_h) = (STRIP_H + LIST_PAD, view_h_of(&self.rows));
         self.view.setFrame(rect(0.0, top, BAR_W, view_h));
         self.content.setFrame(rect(0.0, -top - self.offset, BAR_W, top + view_h + self.offset));

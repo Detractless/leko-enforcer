@@ -33,6 +33,13 @@ pub fn reach(drawn_w: f64, short_left: f64) -> (f64, f64) {
     (left, grow - left)
 }
 
+/// Where a page `own_w` wide sits inside the bar while the bar is drawn `drawn_w` wide: its left
+/// side, counted from the bar's left. It is the place the page has once the glide ends, so the
+/// page's parts stand still on the screen and only the bar's edge moves over them. 0 when the bar
+/// is drawn at the page's own width; more than 0 for a narrow page in a wider bar, less for a wide
+/// page in a narrower one (the bar cuts what is past its edge).
+pub fn shift(drawn_w: f64, own_w: f64, short_left: f64) -> f64 { reach(drawn_w, short_left).0 - reach(own_w, short_left).0 }
+
 /// The drawn width of the page while it eases toward the width the page wants, on the same
 /// curve and clock as the height of the list, so the two arrive together.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,5 +98,25 @@ mod tests {
         assert_eq!(reach(420.0, 72.0), (0.0, 72.0));
         assert_eq!(reach(384.0, 0.0), (36.0, 0.0), "half way");
         assert_eq!(reach(600.0, -5.0), (72.0, 0.0), "never past the widest page");
+    }
+
+    #[test]
+    fn a_page_keeps_one_place_on_the_screen_while_the_width_glides() {
+        // The bar's left side on the screen, counted from the narrow page's left: it moves with the glide.
+        let bar_left = |w: f64, short: f64| -reach(w, short).0;
+        for short in [0.0, 30.0, 72.0] {
+            for own in [NARROW_W, WIDE_W] {
+                let end = bar_left(own, short);
+                for step in 0..=72 {
+                    let w = NARROW_W + step as f64;
+                    let at = shift(w, own, short);
+                    assert_eq!(bar_left(w, short) + at, end, "a page {own} wide in a bar {w} wide, {short} short at the left");
+                    // A narrow page lies whole inside the bar; a wide page covers the whole bar.
+                    if own == NARROW_W { assert!(at >= 0.0 && at + own <= w, "{w} {short}"); } else { assert!(at <= 0.0 && at + own >= w, "{w} {short}"); }
+                }
+                assert_eq!(shift(own, own, short), 0.0, "no shift once the glide has ended");
+            }
+        }
+        assert_eq!((shift(420.0, 348.0, 0.0), shift(348.0, 420.0, 0.0), shift(384.0, 420.0, 0.0)), (72.0, -72.0, -36.0));
     }
 }

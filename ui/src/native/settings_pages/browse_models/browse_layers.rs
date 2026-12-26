@@ -160,9 +160,9 @@ impl BrowseLayers {
             if key != self.key { self.build(&rows, lists); self.key = key; }
             self.offset = lists.scroll;
         }
-        // The holder is as wide as the page is drawn now; its parts keep the page's own width and
-        // the strip's group, which cuts at its edge, shows as much of them as the glide has reached.
-        self.holder.setFrame(rect(0.0, 0.0, menu.drawn_w(), full));
+        // The holder keeps the page's own width and the place it has at full width, so its parts stand
+        // still while the width glides; the strip's group, which cuts at its edge, uncovers them.
+        self.holder.setFrame(rect(menu.page_shift(WIDE_W), 0.0, WIDE_W, full));
         self.fixed.setFrame(rect(0.0, 0.0, WIDE_W, full));
         let (top, view_h) = body_of(&self.rows);
         self.view.setFrame(rect(0.0, top, WIDE_W, view_h));

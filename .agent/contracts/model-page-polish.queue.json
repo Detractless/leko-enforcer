@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "model-page-polish",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-26",
   "minFreeMb": 3000,
   "contracts": [
@@ -163,7 +163,8 @@
     }
   },
   "checkpoints": {
-    "model-page-trim": "9c67c3d3fbcee3dea325cd4192c09895f047f11d"
+    "model-page-trim": "9c67c3d3fbcee3dea325cd4192c09895f047f11d",
+    "form-typing-fields": "9999eab8b7a03bad36a55439b8433dc922a616b0"
   },
   "amendments": {},
   "pause": null,

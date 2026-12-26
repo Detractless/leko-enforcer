@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "queue": "model-pages-file-form",
+  "state": "active",
+  "created": "2026-12-26",
+  "minFreeMb": 3000,
+  "contracts": [
+    "model-page-cells",
+    "form-rest-and-file-row"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "build both parts as shown with the folder mark, run the on-screen test once, install the app, the helper and the voice program, join into main and save online when the tests pass",
+    "date": "2026-12-26",
+    "branch": "feat/model-pages-file-form"
+  },
+  "snapshots": {
+    "model-page-cells": {
+      "goal": "Every model's page shows its facts the same way: the value above a small grey label, side by side. Instant shows its state and its size on disk, and a model added from a file shows its state, its file and its folder.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "Instant's page shows two cells side by side: \"Ready\" above \"State\" and its size above \"Size\" (for example \"494 MB\"). The words \"Comes with\" are gone from the page.",
+        "AC-002": "The page of a model added from a file shows \"State\" and \"File\" as two cells in one row, and under them one cell \"Folder\" that is as wide as the page. It shows the saved file and folder also when the file is no longer there.",
+        "AC-003": "A file name that is too long ends in dots. A folder that is too long is cut at its start, with the dots first, so its last folders show. Nothing runs past the right edge of the page.",
+        "AC-004": "The voice program measures the size of Instant's folder (the files in it and in its sub-folders, links never followed, at most 2000 files) and writes it as `bytes` in Instant's row of `modelList`. With the folder missing or empty it writes none.",
+        "AC-005": "When Instant's files are not on this Mac, or the list gives no size, the page shows the one cell \"State\" and no \"Size\" cell. No cell is ever shown with an empty value or \"0 MB\".",
+        "AC-006": "The pages of cloud models and of Hugging Face models, added or found in Browse, show the same facts in the same cells as before. The buttons and the width of every page do not change, and Instant still has no \"Remove\".",
+        "AC-007": "In the light and the dark look, the cells of Instant and of a file model are drawn like the cells of the other pages: the value in the page's ink, the label small and grey, and no old list row under them."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/settings_pages/one_model/option_rows_tests.rs \"instant_shows_state_and_size_as_cells_and_never_comes_with\"",
+        "AC-002": "ui/src/native/settings_pages/one_model/side_facts.rs \"a_file_model_has_state_and_file_in_one_row_and_folder_in_a_row_of_its_own\"",
+        "AC-003": "ui/src/native/settings_pages/one_model/side_facts.rs \"a_long_file_name_ends_in_dots_and_a_long_folder_starts_with_dots\"",
+        "AC-004": "voice_rs/src/model_choice/model_list.rs \"instant_carries_the_size_of_its_folder_and_none_when_the_folder_is_missing\"",
+        "AC-005": "ui/src/native/settings_pages/one_model/option_rows_tests.rs \"instant_with_no_size_shows_one_state_cell_and_no_size_cell\"",
+        "AC-006": "ui/src/native/settings_pages/one_model/option_rows_tests.rs \"cloud_and_hugging_face_pages_and_every_button_are_unchanged\"",
+        "AC-007": "ui/src/native/settings_pages/one_model/option_layers_tests.rs \"instant_and_a_file_model_draw_cells_in_both_looks\""
+      },
+      "breakers": {
+        "AC-001": "Instant's page still says \"Comes with Leko\", or draws the label at the left and the value at the right.",
+        "AC-002": "\"Folder\" shares the row with the other two and is cut to a third of the page.",
+        "AC-003": "A long folder runs out of the card, or loses its last folder.",
+        "AC-004": "The size is a fixed number in the code, so it is wrong after the model changes.",
+        "AC-005": "An empty \"Size\" cell or \"0 MB\" shows.",
+        "AC-006": "The change moves \"Messages go to\", or gives Instant a \"Remove\" button.",
+        "AC-007": "The cells are drawn, but the old rows are drawn under them too."
+      },
+      "checklist": {
+        "UI-1": "AC-005",
+        "UI-2": "AC-006",
+        "UI-3": "AC-003"
+      },
+      "edges": {
+        "Instant's folder is missing, empty or half filled": "AC-005",
+        "Instant's folder holds a link to a big folder somewhere else": "AC-004",
+        "A file name or a folder longer than the page": "AC-003",
+        "The file of a file model was moved away after it was added": "AC-002",
+        "The voice program is an older one that sends no size for Instant": "AC-005",
+        "The size cannot be read halfway through the folder": "AC-004"
+      },
+      "outOfScope": [
+        "A \"Size\" cell on the page of a model added from a file.",
+        "The \"Not added\" line under a model found in Browse: unchanged.",
+        "The Models list, the small model list and the title row of a page: unchanged.",
+        "The add forms: the second contract."
+      ],
+      "decisions": [
+        "New code goes in `ui/src/native/settings_pages/one_model/cell_rows/` and `voice_rs/src/model_choice/downloads/` | the two folders beside this code each hold eight files, the most allowed | REVERSIBLE",
+        "Instant shows \"Size\" in place of \"Comes with Leko\" | the user's choice on 2026-12-26: it reads like every other local model | REVERSIBLE",
+        "The size is measured by the voice program each time it writes the model list, never written into the code | it is 494 MB on this Mac today and changes when the model changes | REVERSIBLE",
+        "The measuring follows no links and stops at 2000 files; a folder it cannot read gives no size | a link could point at a huge folder, and a wrong size is worse than none | REVERSIBLE",
+        "\"Folder\" has a row of its own and is cut at its start | the end of a folder path says the most | REVERSIBLE",
+        "The install at the end of the queue replaces the voice program (`leko-voice`) as well as the app | the size comes from the voice program | REVERSIBLE",
+        "The picture tool's Instant scene gets a made-up size | its still then shows both cells | REVERSIBLE"
+      ]
+    },
+    "form-rest-and-file-row": {
+      "goal": "An add form opens with no cursor until the user picks a row, every empty row shows its grey hint, and \"File on this Mac\" is a row to type or paste a path into, with a folder mark that opens Finder.",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "The \"Command-line tool\" form and the \"File on this Mac\" form open with no row lit, no text box and no cursor. A click on a text row puts the cursor in that row. The first Tab, Down arrow or Return puts the cursor in the first row. The first Up arrow or Shift-Tab lights \"Add\". A letter typed or a paste before that changes nothing, and Escape leaves the form as before.",
+        "AC-002": "The \"API key\" form opens as before: the Service row is lit, no row has a text box, and the Down arrow goes to \"Model name\" and puts the cursor there.",
+        "AC-003": "Every empty text row shows its hint, whichever row has the cursor: Model name \"as the service names it\", Address \"https://...\", Name \"shown in your list\", Command \"as you type it in Terminal\", Hugging Face \"name or link\", File \"path to a .gguf file\". The Key row shows none, and a row with words shows none.",
+        "AC-004": "A hint is drawn in the grey of the other hints, starts where typed words would start, ends in dots before the right end of the row, and is left out of the row that has the text box, which shows its own.",
+        "AC-005": "The File row takes typed and pasted text like the Name row, up to 1024 letters. A pasted line break or tab counts as a space, and control marks stay out.",
+        "AC-006": "The File row has a folder mark at its right end, and the text box ends before it. A click on the mark opens the Finder window. A file chosen there fills the row in place of what was typed. Closing the window with nothing chosen changes nothing.",
+        "AC-007": "Return in an empty File row opens the Finder window. Return in a File row with a path adds the model. \"Add\" is faded and takes no click until the row has a path.",
+        "AC-008": "At \"Add\" the spaces around the path are cut, one pair of quote marks around it is taken off, and \"~/\" at its start becomes the home folder. A path that then does not start with \"/\" is refused with the line \"Start the path with / or ~/\" and nothing is sent.",
+        "AC-009": "The path goes to the helper as one value. Quote marks, spaces and signs such as ; $ and ` in it cannot add a second field or a command, and the helper checks the file in the same way as one chosen in Finder.",
+        "AC-010": "The helper gives a reason of its own for a path with nothing there and for a path that is a folder. Every other wrong file keeps the reason it had.",
+        "AC-011": "A refused path shows one plain line at the left of \"Add\": \"No file at that path\", \"That is a folder, not a model file\", or as before \"That file is not a model this app can use\" and \"Too big for the memory of this Mac\". The row keeps what was typed, the cursor goes to the File row, and the next letter typed clears the line.",
+        "AC-012": "While the File row has no text box, a path wider than the row is cut at its start, with the dots first, so the file name shows.",
+        "AC-013": "In the real window the \"Command-line tool\" form opens with no text box, the Down arrow opens the box in the Name row with the cursor, and the File row of \"File on this Mac\" takes typed letters and shows the hint \"path to a .gguf file\" while it is empty."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/settings_pages/add_model/form/typing_fields/form_state_tests.rs \"a_form_that_starts_with_a_text_row_opens_with_no_cursor_until_a_click_tab_or_arrow\"",
+        "AC-002": "ui/src/native/settings_pages/add_model/form/typing_fields/form_state_tests.rs \"the_api_key_form_still_opens_on_its_service_row_with_no_box\"",
+        "AC-003": "ui/src/native/settings_pages/add_model/form/form_lines.rs \"every_empty_text_row_gives_its_hint_and_a_filled_row_or_the_key_row_gives_none\"",
+        "AC-004": "ui/src/native/settings_pages/add_model/hint_layers.rs \"an_empty_row_draws_its_hint_in_grey_after_its_name_and_never_under_a_box\"",
+        "AC-005": "ui/src/native/settings_pages/add_model/form/form_fields.rs \"the_file_row_takes_a_typed_or_pasted_path_up_to_1024_letters\"",
+        "AC-006": "ui/src/native/settings_pages/add_model/form/file_row/folder_mark.rs \"a_click_on_the_folder_mark_opens_the_file_window_and_the_choice_fills_the_row\"",
+        "AC-007": "ui/src/native/settings_pages/add_model/form/typing_fields/form_state_tests.rs \"return_in_an_empty_file_row_opens_the_file_window_and_with_a_path_it_adds\"",
+        "AC-008": "ui/src/native/settings_pages/add_model/form/file_row/path_words.rs \"a_typed_path_is_trimmed_unquoted_and_its_tilde_becomes_the_home_folder\"",
+        "AC-009": "ui/src/native/settings_pages/add_model/form/local_forms.rs \"a_path_with_quotes_or_signs_goes_to_the_helper_as_one_value\"",
+        "AC-010": "daemon/src/model_ask/model_hub/add_local.rs \"a_path_with_nothing_there_and_a_folder_each_get_their_own_reason\"",
+        "AC-011": "ui/src/native/settings_pages/add_model/form/typing_fields/form_state_tests.rs \"a_refused_path_shows_its_plain_line_keeps_what_was_typed_and_puts_the_cursor_in_the_file_row\"",
+        "AC-012": "ui/src/native/settings_pages/add_model/form/form_lines.rs \"a_long_path_is_cut_at_its_start_so_the_file_name_shows\"",
+        "AC-013": "tests/ui/native/cards/pill-native-add-form.test.mjs \"a form that starts with a text row opens with no cursor and the file row takes a path\""
+      },
+      "breakers": {
+        "AC-001": "The Name row has the cursor as soon as the form opens.",
+        "AC-002": "The change takes the light off the Service row, or the Down arrow skips \"Model name\".",
+        "AC-003": "A hint shows only in the row that has the cursor.",
+        "AC-004": "The hint is drawn in black like typed words, or twice in the row with the cursor.",
+        "AC-005": "The File row still takes no letters and shows \".gguf file\" in black.",
+        "AC-006": "A click on the mark only puts the cursor in the row, so Finder cannot be reached.",
+        "AC-007": "The Finder window cannot be opened with the keyboard.",
+        "AC-008": "A path pasted with quote marks around it is refused as a missing file.",
+        "AC-009": "A quote mark in the path ends the value early and the rest is read as another field.",
+        "AC-010": "Every wrong path gets the same reason, so the form cannot say what is wrong.",
+        "AC-011": "The refusal empties the row, or the line shows a reason code.",
+        "AC-012": "The row shows the start of the path and the file name is cut away.",
+        "AC-013": "The fast tests pass, but the real window still gives the Name box the cursor at once."
+      },
+      "checklist": {
+        "UI-1": "AC-011",
+        "UI-2": "AC-007",
+        "UI-3": "AC-012"
+      },
+      "edges": {
+        "An empty path, or one of only spaces": "AC-007",
+        "A path with quote marks around it, spaces inside it, or \"~/\" at its start": "AC-008",
+        "A path that does not start with \"/\", such as \"models/a.gguf\"": "AC-008",
+        "A paste of 5000 letters, or one with line breaks": "AC-005",
+        "The file is deleted between the typing and \"Add\", so the add fails halfway": "AC-011",
+        "The Finder window is closed with nothing chosen": "AC-006",
+        "A click on a text row while no row is lit": "AC-001",
+        "A path to a folder, or a link that points at nothing": "AC-010",
+        "A file dropped onto the row from Finder": "out-of-scope: dropping a file is not part of this change.",
+        "A path written with Terminal's backslashes before its spaces": "out-of-scope: the backslashes are taken as typed, so the plain path must be pasted."
+      },
+      "outOfScope": [
+        "Holding the row down to open Finder (variant B on the page): the folder mark and Return do it.",
+        "The Hugging Face way: it opens Browse as before.",
+        "The Key box and the rows of the \"API key\" form: unchanged, apart from the hints of its empty rows.",
+        "\"~name/\" for the home folder of another user.",
+        "The pages of the models: the first contract."
+      ],
+      "decisions": [
+        "New code goes in `ui/src/native/settings_pages/add_model/`, `ui/src/native/settings_pages/add_model/form/file_row/`, `ui/src/native/settings_pages/add_model/form/typing_fields/`, `ui/src/native/controller/` and `daemon/src/model_ask/model_hub/` | each change sits beside the code it changes, and the form folder itself holds eight files, the most allowed | REVERSIBLE",
+        "A form whose first row takes text opens with nothing lit and with no cursor | the user's words on 2026-12-26: the cursor should come only after a click, as on the \"API key\" form | REVERSIBLE",
+        "A letter typed before a row is picked is dropped | the \"API key\" form does the same while its Service row is lit | REVERSIBLE",
+        "Finder opens from a folder mark (variant A), and from Return in an empty File row | a hold cannot be found by looking and would slow a plain click | REVERSIBLE",
+        "The hint of the File row reads \"path to a .gguf file\" | it fits the form beside the folder mark | REVERSIBLE",
+        "A path may be 1024 letters long | the longest path macOS takes | REVERSIBLE",
+        "The app only tidies the ends of the path; the helper alone decides whether the file is a model | one place decides, and the app's window never waits on a slow disk | REVERSIBLE",
+        "The helper gets two new reasons, `file_gone` and `not_a_file` | the form can then say which it is; the install replaces the helper too | REVERSIBLE",
+        "A typed path can name any file this user's account can read, the same as the Finder window | the helper takes only a plain file of a model's size with a model's first bytes, and reads nothing else from it | REVERSIBLE",
+        "The picture tool's form scenes now show the hints | the rows draw them, so a still can show them | REVERSIBLE",
+        "The one on-screen run covers both contracts and is done at the close of this one | one hands-off run for the whole queue | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "model-page-cells": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib one_model -- --nocapture && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib model_list -- --nocapture",
+      "time": "2026-12-26T09:35:05.333Z",
+      "criteria": 7
+    }
+  },
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

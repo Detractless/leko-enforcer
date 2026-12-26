@@ -1,8 +1,9 @@
 //! Draws one model's page with Core Animation layers: the back arrow and the bold title (with the
 //! model's own icon in front, in the icon's own color), the facts as quiet 12 pt lines (a label in
 //! gray and its value, or a whole description line, then a thin line) in a clipped room that
-//! scrolls, and a bar of pill buttons at the bottom that is always in view: the Hugging Face page,
-//! Show in Finder, and Add (filled) or Remove (red), once each. The parts are built when a page
+//! scrolls, the model's kind in grey at the right end of the title row, and a bar of pill buttons
+//! at the bottom that is always in view: one file or link button (or the Hugging Face page of a
+//! model not added yet), and Add (filled) or Remove (red). The parts are built when a page
 //! opens and dropped when it is left.
 
 use crate::native::model_strip::models_icons::icon_art::set_icon;
@@ -34,9 +35,15 @@ struct Words { label: Retained<CATextLayer>, value: Retained<CATextLayer>, y: f6
 /// The room kept between two side-by-side cells.
 const CELL_GAP: f64 = 8.0;
 
+/// The kind's box in the title row: it ends at `kind_end()`, in line with the facts, and its words are right-aligned in it.
+const KIND_BOX_W: f64 = 150.0;
+const KIND_H: f64 = 16.0;
+
 pub struct OneLayers {
     holder: Retained<CALayer>,
     title: Retained<CATextLayer>,
+    /// The model's kind, small and grey at the right end of the title row.
+    kind: Retained<CATextLayer>,
     back: Retained<CAShapeLayer>,
     /// The model's own icon in front of its name; hidden on the info page.
     icon: Retained<CAShapeLayer>,
@@ -62,6 +69,8 @@ impl OneLayers {
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
         title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, WIDE_W - title_x() - ROWS_X, 18.0));
+        let kind = line_text(&holder, &NSFont::systemFontOfSize_weight(HINT_PT, 0.0), scale, true);
+        kind.setFrame(rect(super::info_lines::kind_end() - KIND_BOX_W,(STRIP_H - DIVIDER_H - KIND_H) / 2.0, KIND_BOX_W, KIND_H));
         let back = round_stroke(&holder, 1.5);
         let icon = shape(&holder);
         icon.setLineWidth(0.0);
@@ -72,7 +81,7 @@ impl OneLayers {
         view.addSublayer(&content);
         let fixed = CALayer::new();
         holder.addSublayer(&fixed);
-        OneLayers { holder, title, back, icon, fixed, view, content, pills: Vec::new(), lines: Vec::new(), words: Vec::new(), key: String::new(), rows: Vec::new(), offset: 0.0, scale }
+        OneLayers { holder, title, kind, back, icon, fixed, view, content, pills: Vec::new(), lines: Vec::new(), words: Vec::new(), key: String::new(), rows: Vec::new(), offset: 0.0, scale }
     }
 
     /// How many layers the page holds, its own holder included.
@@ -82,7 +91,7 @@ impl OneLayers {
     pub fn remove(&self) { self.holder.removeFromSuperlayer(); }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], facts: &[(String, String)]) {
+    fn build(&mut self, rows: &[PageRow], facts: &[(String, String)], copied: bool) {
         for parent in [&self.content, &self.fixed] {
             let old: Vec<_> = unsafe { parent.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
             old.iter().for_each(|l| l.removeFromSuperlayer());
@@ -133,7 +142,8 @@ impl OneLayers {
                     let label = line_text(&group, &font, self.scale, false);
                     label.setFrame(rect(0.0, (r.3 - 18.0) / 2.0, r.2, 18.0));
                     label.setAlignmentMode(unsafe { kCAAlignmentCenter });
-                    set_text(&label, action.label());
+                    // The pill keeps the width of its own words; only the words swap while the sign shows.
+                    set_text(&label, if copied && matches!(action, Action::Reveal | Action::CopyLink) { "Link copied" } else { action.label() });
                     pills.push(Pill { group, bg, label, action, number, y: r.1, h: r.3 });
                     number += 1;
                 }
@@ -151,10 +161,12 @@ impl OneLayers {
         if shown {
             let rows = lists.page_rows();
             let facts = lists.fact_list();
-            let key = format!("{:?}", (&rows, lists.page, lists.title(), &facts));
+            let (kind, copied) = (lists.kind(), lists.link_copied());
+            let key = format!("{:?}", (&rows, lists.page, lists.title(), &facts, kind, copied));
             if key != self.key {
-                self.build(&rows, &facts);
+                self.build(&rows, &facts, copied);
                 set_text(&self.title, &lists.title());
+                set_text(&self.kind, kind);
                 let x = title_x() + lists.title_icon_w();
                 self.title.setFrame(rect(x, (STRIP_H - DIVIDER_H - 18.0) / 2.0, WIDE_W - x - ROWS_X, 18.0));
                 self.key = key;
@@ -169,6 +181,8 @@ impl OneLayers {
         self.view.setFrame(rect(0.0, top, WIDE_W, view_h));
         self.content.setFrame(rect(0.0, -top - self.offset, WIDE_W, top + view_h + self.offset));
         self.title.setHidden(!shown);
+        self.kind.setHidden(!shown);
+        self.kind.setForegroundColor(Some(&cg(p.muted)));
         self.back.setHidden(!shown);
         let icon = lists.title_icon().filter(|_| shown);
         self.icon.setHidden(icon.is_none());
@@ -203,127 +217,121 @@ impl OneLayers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::model_strip::model_states::ModelChoice;
     use crate::native::model_strip::strip_layers::StripLayers;
-    use crate::native::model_strip::strip_lists::{Open, Page};
-    use crate::native::palette::{DARK, LIGHT};
-    use crate::native::model_strip::model_states::{About, Entry, State, Via};
-    use crate::native::settings_pages::one_model::{fixtures::{mixed, models_page}, scene, Candidate};
+    use crate::native::model_strip::strip_lists::StripLists;
+    use crate::native::palette::DARK;
+    use crate::native::settings_pages::one_model::fixtures::{entry, hub_row, models_page, one_page};
+    use crate::native::settings_pages::one_model::{link_open, scene, scene_kind};
+    use objc2_foundation::NSString;
+    use serde_json::json;
 
-    #[test]
-    fn the_parts_of_the_model_page_are_built_on_open_and_dropped_on_leave() {
-        objc2::rc::autoreleasepool(|_| {
-            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
-            menu.lists.follow(mixed());
-            let rest = strip.layer_count();
-            menu.lists.toggle(Open::Menu);
-            menu.lists.show_models_page();
-            strip.render(&menu, &DARK, 50.0);
-            let models = (strip.layer_count(), strip.page_parts());
-            assert_eq!(models.0, rest + 1);
-            for cycle in 0..4 {
-                let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
-                menu.lists.open_one(1);
-                strip.render(&menu, p, 50.0);
-                // The holder, the title, the back arrow, the model's icon, the facts' room (clipped, with its content) and the bar; a label and a value for each of five facts and one Remove pill (group, outline, words).
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(7 + 2 + 2 * 2 + 3)), "cycle {cycle}: built on open, in the place of the Models page");
-                assert!(menu.lists.back());
-                strip.render(&menu, p, 50.0);
-                assert_eq!((strip.layer_count(), strip.page_parts()), models, "cycle {cycle}: the Models page holds what it held before, and the page is dropped");
+    /// Every drawn text of `layer` and below: its words, where it ends on the right, its top and its height.
+    fn texts(layer: &CALayer, out: &mut Vec<(String, f64, f64, f64)>) {
+        let Some(subs) = (unsafe { layer.sublayers() }) else { return };
+        for sub in subs.iter() {
+            texts(&sub, out);
+            if let Ok(text) = sub.downcast::<CATextLayer>() {
+                let f = text.frame();
+                out.extend(text.string().and_then(|s| s.downcast::<NSString>().ok()).map(|s| (s.to_string(), f.origin.x + f.size.width, f.origin.y, f.size.height)));
             }
-            menu.close();
-            strip.render(&menu, &DARK, 50.0);
-            assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "dropped on shut, no growth");
-            // The scene the probe draws is the same page.
-            scene(&mut menu.lists);
-            assert_eq!(menu.lists.page, Page::One);
-        });
+        }
+    }
+
+    fn drawn(strip: &mut StripLayers, card: &CALayer, menu: &CornerMenu) -> Vec<(String, f64, f64, f64)> {
+        strip.render(menu, &DARK, 300.0);
+        let mut seen = Vec::new();
+        texts(card, &mut seen);
+        seen
+    }
+
+    fn page_of(kind: &str) -> StripLists {
+        let mut lists = StripLists::default();
+        let key = json!({ "id": "own-gpt", "name": "My GPT", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
+        match kind {
+            "cloud" => scene(&mut lists),
+            "key" => lists = one_page(key).thread.menu.lists,
+            _ => scene_kind(&mut lists, kind),
+        }
+        lists
     }
 
     #[test]
-    fn a_long_name_and_four_facts_fit_inside_the_wide_page() {
+    fn the_kind_is_drawn_at_the_right_end_of_the_title_row_and_not_under_it() {
         use crate::corner_column::page_width::WIDE_W;
-        use crate::native::model_strip::strip_lists::StripLists;
-        use crate::native::settings_pages::model_rows::fit_name;
-        use crate::native::settings_pages::page_sizes::title_x;
         objc2::rc::autoreleasepool(|_| {
-            let long = "A very long model name that goes on and on and on past any room the page could have for it";
-            let about = |license: &str| About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000_000, since: "2025-05-05".into(), license: license.into(), tested: true, ..Default::default() };
-            let (room, name_room) = (WIDE_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD, WIDE_W - title_x() - ROWS_X);
-            let title = fit_name(long, name_room);
-            assert!(title.ends_with("...") && name_width(&title) <= name_room, "a very long name ends with three dots: {title}");
-            for (license, cells) in [("mit", 4), ("", 3)] {
-                let mut lists = StripLists::default();
-                lists.follow(mixed());
-                lists.toggle(Open::Menu);
-                lists.show_models_page();
-                lists.open_candidate(Candidate { entry: Entry { id: "a/B-GGUF".into(), name: long.into(), device: true, state: State::Missing, via: Via::Nothing, about: about(license) }, words: "{}".into(), block: 0 });
-                let (facts, rows) = (lists.fact_list(), lists.page_rows());
-                assert_eq!(rows.iter().filter(|r| matches!(r, PageRow::Facts(_))).count(), 1, "the facts share one row");
-                let at = facts.iter().position(|f| side_facts::is_cell(&f.0)).unwrap();
-                assert_eq!(side_facts::run_len(&facts, at), cells, "an unknown fact is left out");
-                let places = side_facts::spread(cells, room);
-                assert!(places.last().is_some_and(|(x, w)| x + w <= room && x + w > room - cells as f64), "the cells spread over the whole row: {places:?}");
-                for ((_, text), (_, w)) in facts[at..].iter().zip(&places) {
-                    let shown = side_facts::shown(text, w - CELL_GAP);
-                    assert!(name_width(&shown) <= w - CELL_GAP, "{shown} fits its cell");
-                }
-                // The page draws the same cells: a value and a label for each, plus the grey line.
-                let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
-                menu.lists = lists.clone();
-                strip.render(&menu, &DARK, 300.0);
-                assert!(strip.page_parts().is_some_and(|n| n >= 2 * cells), "{:?}", strip.page_parts());
+            for (page, want) in [("cloud", "Cloud via CLI"), ("key", "Cloud via API key"), ("hub", "Local"), ("file", "Local"), ("instant", "Local"), ("candidate", "Local")] {
+                let (card, mut menu) = (CALayer::new(), CornerMenu::default());
+                let mut strip = StripLayers::new(&card, 2.0);
+                menu.lists = page_of(page);
+                let seen = drawn(&mut strip, &card, &menu);
+                let at: Vec<_> = seen.iter().filter(|t| t.0 == want).collect();
+                assert_eq!(at.len(), 1, "{page}: {want} is drawn once, in the corner and not under the title: {seen:?}");
+                let (_, end, top, h) = at[0];
+                assert_eq!(*end, WIDE_W - ROWS_X - BUTTON_PAD, "{page}: it ends at the right end of the title row, in line with the facts");
+                assert_eq!(top + h / 2.0, (STRIP_H - DIVIDER_H) / 2.0, "{page}: it is centered in the title row, like the title");
+                assert!(menu.lists.fact_list().iter().all(|f| f.1 != want && f.0 != "Type"), "{page}: no line of facts holds the kind: {:?}", menu.lists.fact_list());
             }
+            // The corner follows the model with no pointer move: the same page, another model.
+            let key = json!({ "id": "own-gpt", "name": "My GPT", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
+            let both = ModelChoice::from_value(&json!({ "modelList": [entry("instant", "Instant", "device", "ready"), entry("claude", "Claude", "tool", "ready"), key] }));
+            let mut c = models_page(both);
+            assert!(c.thread.menu.lists.open_one(1));
+            let (card, mut menu) = (CALayer::new(), c.thread.menu.clone());
+            let mut strip = StripLayers::new(&card, 2.0);
+            let words = |seen: Vec<(String, f64, f64, f64)>| seen.into_iter().map(|t| t.0).filter(|w| w.starts_with("Cloud via")).collect::<Vec<_>>();
+            assert_eq!(words(drawn(&mut strip, &card, &menu)), ["Cloud via CLI"]);
+            menu.lists.one.id = Some("own-gpt".to_string());
+            assert_eq!(words(drawn(&mut strip, &card, &menu)), ["Cloud via API key"], "the corner is in the page's redraw key");
         });
-    }
-
-    fn items(lists:&crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
-        lists.page_rows().into_iter().filter_map(|r| if let PageRow::Button(a) = r { Some(a) } else { None }).collect()
-    }
-
-    fn found(block: u8) -> Candidate {
-        let about = About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000, ..Default::default() };
-        Candidate { entry: Entry { id: "a/B-GGUF".into(), name: "B".into(), device: true, state: State::Missing, via: Via::Nothing, about }, words: "{\"kind\":\"hub\"}".into(), block }
     }
 
     #[test]
-    fn the_same_page_adds_a_new_model_and_removes_an_added_one() {
-        // A tap on Add starts the helper: take the stand-in's place, so no other test's helper answers into this one.
-        let _one = crate::native::settings_pages::add_model::form::form_send::ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
-        crate::native::settings_pages::add_model::form::form_send::use_helper(Some(std::path::PathBuf::from("/nonexistent/leko-model-ask")));
+    fn the_button_says_link_copied_at_once_and_its_own_words_again_after_a_moment() {
+        use crate::native::thread::corner_menu::Hot;
+        let _one = link_open::one_tap_at_a_time();
+        let file = std::env::temp_dir().join(format!("leko-copied-{}.gguf", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
         objc2::rc::autoreleasepool(|_| {
-            // A model found in Browse has Add and no Remove; an added one has Remove and no Add; each shows once.
-            let mut c = models_page(mixed());
-            c.thread.menu.lists.open_candidate(found(0));
-            assert_eq!(items(&c.thread.menu.lists), [Action::OpenPage, Action::Add]);
-            assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.title().as_str()), (Page::One, "B"));
-            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
-            menu.lists = c.thread.menu.lists.clone();
-            strip.render(&menu, &DARK, 200.0);
-            let candidate_parts = strip.page_parts();
-            // The first tap on Add starts one add; a second tap starts nothing more.
-            c.menu_row(1, 10.0);
-            let run = c.thread.menu.lists.one.adding;
-            assert!(run.is_some());
-            c.menu_row(1, 11.0);
-            assert_eq!(c.thread.menu.lists.one.adding, run, "a second Add starts nothing");
-            assert!(c.take_posts().is_empty(), "the add word goes to the helper, not the voice");
-            // A model too big or not addable here shows a dimmed note in the place of Add.
-            for (block, label) in [(3, "Too big for this Mac"), (4, "Can't be added here")] {
-                c.thread.menu.lists.open_candidate(found(block));
-                assert_eq!(items(&c.thread.menu.lists), [Action::OpenPage, Action::Note(block)]);
-                assert_eq!(Action::Note(block).label(), label);
-                assert!(Action::Note(block).is_dim());
-                c.menu_row(1, 12.0);
-                assert_eq!(c.thread.menu.lists.one.adding, None, "{label}: a tap starts nothing");
+            for (path, own) in [(file.to_string_lossy().to_string(), "Show in Finder"), ("/no/such/place.gguf".to_string(), "Copy link")] {
+                let mut c = one_page(hub_row("Qwen/Qwen3-4B-GGUF", &path));
+                c.thread.menu.hot = Hot::Row(0);
+                let card = CALayer::new();
+                let strip = &mut StripLayers::new(&card, 2.0);
+                let say = |strip: &mut StripLayers, c: &crate::native::controller::Controller| -> Vec<String> {
+                    drawn(strip, &card, &c.thread.menu).into_iter().map(|t| t.0).filter(|w| ["Show in Finder", "Copy link", "Link copied"].contains(&w.as_str())).collect()
+                };
+                assert_eq!(say(strip, &c), [own], "before the tap the button has its own words");
+                let _ = link_open::take_copied();
+                c.menu_row(0, 100.0);
+                assert_eq!(c.thread.menu.hot, Hot::Row(0), "the pointer is still on the button");
+                assert_eq!(say(strip, &c), ["Link copied"], "at once, with no move of the pointer");
+                assert!(crate::native::next_wake(&c, 200.0).is_some_and(|t| t <= 1600.0), "the app wakes by the 1.5 s mark");
+                c.hold_tick(1599.0, (0.0, 0.0), false);
+                assert_eq!(say(strip, &c), ["Link copied"], "still shown just before the mark");
+                c.hold_tick(1600.0, (0.0, 0.0), false);
+                assert_eq!(say(strip, &c), [own], "its own words again, the pointer still on it");
+                assert_eq!(link_open::take_copied().len(), 1);
+                assert_eq!(c.thread.menu.hot, Hot::Row(0));
             }
-            // An added model has Remove, right-click and the page agree, and Instant has none.
-            let mut c = models_page(mixed());
-            assert!(c.thread.menu.lists.open_one(1));
-            assert_eq!(items(&c.thread.menu.lists), [Action::Remove]);
-            c.thread.menu.lists.show_models_page();
-            assert!(c.thread.menu.lists.open_one(0));
-            assert!(items(&c.thread.menu.lists).is_empty(), "Instant cannot be removed");
-            assert!(candidate_parts.is_some_and(|n| n > 5));
         });
+        let _ = std::fs::remove_file(&file);
     }
+
+    #[test]
+    fn no_model_page_is_taller_than_before() {
+        use crate::native::settings_pages::page_sizes::page_h_of;
+        // The heights measured before the kind moved to the corner (page_h_of of the page's rows).
+        let before = [("cloud", 141.0), ("hub", 222.0), ("long", 239.0), ("file", 175.0), ("instant", 118.0), ("candidate", 184.0), ("big", 184.0)];
+        for (kind, was) in before {
+            let now = page_h_of(&page_of(kind).page_rows());
+            assert!(now <= was, "{kind}: {now} is taller than the {was} it was");
+            if matches!(kind, "candidate" | "big") { assert_eq!(now, was, "{kind}: nothing changed on this page"); }
+        }
+    }
+
 }
+
+#[cfg(test)]
+#[path = "option_layers_tests.rs"]
+mod option_layers_tests;

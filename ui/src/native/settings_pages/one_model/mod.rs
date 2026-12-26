@@ -1,5 +1,6 @@
 //! One model's own page: its facts (a short description, then a label and a value each), a line and
-//! its buttons: the Hugging Face page, Show in Finder, and Add or Remove, once each. The same page
+//! its buttons: for an added model one that shows the file (and copies its Hugging Face link) or
+//! just copies the link, then Remove; for one not added yet the Hugging Face page and Add. The same page
 //! serves a model that is added (by its id, so a new read of the settings keeps it on the same
 //! model) and one found in Browse that is not added yet. The rows, state and keys are in
 //! `option_rows`, the facts in `info_lines`, the opening of links in `link_open` and, on macOS,
@@ -24,7 +25,8 @@ pub struct Candidate { pub entry: Entry, pub words: String, pub block: u8 }
 /// which a click is ignored after "Remove", so a double click cannot reach the list under it.
 /// `adding` is true from the first tap on Add, so a second tap starts nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64, pub cand: Option<Candidate>, pub from_browse: bool, pub adding: Option<u64>, pub error: String }
+/// `copied_until` is the time (ms) until which the file button says "Link copied"; 0 when it does not.
+pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64, pub cand: Option<Candidate>, pub from_browse: bool, pub adding: Option<u64>, pub error: String, pub copied_until: f64 }
 
 /// The rows of the model's page: its facts, then a line and the buttons that fit this model.
 pub fn rows(lists: &StripLists) -> Vec<PageRow> {
@@ -33,7 +35,8 @@ pub fn rows(lists: &StripLists) -> Vec<PageRow> {
     // The facts scroll in a room of their own height (up to a most); the buttons sit in a bar below that never moves.
     let facts = lists.fact_list();
     let mut rows = vec![PageRow::Fit(FACTS_H)];
-    let hub = facts.first().is_some_and(|f| f.0 == side_facts::BY_LINE);
+    // A cloud model and a Hugging Face model show their facts side by side; a file and Instant, one per line.
+    let hub = !e.device || !e.about.repo.is_empty();
     let mut i = 0;
     while i < facts.len() {
         let f = &facts[i];
@@ -47,9 +50,11 @@ pub fn rows(lists: &StripLists) -> Vec<PageRow> {
         i += 1;
     }
     rows.push(PageRow::Foot);
-    let (hub, file) = (e.device && link_open::hub_page(&e.about.repo).is_some(), !e.about.path.is_empty() && std::path::Path::new(&e.about.path).exists());
+    let (link, file) = (e.device && link_open::hub_page(&e.about.repo).is_some(), e.device && !e.about.path.is_empty() && std::path::Path::new(&e.about.path).exists());
+    // A model not added yet has its Hugging Face page; an added one has one button: the file in Finder (that also copies the link), else the link.
+    let one = if cand.is_some() { link.then_some(Action::OpenPage) } else if file { Some(Action::Reveal) } else { link.then_some(Action::CopyLink) };
     let last = match cand { Some(c) if c.block != 0 => Some(Action::Note(c.block)), Some(_) => Some(Action::Add), None if e.id == "instant" => None, None => Some(Action::Remove) };
-    rows.extend([hub.then_some(Action::OpenPage), file.then_some(Action::Reveal), last].into_iter().flatten().map(PageRow::Button));
+    rows.extend([one, last].into_iter().flatten().map(PageRow::Button));
     rows
 }
 
@@ -100,6 +105,27 @@ pub(crate) mod fixtures {
     /// Instant and Codex ready, Claude ready, Gemini not set up.
     pub fn mixed() -> ModelChoice {
         ModelChoice::from_value(&json!({ "modelList": [entry("instant", "Instant", "device", "ready"), entry("claude", "Claude", "tool", "ready"), entry("gemini", "Gemini", "tool", "connect"), entry("codex", "Codex", "tool", "ready")] }))
+    }
+
+    /// A model added from Hugging Face (made-up names), its file said to be at `path`.
+    pub fn hub_row(repo: &str, path: &str) -> Value {
+        json!({ "id": "own-qwen", "name": "Qwen3 4B", "group": "tool", "kind": "hub", "state": "ready", "repo": repo, "file": "q.gguf", "bytes": 2_497_280_256u64, "path": path, "about": { "maker": "Qwen", "since": "2025-04-28" } })
+    }
+
+    /// A model added from a file on this Mac (made-up names).
+    pub fn file_row(path: &str) -> Value { json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": path }) }
+
+    /// The page of `row` (after Instant) open on the Models page's second row.
+    pub fn one_page(row: Value) -> Controller {
+        let mut c = models_page(ModelChoice::from_value(&json!({ "modelList": [entry("instant", "Instant", "device", "ready"), row] })));
+        assert!(c.thread.menu.lists.open_one(1));
+        c
+    }
+
+    /// The buttons of the open page, in order.
+    pub fn buttons(c: &Controller) -> Vec<crate::native::settings_pages::page_rows::Action> {
+        use crate::native::settings_pages::page_rows::PageRow;
+        c.thread.menu.lists.page_rows().into_iter().filter_map(|r| if let PageRow::Button(a) = r { Some(a) } else { None }).collect()
     }
 
     /// The Models page open over `choice`, the voice's posts drained.

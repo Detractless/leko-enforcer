@@ -82,6 +82,9 @@ pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
     let frame = if ctrl.thread.menu.hold.active(now) { thread::corner_menu::LIST_FRAME_MS } else { frame };
     if ctrl.animating() || ctrl.thread.menu.hold.active(now) { next = Some(next.map_or(now + frame, |x| x.min(now + frame))); }
     if ctrl.form_waiting() { let at = now + 100.0; next = Some(next.map_or(at, |x| x.min(at))); }
+    // The "Link copied" sign ends at its time, with no move of the pointer.
+    let copied = ctrl.thread.menu.lists.one.copied_until;
+    if copied > 0.0 { next = Some(next.map_or(copied, |x| x.min(copied))); }
     if ctrl.hold_active() { let at = now + controller::WATCHDOG_MS; next = Some(next.map_or(at, |x| x.min(at))); }
     next
 }

@@ -8,10 +8,13 @@ use crate::native::model_strip::model_states::{Entry, ModelChoice, State, Via};
 use crate::native::model_strip::strip_lists::StripLists;
 use super::side_facts::BY_LINE;
 use crate::corner_column::page_width::WIDE_W;
-use crate::native::model_strip::strip_sizes::{name_width, BAR_W, BUTTON_PAD, ROWS_X};
+use crate::native::model_strip::strip_sizes::{name_width, BAR_W, BUTTON_PAD, HINT_PT, NAME_PT, ROWS_X};
 
 /// How wide a line of a wide page (Browse or one model) may be: the 420 wide rows less the padding on both sides.
 pub fn line_room() -> f64 { WIDE_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
+
+/// Where the kind in the title row ends: in line with the right end of the facts under it.
+pub fn kind_end() -> f64 { WIDE_W - ROWS_X - BUTTON_PAD }
 
 /// The same for the pages that keep the 348 bar (Add and Form).
 pub fn narrow_room() -> f64 { BAR_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
@@ -100,17 +103,19 @@ pub fn facts(entry: &Entry, choice: &ModelChoice, candidate: bool) -> Vec<Fact> 
 pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, _fits: bool) -> Vec<Fact> {
     let a = &entry.about;
     let mut out: Vec<Fact> = wrap(&a.description, line_room(), DESC_LINES).into_iter().map(|l| (String::new(), l)).collect();
-    // A Hugging Face model: one grey line (the maker and "Local") before the description, then cells.
+    // A Hugging Face model: an added one shows its State and Size; one found in Browse also its
+    // maker (one grey line before the description), upload date, license and "Tested with Leko".
     let hub = entry.device && !a.repo.is_empty();
-    if hub { out.insert(0, (BY_LINE.to_string(), if a.maker.trim().is_empty() { "Local".to_string() } else { format!("{}, Local", a.maker) })); }
+    if hub && candidate && !a.maker.trim().is_empty() { out.insert(0, (BY_LINE.to_string(), a.maker.clone())); }
     let mut put = |label: &str, value: String| if !value.trim().is_empty() { out.push((label.to_string(), value)); };
-    let kind = match (entry.device, entry.via) { (_, Via::Key) => "Cloud via API key", (true, _) => "Local", _ => "Cloud via CLI" };
     if hub {
         if !candidate { put("State", state_text(entry, choice).to_string()); }
         put("Size", size_text(a.bytes));
-        put("Upload date", date_text(&a.since));
-        put("License", license_text(&a.license));
-        if a.tested { put("Leko", "Tested with Leko".to_string()); }
+        if candidate {
+            put("Upload date", date_text(&a.since));
+            put("License", license_text(&a.license));
+            if a.tested { put("Leko", "Tested with Leko".to_string()); }
+        }
         return out;
     } else if entry.device && !a.path.is_empty() {
         let path = std::path::Path::new(&a.path);
@@ -119,20 +124,28 @@ pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, _fits: bo
     } else if entry.device {
         put("Comes with", "Leko".to_string());
     } else if !entry.device {
-        // A cloud model: one grey line ("Cloud via CLI"), the description, then State and where messages go side by side.
+        // A cloud model: the description, then State and where messages go side by side (its kind is in the title row's corner).
         drop(put);
-        out.insert(0, (BY_LINE.to_string(), kind.to_string()));
         if !candidate { out.push(("State".to_string(), state_text(entry, choice).to_string())); }
         let company = company_of(entry);
         if !company.trim().is_empty() { out.push(("Messages go to".to_string(), company)); }
         return out;
     }
-    put("Type", kind.to_string());
     if !candidate { put("State", state_text(entry, choice).to_string()); }
     out
 }
 
+/// The kind of `e`, drawn small and grey at the right end of the title row: "Cloud via API key"
+/// for a model reached by a key, "Local" for any model on this Mac, else "Cloud via CLI".
+pub fn kind_of(e: &Entry) -> &'static str { match (e.device, e.via) { (_, Via::Key) => "Cloud via API key", (true, _) => "Local", _ => "Cloud via CLI" } }
+
+/// How wide `kind` is drawn: at the hint size, scaled from the measure taken at the name size.
+pub fn kind_width(kind: &str) -> f64 { name_width(kind) * HINT_PT / NAME_PT }
+
 impl StripLists {
+    /// The kind of the page's model; empty when the model is gone.
+    pub fn kind(&self) -> &'static str { self.one_entry().as_ref().map_or("", kind_of) }
+
     /// All facts of the page now shown, and last the reason an add failed, if one did.
     pub fn fact_list(&self) -> Vec<Fact> {
         let Some(e) = self.one_entry() else { return Vec::new() };
@@ -172,23 +185,23 @@ mod tests {
         let choice = hub_row(about);
         let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
         let list = facts(&entry, &choice, false);
-        assert_eq!(list[0], ("Made by".to_string(), "Qwen, Local".to_string()), "one grey line with the maker and Local comes first");
-        assert!(list[1].0.is_empty() && list[1].1.starts_with("A small chat model"), "then the description, with no label");
-        for (label, value) in [("State", "Ready"), ("Size", "2.5 GB"), ("Upload date", "April 28, 2025"), ("License", "Apache 2.0")] {
+        assert!(list[0].0.is_empty() && list[0].1.starts_with("A small chat model"), "an added model starts with its description, with no label and no grey line");
+        for (label, value) in [("State", "Ready"), ("Size", "2.5 GB")] {
             assert_eq!(get(&list, label), Some(value), "{label}");
         }
-        for gone in ["Name", "File", "File by", "On Hugging Face since", "Type"] { assert_eq!(get(&list, gone), None, "{gone} is not a fact"); }
+        for gone in ["Name", "File", "File by", "On Hugging Face since", "Type", "Upload date", "License", "Leko", "Made by"] { assert_eq!(get(&list, gone), None, "{gone} is not a fact"); }
         assert!(list.iter().all(|f| f.1 != "q.gguf"), "no file name is shown");
-        assert_eq!(get(&list, "Leko"), None, "an untested model does not say it was tested");
         let tested = hub_row(json!({ "maker": "Qwen", "since": "2025-04-28", "license": "mit", "tested": true }));
         let t = facts(&tested.entries().into_iter().find(|e| e.id == "own-qwen").unwrap(), &tested, true);
         assert_eq!(t.iter().filter(|f| super::super::side_facts::is_cell(&f.0)).map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Size", "Upload date", "License", "Leko"], "a candidate has no state; the tested one is the fourth fact");
         assert_eq!(get(&t, "Leko"), Some("Tested with Leko"));
         assert_eq!((date_text("2025-05-05"), license_text("other"), license_text("mit"), date_text("soon")), ("May 5, 2025".to_string(), String::new(), "MIT".to_string(), "soon".to_string()));
-        // Through the page: a button for the Hugging Face page and one for Finder, then Remove, and each does its one thing.
+        // Through the page: one button, then Remove. A file that is not there offers the link only.
+        let _one = super::super::link_open::one_tap_at_a_time();
         let mut c = models_page(choice);
         assert!(c.thread.menu.lists.open_one(1));
-        assert!(!c.thread.menu.lists.page_rows().contains(&PageRow::Button(Action::Reveal)), "the file is not at that place, so there is nothing to show");
+        let rows = c.thread.menu.lists.page_rows();
+        assert!(!rows.contains(&PageRow::Button(Action::Reveal)) && rows.contains(&PageRow::Button(Action::CopyLink)), "the file is not at that place, so there is nothing to show");
         let file = std::env::temp_dir().join(format!("leko-qwen-{}.gguf", std::process::id()));
         std::fs::write(&file, b"x").unwrap();
         let path = file.to_string_lossy().to_string();
@@ -196,28 +209,28 @@ mod tests {
         assert!(c.thread.menu.lists.open_one(1));
         let rows = c.thread.menu.lists.page_rows();
         let items: Vec<_> = rows.iter().filter_map(|r| if let PageRow::Button(a) = r { Some(*a) } else { None }).collect();
-        assert_eq!(items, [Action::OpenPage, Action::Reveal, Action::Remove]);
+        assert_eq!(items, [Action::Reveal, Action::Remove]);
         let w = crate::native::settings_pages::page_sizes::pills_w(&rows);
-        assert!(w <= crate::native::model_strip::strip_sizes::BAR_W, "three pills fit the bar: {w}");
+        assert!(w <= crate::native::model_strip::strip_sizes::BAR_W, "two pills fit the bar: {w}");
+        let _ = (super::super::link_open::take_opened(), super::super::link_open::take_copied());
         c.menu_row(0, 10.0);
-        c.menu_row(1, 11.0);
         let opened = super::super::link_open::take_opened();
-        assert!(opened.contains(&vec!["https://huggingface.co/Qwen/Qwen3-4B-GGUF".to_string()]), "{opened:?}");
-        assert!(opened.contains(&vec!["-R".to_string(), path]), "{opened:?}");
+        assert_eq!(opened, [vec!["-R".to_string(), path]], "the one tap shows the file and opens no page");
+        assert_eq!(super::super::link_open::take_copied(), ["https://huggingface.co/Qwen/Qwen3-4B-GGUF"]);
         let _ = std::fs::remove_file(&file);
         assert!(c.take_posts().is_empty(), "opening a link sends no word");
     }
 
     #[test]
     fn a_downloaded_and_a_cloud_model_each_show_their_own_facts() {
-        // A downloaded model shows State, Size and Upload date, with its three buttons.
+        // A downloaded model shows State and Size only.
         let down = hub_row_at("/m/own-qwen/q.gguf");
         let list = facts(&down.entries().into_iter().find(|e| e.id == "own-qwen").unwrap(), &down, false);
-        assert_eq!([get(&list, "State"), get(&list, "Size"), get(&list, "Upload date")], [Some("Ready"), Some("2.5 GB"), Some("April 28, 2025")]);
+        assert_eq!([get(&list, "State"), get(&list, "Size"), get(&list, "Upload date")], [Some("Ready"), Some("2.5 GB"), None]);
         let choice = mixed();
         let of = |id: &str| facts(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice, false);
         let claude = of("claude");
-        assert_eq!(claude[0], ("Made by".to_string(), "Cloud via CLI".to_string()), "the grey line comes first");
+        assert_eq!(get(&claude, "Made by"), None, "the kind has no line under the title: it is in the corner");
         assert_eq!((get(&claude, "Messages go to"), get(&claude, "State")), (Some("Anthropic"), Some("Ready")));
         for gone in ["Company", "Way in", "Type", "Model"] { assert_eq!(get(&claude, gone), None, "{gone} is not a fact"); }
         let at = claude.iter().position(|f| f.0 == "State").unwrap();
@@ -232,12 +245,13 @@ mod tests {
         let row = json!({ "id": "own-gpt", "name": "My GPT", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
         let key = ModelChoice::from_value(&json!({ "modelList": [row] }));
         let list = facts(&key.entries()[0], &key, false);
-        assert_eq!((list[0].1.as_str(), get(&list, "Messages go to")), ("Cloud via API key", Some("OpenAI")));
+        assert_eq!((kind_of(&key.entries()[0]), get(&list, "Messages go to"), get(&list, "Made by")), ("Cloud via API key", Some("OpenAI"), None));
+        assert_eq!((kind_of(&choice.entries()[1]), kind_of(&choice.entries()[0])), ("Cloud via CLI", "Local"), "a tool is by CLI and Instant is local");
         assert!(list.iter().all(|f| !f.1.contains("sk-") && !f.1.to_lowercase().contains("nothing leaves")), "{list:?}");
         // A cloud page has no Hugging Face button and no Finder button.
         let mut c = models_page(mixed());
         assert!(c.thread.menu.lists.open_one(1));
-        assert!(!c.thread.menu.lists.page_rows().iter().any(|r| matches!(r, PageRow::Button(Action::OpenPage | Action::Reveal))));
+        assert!(!c.thread.menu.lists.page_rows().iter().any(|r| matches!(r, PageRow::Button(Action::OpenPage | Action::Reveal | Action::CopyLink))));
     }
 
     #[test]
@@ -246,14 +260,14 @@ mod tests {
         let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
         let bare = Entry { about: crate::native::model_strip::model_states::About { repo: "a/b".into(), ..Default::default() }, ..entry };
         let list = facts(&bare, &choice, true);
-        assert_eq!(list.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Made by"], "only the grey line (Local) is known: no date, size, license or description, and no state for a model not added");
-        assert_eq!(list[0].1, "Local");
-        assert!(list.iter().all(|f| !f.1.trim().is_empty()));
+        assert!(list.is_empty(), "nothing is known: no maker, date, size, license or description, and no state for a model not added: {list:?}");
+        assert_eq!(kind_of(&bare), "Local");
         // A file model shows its file name and folder; Instant shows that it comes with Leko.
         let file = json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": "/data/a/notes.gguf" });
         let choice = ModelChoice::from_value(&json!({ "modelList": [{ "id": "instant", "name": "Instant", "group": "device", "state": "ready" }, file] }));
         let at = |id: &str| facts(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice, false);
-        assert_eq!((get(&at("own-notes"), "File"), get(&at("own-notes"), "Folder"), get(&at("own-notes"), "Type")), (Some("notes.gguf"), Some("/data/a"), Some("Local")));
+        assert_eq!((get(&at("own-notes"), "File"), get(&at("own-notes"), "Folder"), get(&at("own-notes"), "Type")), (Some("notes.gguf"), Some("/data/a"), None), "no Type row: the kind is in the corner");
+        assert_eq!(choice.entries().iter().map(kind_of).collect::<Vec<_>>(), ["Local", "Local"], "Instant and a file say Local");
         assert_eq!((get(&at("instant"), "Comes with"), get(&at("instant"), "Company")), (Some("Leko"), None));
         // A size that is not known is not written, a long description stops at three lines ending in dots, and no word claims nothing leaves.
         assert_eq!((size_text(0), size_text(320_000_000), size_text(1_900_000_000)), (String::new(), "320 MB".to_string(), "1.9 GB".to_string()));
@@ -264,5 +278,39 @@ mod tests {
             let list = facts(&Entry { id: m.id(), name: m.name().into(), device: !m.is_tool(), state: State::Ready, via: Via::Nothing, about: Default::default() }, &ModelChoice::default(), false);
             assert!(list.iter().all(|f| !f.1.to_lowercase().contains("leaves") && !f.1.to_lowercase().contains("smart")), "{list:?}");
         }
+    }
+
+    fn full_about() -> serde_json::Value {
+        json!({ "maker": "Qwen", "author": "unsloth", "since": "2025-04-28", "license": "mit", "tested": true, "description": "A small chat model." })
+    }
+
+    #[test]
+    fn an_added_local_model_shows_only_its_state_and_its_size() {
+        let choice = hub_row(full_about());
+        let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
+        let list = facts(&entry, &choice, false);
+        assert_eq!(list.iter().filter(|f| !f.0.is_empty()).map(|f| f.0.as_str()).collect::<Vec<_>>(), ["State", "Size"], "State then Size and no other fact: {list:?}");
+        assert!(list.iter().all(|f| !["Qwen", "unsloth", "April 28, 2025", "MIT", "Tested with Leko"].iter().any(|w| f.1.contains(w))), "no creator, date, license or tested line: {list:?}");
+        // No known size: the Size fact is left out.
+        let none = Entry { about: crate::native::model_strip::model_states::About { bytes: 0, ..entry.about.clone() }, ..entry };
+        assert_eq!(facts(&none, &choice, false).iter().filter(|f| !f.0.is_empty()).map(|f| f.0.as_str()).collect::<Vec<_>>(), ["State"]);
+        // The page itself carries the same two facts and one row of cells.
+        let c = super::super::fixtures::one_page(super::super::fixtures::hub_row("Qwen/Qwen3-4B-GGUF", "/m/q.gguf"));
+        let page = c.thread.menu.lists.fact_list();
+        assert_eq!(page.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["State", "Size"], "{page:?}");
+        assert_eq!(c.thread.menu.lists.page_rows().iter().filter(|r| matches!(r, PageRow::Facts(_))).count(), 1);
+    }
+
+    #[test]
+    fn a_model_not_added_yet_keeps_its_creator_date_and_license() {
+        let choice = hub_row(full_about());
+        let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
+        let list = facts(&entry, &choice, true);
+        assert_eq!(list[0], ("Made by".to_string(), "Qwen".to_string()), "the grey line holds only the maker");
+        assert_eq!([get(&list, "Upload date"), get(&list, "License"), get(&list, "Size"), get(&list, "Leko")], [Some("April 28, 2025"), Some("MIT"), Some("2.5 GB"), Some("Tested with Leko")]);
+        assert_eq!(get(&list, "State"), None, "it has no state yet");
+        assert_eq!(kind_of(&entry), "Local", "it says Local in the corner");
+        let nameless = Entry { about: crate::native::model_strip::model_states::About { maker: String::new(), ..entry.about.clone() }, ..entry };
+        assert_eq!(get(&facts(&nameless, &choice, true), "Made by"), None, "no line when the maker is not known");
     }
 }

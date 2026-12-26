@@ -6,13 +6,14 @@
 /// What a tappable row does. `Entry` is a model row of the Models page (its place in the written
 /// list) and `Note` a dimmed row that says why there is no list (0: no models, 1: unreadable file,
 /// 2: nothing to add, 3: too big for this Mac). `AddModel` opens the Add model page, `AddEntry` is a
-/// row of it. `Add`, `Remove`, `OpenPage` and `Reveal` are the buttons of one model's page. `AddKey`
+/// row of it. `Add`, `Remove`, `OpenPage` (a model not added yet), `Reveal` (shows the file, and copies
+/// the Hugging Face link when there is one) and `CopyLink` (no file on this Mac) are the buttons of one model's page. `AddKey`
 /// and `AddTool` open the two forms of the Add model page, `FormRow` is a row of an open form.
 /// `AddHub` opens Browse models and `AddFile` the file form; `Needs` (0: Hugging Face, 1: file)
 /// takes their place, dimmed, when llama.cpp is not on this Mac. On the Browse page `Field` is the
 /// search box, `Hit(i)` a model found and `Retry` asks again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Mute, TimeStyle, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), Add, Remove, OpenPage, Reveal, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize), Field, Hit(usize), Retry }
+pub enum Action { Mute, TimeStyle, Models, Exit, Entry(usize), Note(u8), AddModel, AddEntry(usize), Add, Remove, OpenPage, Reveal, CopyLink, AddKey, AddTool, AddHub, AddFile, Needs(u8), FormRow(usize), Field, Hit(usize), Retry }
 
 impl Action {
     /// True for a dimmed row that does nothing when tapped.
@@ -29,6 +30,7 @@ impl Action {
             Action::Add => "Add",
             Action::OpenPage => "Hugging Face page",
             Action::Reveal => "Show in Finder",
+            Action::CopyLink => "Copy link",
             Action::Retry => "Try again",
             Action::Note(3) => "Too big for this Mac",
             Action::Note(4) => "Can't be added here",

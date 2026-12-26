@@ -103,6 +103,7 @@ impl Controller {
     pub fn hold_tick(&mut self, now: f64, at: (f64, f64), down: bool) {
         self.form_poll();
         self.browse_poll(now);
+        self.thread.menu.lists.one_tick(now);
         if !self.thread.menu.hold.step(now, at, down) { return; }
         if self.thread.menu.lists.settings() { self.thread.menu.close(); } else { self.open_menu(); }
     }
@@ -191,7 +192,7 @@ impl Controller {
                 Some(Action::FormRow(i)) => self.form_tap(i),
                 Some(a @ (Action::Retry | Action::Hit(_) | Action::Add)) => self.browse_tap(a, now),
                 Some(Action::OpenPage) => { let e = self.thread.menu.lists.one_entry(); if let Some(url) = e.and_then(|e| link_open::hub_page(&e.about.repo)) { link_open::open_url(&url); } }
-                Some(Action::Reveal) => { if let Some(e) = self.thread.menu.lists.one_entry() { link_open::reveal(&e.about.path); } }
+                Some(a @ (Action::Reveal | Action::CopyLink)) => self.file_tap(a, now),
                 Some(Action::Remove) => self.remove_tap(now),
                 _ => {}
             },

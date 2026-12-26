@@ -2,7 +2,8 @@
 //! found in Browse), following that model through every read of the settings, the dimmed "Remove"
 //! of the last ready model, stepping back and the Left and Right arrow keys. Plain state with no drawing.
 
-use super::{Candidate, OneModel};
+use super::info_lines::{kind_of, kind_width};
+use super::{link_open, Candidate, OneModel};
 use crate::native::controller::Controller;
 use crate::native::model_strip::model_states::Entry;
 use crate::native::model_strip::strip_lists::{Icon, Open, Page, StripLists};
@@ -17,6 +18,10 @@ const KEY_LEFT: u16 = 123;
 const KEY_RIGHT: u16 = 124;
 /// A click this soon (ms) after "Remove" is ignored: it is a double click that would land on the Models list.
 const QUIET_MS: f64 = 400.0;
+/// The room kept between the end of the title and the kind in the corner, besides the title's own side room.
+pub const KIND_GAP: f64 = 12.0;
+/// How long (ms) the file button says "Link copied" after a tap that copied the link.
+pub const COPIED_MS: f64 = 1500.0;
 
 impl StripLists {
     /// The model whose page is open, as the settings now say; none when it is gone or the file cannot be read.
@@ -37,8 +42,15 @@ impl StripLists {
     /// The bold title now shown: the model's name (cut with dots to fit the top row) on its own page.
     pub fn title(&self) -> String {
         if self.page != Page::One { return self.page_title().to_string(); }
-        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, WIDE_W - ROWS_X - title_x() - self.title_icon_w() - BACK_PAD))
+        let room = |e: &Entry| super::info_lines::kind_end() - title_x()- self.title_icon_w() - BACK_PAD - kind_width(kind_of(e)) - KIND_GAP;
+        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, room(&e)))
     }
+
+    /// True while the file button says "Link copied" (until `OneModel::copied_until`).
+    pub fn link_copied(&self) -> bool { self.one.copied_until > 0.0 }
+
+    /// The clock reached `now`: the "Link copied" sign ends at its time.
+    pub fn one_tick(&mut self, now: f64) { if self.link_copied() && now >= self.one.copied_until { self.one.copied_until = 0.0; } }
 
     /// The icon in front of the name on a model's own page; none on every other page.
     pub fn title_icon(&self) -> Option<Icon> {
@@ -123,6 +135,15 @@ impl StripLists {
 }
 
 impl Controller {
+    /// The one button of an added model: `Reveal` shows the file in Finder, and either button copies
+    /// the Hugging Face link when the model has one (a file on this Mac has none). A copy shows
+    /// "Link copied" for `COPIED_MS`.
+    pub(crate) fn file_tap(&mut self, action: Action, now: f64) {
+        let Some(e) = self.thread.menu.lists.one_entry() else { return };
+        if action == Action::Reveal { link_open::reveal(&e.about.path); }
+        if e.device && link_open::copy_link(&e.about.repo) { self.thread.menu.lists.one.copied_until = now + COPIED_MS; }
+    }
+
     /// Left steps back one page from a model's page; Right on the lit row of the
     /// Models page opens that model's page. Every other page leaves both keys as they were.
     pub(crate) fn side_key(&mut self, code: u16, lit: Option<usize>) {
@@ -137,18 +158,12 @@ impl Controller {
 
 #[cfg(test)]
 mod tests {
-    use super::super::fixtures::{entry, mixed, models_page};
+    use super::super::fixtures::{buttons, file_row, hub_row, mixed, models_page, one_page};
+    use super::super::link_open::{one_tap_at_a_time, take_copied, take_opened};
     use super::*;
-    use crate::native::model_strip::model_states::ModelChoice;
     use crate::native::model_strip::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
     use crate::native::settings_pages::page_rows::PageRow::{self, Button};
     use crate::native::settings_pages::page_sizes::{page_h_of, row_rect_of};
-    use serde_json::json;
-
-    fn choice(entries: &[(&str, &str, &str)], hidden: &[&str]) -> ModelChoice {
-        let list: Vec<_> = entries.iter().map(|(id, group, st)| entry(id, id, group, st)).collect();
-        ModelChoice::from_value(&json!({ "modelList": list, "hiddenModels": hidden }))
-    }
 
     #[test]
     fn a_right_click_on_a_model_opens_its_own_page_with_its_facts_and_remove_and_sends_nothing() {
@@ -159,8 +174,8 @@ mod tests {
         assert_eq!((lists.open, lists.page), (Open::Menu, Page::One));
         assert_eq!(lists.one.id.as_deref(), Some("codex"), "the row that was clicked, not the lit one");
         assert_eq!(lists.title(), "Codex", "the model's name is the bold title");
-        let facts = vec![PageRow::Quiet(0), PageRow::Facts(1)];
-        assert_eq!(lists.page_rows(), [vec![PageRow::Fit(240)], facts, vec![PageRow::Foot, Button(Action::Remove)]].concat(), "the grey line, State and Messages go to side by side in a room of their own, then the bar with Remove");
+        let facts = vec![PageRow::Facts(0)];
+        assert_eq!(lists.page_rows(), [vec![PageRow::Fit(240)], facts, vec![PageRow::Foot, Button(Action::Remove)]].concat(), "State and Messages go to side by side in a room of their own, then the bar with Remove");
         assert_eq!(Action::Remove.label(), "Remove");
         assert_eq!(lists.choice().entries().len(), 4, "nothing is removed");
         // The page's own back area is the arrow and the name.
@@ -174,52 +189,6 @@ mod tests {
         c.right_click(None);
         assert_eq!(c.thread.menu.lists.page, Page::Models);
         assert!(c.take_posts().is_empty());
-    }
-
-    #[test]
-    fn a_right_click_on_the_bar_opens_nothing_and_on_a_row_of_the_bars_list_opens_that_models_page() {
-        // The bar with every list shut: nothing opens, on a row number or off it.
-        let mut c = models_page(mixed());
-        c.thread.menu.close();
-        (c.right_click(None), c.right_click(Some(0)));
-        assert_eq!(c.thread.menu.lists.open, Open::Folded, "only the hold opens Settings");
-        // The Settings page: a right-click on its rows or beside them changes nothing.
-        c.menu_toggle();
-        (c.right_click(Some(1)), c.right_click(None));
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings));
-        c.thread.menu.close();
-        // The bar's own list (Instant is in use, so it holds Claude and Codex): the row's model opens.
-        c.model_toggle();
-        assert_eq!(c.thread.menu.lists.open, Open::Models);
-        c.thread.menu.hot = Hot::Row(0);
-        c.right_click(None);
-        assert_eq!(c.thread.menu.lists.open, Open::Models, "beside the rows the list stays as it is");
-        c.right_click(Some(1));
-        let lists = &c.thread.menu.lists;
-        assert_eq!((lists.open, lists.page, lists.one.id.as_deref()), (Open::Menu, Page::One, Some("codex")));
-        assert_eq!((lists.title(), lists.title_icon(), c.thread.menu.hot), ("Codex".to_string(), Some(Icon::Codex), Hot::None));
-        assert_eq!(lists.shown().name(), "Instant", "the model in use is not changed");
-        // Back leads to the Models page, then to Settings.
-        assert!(c.thread.menu.lists.back());
-        assert_eq!(c.thread.menu.lists.page, Page::Models);
-        assert!(c.take_posts().iter().all(|w| w == "check_models"), "no model word is sent");
-    }
-
-    #[test]
-    fn the_models_icon_stands_in_front_of_its_name_only_on_its_own_page() {
-        let mut c = models_page(mixed());
-        assert_eq!((c.thread.menu.lists.title_icon(), c.thread.menu.lists.title_icon_w()), (None, 0.0), "the Models page has none");
-        c.right_click(Some(0));
-        let lists = &c.thread.menu.lists;
-        assert_eq!((lists.title_icon(), lists.title_icon_w()), (Some(Icon::Bolt), ICON_W + ICON_GAP), "Instant's own icon");
-        // The back area reaches past the arrow, the icon and the name.
-        let name_w = crate::native::model_strip::strip_sizes::name_width("Instant");
-        assert_eq!(lists.back_area().2, title_x() + ICON_W + ICON_GAP + name_w + BACK_PAD - ROWS_X);
-        for (row, icon) in [(1, Icon::Claude), (2, Icon::Gemini), (3, Icon::Codex)] {
-            let mut c = models_page(mixed());
-            c.right_click(Some(row));
-            assert_eq!(c.thread.menu.lists.title_icon(), Some(icon));
-        }
     }
 
     #[test]
@@ -246,96 +215,109 @@ mod tests {
         assert_eq!((menu.top_h(), menu.moving()), (STRIP_H + h - CLOSED_H, false));
     }
 
-    #[test]
-    fn the_page_follows_its_model_by_id_and_steps_back_when_the_model_is_gone() {
-        let mut c = models_page(mixed());
-        c.right_click(Some(1));
-        // The list is written again with Claude first and not ready: the page stays on Claude.
-        c.thread.menu.lists.follow(choice(&[("claude", "tool", "connect"), ("instant", "device", "ready"), ("codex", "tool", "ready")], &[]));
-        let lists = &c.thread.menu.lists;
-        assert_eq!((lists.page, lists.title()), (Page::One, "claude".to_string()));
-        assert_eq!(lists.one_entry().map(|e| e.state), Some(crate::native::model_strip::model_states::State::Connect), "with its new state");
-        c.menu_row(0, 100.0);
-        assert_eq!(c.take_posts(), ["remove_model_claude"], "Remove still belongs to Claude after the rows were renumbered");
-        // The page steps back to Models when its model leaves the list.
-        let mut c = models_page(mixed());
-        c.right_click(Some(1));
-        c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("codex", "tool", "ready")], &[]));
-        assert_eq!(c.thread.menu.lists.page, Page::Models);
-        assert_eq!(c.thread.menu.lists.one, OneModel::default());
-        // An unreadable file does the same, from the model's page, and the Models page shows what it shows today.
-        let mut c = models_page(mixed());
-        c.right_click(Some(2));
-        let mut bad = mixed();
-        bad.unreadable = true;
-        c.thread.menu.lists.follow(bad);
-        assert_eq!(c.thread.menu.lists.page, Page::Models);
-        assert_eq!(c.thread.menu.lists.page_items(), 1, "one note row: the file cannot be read");
-        // The Models list is where it was left: a scrolled list steps back to the same place.
-        let nine: Vec<(String, &str, &str)> = (0..10).map(|i| (format!("tool-{i}"), "tool", "ready")).collect();
-        let refs: Vec<(&str, &str, &str)> = nine.iter().map(|(a, b, d)| (a.as_str(), *b, *d)).collect();
-        let mut c = models_page(choice(&refs, &[]));
-        assert!(c.thread.menu.lists.scroll_by(32.0));
-        c.right_click(Some(8));
-        assert_eq!(c.thread.menu.lists.one.id.as_deref(), Some("tool-8"));
-        c.thread.menu.lists.follow(choice(&refs[..5], &[]));
-        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.scroll), (Page::Models, 0.0), "the scroll place is held to what the shorter list allows");
+    const REPO: &str = "Qwen/Qwen3-4B-GGUF";
+    const GONE: &str = "/no/such/place.gguf";
+
+    fn temp_file(name: &str) -> (std::path::PathBuf, String) {
+        let file = std::env::temp_dir().join(format!("leko-{name}-{}.gguf", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let path = file.to_string_lossy().to_string();
+        (file, path)
     }
 
     #[test]
-    fn remove_sends_one_word_for_the_pages_model_and_steps_back_to_models() {
-        let mut c = models_page(mixed());
-        c.thread.menu.hot = Hot::Row(0);
-        c.right_click(Some(3));
-        c.menu_row(0, 1000.0);
-        assert_eq!(c.take_posts(), ["remove_model_codex"], "the word carries the page's model, not the lit row's");
-        let lists = &c.thread.menu.lists;
-        assert_eq!((lists.open, lists.page), (Open::Menu, Page::Models));
-        // A second click, as a double click would, lands on the Models list and sends nothing.
-        c.menu_row(1, 1100.0);
-        assert!(c.take_posts().is_empty(), "a second click sends nothing");
-        assert_eq!(c.thread.menu.lists.page, Page::Models);
-        // Later the Models list takes clicks again.
-        c.menu_row(1, 1500.0);
-        assert_eq!(c.take_posts(), ["hide_model_claude"]);
-        // Return on the lit row does the same, once.
-        let mut c = models_page(mixed());
-        c.right_click(Some(2));
-        c.page_key(125, 10.0);
-        assert_eq!(c.thread.menu.hot, Hot::Row(0));
-        c.page_key(36, 12.0);
-        c.page_key(36, 13.0);
-        assert_eq!(c.take_posts(), ["remove_model_gemini"]);
+    fn a_long_name_is_cut_before_it_reaches_the_kind() {
+        use crate::native::model_strip::strip_sizes::name_width;
+        let long = "A very long model name that goes on and on and on past any room the page could have for it";
+        let named = |mut row: serde_json::Value| { row["name"] = serde_json::json!(long); row };
+        let key = serde_json::json!({ "id": "own-gpt", "name": "x", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
+        let cli = serde_json::json!({ "id": "claude", "name": "x", "group": "tool", "state": "ready" });
+        for (row, kind) in [(key, "Cloud via API key"), (hub_row(REPO, GONE), "Local"), (cli, "Cloud via CLI")] {
+            let c = one_page(named(row));
+            let lists = &c.thread.menu.lists;
+            let title = lists.title();
+            let end = title_x() + lists.title_icon_w() + name_width(&title);
+            let kind_start = super::super::info_lines::kind_end() - kind_width(kind);
+            assert_eq!(lists.one_entry().map(|e| kind_of(&e)), Some(kind));
+            assert!(title.ends_with("..."), "{kind}: the long name is cut with dots: {title}");
+            assert!(end + 8.0 <= kind_start, "{kind}: the name ends at {end}, the kind starts at {kind_start}");
+        }
+        let c = one_page(hub_row(REPO, GONE));
+        assert!(!c.thread.menu.lists.title().ends_with("..."), "a short name is not cut");
     }
 
     #[test]
-    fn the_last_ready_model_shows_remove_dimmed_and_a_click_sends_nothing() {
-        let only = || choice(&[("instant", "device", "ready"), ("claude", "tool", "ready"), ("gemini", "tool", "connect")], &["instant"]);
-        let mut c = models_page(only());
-        c.right_click(Some(1));
-        assert!(c.thread.menu.lists.remove_dimmed(), "Claude is the last model that is ready and shown");
-        c.menu_row(0, 100.0);
-        assert!(c.take_posts().is_empty(), "a click sends nothing");
-        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.one.id.as_deref()), (Page::One, Some("claude")), "the page stays open");
-        c.thread.menu.hot = Hot::Row(0);
-        c.page_key(36, 101.0);
-        assert!(c.take_posts().is_empty(), "Return sends nothing either");
-        // A model that is not ready can always be removed.
-        let mut c = models_page(only());
-        c.right_click(Some(2));
-        assert!(!c.thread.menu.lists.remove_dimmed());
-        c.menu_row(0, 100.0);
-        assert_eq!(c.take_posts(), ["remove_model_gemini"]);
-        // Instant has no Remove on its page at all.
-        let mut c = models_page(only());
-        c.right_click(Some(0));
-        assert!(c.thread.menu.lists.page_rows().iter().all(|r| !matches!(r, PageRow::Button(_))));
-        // With two ready and shown models neither is the last.
-        let mut c = models_page(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &[]));
-        c.right_click(Some(1));
-        assert!(!c.thread.menu.lists.remove_dimmed());
-        // The settings change while the page is open: Instant is hidden and Claude becomes the last.
-        c.thread.menu.lists.follow(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &["instant"]));
-        assert!(c.thread.menu.lists.remove_dimmed());
+    fn the_one_button_fits_what_the_model_has() {
+        let _one = one_tap_at_a_time();
+        let (file, here) = temp_file("one-button");
+        let link = format!("https://huggingface.co/{REPO}");
+        let shown = |p: &str| vec![vec!["-R".to_string(), p.to_string()]];
+        // A Hugging Face model whose file is there: Show in Finder, which also copies the link.
+        let mut c = one_page(hub_row(REPO, &here));
+        assert_eq!(buttons(&c), [Action::Reveal, Action::Remove]);
+        assert_eq!(Action::Reveal.label(), "Show in Finder");
+        let _ = (take_opened(), take_copied());
+        c.menu_row(0, 10.0);
+        assert_eq!((take_opened(), take_copied()), (shown(&here), vec![link.clone()]));
+        // Its file is not there: Copy link, and a tap only copies.
+        let mut c = one_page(hub_row(REPO, GONE));
+        assert_eq!(buttons(&c), [Action::CopyLink, Action::Remove]);
+        assert_eq!(Action::CopyLink.label(), "Copy link");
+        c.menu_row(0, 10.0);
+        assert_eq!((take_opened(), take_copied()), (Vec::<Vec<String>>::new(), vec![link.clone()]), "nothing is shown, the link is copied");
+        // A file on this Mac: show it and copy nothing, and no sign.
+        let mut c = one_page(file_row(&here));
+        assert_eq!(buttons(&c), [Action::Reveal, Action::Remove]);
+        c.menu_row(0, 10.0);
+        assert_eq!((take_opened(), take_copied(), c.thread.menu.lists.link_copied()), (shown(&here), Vec::<String>::new(), false));
+        // A file that was deleted while the page is open: nothing to show.
+        assert_eq!(buttons(&one_page(file_row(GONE))), [Action::Remove]);
+        // A name that is not a plain owner/name has no link: its file is shown and nothing is copied.
+        let mut c = one_page(hub_row("a/b/c", &here));
+        assert_eq!(buttons(&c), [Action::Reveal, Action::Remove]);
+        c.menu_row(0, 10.0);
+        assert_eq!(take_copied(), Vec::<String>::new());
+        assert_eq!(buttons(&one_page(hub_row("a/b/c", GONE))), [Action::Remove]);
+        // A cloud model has only Remove; Instant has no button at all.
+        let mut c = models_page(mixed());
+        assert!(c.thread.menu.lists.open_one(1));
+        assert_eq!(buttons(&c), [Action::Remove]);
+        let mut c = models_page(mixed());
+        assert!(c.thread.menu.lists.open_one(0));
+        assert!(buttons(&c).is_empty());
+        let _ = (take_opened(), std::fs::remove_file(&file));
+    }
+
+    #[test]
+    fn return_on_the_lit_button_does_what_a_tap_does() {
+        let _one = one_tap_at_a_time();
+        let (file, here) = temp_file("lit-button");
+        let mut c = one_page(hub_row(REPO, &here));
+        assert_eq!(c.thread.menu.hot, Hot::None);
+        let _ = (take_opened(), take_copied());
+        c.page_key(36, 5.0);
+        assert_eq!((take_opened(), take_copied()), (Vec::<Vec<String>>::new(), Vec::<String>::new()), "Return with nothing lit does nothing");
+        // The arrow keys light the button, then Remove, and back.
+        c.page_key(125, 6.0);
+        assert_eq!(c.thread.menu.hot, Hot::Row(0), "Down lights the one button");
+        c.page_key(125, 7.0);
+        assert_eq!(c.thread.menu.hot, Hot::Row(1), "Down again lights Remove");
+        c.page_key(126, 8.0);
+        assert_eq!(c.thread.menu.hot, Hot::Row(0), "Up lights the button again");
+        // Return does what the tap does: shows the file, copies the link and starts the sign.
+        c.page_key(36, 20.0);
+        let link = "https://huggingface.co/Qwen/Qwen3-4B-GGUF".to_string();
+        assert_eq!((take_opened(), take_copied(), c.thread.menu.lists.one.copied_until), (vec![vec!["-R".to_string(), here]], vec![link], 1520.0));
+        assert!(c.take_posts().is_empty(), "no word is sent");
+        // With no file the lit button is Copy link, and Return copies only.
+        let mut c = one_page(hub_row(REPO, GONE));
+        c.page_key(125, 6.0);
+        c.page_key(36, 7.0);
+        assert_eq!((take_opened(), take_copied().len(), c.thread.menu.lists.link_copied()), (Vec::<Vec<String>>::new(), 1, true));
+        let _ = std::fs::remove_file(&file);
     }
 }
+
+#[cfg(test)]
+#[path = "option_rows_tests.rs"]
+mod option_rows_tests;

@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "queue": "model-page-polish",
+  "state": "active",
+  "created": "2026-12-26",
+  "minFreeMb": 3000,
+  "contracts": [
+    "model-page-trim",
+    "form-typing-fields"
+  ],
+  "position": 0,
+  "approval": {
+    "words": "build both parts as shown, run the on-screen tests once, install, join into main and save online when the tests pass",
+    "date": "2026-12-26",
+    "branch": "feat/model-page-polish"
+  },
+  "snapshots": {
+    "model-page-trim": {
+      "goal": "One model's page shows its kind (\"Cloud via CLI\", \"Cloud via API key\" or \"Local\") in the top right corner, a downloaded local model shows only its State and its Size, and one button takes the place of \"Hugging Face page\" and \"Show in Finder\".",
+      "domains": "ui",
+      "verifyTimeout": null,
+      "criteria": {
+        "AC-001": "On every model's page the kind is drawn in grey at the right end of the title row, and no line with the kind stays under the title.",
+        "AC-002": "A long name is cut with dots before it reaches the kind; the two never overlap at the page's width.",
+        "AC-003": "The page of an added Hugging Face model shows State and Size and no other fact: no creator, no upload date, no license, no \"Tested with Leko\".",
+        "AC-004": "A model found in Browse and not added yet keeps its creator, upload date and license.",
+        "AC-005": "An added model's page has one button, \"Show in Finder\", where it had two. One tap shows the file in Finder and, for a Hugging Face model, copies its Hugging Face link.",
+        "AC-006": "The button fits what the model has: a file on this Mac only shows the file and copies nothing; a Hugging Face model whose file is not on the Mac reads \"Copy link\" and only copies; a cloud model and Instant have no such button.",
+        "AC-007": "After a tap that copied the link the button reads \"Link copied\" at once, with the pointer still on it, and reads its own words again 1.5 seconds later without any move of the pointer.",
+        "AC-008": "The copied link is built from the checked model name and is an https address on huggingface.co; the tests never touch the real clipboard.",
+        "AC-009": "The button is reached and used with the keyboard alone: the arrow keys light it and Return does what a tap does.",
+        "AC-010": "No model's page is taller than it was before this change."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/settings_pages/one_model/option_layers.rs \"the_kind_is_drawn_at_the_right_end_of_the_title_row_and_not_under_it\"",
+        "AC-002": "ui/src/native/settings_pages/one_model/option_rows.rs \"a_long_name_is_cut_before_it_reaches_the_kind\"",
+        "AC-003": "ui/src/native/settings_pages/one_model/info_lines.rs \"an_added_local_model_shows_only_its_state_and_its_size\"",
+        "AC-004": "ui/src/native/settings_pages/one_model/info_lines.rs \"a_model_not_added_yet_keeps_its_creator_date_and_license\"",
+        "AC-005": "ui/src/native/settings_pages/one_model/link_open.rs \"one_tap_shows_the_file_and_copies_the_hugging_face_link\"",
+        "AC-006": "ui/src/native/settings_pages/one_model/option_rows.rs \"the_one_button_fits_what_the_model_has\"",
+        "AC-007": "ui/src/native/settings_pages/one_model/option_layers.rs \"the_button_says_link_copied_at_once_and_its_own_words_again_after_a_moment\"",
+        "AC-008": "ui/src/native/settings_pages/one_model/link_open.rs \"only_a_checked_hugging_face_link_is_copied\"",
+        "AC-009": "ui/src/native/settings_pages/one_model/option_rows.rs \"return_on_the_lit_button_does_what_a_tap_does\"",
+        "AC-010": "ui/src/native/settings_pages/one_model/option_layers.rs \"no_model_page_is_taller_than_before\""
+      },
+      "breakers": {
+        "AC-001": "The kind is still on its own line under the title, or it shows in both places.",
+        "AC-002": "A long model name runs under \"Cloud via API key\".",
+        "AC-003": "The creator's name or the upload date still shows after the download.",
+        "AC-004": "The facts that help the user choose are gone from the page where they choose.",
+        "AC-005": "Both old buttons are still there, or the tap does only one of the two things.",
+        "AC-006": "\"Show in Finder\" is offered for a file that is not there, or a link is copied for a model that has none.",
+        "AC-007": "The clipboard is replaced with no sign, or the new words show only after the pointer leaves the button.",
+        "AC-008": "Text that came from the network lands on the clipboard.",
+        "AC-009": "The one button works only with the mouse.",
+        "AC-010": "Moving the kind adds a row and the card grows."
+      },
+      "checklist": {
+        "UI-1": "AC-006",
+        "UI-2": "AC-009",
+        "UI-3": "AC-002"
+      },
+      "edges": {
+        "A model with no known size": "AC-003",
+        "A model name that is not a plain \"owner/name\"": "AC-008",
+        "The file is deleted while the page is open, so Finder has nothing to show": "AC-006",
+        "A name so long that it fills the title row": "AC-002",
+        "The model is removed while its page is open": "out-of-scope: the page already steps back to Models; that is not changed here"
+      },
+      "outOfScope": [
+        "The page of a model that is not added yet: it keeps its facts and its \"Hugging Face page\" button, since it has no file to show.",
+        "The \"File\" and \"Folder\" rows of a model added from a file on this Mac.",
+        "The rows of the Models list and of Browse."
+      ],
+      "decisions": [
+        "One button named \"Show in Finder\" that also copies the Hugging Face link, with \"Link copied\" shown for 1.5 seconds | it is the user's idea, and the sign keeps the copy from being silent | REVERSIBLE",
+        "The license and \"Tested with Leko\" also go from an added model's page | the user asked for State and Size only | REVERSIBLE",
+        "A model that is not added yet keeps its creator, upload date, license and \"Hugging Face page\" button | they help the user choose, and the user spoke of a model that is downloaded | REVERSIBLE",
+        "Instant and a file on this Mac say \"Local\" in the corner and lose their \"Type\" row | the kind has one place on every page | REVERSIBLE"
+      ]
+    },
+    "form-typing-fields": {
+      "goal": "Settings and every page under it stay open when the user clicks another app. The text rows of the add forms are real Mac text boxes with a blinking cursor and a selection, and \"Add\" is a small button at the right.",
+      "domains": "ui",
+      "verifyTimeout": "1800",
+      "criteria": {
+        "AC-001": "A click in another app or on the desktop leaves Settings and every page under it open, on the same page, at the same scroll place, with the text typed in a form kept.",
+        "AC-002": "The small model list still folds on a click elsewhere, and the app watches for clicks outside itself only while that list is open.",
+        "AC-003": "The X, Escape, a click on the pill, a quick hotkey tap and a click on the chat above Settings close or step back as they did.",
+        "AC-004": "The text row of an add form that has the cursor holds a real text box: the cursor blinks, a click places it, a drag selects, and select all, copy, cut, paste and undo work.",
+        "AC-005": "No form row paints a \"|\"; a row that does not have the cursor shows its name and its text, and a long text shows its end cut to fit.",
+        "AC-006": "The Key row is a password box: it shows dots, gives nothing to copy, and the key never appears in a log, in the form's debug text or in a settings file.",
+        "AC-007": "Tab, Shift-Tab, the Up and Down arrows and Return move between the rows and send the form as they did; Escape steps back.",
+        "AC-008": "Typed and pasted text keeps each field's limit: its longest length, one line only, and for a key only the letters a key may have.",
+        "AC-009": "Leaving the form by going back, closing the bar or a finished add takes the box away, wipes the key from it and gives typing back to the message bar.",
+        "AC-010": "On all four forms \"Add\" is a small pill at the right end of a bar under the rows, no wider than the \"Add\" on a model's page; it is grey until every row is filled and solid after.",
+        "AC-011": "\"Fill in every row\", \"Checking\", the reason an add failed and a question the form asks show at the left of the same bar, cut with dots to fit, and no form is taller than it was."
+      },
+      "evidence": {
+        "AC-001": "ui/src/native/settings_pages/page_stack.rs \"a_click_in_another_app_leaves_every_page_open_where_it_was\"",
+        "AC-002": "ui/src/native/controller.rs \"a_click_elsewhere_folds_only_the_model_list_and_is_watched_only_then\"",
+        "AC-003": "ui/src/native/settings_pages/page_stack.rs \"escape_the_pill_and_a_click_on_the_chat_still_close_as_before\"",
+        "AC-004": "tests/ui/native/cards/pill-native-add-form.test.mjs \"a form row is a real text box with a blinking cursor and a selection\"",
+        "AC-005": "ui/src/native/settings_pages/add_model/form/form_lines.rs \"no_row_paints_a_bar_character\"",
+        "AC-006": "tests/ui/native/cards/pill-native-add-form.test.mjs \"the key row shows dots and gives nothing to copy\"",
+        "AC-007": "ui/src/native/settings_pages/add_model/form/field_box.rs \"tab_return_and_the_arrows_leave_the_box_for_the_next_row\"",
+        "AC-008": "ui/src/native/settings_pages/add_model/form/field_box.rs \"typed_and_pasted_text_keeps_each_fields_limit\"",
+        "AC-009": "tests/ui/native/cards/pill-native-add-form.test.mjs \"leaving the form takes the box away and gives typing back\"",
+        "AC-010": "ui/src/native/settings_pages/add_model/add_rows.rs \"add_is_a_small_pill_at_the_right_on_every_form\"",
+        "AC-011": "ui/src/native/settings_pages/add_model/add_rows.rs \"the_state_line_sits_left_of_add_and_no_form_is_taller\""
+      },
+      "breakers": {
+        "AC-001": "Settings shuts when the user clicks their browser.",
+        "AC-002": "The drop-down list stays open over other apps, or every click on the Mac is still watched while Settings is open.",
+        "AC-003": "Settings can no longer be closed, or Escape skips a page.",
+        "AC-004": "A \"|\" is painted after the text and nothing can be selected.",
+        "AC-005": "The painted bar stays next to the real cursor.",
+        "AC-006": "The key can be read on the screen or copied out of the box.",
+        "AC-007": "Return adds a line break in the box, or Tab types a tab.",
+        "AC-008": "A paste of a whole page fills the Name row and is sent.",
+        "AC-009": "A cursor blinks over another page, or the message bar takes no keys after the form.",
+        "AC-010": "\"Add\" is still a centered row as wide as the form.",
+        "AC-011": "The user cannot tell why \"Add\" did nothing, or the card grows by a row."
+      },
+      "checklist": {
+        "UI-1": "AC-011",
+        "UI-2": "AC-007",
+        "UI-3": "AC-011"
+      },
+      "edges": {
+        "Return with an empty row": "AC-011",
+        "A paste with line breaks or 5000 characters": "AC-008",
+        "The add fails halfway (no connection): the typed text stays and the cursor goes to the row to fix": "AC-007",
+        "The user clicks another app while typing in a form": "AC-001",
+        "The user leaves the form while it is checking": "AC-009",
+        "Text typed in another language with an input method": "out-of-scope: a real Mac text box handles it itself; it is not tested here"
+      },
+      "outOfScope": [
+        "A click on the chat above Settings: it still closes Settings.",
+        "The message bar's own typing box and the Browse search box.",
+        "The Service row (a tap still steps to the next service) and the File row (a tap still opens the file window)."
+      ],
+      "decisions": [
+        "A click on the chat above Settings still closes it | the user named other apps only | REVERSIBLE",
+        "The small model list still folds on a click elsewhere | it is a drop-down, not a page | REVERSIBLE",
+        "The text rows use the same text box code as the message bar and Browse | typing should behave the same everywhere | REVERSIBLE",
+        "The Key row uses the Mac's own password box | macOS itself shows the dots and refuses to copy | REVERSIBLE",
+        "All four forms get the real boxes and the small \"Add\" | they share one code path, and two looks would confuse | REVERSIBLE",
+        "Three criteria are shown by one new on-screen test file, run once, in the foreground, at the close of this contract | a blinking cursor and a real selection exist only in a real window | REVERSIBLE"
+      ]
+    }
+  },
+  "passes": {
+    "model-page-trim": {
+      "command": "env CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib",
+      "time": "2026-12-26T06:31:30.242Z",
+      "criteria": 10
+    }
+  },
+  "checkpoints": {},
+  "amendments": {},
+  "pause": null,
+  "drop": null
+}

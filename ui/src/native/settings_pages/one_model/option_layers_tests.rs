@@ -1,0 +1,127 @@
+//! The older drawing tests of one model's page: its parts are built and dropped, a long name and
+//! four facts fit the wide page, and the same page adds a new model and removes an added one.
+
+use super::*;
+use crate::native::model_strip::model_states::{About, Entry, State, Via};
+use crate::native::model_strip::strip_layers::StripLayers;
+use crate::native::model_strip::strip_lists::{Open, Page};
+use crate::native::palette::{DARK, LIGHT};
+use crate::native::settings_pages::one_model::{fixtures::{mixed, models_page}, scene, Candidate};
+
+#[test]
+fn the_parts_of_the_model_page_are_built_on_open_and_dropped_on_leave() {
+    objc2::rc::autoreleasepool(|_| {
+        let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+        menu.lists.follow(mixed());
+        let rest = strip.layer_count();
+        menu.lists.toggle(Open::Menu);
+        menu.lists.show_models_page();
+        strip.render(&menu, &DARK, 50.0);
+        let models = (strip.layer_count(), strip.page_parts());
+        assert_eq!(models.0, rest + 1);
+        for cycle in 0..4 {
+            let p = if cycle % 2 == 0 { &DARK } else { &LIGHT };
+            menu.lists.open_one(1);
+            strip.render(&menu, p, 50.0);
+            // The holder, the title, the kind, the back arrow, the model's icon, the facts' room (clipped, with its content) and the bar; a label and a value for each of two cells and one Remove pill (group, outline, words).
+            assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(8 + 2 * 2 + 3)), "cycle {cycle}: built on open, in the place of the Models page");
+            assert!(menu.lists.back());
+            strip.render(&menu, p, 50.0);
+            assert_eq!((strip.layer_count(), strip.page_parts()), models, "cycle {cycle}: the Models page holds what it held before, and the page is dropped");
+        }
+        menu.close();
+        strip.render(&menu, &DARK, 50.0);
+        assert_eq!((strip.layer_count(), strip.page_parts()), (rest, None), "dropped on shut, no growth");
+        // The scene the probe draws is the same page.
+        scene(&mut menu.lists);
+        assert_eq!(menu.lists.page, Page::One);
+    });
+}
+
+#[test]
+fn a_long_name_and_four_facts_fit_inside_the_wide_page() {
+    use crate::corner_column::page_width::WIDE_W;
+    use crate::native::model_strip::strip_lists::StripLists;
+    use crate::native::settings_pages::model_rows::fit_name;
+    use crate::native::settings_pages::page_sizes::title_x;
+    objc2::rc::autoreleasepool(|_| {
+        let long = "A very long model name that goes on and on and on past any room the page could have for it";
+        let about = |license: &str| About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000_000, since: "2025-05-05".into(), license: license.into(), tested: true, ..Default::default() };
+        let (room, name_room) = (WIDE_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD, WIDE_W - title_x() - ROWS_X);
+        let title = fit_name(long, name_room);
+        assert!(title.ends_with("...") && name_width(&title) <= name_room, "a very long name ends with three dots: {title}");
+        for (license, cells) in [("mit", 4), ("", 3)] {
+            let mut lists = StripLists::default();
+            lists.follow(mixed());
+            lists.toggle(Open::Menu);
+            lists.show_models_page();
+            lists.open_candidate(Candidate { entry: Entry { id: "a/B-GGUF".into(), name: long.into(), device: true, state: State::Missing, via: Via::Nothing, about: about(license) }, words: "{}".into(), block: 0 });
+            let (facts, rows) = (lists.fact_list(), lists.page_rows());
+            assert_eq!(rows.iter().filter(|r| matches!(r, PageRow::Facts(_))).count(), 1, "the facts share one row");
+            let at = facts.iter().position(|f| side_facts::is_cell(&f.0)).unwrap();
+            assert_eq!(side_facts::run_len(&facts, at), cells, "an unknown fact is left out");
+            let places = side_facts::spread(cells, room);
+            assert!(places.last().is_some_and(|(x, w)| x + w <= room && x + w > room - cells as f64), "the cells spread over the whole row: {places:?}");
+            for ((_, text), (_, w)) in facts[at..].iter().zip(&places) {
+                let shown = side_facts::shown(text, w - CELL_GAP);
+                assert!(name_width(&shown) <= w - CELL_GAP, "{shown} fits its cell");
+            }
+            // The page draws the same cells: a value and a label for each, plus the grey line.
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            menu.lists = lists.clone();
+            strip.render(&menu, &DARK, 300.0);
+            assert!(strip.page_parts().is_some_and(|n| n >= 2 * cells), "{:?}", strip.page_parts());
+        }
+    });
+}
+
+fn items(lists: &crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
+    lists.page_rows().into_iter().filter_map(|r| if let PageRow::Button(a) = r { Some(a) } else { None }).collect()
+}
+
+fn found(block: u8) -> Candidate {
+    let about = About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000, ..Default::default() };
+    Candidate { entry: Entry { id: "a/B-GGUF".into(), name: "B".into(), device: true, state: State::Missing, via: Via::Nothing, about }, words: "{\"kind\":\"hub\"}".into(), block }
+}
+
+#[test]
+fn the_same_page_adds_a_new_model_and_removes_an_added_one() {
+    // A tap on Add starts the helper: take the stand-in's place, so no other test's helper answers into this one.
+    let _one = crate::native::settings_pages::add_model::form::form_send::ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    crate::native::settings_pages::add_model::form::form_send::use_helper(Some(std::path::PathBuf::from("/nonexistent/leko-model-ask")));
+    objc2::rc::autoreleasepool(|_| {
+        // A model found in Browse has Add and no Remove; an added one has Remove and no Add; each shows once.
+        let mut c = models_page(mixed());
+        c.thread.menu.lists.open_candidate(found(0));
+        assert_eq!(items(&c.thread.menu.lists), [Action::OpenPage, Action::Add]);
+        assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.title().as_str()), (Page::One, "B"));
+        let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+        menu.lists = c.thread.menu.lists.clone();
+        strip.render(&menu, &DARK, 200.0);
+        let candidate_parts = strip.page_parts();
+        // The first tap on Add starts one add; a second tap starts nothing more.
+        c.menu_row(1, 10.0);
+        let run = c.thread.menu.lists.one.adding;
+        assert!(run.is_some());
+        c.menu_row(1, 11.0);
+        assert_eq!(c.thread.menu.lists.one.adding, run, "a second Add starts nothing");
+        assert!(c.take_posts().is_empty(), "the add word goes to the helper, not the voice");
+        // A model too big or not addable here shows a dimmed note in the place of Add.
+        for (block, label) in [(3, "Too big for this Mac"), (4, "Can't be added here")] {
+            c.thread.menu.lists.open_candidate(found(block));
+            assert_eq!(items(&c.thread.menu.lists), [Action::OpenPage, Action::Note(block)]);
+            assert_eq!(Action::Note(block).label(), label);
+            assert!(Action::Note(block).is_dim());
+            c.menu_row(1, 12.0);
+            assert_eq!(c.thread.menu.lists.one.adding, None, "{label}: a tap starts nothing");
+        }
+        // An added model has Remove, right-click and the page agree, and Instant has none.
+        let mut c = models_page(mixed());
+        assert!(c.thread.menu.lists.open_one(1));
+        assert_eq!(items(&c.thread.menu.lists), [Action::Remove]);
+        c.thread.menu.lists.show_models_page();
+        assert!(c.thread.menu.lists.open_one(0));
+        assert!(items(&c.thread.menu.lists).is_empty(), "Instant cannot be removed");
+        assert!(candidate_parts.is_some_and(|n| n > 5));
+    });
+}

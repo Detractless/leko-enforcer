@@ -8,7 +8,7 @@
     "model-page-cells",
     "form-rest-and-file-row"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "build both parts as shown with the folder mark, run the on-screen test once, install the app, the helper and the voice program, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -168,9 +168,16 @@
       "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib one_model -- --nocapture && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --lib model_list -- --nocapture",
       "time": "2026-12-26T09:35:05.333Z",
       "criteria": 7
+    },
+    "form-rest-and-file-row": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; ( /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib add_model -- --nocapture && /Users/calibro/.cargo/bin/cargo test --locked -p leko-daemon --bin leko-model-ask model_hub -- --nocapture && /Users/calibro/.cargo/bin/cargo build --locked -p leko-pill && LEKO_PILL_BIN=target/ladder/debug/leko-pill caffeinate -d -u node --test tests/ui/native/cards/pill-native-add-form.test.mjs ) > /tmp/leko-onscreen/run-c2.txt 2>&1; rc=$?; cat /tmp/leko-onscreen/run-c2.txt; exit $rc",
+      "time": "2026-12-26T10:07:43.874Z",
+      "criteria": 13
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "model-page-cells": "e1be8b6380249db1b47f8cc38f6cef093bd59785"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

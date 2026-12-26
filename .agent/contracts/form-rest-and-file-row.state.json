@@ -1,4 +1,8 @@
 {
-  "status": "draft",
-  "created": "2026-12-26"
+  "status": "done",
+  "created": "2026-12-26",
+  "opened": "2026-12-26",
+  "authorizedBy": "build both parts as shown with the folder mark, run the on-screen test once, install the app, the helper and the voice program, join into main and save online when the tests pass",
+  "done": "2026-12-26",
+  "archive": "archived"
 }

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "talk-and-model-pages",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-26",
   "minFreeMb": 3000,
   "contracts": [
@@ -568,7 +568,8 @@
     "site-recording-note": "74f94b63a6389b1067d8f630a9a0fed9976e6a1a",
     "wide-model-pages": "88ee6fdcb1704aff046e11bbdfeaef737bacd5ff",
     "browse-typing-box": "62eca596b18a89e56150c56868d142751b225046",
-    "model-show-cards": "7439aab67d7990f92afd840ab885d6073d298f76"
+    "model-show-cards": "7439aab67d7990f92afd840ab885d6073d298f76",
+    "model-change-drafts": "f79b5cf7113041887388715dce9381851febafe3"
   },
   "amendments": {
     "wide-model-pages": [

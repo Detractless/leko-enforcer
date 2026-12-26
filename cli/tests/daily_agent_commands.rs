@@ -34,6 +34,9 @@ fn agent_subcommands_manage_three_launch_agents() {
     let daemon = fs::read_to_string(paths.plist_path("com.leko.daemon")).unwrap(); let port = format!("8{}", 765); assert!(daemon.contains(&port) && daemon.contains("leko-daemon"));
     let pill = fs::read_to_string(paths.plist_path("com.leko.pill")).unwrap();
     for part in ["leko-voice", "--ui", "LimitLoadToSessionType", "Aqua", "LEKO_STT_BACKEND", "kroko", "LEKO_KROKO_MODEL_DIR", "LEKO_BACKGROUND_DICTATION"] { assert!(pill.contains(part), "missing {}", part); }
+    // Only the pill runs at app priority; the two helpers in the background keep the usual limits.
+    assert!(pill.contains("<key>ProcessType</key>\n  <string>Interactive</string>"), "the pill service must be interactive");
+    assert!(!enf.contains("ProcessType") && !daemon.contains("ProcessType"));
     (out, err) = (Vec::new(), Vec::new()); daily::agent(&parsed(&["agent", "status", "--json"]), &mut out, &mut err, &paths).unwrap();
     let status: serde_json::Value = serde_json::from_str(text(&out).trim()).unwrap(); assert_eq!(status["services"].as_array().unwrap().len(), 3);
     assert!(status["services"].as_array().unwrap().iter().all(|s| s["present"] == true && s["plist"].is_string()));

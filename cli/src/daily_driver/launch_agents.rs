@@ -120,6 +120,8 @@ fn pill(paths: &Paths) -> String {
         array(&[voice_bin, "--ui".to_string()]),
         kv("WorkingDirectory", &paths.project_root.display().to_string()),
         kv("LimitLoadToSessionType", "Aqua"),
+        // The pill answers clicks and speech. Without this macOS runs it below every app.
+        kv("ProcessType", "Interactive"),
         kv("StandardErrorPath", &logs.join("com.leko.pill.err.log").display().to_string()),
         kv("StandardOutPath", &logs.join("com.leko.pill.out.log").display().to_string()),
         environment(&[

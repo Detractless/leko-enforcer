@@ -11,6 +11,7 @@ use crate::native::thread::reply_thumbs::{reply_notes, reply_ratings};
 use objc2_app_kit::NSEventModifierFlags;
 
 #[path = "../settings_pages/browse_models/browse_app.rs"] mod browse_app;
+#[path = "../settings_pages/add_model/form/typing_fields/form_app.rs"] pub(super) mod form_app;
 
 /// Draws again once AppKit has handled the current event, so a typed line is measured.
 fn refresh_soon() { DispatchQueue::main().exec_async(|| with_app(|app| app.refresh())); }
@@ -41,6 +42,7 @@ impl App {
     /// Draws the composer and keeps the passive input aligned with it.
     pub(super) fn sync_footer(&mut self, visible: bool, entering: bool, now: f64) {
         self.browse_sync(visible);
+        self.form_sync(visible);
         if reply_notes::stale(&self.ctrl.thread, visible) { self.end_note(true); }
         self.ctrl.thread.rules.trim_footer(&mut self.ctrl.footer);
         if visible {

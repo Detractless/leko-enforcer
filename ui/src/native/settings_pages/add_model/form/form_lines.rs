@@ -52,16 +52,16 @@ pub fn fit(text: &str) -> String {
         .find(|t| name_width(t) <= room).unwrap_or_else(|| "...".to_string())
 }
 
-/// One row's text: its name, then its value; the lit text row ends in a bar for the caret. A long
-/// value shows its end, where the typing is. The key is `dots` dots and nothing else.
-pub fn row_text(field: Field, value: &str, dots: usize, lit: bool) -> String {
+/// One row's text: its name, then its value. A long value shows its end, where the typing is, cut
+/// to fit the bar. The key is `dots` dots and nothing else. Nothing is painted for a caret: the
+/// real text box has its own.
+pub fn row_text(field: Field, value: &str, dots: usize) -> String {
     let shown = if field == Field::Key { "\u{2022}".repeat(dots.min(MAX_DOTS)) } else { value.to_string() };
-    let caret = if lit && field.is_text() { "|" } else { "" };
     let head = format!("{}: ", field.title());
     let chars: Vec<char> = shown.chars().collect();
     let tail = (0..=chars.len()).map(|from| chars[from..].iter().collect::<String>())
-        .find(|t| name_width(&format!("{head}{t}{caret}")) <= line_room()).unwrap_or_default();
-    format!("{head}{tail}{caret}")
+        .find(|t| name_width(&format!("{head}{t}")) <= line_room()).unwrap_or_default();
+    format!("{head}{tail}")
 }
 
 #[cfg(test)]
@@ -76,6 +76,29 @@ mod tests {
         assert_eq!(reason_line("offline", &[]), "No connection");
         assert_eq!(reason_line("tool_missing", &[]), "That command was not found");
         assert_eq!(reason_line("never_heard_of_it", &[]), GENERAL);
+    }
+
+    #[test]
+    fn no_row_paints_a_bar_character() {
+        use crate::native::settings_pages::add_model::form::{form_fields::Way, form_state::Form};
+        for field in [Field::Service, Field::Address, Field::Model, Field::Key, Field::Name, Field::Command, Field::Link, Field::File] {
+            for value in ["", "abc", &"long text ".repeat(40)] {
+                let line = row_text(field, value, 5);
+                assert!(!line.contains('|'), "{field:?}: {line}");
+                assert!(line.starts_with(field.title()) && name_width(&line) <= line_room(), "a row shows its name first and fits the bar: {line}");
+            }
+        }
+        assert!(row_text(Field::Name, &"w".repeat(100), 0).ends_with('w'), "a long text shows its end");
+        // Whole forms: the lit row, a box in it or not, a typed row and a failed one.
+        for way in [Way::Key, Way::Tool, Way::Hub, Way::File] {
+            for boxed in [false, true] {
+                let mut f = Form::new(way);
+                f.boxed = boxed;
+                f.key(0, Some('a'), false);
+                f.key(36, None, false);
+                assert!(f.lines().iter().all(|l| !l.contains('|')), "{way:?} boxed {boxed}: {:?}", f.lines());
+            }
+        }
     }
 
     #[test]

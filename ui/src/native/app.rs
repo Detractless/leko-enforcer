@@ -52,7 +52,7 @@ pub struct App {
     card: CardLayers,
     grow: Grower,
     typer: super::footer::type_field::TypeField,
-    browse_box: super::footer::type_field::TypeField,
+    browse_box: super::footer::type_field::TypeField, form_boxes: footer_window::form_app::FormBoxes,
     ctrl: Controller,
     palette: &'static Palette,
     anchor: String,
@@ -158,10 +158,10 @@ impl App {
         self.schedule(now);
     }
 
-    /// The press watcher for other apps exists only while a list is open, to fold it.
-    /// At rest, and with the card open and no list, there is none.
+    /// The press watcher for other apps exists only while the small model list is open, to fold it.
+    /// At rest, with Settings open, and with the card open and no list, there is none.
     fn sync_outside_watch(&mut self) {
-        let wanted = self.ctrl.thread.menu.is_open();
+        let wanted = self.ctrl.watches_outside();
         if wanted && self.outside.is_none() {
             self.outside = panel::add_outside_click_monitor(|event| with_app(|app| { app.on_event(event, false); }));
         } else if !wanted {
@@ -328,7 +328,7 @@ pub fn run() {
         move_mode::Hotkeys::register(on_hotkey).map_err(|e| eprintln!("[leko-pill] hotkeys unavailable: {e}")).ok()
     };
     let app = App {
-        mtm, panel, pill, card, grow, typer: Default::default(), browse_box: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
+        mtm, panel, pill, card, grow, typer: Default::default(), browse_box: Default::default(), form_boxes: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,

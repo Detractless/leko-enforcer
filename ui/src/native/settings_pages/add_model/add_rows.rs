@@ -44,6 +44,9 @@ impl StripLists {
     /// The text of each row of the open form.
     pub fn form_lines(&self) -> Vec<String> { self.form.as_ref().map(Form::lines).unwrap_or_default() }
 
+    /// Whether every row of the open form is filled, so its Add pill is solid.
+    pub fn form_ready(&self) -> bool { self.form.as_ref().is_some_and(Form::ready) }
+
     /// A tap on row `i` of the Add model page: the download starts, the page steps back to Models
     /// and the word to send comes back.
     pub fn tap_add(&mut self, i: usize) -> Option<String> {
@@ -189,6 +192,58 @@ mod tests {
         for row in [2, 3] { c.menu_row(row, 3.0 + row as f64); }
         assert_eq!(c.thread.menu.lists.page, Page::Add);
         assert!(c.take_posts().is_empty() && c.thread.menu.lists.form.is_none());
+    }
+
+    /// The five forms: each opened, with the service stepped to Other for the sixth shape.
+    fn forms() -> Vec<(&'static str, Controller)> {
+        let open = |row: usize, other: bool| {
+            let mut c = add_page(json!([]));
+            c.menu_row(row, 3.0);
+            if other { for _ in 0..4 { c.page_key_text(124, None, false, 4.0); } }
+            c
+        };
+        let mut hub = open(0, false);
+        hub.thread.menu.lists.open_form(Way::Hub);
+        let mut file = open(0, false);
+        file.thread.menu.lists.open_form(Way::File);
+        vec![("key", open(0, false)), ("key other", open(0, true)), ("tool", open(1, false)), ("hub", hub), ("file", file)]
+    }
+
+    #[test]
+    fn add_is_a_small_pill_at_the_right_on_every_form() {
+        use crate::native::model_strip::strip_sizes::{BAR_W, ROWS_X};
+        use crate::native::settings_pages::page_sizes::{form_pill, row_rect_of, PILL_H};
+        // The model page's Add: the pill every form's Add must not be wider than.
+        let one = [PageRow::Fit(100), PageRow::Text(0), PageRow::Foot, PageRow::Button(Action::Add)];
+        let model_add = row_rect_of(&one, 0).expect("the model page has an Add pill");
+        for (name, c) in forms() {
+            let rows = c.thread.menu.lists.page_rows();
+            let last = rows.len() - 1;
+            let row = row_rect_of(&rows, last).expect("the bar");
+            let pill = form_pill(row.2);
+            assert!(pill.2 <= model_add.2 && pill.3 == PILL_H && pill.3 < row.3, "{name}: a small pill, no wider than the model page's Add ({} against {})", pill.2, model_add.2);
+            assert!(pill.0 + pill.2 <= row.2 && pill.0 > row.2 / 2.0, "{name}: at the right end of the bar");
+            assert_eq!(row.0 + row.2, BAR_W - ROWS_X, "{name}: the bar spans the rows");
+            let state = c.thread.menu.lists.form_lines();
+            assert_eq!(state.len(), rows.len(), "{name}: one line for each row, the state line last");
+        }
+    }
+
+    #[test]
+    fn the_state_line_sits_left_of_add_and_no_form_is_taller() {
+        use crate::native::model_strip::strip_sizes::BUTTON_PAD;
+        use crate::native::settings_pages::page_sizes::{form_pill, page_h_of, row_rect_of};
+        // The heights before the bar, measured on the old forms: a row for each field and one for the state.
+        let before = [("key", 174.0), ("key other", 206.0), ("tool", 142.0), ("hub", 110.0), ("file", 110.0)];
+        for ((name, c), (old, height)) in forms().into_iter().zip(before) {
+            assert_eq!(name, old);
+            let rows = c.thread.menu.lists.page_rows();
+            assert!(page_h_of(&rows) <= height, "{name}: {} is taller than before ({height})", page_h_of(&rows));
+            assert_eq!(page_h_of(&rows), height, "{name}: the bar is one row high, so the form is as tall as it was");
+            let pill = form_pill(row_rect_of(&rows, rows.len() - 1).unwrap().2);
+            let room = pill.0 - 2.0 * BUTTON_PAD;
+            assert!(room > 150.0, "{name}: the state line keeps room at the left of Add ({room})");
+        }
     }
 
     #[test]

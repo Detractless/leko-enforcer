@@ -8,7 +8,7 @@
     "model-page-trim",
     "form-typing-fields"
   ],
-  "position": 0,
+  "position": 1,
   "approval": {
     "words": "build both parts as shown, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -155,9 +155,16 @@
       "command": "env CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib",
       "time": "2026-12-26T06:31:30.242Z",
       "criteria": 10
+    },
+    "form-typing-fields": {
+      "command": "export CARGO_TARGET_DIR=target/ladder CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0; /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib && LEKO_PILL_BIN=target/ladder/debug/leko-pill node --test tests/ui/native/cards/pill-native-add-form.test.mjs",
+      "time": "2026-12-26T06:57:45.231Z",
+      "criteria": 11
     }
   },
-  "checkpoints": {},
+  "checkpoints": {
+    "model-page-trim": "9c67c3d3fbcee3dea325cd4192c09895f047f11d"
+  },
   "amendments": {},
   "pause": null,
   "drop": null

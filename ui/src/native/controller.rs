@@ -152,10 +152,15 @@ impl Controller {
         if self.card.can_dismiss_outside() && !self.card.hovered { self.close_thread(now); }
     }
 
-    /// A click outside the card folds an open list and nothing more. The card stays until its
-    /// X, Escape, a click on the pill or a quick hotkey tap closes it.
+    /// True only while the small model list (the drop-down) is open: the one thing a click in
+    /// another app folds, and the only time the app listens for such clicks.
+    pub fn watches_outside(&self) -> bool { self.thread.menu.lists.open == super::model_strip::strip_lists::Open::Models }
+
+    /// A click outside the card folds the small model list and nothing more. Settings and every
+    /// page under it stay open; the card stays until its X, Escape, a click on the pill or a
+    /// quick hotkey tap closes it.
     pub fn outside_click(&mut self, _now: f64) {
-        if self.thread.menu.is_open() { self.thread.menu.close(); }
+        if self.watches_outside() { self.thread.menu.close(); }
     }
 
     pub fn close_click(&mut self, now: f64) { self.close_thread(now); }
@@ -297,6 +302,24 @@ impl Controller {
 /// the caret in the text box instead of being caught.
 pub fn key_word(code: u16) -> &'static str {
     match code { 36 | 76 => "commit", 53 => "cancel", _ => "" }
+}
+
+#[cfg(test)]
+#[test]
+fn a_click_elsewhere_folds_only_the_model_list_and_is_watched_only_then() {
+    use super::model_strip::strip_lists::{ModelChoice, Open};
+    let mut c = Controller::new(false);
+    c.click_down(0.0);
+    let list = serde_json::json!({"chosenModel": "instant", "modelTools": ["claude", "codex"]});
+    c.thread.menu.lists.follow(ModelChoice::from_value(&list));
+    assert!(!c.watches_outside(), "nothing open: not watched");
+    c.model_toggle();
+    assert!(c.watches_outside());
+    c.outside_click(1.0);
+    assert!(c.thread.menu.lists.open == Open::Folded && !c.watches_outside(), "the list folds and the watch ends");
+    c.menu_toggle();
+    c.outside_click(2.0);
+    assert!(c.thread.menu.lists.open == Open::Menu && !c.watches_outside(), "Settings stays and is not watched");
 }
 
 #[cfg(test)]

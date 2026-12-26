@@ -41,7 +41,8 @@ impl Field {
     /// True for a row that takes typed text.
     pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::File | Field::Send) }
 
-    fn limit(self) -> usize {
+    /// The most letters the row takes.
+    pub fn limit(self) -> usize {
         match self { Field::Address | Field::Link => MAX_ADDRESS, Field::Command => MAX_COMMAND, Field::Key => MAX_KEY, _ => MAX_NAME }
     }
 }

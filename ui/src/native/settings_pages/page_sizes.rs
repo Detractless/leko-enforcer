@@ -120,9 +120,19 @@ pub fn width_of(rows: &[PageRow]) -> f64 {
     if rows.iter().any(|r| matches!(r, PageRow::Body(_) | PageRow::Fit(_))) { WIDE_W } else { BAR_W }
 }
 
+/// How wide a pill with `label` is: its words at pill size and a side room each side.
+pub fn pill_w(label: &str) -> f64 { name_width(label) * PILL_PT / NAME_PT + 2.0 * PILL_PAD }
+
+/// The "Add" pill of an add form's bar, inside the bar's row of width `row_w` (row coordinates):
+/// the same pill as the model page's "Add", at the right end and in the middle of the row's height.
+pub fn form_pill(row_w: f64) -> Rect {
+    let w = pill_w(Action::Add.label());
+    (row_w - w - (SIDE - ROWS_X), (ROW_H - PILL_H) / 2.0, w, PILL_H)
+}
+
 /// Each pill's left side and width, left to right: the last is at the right side, the rest at the left.
 fn pills_of(rows: &[PageRow]) -> Vec<(f64, f64)> {
-    let ws: Vec<f64> = rows.iter().filter_map(|r| if let PageRow::Button(a) = r { Some(name_width(a.label()) * PILL_PT / NAME_PT + 2.0 * PILL_PAD) } else { None }).collect();
+    let ws: Vec<f64> = rows.iter().filter_map(|r| if let PageRow::Button(a) = r { Some(pill_w(a.label())) } else { None }).collect();
     let (mut x, n, page_w) = (SIDE, ws.len(), width_of(rows));
     ws.iter().enumerate().map(|(i, w)| if i + 1 == n && n > 0 { (page_w - SIDE - w, *w) } else { let at = x; x += w + PILL_GAP; (at, *w) }).collect()
 }

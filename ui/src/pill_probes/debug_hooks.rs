@@ -51,6 +51,15 @@ impl App {
                 self.browse_mirror();
                 self.refresh();
             }
+            // The add form's boxes: words into the text box, words into the key box (never echoed), or one Edit-menu command on the open box.
+            "form_text" => { self.form_boxes.text.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); self.form_mirror(); self.refresh(); }
+            "form_key_text" => { self.form_boxes.key.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); self.form_mirror(); self.refresh(); }
+            "form_edit" => {
+                let action = match v.get("what").and_then(Value::as_str) { Some("select_all") => Some(sel!(selectAll:)), Some("copy") => Some(sel!(copy:)), Some("cut") => Some(sel!(cut:)), Some("paste") => Some(sel!(paste:)), _ => None };
+                if let Some(action) = action { if self.form_boxes.key.is_open() { self.form_boxes.key.edit(action) } else { self.form_boxes.text.edit(action) } }
+                self.form_mirror();
+                self.refresh();
+            }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
             // The redraws of the list moves since the last ask, and whether the screen tick runs now.
             "frames" => { out["frames"] = json!(self.ticks.log.as_mut().map(std::mem::take)); out["tick_on"] = json!(self.ticks.on); }
@@ -78,7 +87,12 @@ impl App {
         let win = &self.panel.window;
         let browse = json!({ "open": self.browse_box.is_open(), "focused": self.browse_box.is_focused(win), "blinks": self.browse_box.caret_blinks(win), "text": self.browse_box.text(),
             "page_text": menu.lists.browse.text, "lit": menu.lists.browse.lit, "boxed": menu.lists.browse.boxed });
-        json!({ "debug": "snapshot", "browse_box": browse, "typer_focused": self.typer.is_focused(win), "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
+        // The add form's boxes. The key box reports only that it is open, focused, secure and how long: never its words.
+        let fb = &self.form_boxes;
+        let form_box = json!({ "row": fb.field.map(|f| f.title()), "lines": menu.lists.form_lines(),
+            "text": { "open": fb.text.is_open(), "focused": fb.text.is_focused(win), "blinks": fb.text.caret_blinks(win), "text": fb.text.text() },
+            "key": { "open": fb.key.is_open(), "focused": fb.key.is_focused(win), "secure": fb.key.is_secure(), "len": fb.key.len() } });
+        json!({ "debug": "snapshot", "browse_box": browse, "form_box": form_box, "typer_focused": self.typer.is_focused(win), "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.slot, "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,

@@ -108,6 +108,8 @@ impl Controller {
         if self.thread.menu.lists.page == Page::Browse { return self.browse_key(code, letter, now); }
         if !in_form { return self.page_key(code, now); }
         if code == KEY_ESC { return None; }
+        // The real text box in the lit row takes its own keys; Tab, Return and the arrows are still the form's.
+        if self.thread.menu.lists.form.as_ref().is_some_and(|f| super::field_box::left_to_box(f, code)) { return Some(false); }
         let step = self.thread.menu.lists.form.as_mut().map_or(Step::Stay, |f| f.key(code, letter, shift));
         self.form_step(step);
         Some(true)
@@ -117,7 +119,8 @@ impl Controller {
     pub fn form_paste(&mut self, text: &str) -> bool {
         if self.browse_paste(text, crate::native::now_ms()) { return true; }
         let lists = &mut self.thread.menu.lists;
-        let Some(form) = lists.form.as_mut().filter(|_| lists.page == Page::Form && lists.open == crate::native::model_strip::strip_lists::Open::Menu) else { return false };
+        // With the box in the lit row the box pastes by itself.
+        let Some(form) = lists.form.as_mut().filter(|f| !f.boxed && lists.page == Page::Form && lists.open == crate::native::model_strip::strip_lists::Open::Menu) else { return false };
         form.paste(text);
         true
     }

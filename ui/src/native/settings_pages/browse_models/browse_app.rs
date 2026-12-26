@@ -74,6 +74,7 @@ impl App {
             self.panel.window.makeKeyWindow();
             return false;
         }
+        if self.form_row_click(i) { return false; }
         self.ctrl.menu_row(i, now);
         true
     }

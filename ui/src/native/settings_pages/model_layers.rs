@@ -7,7 +7,7 @@
 use super::add_model::{add_layers::RowExtra, fetch_state::side_text};
 use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
 use super::page_rows::{Action, PageRow};
-use super::page_sizes::{line_rects_of, row_rect_of, title_x, view_h_of, LINE_H};
+use super::page_sizes::{form_pill, line_rects_of, row_rect_of, title_x, view_h_of, LINE_H, PILL_PT};
 use super::state_icons::{set_glyph, Glyph, ICON_BOX};
 use super::browse_models::browse_layers::BrowseLayers;
 use super::one_model::option_layers::OneLayers;
@@ -69,6 +69,8 @@ struct Item {
     bg: Retained<CAShapeLayer>,
     icon: Option<Retained<CAShapeLayer>>,
     label: Retained<CATextLayer>,
+    /// On a form's bar: the state line at the left, with the "Add" pill (`bg` and `label`) at the right.
+    state: Option<Retained<CATextLayer>>,
     mark: MarkLayer,
     /// The ring and the words beside the mark, on the rows a download can touch.
     extra: Option<RowExtra>,
@@ -98,11 +100,6 @@ pub struct ModelLayers {
     ready: bool,
 }
 
-/// Width of the Add button.
-const ADD_W: f64 = 88.0;
-
-/// The Add button inside a form row of `row_w` by `ROW_H`: a pill in the middle.
-fn add_pill(row_w: f64) -> (f64, f64, f64, f64) { ((row_w - ADD_W) / 2.0, 4.0, ADD_W, ROW_H - 8.0) }
 
 /// Every layer under `layer`, itself included.
 pub(super) fn count(layer: &CALayer) -> usize { 1 + unsafe { layer.sublayers() }.map_or(0, |s| s.iter().map(|l| count(&l)).sum()) }
@@ -135,13 +132,14 @@ impl ModelLayers {
     pub(super) fn top_frames(&self) -> (objc2_core_foundation::CGRect, objc2_core_foundation::CGRect) { (self.title.frame(), self.back.frame()) }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String]) {
+    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String], ready: bool) {
         let old: Vec<_> = unsafe { self.content.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
+        let pill_font = NSFont::systemFontOfSize_weight(PILL_PT, 0.2);
         let mut number = 0;
         self.send = rows.iter().filter_map(|r| if let PageRow::Item(Action::FormRow(i)) = r { Some(*i) } else { None }).max();
-        self.ready = form.last().is_some_and(|l| l == super::add_model::form::form_lines::ADD);
+        self.ready = ready;
         let send = self.send;
         self.items = rows.iter().filter_map(|row| {
             let PageRow::Item(action) = *row else { return None };
@@ -154,21 +152,28 @@ impl ModelLayers {
             let bg = shape(&group);
             bg.setLineWidth(0.0);
             let button = matches!(action, Action::FormRow(i) if Some(i) == send);
-            let pill = add_pill(r.2);
+            let pill = form_pill(r.2);
             let shape_path = if button { rounded_path(pill.0, pill.1, pill.2, pill.3, [pill.3 / 2.0; 4]) } else { rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]) };
             bg.setPath(Some(as_path(&shape_path)));
             let entry = entry_of(choice, action);
             let icon = entry.as_ref().and_then(icon_of).map(|_| { let s = shape(&group); s.setLineWidth(0.0); s });
-            let label = line_text(&group, &font, self.scale, false);
+            let label = line_text(&group, if button { &pill_font } else { &font }, self.scale, false);
+            let state = button.then(|| {
+                let (line, room) = (line_text(&group, &font, self.scale, false), pill.0 - 2.0 * BUTTON_PAD);
+                line.setFrame(rect(BUTTON_PAD, (ROW_H - 18.0) / 2.0, room, 18.0));
+                let words = form.last().filter(|l| *l != super::add_model::form::form_lines::ADD).map_or(String::new(), |l| fit_name(l, room));
+                set_text(&line, &words);
+                line
+            });
             let plus = action == Action::AddModel;
             let (x, room) = entry.as_ref().map_or((if plus { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD }, r.2 - 2.0 * BUTTON_PAD), |e| (label_x(e), label_room(e)));
             if button {
-                label.setFrame(rect(pill.0, (ROW_H - 18.0) / 2.0, pill.2, 18.0));
+                label.setFrame(rect(pill.0, pill.1 + (pill.3 - 18.0) / 2.0, pill.2, 18.0));
                 label.setAlignmentMode(unsafe { kCAAlignmentCenter });
             } else {
                 label.setFrame(rect(x, (ROW_H - 18.0) / 2.0, room, 18.0));
             }
-            let words = if let Action::FormRow(i) = action { form.get(i).cloned().unwrap_or_default() } else { action.label().to_string() };
+            let words = if button { Action::Add.label().to_string() } else if let Action::FormRow(i) = action { form.get(i).cloned().unwrap_or_default() } else { action.label().to_string() };
             set_text(&label, &entry.as_ref().map_or(words, |e| fit_name(&e.name, room)));
             let kind = entry.as_ref().map(|e| mark_of(choice, e));
             let extra = matches!(kind, Some(Mark::Download | Mark::Ring(_))).then(|| RowExtra::new(&group, self.scale));
@@ -184,7 +189,7 @@ impl ModelLayers {
                 Some(Mark::Connect) => MarkLayer::Glyph(round_stroke(&group, 1.5), Glyph::Connect),
                 None => MarkLayer::None,
             };
-            Some(Item { group, bg, icon, label, mark, extra, side: String::new(), action, number: n })
+            Some(Item { group, bg, icon, label, state, mark, extra, side: String::new(), action, number: n })
         }).collect();
         self.lines = line_rects_of(rows).into_iter().map(|l| {
             let line = CALayer::new();
@@ -202,9 +207,10 @@ impl ModelLayers {
             let (rows, choice) = (menu.lists.page_rows(), menu.lists.choice());
             let rings: Vec<bool> = choice.entries().iter().map(|e| matches!(mark_of(choice, e), Mark::Ring(_))).collect();
             let form = menu.lists.form_lines();
-            let key = format!("{:?}", (&rows, &form, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
+            let ready = menu.lists.form_ready();
+            let key = format!("{:?}", (&rows, &form, ready, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
             if key != self.key {
-                self.build(&rows, choice, &form);
+                self.build(&rows, choice, &form, ready);
                 set_text(&self.title, menu.lists.page_title());
                 self.key = key;
             }
@@ -232,6 +238,7 @@ impl ModelLayers {
             };
             item.bg.setFillColor(Some(&cg(fill)));
             item.label.setForegroundColor(Some(&cg(ink)));
+            if let Some(line) = &item.state { line.setForegroundColor(Some(&cg(p.muted))); }
             let entry = entry_of(&self.choice, item.action);
             if let (Some(layer), Some(icon)) = (&item.icon, entry.as_ref().and_then(icon_of)) { set_icon(layer, icon, p, BUTTON_PAD, ROW_H / 2.0); }
             match &item.mark {
@@ -277,14 +284,16 @@ mod tests {
         assert_eq!(title.size.width, BAR_W - title_x() - ROWS_X, "Command-line tool fits whole");
         assert!(title.size.width > 200.0);
         let rows = [PageRow::Item(Action::FormRow(0)), PageRow::Item(Action::FormRow(1))];
-        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Add".to_string()]);
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Add".to_string()], true);
         assert!(page.ready && page.send == Some(1), "the last row is the button and it can be pressed");
         let (field, button) = (page.items[0].label.frame(), page.items[1].label.frame());
-        let pill = add_pill(row_rect_of(&rows, 1).unwrap().2);
-        assert_eq!((button.origin.x, button.size.width), (pill.0, ADD_W), "the button is the pill, not the whole row");
-        assert!(field.size.width > ADD_W, "a field row keeps its full room");
+        let pill = form_pill(row_rect_of(&rows, 1).unwrap().2);
+        assert_eq!((button.origin.x, button.size.width), (pill.0, pill.2), "the button is the pill, not the whole row");
+        assert!(field.size.width > pill.2, "a field row keeps its full room");
         assert!(pill.2 > 0.0 && pill.3 / 2.0 <= ROW_H / 2.0, "round ends");
-        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Checking".to_string()]);
+        let state = page.items[1].state.as_ref().map(|s| s.frame());
+        assert!(state.is_some_and(|s| s.origin.x + s.size.width <= pill.0), "the state line ends before the pill");
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Checking".to_string()], false);
         assert!(!page.ready, "the button is quiet while it cannot be pressed");
     }
 }

@@ -43,7 +43,7 @@ mod tests {
     use crate::native::model_strip::strip_sizes::{name_width, StripHit, BAR_W, ROWS_X, STRIP_H};
     use crate::native::settings_pages::page_sizes::{line_rects_of, page_h_of, title_x};
 
-    fn open_page() -> (Controller, (f64, f64)) {
+    pub(super) fn open_page() -> (Controller, (f64, f64)) {
         let (mut c, at) = (Controller::new(false), (100.0, 500.0));
         c.click_down(0.0);
         c.thread.menu.hold.press(1000.0, at);
@@ -53,7 +53,7 @@ mod tests {
     }
 
     /// One of the three pages, open, with the voice's posts drained.
-    fn page(which: Page) -> (Controller, (f64, f64)) {
+    pub(super) fn page(which: Page) -> (Controller, (f64, f64)) {
         let (mut c, at) = if which == Page::Settings { open_page() } else { models_page() };
         if which == Page::Add { c.thread.menu.lists.show_add_page(); }
         c.take_posts();
@@ -73,7 +73,7 @@ mod tests {
     }
 
     /// What a page shows: the list state, the page and whether the column is still open.
-    fn shown(c: &Controller) -> (Open, Page, bool) { (c.thread.menu.lists.open, c.thread.menu.lists.page, c.card.active) }
+    pub(super) fn shown(c: &Controller) -> (Open, Page, bool) { (c.thread.menu.lists.open, c.thread.menu.lists.page, c.card.active) }
 
     #[test]
     fn the_arrow_and_the_word_step_back_one_page_and_from_settings_shut_the_page() {
@@ -170,7 +170,7 @@ mod tests {
     }
 
     /// The open Settings page with a written list in the settings, then a tap on "Models".
-    fn models_page() -> (Controller, (f64, f64)) {
+    pub(super) fn models_page() -> (Controller, (f64, f64)) {
         let (mut c, at) = open_page();
         let entry = |id: &str, group: &str, state: &str| serde_json::json!({"id": id, "name": id, "group": group, "state": state});
         let list = serde_json::json!({"modelList": [entry("instant", "device", "missing"), entry("claude", "tool", "ready"), entry("gemini", "tool", "connect"), entry("codex", "tool", "ready")]});
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn back_steps_one_page_and_a_click_outside_shuts_every_page() {
+    fn back_steps_one_page_and_a_click_on_the_chat_shuts_every_page() {
         // The back button steps back, and a row is still a row.
         let (mut c, _) = models_page();
         assert_eq!(c.thread.menu.lists.page_hit(20.0, 15.0), Some(StripHit::Row(BACK_ROW)));
@@ -199,19 +199,19 @@ mod tests {
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings));
         c.key("cancel", 8.0);
         assert_eq!((c.thread.menu.lists.open, c.card.active), (Open::Folded, true));
-        // A click on the thread and a click in another app shut both pages; the next hold opens Settings.
+        // A click on the thread shuts both pages; the next hold opens Settings.
         // Esc shuts a lone Settings page too.
         let (mut c, _) = open_page();
         c.escape(2000.0);
         assert_eq!((c.thread.menu.lists.open, c.card.active), (Open::Folded, true), "Esc shuts the page and not the column");
-        for outside in [false, true] {
-            let (mut c, at) = models_page();
-            if outside { c.outside_click(9.0); } else { c.close_menu(); }
-            assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Folded, Page::Settings), "outside {outside}");
-            c.thread.menu.hold.press(3000.0, at);
-            c.hold_tick(3800.0, at, true);
-            assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings), "the next hold opens Settings, outside {outside}");
-        }
+        let (mut c, at) = models_page();
+        c.outside_click(9.0);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models), "a click in another app leaves the page");
+        c.close_menu();
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Folded, Page::Settings));
+        c.thread.menu.hold.press(3000.0, at);
+        c.hold_tick(3800.0, at, true);
+        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Settings), "the next hold opens Settings");
     }
 
     #[test]
@@ -246,104 +246,59 @@ mod tests {
             c.thread.menu.lists.show_models_page();
             c.right_click(Some(1));
             c.outside_click(9.0);
-            assert_eq!(shown(&c).0, Open::Folded, "{which:?}: a click in another app shuts every page");
+            assert_eq!(shown(&c).0, Open::Menu, "{which:?}: a click in another app leaves the page");
+            c.close_menu();
+            assert_eq!(shown(&c).0, Open::Folded, "{which:?}: a click on the chat shuts every page");
             c.thread.menu.lists.show_models_page();
         }
     }
 
     #[test]
-    fn the_right_arrow_opens_the_model_page_and_the_keys_reach_remove() {
-        let (mut c, _) = models_page();
-        let (page, lit) = (|c: &Controller| c.thread.menu.lists.page, |c: &Controller| c.thread.menu.hot);
-        assert_eq!((c.page_key(124, 1.0), page(&c)), (Some(true), Page::Models), "Right with no row lit opens nothing");
-        for (code, t) in [(125, 2.0), (125, 3.0), (124, 4.0)] { c.page_key(code, t); }
-        assert_eq!((page(&c), lit(&c)), (Page::One, Hot::None), "Right on the lit row opens that model's page");
-        c.page_key(125, 5.0);
-        assert_eq!(lit(&c), Hot::Row(0), "Down lights Remove, the only row");
-        c.page_key(123, 9.0);
-        assert_eq!(page(&c), Page::Models, "Left steps back from the model's page");
-        c.right_click(Some(1));
-        c.page_key(125, 10.0);
-        c.page_key(49, 11.0);
-        assert_eq!((c.take_posts().last().cloned(), page(&c)), (Some("remove_model_claude".to_string()), Page::Models), "Space acts on Remove");
+    fn a_click_in_another_app_leaves_every_page_open_where_it_was() {
+        use crate::native::settings_pages::add_model::form::form_fields::Way;
+        for which in [Page::Settings, Page::Models, Page::Add, Page::One, Page::Browse, Page::Form] {
+            let (mut c, _) = models_page();
+            match which {
+                Page::Settings => c.menu_row(BACK_ROW, 25.0),
+                Page::Add => c.thread.menu.lists.show_add_page(),
+                Page::One => c.right_click(Some(1)),
+                Page::Browse => { c.thread.menu.lists.show_add_page(); c.thread.menu.lists.open_browse(20.0); }
+                Page::Form => { c.thread.menu.lists.show_add_page(); c.thread.menu.lists.open_form(Way::Key); c.page_key_text(0, Some('x'), false, 30.0); }
+                _ => {}
+            }
+            c.take_posts();
+            let (before, form) = ((shown(&c), c.thread.menu.lists.scroll), c.thread.menu.lists.form.clone());
+            assert!(!c.watches_outside(), "{which:?}: no page is watched from outside");
+            c.outside_click(50.0);
+            c.handle_message(&serde_json::json!({"state": "outside_click"}), 60.0);
+            assert_eq!(((shown(&c), c.thread.menu.lists.scroll), c.thread.menu.lists.form.clone()), (before, form), "{which:?}: same page, scroll and text");
+            assert!(c.take_posts().is_empty(), "{which:?}: nothing is sent");
+        }
     }
 
     #[test]
-    fn keys_work_on_the_models_page_as_on_settings() {
+    fn escape_the_pill_and_a_click_on_the_chat_still_close_as_before() {
+        // Escape steps back one page at a time, then shuts Settings, then the bar.
         let (mut c, _) = models_page();
-        let lit = |c: &Controller| c.thread.menu.hot;
-        c.page_key(125, 1.0);
-        assert_eq!(lit(&c), Hot::Row(0));
-        c.page_key(125, 2.0);
-        assert_eq!(lit(&c), Hot::Row(1), "Down skips the line between the on-device model and the tools");
-        assert_eq!(c.page_key(36, 3.0), Some(true));
-        assert_eq!(c.take_posts(), ["hide_model_claude"], "Return acts like a tap");
-        c.page_key(49, 4.0);
-        assert_eq!(c.take_posts(), ["show_model_claude"], "Space too");
-        c.page_key(125, 5.0);
-        c.page_key(76, 6.0);
-        assert_eq!(c.take_posts(), ["connect_model_gemini"]);
-        c.page_key(126, 7.0);
-        c.page_key(126, 8.0);
-        c.page_key(126, 9.0);
-        assert_eq!(lit(&c), Hot::Row(4), "Up wraps to the last row, Add model");
-        c.page_key(125, 9.5);
-        c.page_key(36, 9.7);
-        assert_eq!(c.take_posts(), ["get_model_instant"], "Return on the download mark asks for the download");
-        c.page_key(126, 9.8);
-        c.page_key(36, 10.0);
-        assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "Add model opens its page and sends nothing");
-        c.key("cancel", 10.5);
-        assert_eq!(c.thread.menu.lists.page, Page::Models, "Esc steps back from Add model to Models");
-        assert_eq!(c.page_key(53, 11.0), None, "Esc is passed on, and steps back");
-        c.key("cancel", 12.0);
-        assert_eq!(c.thread.menu.lists.page, Page::Settings);
-        for code in [0u16, 12, 51] { assert_eq!(c.page_key(code, 13.0), Some(true), "other keys are swallowed here too"); }
-    }
-
-    #[test]
-    fn arrow_keys_move_the_lit_row_return_acts_on_it_and_esc_shuts() {
-        let (mut c, _) = open_page();
-        let lit = |c: &Controller| c.thread.menu.hot;
-        assert_eq!(c.page_key(125, 1.0), Some(true));
-        assert_eq!(lit(&c), Hot::Row(0), "Down lights Mute voice first");
-        c.page_key(125, 2.0);
-        assert_eq!(lit(&c), Hot::Row(1), "the next row is Time style");
-        c.page_key(125, 2.5);
-        assert_eq!(lit(&c), Hot::Row(2), "then Models");
-        c.page_key(125, 2.7);
-        assert_eq!(lit(&c), Hot::Row(3), "then Exit: the line is skipped");
-        c.page_key(125, 3.0);
-        assert_eq!(lit(&c), Hot::Row(0), "it wraps");
-        c.page_key(126, 4.0);
-        assert_eq!(lit(&c), Hot::Row(3), "Up wraps the other way");
-        for at in [4.5, 4.8, 5.0] { c.page_key(126, at); }
-        assert_eq!(lit(&c), Hot::Row(0));
-        assert_eq!(c.thread.menu.lists.page_items(), 4, "the back arrow is no row: Up from Mute voice lands on Exit, never on the arrow");
-        c.page_key(126, 5.5);
-        assert!(lit(&c) == Hot::Row(3) && lit(&c) != Hot::Row(BACK_ROW));
-        c.page_key(125, 5.7);
-        // Return and Space act on the lit row; the page stays open on Mute voice.
-        assert_eq!(c.page_key(36, 6.0), Some(true));
-        assert_eq!(c.take_posts(), ["mute_on"]);
-        assert_eq!(c.page_key(49, 7.0), Some(true));
-        assert_eq!(c.take_posts(), ["mute_off"]);
-        assert_eq!(c.thread.menu.lists.open, Open::Menu);
-        // Any other key is swallowed and does nothing.
-        for code in [0u16, 12, 51, 123, 124] { assert_eq!(c.page_key(code, 8.0), Some(true), "key {code}"); }
-        assert!(c.take_posts().is_empty() && lit(&c) == Hot::Row(0));
-        // Return on Exit shuts the bar to the pill: the one word Esc sends, nothing that ends the app.
-        for at in [8.5, 9.0, 9.5] { c.page_key(125, at); }
-        c.page_key(76, 10.0);
-        assert_eq!(c.take_posts(), ["card_dismiss", "thread_end"]);
-        assert!(!c.card.active);
-        // With nothing lit Return does nothing; Esc is not taken, so it goes on to shut the page.
-        let (mut c, _) = open_page();
-        assert_eq!(c.page_key(36, 1.0), Some(true));
-        assert!(c.take_posts().is_empty());
-        assert_eq!(c.page_key(53, 2.0), None, "Esc is passed on");
-        c.key("cancel", 3.0);
-        assert!(!c.thread.menu.is_open() && c.card.active, "Esc shuts the page and keeps the column");
-        assert_eq!(c.page_key(125, 4.0), None, "a shut page takes no keys, so they go back to where they were");
+        c.key("cancel", 7.0);
+        assert_eq!(shown(&c), (Open::Menu, Page::Settings, true), "Escape steps back, it skips no page");
+        c.key("cancel", 8.0);
+        assert_eq!(shown(&c), (Open::Folded, Page::Settings, true), "Escape shuts Settings");
+        // A click on the chat above Settings shuts every page.
+        let (mut c, _) = models_page();
+        c.close_menu();
+        assert_eq!(shown(&c), (Open::Folded, Page::Settings, true), "a click on the chat shuts every page");
+        // The X and a click on the pill shut the bar; so does a quick tap of the hotkey.
+        let (mut c, _) = models_page();
+        c.close_click(9.0);
+        assert!(!c.card.active, "the X closes the bar");
+        let (mut c, _) = models_page();
+        c.pointer_down(crate::native::controller::Source::Hotkey, 5000.0);
+        c.global_up(5150.0);
+        assert!(!c.card.active, "a quick hotkey tap closes the bar");
     }
 }
+
+#[cfg(test)]
+#[path = "typing_tests/stack_key_tests.rs"]
+mod stack_key_tests;

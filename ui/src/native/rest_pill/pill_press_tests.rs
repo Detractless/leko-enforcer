@@ -264,9 +264,18 @@ fn esc_and_a_quick_shortcut_tap_each_shut_the_bar_to_the_pill() {
 
 #[test]
 fn a_click_elsewhere_folds_a_list_and_leaves_the_bar_open() {
+    // Settings stays open on a click in another app and is not watched.
     let mut c = open_bar();
     c.open_menu();
-    assert!(c.thread.menu.is_open());
+    assert!(c.thread.menu.is_open() && !c.watches_outside());
+    c.outside_click(1900.0);
+    assert!(c.thread.menu.is_open() && c.card.active, "Settings stays open");
+    c.close_menu();
+    // The small model list folds.
+    let list = serde_json::json!({"chosenModel": "instant", "modelTools": ["claude", "codex"]});
+    c.thread.menu.lists.follow(crate::native::model_strip::strip_lists::ModelChoice::from_value(&list));
+    c.model_toggle();
+    assert!(c.thread.menu.is_open() && c.watches_outside());
     c.outside_click(2000.0);
     assert!(!c.thread.menu.is_open() && c.card.active, "the list folds and the bar stays");
     c.outside_click(2100.0);

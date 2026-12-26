@@ -50,9 +50,6 @@ pub fn quiet(b: &Browse, _i: usize) -> String {
 /// hint and the blinking cursor), else the words, or the hint when empty. No bar mark is ever painted.
 pub fn field_text(b: &Browse) -> String { if b.boxed { String::new() } else if b.text.is_empty() { PLACEHOLDER.to_string() } else { b.text.clone() } }
 
-/// The field's border: lit (the ink) while the box has the cursor, quiet otherwise.
-pub fn field_border(lit: bool, p: &crate::native::palette::Palette) -> crate::native::palette::Gray { if lit { p.ink } else { p.close_border } }
-
 impl StripLists {
     /// "Hugging Face" on the Add model page opens Browse: an empty box and the popular list asked for.
     pub fn open_browse(&mut self, now: f64) {
@@ -72,7 +69,9 @@ pub fn scene(lists: &mut StripLists, kind: &str) {
     let b = &mut lists.browse;
     b.phase = match kind { "searching" => Phase::Loading, "empty" => Phase::Empty, "offline" => Phase::Offline, "busy" => Phase::Busy, _ => Phase::Ready };
     if kind == "search" { b.text = "qwen".into(); }
-    if b.phase == Phase::Ready {
+    // `long` is a list of twelve (a bar shows); `five` is exactly five (no bar).
+    if kind == "long" { b.fill_made_up(12); }
+    if b.phase == Phase::Ready && kind != "long" {
         b.hits = vec![hit("Qwen3 4B", "Qwen", "about 2.5 GB", false), hit("Llama 3.2 3B", "Meta", "about 2 GB", false), hit("Gemma 3 4B", "Google", "about 2.5 GB", false), hit("Phi 4 mini", "Microsoft", "about 2.5 GB", false), hit("Qwen3 8B", "Qwen", "about 5 GB", false)];
         // Only a search holds a model this Mac cannot take, and its second line tells it from the first.
         if kind == "search" { b.hits[4] = hit("Qwen3 235B", "Qwen", "about 140 GB", true); b.hits[1].author = "unsloth".into(); b.hits[1].name = "Qwen3 4B".into(); b.hits[1].maker = "Qwen".into(); }
@@ -141,8 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn the_field_paints_no_bar_character_and_lights_when_it_has_the_cursor() {
-        use crate::native::palette::{DARK, LIGHT};
+    fn the_field_paints_no_bar_character_and_keeps_its_height() {
         use crate::native::settings_pages::page_sizes::row_rect_of;
         let mut b = Browse::open(0.0);
         // Not yet a real box: the hint shows when empty, the words when typed, and never a bar mark.
@@ -155,11 +153,75 @@ mod tests {
         b.text.clear();
         assert_eq!(field_text(&b), "", "an emptied box shows its own hint, not a painted one");
         assert!(![PLACEHOLDER, "qwen"].iter().any(|t| t.contains('|')));
-        // The field is 36 points high and its border is lit only while the box has the cursor.
+        // The field is 36 points high, with or without the cursor in it.
         assert_eq!(row_rect_of(&rows(&b), 0).map(|r| r.3), Some(36.0));
-        for p in [&DARK, &LIGHT] {
-            assert!(field_border(true, p) != field_border(false, p), "the lit border differs from the quiet one");
-            assert!(field_border(false, p) == p.close_border && field_border(true, p) == p.ink);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_search_row_has_no_box_only_a_magnifier_words_and_a_line_under() {
+        use super::super::browse_layers::BrowseLayers;
+        use super::super::search_box::FIELD_H;
+        use crate::native::model_strip::strip_sizes::NAME_PT;
+        use crate::native::palette::{DARK, LIGHT};
+        use crate::native::thread::corner_menu::CornerMenu;
+        use objc2_quartz_core::CALayer;
+        for (kind, text) in [("popular", ""), ("search", "qwen")] {
+            let mut menu = CornerMenu::default();
+            menu.lists.toggle(crate::native::model_strip::strip_lists::Open::Menu);
+            scene(&mut menu.lists, kind);
+            menu.lists.browse.text = text.into();
+            for p in [&DARK, &LIGHT] {
+                let mut page = BrowseLayers::new(&CALayer::new(), 2.0);
+                page.render(&menu, p, 300.0, true);
+                let look = page.search_row_look().expect("the search row is drawn");
+                assert!(!look.box_drawn, "{kind}: no rounded box, no fill and no outline");
+                assert_eq!(look.marks, 2, "{kind}: the magnifier is a ring and a tail");
+                assert_eq!(look.words_pt, NAME_PT, "{kind}: the words are the size of an add-form row");
+                let rule = look.rule.expect("a line under the words");
+                assert!(rule.3 <= 1.0 && rule.2 == look.row.2 && rule.1 + rule.3 == look.row.3, "{kind}: one thin line along the foot of the row across the card: {rule:?}");
+                assert_eq!(look.row.3, FIELD_H, "{kind}: the row keeps its height");
+            }
         }
+    }
+
+    #[test]
+    fn the_page_keeps_its_height_and_a_new_search_starts_at_the_top() {
+        use crate::native::settings_pages::page_sizes::{max_offset, page_h_of};
+        let mut lists = StripLists::default();
+        lists.show_models_page();
+        lists.open_browse(0.0);
+        // One height for every state and every count of models, up to the most a search finds.
+        let mut heights = Vec::new();
+        for n in [0, 1, 3, 5, 6, 20, 40] {
+            lists.browse.fill_made_up(n);
+            heights.push(page_h_of(&lists.page_rows()));
+        }
+        for phase in [Phase::Loading, Phase::Empty, Phase::Offline, Phase::Busy] {
+            lists.browse.phase = phase;
+            heights.push(page_h_of(&lists.page_rows()));
+        }
+        assert!(heights.windows(2).all(|w| w[0] == w[1]), "{heights:?}");
+        // A long list scrolled to its end, then a new search: while it looks the list is empty, and when
+        // the answer shows it starts at the top.
+        lists.browse.fill_made_up(40);
+        lists.scroll_by(1.0e6);
+        assert_eq!(lists.scroll, 40.0 * 46.0 - BODY_H as f64);
+        lists.browse.phase = Phase::Loading;
+        lists.settle_browse(false);
+        assert_eq!(lists.scroll, 0.0, "a list that is looking again is not left scrolled past its end");
+        lists.scroll = 90.0;
+        lists.browse.fill_made_up(40);
+        lists.settle_browse(true);
+        assert_eq!(lists.scroll, 0.0, "a new list starts at the top");
+        // A shorter list never sits past its own end.
+        lists.scroll = 40.0 * 46.0 - BODY_H as f64;
+        lists.browse.fill_made_up(7);
+        lists.settle_browse(false);
+        assert_eq!(lists.scroll, max_offset(&lists.page_rows()));
+        assert_eq!(lists.scroll, 7.0 * 46.0 - BODY_H as f64);
+        lists.browse.fill_made_up(3);
+        lists.settle_browse(false);
+        assert_eq!(lists.scroll, 0.0, "a list that fits has nothing to scroll");
     }
 }

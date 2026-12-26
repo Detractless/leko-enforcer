@@ -4,7 +4,8 @@
 //! The rows sit in a clipped room at most 8 rows tall and move inside it as the page scrolls; the
 //! title does not move. The parts are built when the page opens and dropped when it shuts.
 
-use super::browse_rows::{field_border, field_text, quiet};
+use super::browse_rows::{field_text, quiet};
+use super::scroll_bar::thumb_place::{bar_of, THUMB_W};
 use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_layers::DIM_OPACITY;
 use crate::native::model_strip::strip_lists::StripLists;
@@ -14,7 +15,7 @@ use crate::native::pill_layers::{as_path, cg, line_text, lines as lines_path, na
 use crate::native::settings_pages::model_layers::count;
 use crate::native::settings_pages::model_rows::fit_name;
 use crate::native::settings_pages::page_rows::{Action, PageRow};
-use crate::native::settings_pages::page_sizes::{body_of, placed_of, row_rect_of, title_x};
+use crate::native::settings_pages::page_sizes::{body_of, max_offset, placed_of, row_rect_of, title_x};
 use crate::native::settings_pages::state_icons::{set_glyph, Glyph};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -22,11 +23,19 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSFont;
 use objc2_quartz_core::{kCAAlignmentRight, CALayer, CAShapeLayer, CATextLayer};
 
+/// The layer name of the scroll bar, so a probe can find it in the window's layers.
+pub const THUMB_NAME: &str = "browse-scroll-bar";
+
 /// The most room the size words at the right of a row take.
 const SIZE_ROOM: f64 = 84.0;
 
 /// A tappable row: its group, backing, row arrow, the magnifier of the box, its words and its place.
-struct Item { group: Retained<CALayer>, bg: Retained<CAShapeLayer>, arrow: Option<Retained<CAShapeLayer>>, marks: Vec<Retained<CAShapeLayer>>, labels: Vec<Retained<CATextLayer>>, action: Action, number: usize, scrolls: bool }
+struct Item { group: Retained<CALayer>, bg: Retained<CAShapeLayer>, arrow: Option<Retained<CAShapeLayer>>, marks: Vec<Retained<CAShapeLayer>>, labels: Vec<Retained<CATextLayer>>, action: Action, number: usize, scrolls: bool, rule: Option<Retained<CALayer>> }
+
+/// What the search row draws, for the tests and the debug pill: whether any box is drawn, how many
+/// magnifier strokes, the words' size, the line under the words, and the row's own rectangle.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchLook { pub box_drawn: bool, pub marks: usize, pub words_pt: f64, pub rule: Option<Rect>, pub row: Rect }
 
 pub struct BrowseLayers {
     holder: Retained<CALayer>,
@@ -36,6 +45,8 @@ pub struct BrowseLayers {
     fixed: Retained<CALayer>,
     view: Retained<CALayer>,
     content: Retained<CALayer>,
+    /// The thin scroll bar at the right edge; hidden while the list fits its room.
+    thumb: Retained<CALayer>,
     items: Vec<Item>,
     /// Each quiet line with its place and whether it scrolls; each thin line the same.
     quiet: Vec<(Retained<CATextLayer>, Rect, bool)>,
@@ -63,11 +74,35 @@ impl BrowseLayers {
         holder.addSublayer(&view);
         let content = CALayer::new();
         view.addSublayer(&content);
-        BrowseLayers { holder, title, back, fixed, view, content, items: Vec::new(), quiet: Vec::new(), lines: Vec::new(), key: String::new(), rows: Vec::new(), offset: 0.0, scale }
+        let thumb = CALayer::new();
+        named(&thumb, THUMB_NAME);
+        thumb.setCornerRadius(THUMB_W / 2.0);
+        thumb.setHidden(true);
+        holder.addSublayer(&thumb);
+        BrowseLayers { holder, title, back, fixed, view, content, thumb, items: Vec::new(), quiet: Vec::new(), lines: Vec::new(), key: String::new(), rows: Vec::new(), offset: 0.0, scale }
     }
 
     /// How many layers the page holds, its own holder included.
     pub fn part_count(&self) -> usize { count(&self.holder) }
+
+    /// The scroll bar as drawn now: whether it is hidden, and its rectangle.
+    pub fn bar_look(&self) -> (bool, Rect) {
+        let f = self.thumb.frame();
+        (self.thumb.isHidden(), (f.origin.x, f.origin.y, f.size.width, f.size.height))
+    }
+
+    /// What the search row draws now; none before the page was drawn.
+    pub fn search_row_look(&self) -> Option<SearchLook> {
+        let item = self.items.iter().find(|i| i.action == Action::Field)?;
+        let (g, rule) = (item.group.frame(), item.rule.as_ref().map(|l| l.frame()));
+        Some(SearchLook {
+            box_drawn: item.bg.path().is_some() || item.bg.lineWidth() > 0.0 || item.bg.fillColor().is_some() || item.bg.strokeColor().is_some(),
+            marks: item.marks.len(),
+            words_pt: item.labels.first().map_or(0.0, |l| l.fontSize()),
+            rule: rule.map(|f| (f.origin.x, f.origin.y, f.size.width, f.size.height)),
+            row: (g.origin.x, g.origin.y, g.size.width, g.size.height),
+        })
+    }
 
     /// Takes the whole page off the strip.
     pub fn remove(&self) { self.holder.removeFromSuperlayer(); }
@@ -112,12 +147,18 @@ impl BrowseLayers {
                     group.setFrame(rect(r.0, r.1, r.2, r.3));
                     parent.addSublayer(&group);
                     let bg = shape(&group);
-                    bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
-                    bg.setLineWidth(if action == Action::Field { 1.0 } else { 0.0 });
+                    // The search row has no box: no path, no fill and no outline, only its magnifier, words and a line.
+                    if action != Action::Field { bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4])))); }
+                    bg.setLineWidth(0.0);
                     let room = r.2 - 2.0 * BUTTON_PAD;
-                    let (mut labels, mut arrow, mut marks) = (Vec::new(), None, Vec::new());
-                    let mid = (r.3 - 18.0) / 2.0;                    match action {
+                    let (mut labels, mut arrow, mut marks, mut rule) = (Vec::new(), None, Vec::new(), None);
+                    let mid = (r.3 - 18.0) / 2.0;
+                    match action {
                         Action::Field => {
+                            let line = CALayer::new();
+                            line.setFrame(rect(0.0, r.3 - 1.0, r.2, 1.0));
+                            group.addSublayer(&line);
+                            rule = Some(line);
                             // A magnifier at the left: a ring and a short tail.
                             let ring = round_stroke(&group, 1.2);
                             ring.setPath(Some(as_path(&rounded_path(BUTTON_PAD, r.3 / 2.0 - 5.5, 9.0, 9.0, [4.5; 4]))));
@@ -141,7 +182,7 @@ impl BrowseLayers {
                         }
                         _ => labels.push(self.label(&group, &font, (BUTTON_PAD, mid), room, action.label())),
                     }
-                    items.push(Item { group, bg, arrow, marks, labels, action, number: n, scrolls });
+                    items.push(Item { group, bg, arrow, marks, labels, action, number: n, scrolls, rule });
                 }
                 _ => {}
             }
@@ -158,7 +199,15 @@ impl BrowseLayers {
             let rows = lists.page_rows();
             let key = format!("{:?}", (&rows, &lists.browse));
             if key != self.key { self.build(&rows, lists); self.key = key; }
-            self.offset = lists.scroll;
+            self.offset = lists.scroll.clamp(0.0, max_offset(&rows));
+        }
+        // The bar: only for a list longer than its room, and only while the page is shown.
+        let bar = bar_of(&self.rows, self.offset).filter(|_| shown);
+        self.thumb.setHidden(bar.is_none());
+        if let Some(bar) = bar {
+            self.thumb.setFrame(rect(bar.thumb.0, bar.thumb.1, bar.thumb.2, bar.thumb.3));
+            self.thumb.setBackgroundColor(Some(&cg(p.muted)));
+            self.thumb.setOpacity(0.55);
         }
         // The holder keeps the page's own width and the place it has at full width, so its parts stand
         // still while the width glides; the strip's group, which cuts at its edge, uncovers them.
@@ -177,10 +226,15 @@ impl BrowseLayers {
             let r = row_rect_of(&self.rows, item.number).unwrap_or_default();
             let y = r.1 - up(item.scrolls);
             let dim = item.action.is_dim();
-            item.group.setOpacity(((full - y) / r.3.max(1.0)).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
+            // A row that leaves under the room's top edge fades as it goes, like one at the bottom edge.
+            let under_top = if item.scrolls { edge_fade(y, r.3, top) } else { 1.0 };
+            item.group.setOpacity(((full - y) / r.3.max(1.0)).clamp(0.0, 1.0) as f32 * under_top * if dim { DIM_OPACITY } else { 1.0 });
             let lit = shown && menu.hot == Hot::Row(item.number) && item.action != Action::Field;
-            item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
-            item.bg.setStrokeColor(Some(&cg(if item.action == Action::Field { field_border(lists.browse.lit, p) } else { p.close_border })));
+            let field = item.action == Action::Field;
+            let (fill, stroke) = (cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) }), cg(p.close_border));
+            item.bg.setFillColor(if field { None } else { Some(&fill) });
+            item.bg.setStrokeColor(if field { None } else { Some(&stroke) });
+            if let Some(rule) = &item.rule { rule.setBackgroundColor(Some(&cg(p.close_border))); }
             let typed = item.action == Action::Field && !lists.browse.text.is_empty();
             for (i, label) in item.labels.iter().enumerate() {
                 let muted = (item.action == Action::Field && !typed) || (matches!(item.action, Action::Hit(_)) && i > 0);
@@ -201,9 +255,21 @@ impl BrowseLayers {
     }
 }
 
+/// How strongly a row of height `h` at `y` shows while it slides under the room's top edge at `top`:
+/// 1 when all of it is below the edge, 0 when none is.
+fn edge_fade(y: f64, h: f64, top: f64) -> f32 { ((y + h - top) / h.max(1.0)).clamp(0.0, 1.0) as f32 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_fades_as_it_slides_under_the_top_edge() {
+        assert_eq!(edge_fade(100.0, 46.0, 100.0), 1.0, "a row at the top edge shows in full");
+        assert_eq!(edge_fade(160.0, 46.0, 100.0), 1.0, "a row lower down shows in full");
+        assert_eq!(edge_fade(77.0, 46.0, 100.0), 0.5, "half a row under the edge shows at half strength");
+        assert_eq!(edge_fade(40.0, 46.0, 100.0), 0.0, "a row all the way under the edge does not show");
+    }
     use crate::native::model_strip::strip_lists::Page;
     use crate::native::palette::DARK;
     use crate::native::settings_pages::browse_models::search_state::Hit;

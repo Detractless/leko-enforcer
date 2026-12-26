@@ -237,14 +237,18 @@ impl App {
 
     /// A scroll on the card. Over the text box it goes to the box's own scroll bar; elsewhere
     /// on the footer it stops; above the footer it scrolls the thread.
-    pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
-        // The Models page scrolls its own rows; the title stays and the thread does not move.
+    /// A turn of the wheel by `d` moves the rows of the page shown (the Models and Browse pages); false when none is.
+    pub(crate) fn page_wheel(&mut self, d: f64) -> bool {
         let lists = &mut self.ctrl.thread.menu.lists;
-        if (lists.settings() && lists.page == crate::native::model_strip::strip_lists::Page::Models) || lists.open == crate::native::model_strip::strip_lists::Open::Models {
-            lists.scroll_by(-event.scrollingDeltaY() * step);
-            refresh_soon();
-            return true;
-        }
+        if !lists.wheel_page() { return false; }
+        lists.scroll_by(-d);
+        refresh_soon();
+        true
+    }
+
+    pub(super) fn footer_wheel(&mut self, event: &NSEvent, p: (f64, f64), step: f64) -> bool {
+        // The Models and Browse pages scroll their own rows; the title stays and the thread does not move.
+        if self.page_wheel(event.scrollingDeltaY() * step) { return true; }
         match self.card.hit(p.0 - self.win.0, p.1 - self.win.1, &self.ctrl.thread.menu) {
             CardHit::Footer(x, y) => !(self.typer.is_open() && self.composer().on_field(x, y, self.typer.line_h(), self.ctrl.footer.dictating)),
             _ => {

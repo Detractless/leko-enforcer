@@ -165,8 +165,8 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
         Some(Value::String(kind)) => crate::native::settings_pages::one_model::scene_kind(&mut ctrl.thread.menu.lists, kind),
         _ => {}
     }
-    // "browse": "popular", "search", "searching", "empty", "offline" or "busy" draws the Browse models page.
-    if let Some(kind) = v.get("browse").and_then(Value::as_str) { crate::native::settings_pages::browse_models::browse_rows::scene(&mut ctrl.thread.menu.lists, kind); }
+    // "browse": "popular", "search", "searching", "empty", "offline", "busy", "long" (12 models) or "five" draws the Browse models page; "page_scroll" moves its rows.
+    if let Some(kind) = v.get("browse").and_then(Value::as_str) { crate::native::settings_pages::browse_models::browse_rows::scene(&mut ctrl.thread.menu.lists, kind); if let Some(dy) = v.get("page_scroll").and_then(Value::as_f64) { ctrl.thread.menu.lists.scroll_by(dy); } }
     // "form", "form_filled", "armed" and "add_empty" draw the add forms, "Sure?" and the short Add model page.
     super::add_form_scenes::apply(&mut ctrl.thread.menu.lists, v);
     // "muted": true draws the Settings page with its switch on.

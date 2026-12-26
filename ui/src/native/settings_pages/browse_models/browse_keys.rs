@@ -50,3 +50,66 @@ impl Controller {
         self.thread.menu.lists.browse.reconcile(in_box, now)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::settings_pages::page_sizes::{body_of, row_rect_of};
+
+    /// True when model row `row` of the page lies wholly inside the models' room as scrolled now.
+    fn in_view(c: &Controller, row: usize) -> bool {
+        let lists = &c.thread.menu.lists;
+        let rows = lists.page_rows();
+        let (top, view) = body_of(&rows);
+        let r = row_rect_of(&rows, row).unwrap();
+        r.1 - lists.scroll >= top - 1e-9 && r.1 + r.3 - lists.scroll <= top + view + 1e-9
+    }
+
+    #[test]
+    fn the_arrow_keys_and_the_wheel_reach_every_model_and_keep_the_lit_row_in_view() {
+        // Up to 20 popular models and up to 40 found ones: the most a search asks for.
+        for n in [6usize, 20, 40] {
+            let mut c = Controller::new(false);
+            let lists = &mut c.thread.menu.lists;
+            lists.show_models_page();
+            lists.open_browse(0.0);
+            lists.browse.fill_made_up(n);
+            lists.browse.boxed = true;
+            assert!(lists.wheel_page(), "{n}: the wheel moves this list, not the thread");
+            // Down reaches the box, then every model in turn, each one in view when it is lit.
+            let mut seen = Vec::new();
+            for step in 0..=n {
+                assert_eq!(c.browse_key(125, None, 1.0), Some(true), "{n}: the page takes Down");
+                let Hot::Row(i) = c.thread.menu.hot else { panic!("{n}: a row is lit after Down") };
+                assert_eq!(i, step, "{n}: Down moves one row at a time");
+                if i >= 1 { assert!(in_view(&c, i), "{n}: row {i} is lit and in view at scroll {}", c.thread.menu.lists.scroll); seen.push(i); }
+            }
+            assert_eq!(seen, (1..=n).collect::<Vec<_>>(), "{n}: every model was reached");
+            // One more Down goes round to the box; Up from there goes to the last model, in view.
+            c.browse_key(125, None, 1.0);
+            assert_eq!(c.thread.menu.hot, Hot::Row(0));
+            c.browse_key(126, None, 1.0);
+            assert_eq!(c.thread.menu.hot, Hot::Row(n));
+            assert!(in_view(&c, n), "{n}: the last model is in view after Up from the top");
+            for want in (1..n).rev() {
+                c.browse_key(126, None, 1.0);
+                assert_eq!(c.thread.menu.hot, Hot::Row(want));
+                assert!(in_view(&c, want), "{n}: Up keeps row {want} in view");
+            }
+            // The wheel reaches every model too: a turn at a time, each model is in view at some turn,
+            // and the end of the list is the end of the models.
+            let lists = &mut c.thread.menu.lists;
+            lists.scroll = 0.0;
+            let mut shown = std::collections::BTreeSet::new();
+            for _ in 0..(n * 4) {
+                for row in 1..=n { if in_view(&c, row) { shown.insert(row); } }
+                c.thread.menu.lists.scroll_by(20.0);
+            }
+            assert_eq!(shown.len(), n, "{n}: wheeling down shows every model: {shown:?}");
+            let lists = &mut c.thread.menu.lists;
+            assert_eq!(lists.scroll, n as f64 * 46.0 - 230.0, "{n}: the wheel stops at the end of the models");
+            lists.scroll_by(-1.0e6);
+            assert_eq!(lists.scroll, 0.0, "{n}: and at the top");
+        }
+    }
+}

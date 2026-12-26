@@ -34,6 +34,10 @@ pub fn cursor_gray(ink: Gray) -> Gray { ink }
 impl KeyBox {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
+    /// The box itself and, while it is edited, its field editor (which owns the cursor), for the debug pill's reads.
+    pub(crate) fn view(&self) -> Option<&AnyObject> { self.field.as_deref() }
+    pub(crate) fn editor(&self) -> Option<Retained<AnyObject>> { self.field.as_ref().and_then(|f| unsafe { msg_send![&**f, currentEditor] }) }
+
     /// The frame for `cell` (x, y, w, h in window top-left points): one line tall, in the cell's middle.
     fn frame_for(&self, win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
         let h = self.line_h.min(cell.3);

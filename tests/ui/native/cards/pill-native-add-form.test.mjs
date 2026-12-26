@@ -131,6 +131,27 @@ test('the key row shows dots and gives nothing to copy', { timeout: 120_000 }, a
   }
 });
 
+test('an empty row shows its own hint and the key cursor matches the others', { timeout: 120_000 }, async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    await openForm(pill);
+    await key(pill, 125); // down to the Model name row
+    const text = (await until(pill, 'Model name', 'text')).form_box;
+    assert.equal(text.text.text, '', 'the Model name box is empty');
+    // Snapshot key form_box.text.look / form_box.key.look: {hint, cursor}, the cursor as sRGB [r, g, b, a]. Never the words.
+    assert.equal(text.text.look.hint, 'as the service names it', 'an empty Model name row shows its own hint');
+    assert.notEqual(text.text.look.hint, 'Type a message...', 'never the message bar\'s hint');
+    assert.ok(Array.isArray(text.text.look.cursor) && text.text.look.cursor.length === 4, 'the Model name box has a cursor color');
+    await key(pill, 125); // down to the Key row
+    const secret = (await until(pill, 'Key', 'key')).form_box;
+    assert.equal(secret.key.len, 0, 'the Key box is empty');
+    assert.notEqual(secret.key.look.hint, 'Type a message...', 'the Key box does not carry the message bar\'s hint');
+    assert.ok(Array.isArray(secret.key.look.cursor), 'the Key box has a cursor to read');
+    assert.deepEqual(secret.key.look.cursor, text.text.look.cursor, 'the Key cursor is the same color as the Model name cursor, not Mac blue');
+    assert.ok(!JSON.stringify(secret).includes(SECRET) && !pill.output().includes(SECRET), 'no key words are anywhere in what was read');
+  }, { modelList: MIXED, hiddenModels: [] });
+});
+
 test('leaving the form takes the box away and gives typing back', { timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');

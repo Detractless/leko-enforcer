@@ -217,7 +217,7 @@ impl App {
                     self.ctrl.close_menu();
                 }
             }
-            self.hover(p, now);
+            self.hover(p, now); if kind == NSEventType::LeftMouseDragged { self.ctrl.thread.menu.lists.bar_drag(lp.1 - self.card.bar_origin().1); }
         } else if kind == NSEventType::LeftMouseDown && local {
             swallow = true;
             let hit = if self.ctrl.card.visible() { self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
@@ -236,7 +236,7 @@ impl App {
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
                     CardHit::Bar => self.ctrl.bar_click(),
-                    CardHit::Page => {}
+                    CardHit::Page => { let o = self.card.bar_origin(); self.ctrl.thread.menu.lists.bar_grab(lp.0 - o.0, lp.1 - o.1); }
                     CardHit::Thumb(i, up) => self.thumb_click(i, up),
                     CardHit::Term(i) => { if let Some(line) = self.card.term_question(i, now) { super::emit_line(&line); } }
                     CardHit::Inline(h) => self.inline_click(h),
@@ -248,7 +248,7 @@ impl App {
         } else if kind == NSEventType::RightMouseDown && local && self.ctrl.card.visible() && self.card.on_bar(lp.0, lp.1) {
             swallow = true; self.ctrl.right_click(if let CardHit::Row(i) = self.card.hit(lp.0, lp.1, &self.ctrl.thread.menu) { Some(i) } else { None });
         } else if kind == NSEventType::LeftMouseUp {
-            self.ctrl.thread.menu.hold.release(now);
+            self.ctrl.thread.menu.hold.release(now); self.ctrl.thread.menu.lists.bar_release();
             match self.press.release() {
                 move_mode::Release::Click => self.ctrl.click_down(now),
                 move_mode::Release::Dragged => self.save(),

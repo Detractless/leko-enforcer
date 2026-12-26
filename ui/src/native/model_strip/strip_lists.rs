@@ -41,7 +41,7 @@ pub struct StripLists {
     /// The model whose own page is open, by id, and what it needs to step back.
     pub(crate) one: OneModel,
     /// The add form that is open (the page `Form`); it is dropped with the page.
-    pub(crate) form: Option<Form>, pub(crate) browse: Browse,
+    pub(crate) form: Option<Form>, pub(crate) browse: Browse, pub(crate) grab: Option<f64>,
 }
 
 impl StripLists {
@@ -112,6 +112,7 @@ impl StripLists {
     /// What a bar point is over on the page now shown. The back button is `Row(BACK_ROW)`; any
     /// other empty spot, the rest of the top row included, stays `Empty`.
     pub fn page_hit(&self, x: f64, y: f64) -> Option<StripHit> {
+        if self.bar_zone(x, y) { return Some(StripHit::Empty); }
         let hit = page_sizes::hit_at(&self.page_rows(), self.scroll, x, y);
         let b = self.back_area();
         if hit == Some(StripHit::Empty) && x >= b.0 && x < b.0 + b.2 && y >= b.1 && y < b.1 + b.3 { Some(StripHit::Row(BACK_ROW)) } else { hit }

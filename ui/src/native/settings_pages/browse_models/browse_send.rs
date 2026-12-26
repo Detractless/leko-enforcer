@@ -115,7 +115,7 @@ impl Controller {
                     let lists = &mut self.thread.menu.lists;
                     if lists.page != Page::Browse { continue; }
                     match lists.browse.answer(reply.run, reply.ok, &reply.why, &reply.value) {
-                        Got::Shown => lists.scroll = 0.0,
+                        Got::Shown => lists.settle_browse(true),
                         Got::Found => match candidate_of(&reply.value).map(|mut c| {
                             // The list knows if Leko has tried the model; the page says so.
                             c.entry.about.tested |= lists.browse.hits.iter().any(|h| h.repo == c.entry.id && h.tested);
@@ -132,6 +132,7 @@ impl Controller {
             }
         }
         let lists = &mut self.thread.menu.lists;
+        lists.settle_browse(false); // a shorter list is never left scrolled past its end
         // The page of a hub model added before its facts were kept: ask once for them.
         if lists.page == Page::One && lists.one.cand.is_none() {
             let bare = lists.one_entry().filter(|e| { let a = &e.about; e.device && !a.repo.is_empty() && a.maker.is_empty() && a.since.is_empty() && a.description.is_empty() });

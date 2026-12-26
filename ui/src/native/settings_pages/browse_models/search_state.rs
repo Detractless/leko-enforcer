@@ -74,6 +74,12 @@ impl Browse {
 
     fn changed(&mut self, now: f64) { (self.typed_at, self.dirty) = (now, true); }
 
+    /// The page holds `n` made-up models and waits for no search (a late answer is old): for tests and the debug pill, which have no network.
+    pub fn fill_made_up(&mut self, n: usize) {
+        let hit = |k: usize| Hit { repo: format!("maker/model-{k}"), name: format!("Made up {k}"), maker: "Maker".into(), author: "Maker".into(), size: "about 2 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() };
+        (self.hits, self.phase, self.latest, self.dirty) = ((1..=n).map(hit).collect(), if n == 0 { Phase::Empty } else { Phase::Ready }, u64::MAX, false);
+    }
+
     /// Typed or pasted words go to the end of the box; control marks are dropped.
     pub fn type_text(&mut self, text: &str, now: f64) {
         let room = MAX_TEXT.saturating_sub(self.text.chars().count());

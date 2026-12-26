@@ -73,6 +73,9 @@ fn one_line_look(scroll: &AnyObject, field: &AnyObject, size: NSSize) {
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
+    /// The text view the user types into, for the debug pill's reads of its hint and cursor color.
+    pub(crate) fn view(&self) -> Option<&AnyObject> { self.field.as_deref() }
+
     /// One line of the box's font.
     pub fn line_h(&self) -> f64 { self.line_h }
 

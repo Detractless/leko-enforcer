@@ -11,6 +11,8 @@ pub mod png_writer;
 mod add_form_scenes;
 #[cfg(target_os = "macos")]
 pub mod render_check;
+#[cfg(target_os = "macos")]
+pub mod scroll_bar_facts;
 #[cfg(all(test, target_os = "macos"))]
 mod page_scenes;
 #[cfg(all(test, target_os = "macos"))]

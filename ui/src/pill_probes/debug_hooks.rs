@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::native::thread::corner_menu::Hot;
+use crate::pill_probes::scroll_bar_facts::box_facts;
 use objc2::sel;
 
 impl App {
@@ -28,6 +29,9 @@ impl App {
                 out["list"] = json!(list);
                 self.refresh();
             }
+            // A wheel turn on the open Browse or Models page (the page scrolls, not the thread); and a list of made-up models for it.
+            "page_wheel" => { out["took"] = json!(self.page_wheel(num("dy"))); self.refresh(); }
+            "browse_fill" => { self.ctrl.thread.menu.lists.browse.fill_made_up(num("n") as usize); self.refresh(); }
             "slot" => { self.slot = (p.0, p.1, PILL_W, PILL_H); self.refresh(); }
             "scroll" => { self.card.scroll_by(num("dy")); self.refresh(); }
             // A button press in another app: it is heard only while the watcher is installed.
@@ -90,9 +94,10 @@ impl App {
         // The add form's boxes. The key box reports only that it is open, focused, secure and how long: never its words.
         let fb = &self.form_boxes;
         let form_box = json!({ "row": fb.field.map(|f| f.title()), "lines": menu.lists.form_lines(),
-            "text": { "open": fb.text.is_open(), "focused": fb.text.is_focused(win), "blinks": fb.text.caret_blinks(win), "text": fb.text.text() },
-            "key": { "open": fb.key.is_open(), "focused": fb.key.is_focused(win), "secure": fb.key.is_secure(), "len": fb.key.len() } });
-        json!({ "debug": "snapshot", "browse_box": browse, "form_box": form_box, "typer_focused": self.typer.is_focused(win), "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
+            "text": { "open": fb.text.is_open(), "focused": fb.text.is_focused(win), "blinks": fb.text.caret_blinks(win), "text": fb.text.text(), "look": box_facts::box_json(fb.text.view().map(box_facts::hint_of), fb.text.view().and_then(box_facts::cursor_rgba)) },
+            "key": { "open": fb.key.is_open(), "focused": fb.key.is_focused(win), "secure": fb.key.is_secure(), "len": fb.key.len(), "look": box_facts::box_json(fb.key.view().map(box_facts::hint_of), fb.key.editor().and_then(|e| box_facts::cursor_rgba(&e))) } });
+        let browse_scroll = box_facts::scroll_json(&menu.lists, &self.panel.root, crate::native::settings_pages::browse_models::browse_layers::THUMB_NAME);
+        json!({ "debug": "snapshot", "browse_box": browse, "form_box": form_box, "browse_scroll": browse_scroll, "typer_focused": self.typer.is_focused(win), "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.slot, "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,

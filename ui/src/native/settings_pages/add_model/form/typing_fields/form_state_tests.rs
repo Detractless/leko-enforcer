@@ -42,6 +42,7 @@ fn a_form_is_filled_sent_and_left_by_keyboard_alone() {
     assert_eq!(f.key(ESC, None, false), Step::Leave);
     // The tool form: name and command, then the Add row by tap.
     let mut t = Form::new(Way::Tool);
+    t.key(TAB, None, false);
     type_in(&mut t, "My tool");
     t.key(TAB, None, false);
     type_in(&mut t, "/usr/bin/true");
@@ -78,7 +79,7 @@ fn every_form_state_and_error_line_fits_the_bar() {
 fn each_typed_letter_changes_what_the_bar_compares_before_it_draws() {
     for way in [Way::Key, Way::Tool, Way::Hub] {
         let mut f = Form::new(way);
-        if way == Way::Key { f.key(TAB, None, false); }
+        f.key(TAB, None, false); // the key form moves off its service row, the others wake from rest
         for c in "ab".chars() { let before = format!("{f:?}"); type_in(&mut f, &c.to_string()); assert_ne!(format!("{f:?}"), before, "{way:?}"); }
     }
 }
@@ -122,4 +123,83 @@ fn a_key_with_spaces_or_quotes_stays_out_of_debug_text_and_every_line_shown() {
         }
         assert!(debug.contains("17 dots"), "{debug}");
     }
+}
+
+#[test]
+fn a_form_that_starts_with_a_text_row_opens_with_no_cursor_until_a_click_tab_or_arrow() {
+    for way in [Way::Tool, Way::File, Way::Hub] {
+        let fresh = || Form::new(way);
+        let f = fresh();
+        assert!(f.rest && f.box_field().is_none() && f.lit().is_none(), "{way:?} opens at rest");
+        // A letter or a paste is dropped, so nothing is typed into a row nobody picked.
+        let mut g = fresh();
+        let shown = g.lines();
+        assert_eq!(g.key(0, Some('x'), false), Step::Stay);
+        g.paste("abc");
+        assert!(g.rest && g.lines() == shown && g.box_field().is_none(), "{way:?}: nothing typed at rest");
+        // Tab, Down and Return put the cursor in the first row.
+        for code in [TAB, DOWN, RETURN] {
+            let mut g = fresh();
+            g.key(code, None, false);
+            assert!(!g.rest && g.focus == 0 && g.box_field() == Some(g.rows()[0]), "{way:?}: key {code}");
+        }
+        // Up and Shift-Tab light Add, which takes no cursor.
+        for (code, shift) in [(UP, false), (TAB, true)] {
+            let mut g = fresh();
+            g.key(code, None, shift);
+            assert!(!g.rest && g.rows()[g.focus] == Field::Send && g.box_field().is_none(), "{way:?}: key {code} shift {shift}");
+        }
+        // A click on a row ends rest and puts the cursor in it.
+        let mut g = fresh();
+        g.tap(0);
+        assert!(!g.rest && g.box_field() == Some(g.rows()[0]), "{way:?}: a click");
+        // A letter now goes in, once the cursor is somewhere (the File row takes it as a path).
+        g.key(0, Some('x'), false);
+        assert!(g.lines()[0].contains('x'), "{way:?}");
+    }
+}
+
+#[test]
+fn the_api_key_form_still_opens_on_its_service_row_with_no_box() {
+    let f = Form::new(Way::Key);
+    assert!(!f.rest && f.focus == 0 && f.rows()[0] == Field::Service && f.box_field().is_none());
+    assert_eq!(f.lit(), Some(0), "the service row is lit at open");
+}
+
+#[test]
+fn return_in_an_empty_file_row_opens_the_file_window_and_with_a_path_it_adds() {
+    let mut f = Form::new(Way::File);
+    f.tap(0);
+    assert_eq!(f.key(RETURN, None, false), Step::Pick, "an empty File row asks for the window");
+    f.paste("   ");
+    assert_eq!(f.key(ENTER, None, false), Step::Pick, "spaces are still empty");
+    f.picked(Some("/data/a/model.gguf".to_string()));
+    assert_eq!((f.focus, f.box_field(), f.box_words(Field::File).as_str()), (0, Some(Field::File), "/data/a/model.gguf"));
+    let Step::Send(payload) = f.key(RETURN, None, false) else { panic!("Return with a path adds") };
+    let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!((v["kind"].as_str(), v["path"].as_str()), (Some("file"), Some("/data/a/model.gguf")));
+}
+
+#[test]
+fn a_refused_path_shows_its_plain_line_keeps_what_was_typed_and_puts_the_cursor_in_the_file_row() {
+    for (why, line) in [("file_gone", "No file at that path"), ("not_a_file", "That is a folder, not a model file")] {
+        let mut f = Form::new(Way::File);
+        f.tap(0);
+        type_in(&mut f, "/data/nowhere/a.gguf");
+        assert!(matches!(f.key(RETURN, None, false), Step::Send(_)));
+        f.focus = 1; // the cursor may have moved to Add while it checked
+        f.reply(false, why, &[]);
+        assert_eq!(f.lines().last().map(String::as_str), Some(line), "{why}");
+        assert_eq!((f.focus, f.box_field(), f.rest), (0, Some(Field::File), false), "{why}: the cursor is in the File row");
+        assert_eq!(f.box_words(Field::File), "/data/nowhere/a.gguf", "{why}: what was typed stays");
+        type_in(&mut f, "x");
+        assert_eq!(f.lines().last().map(String::as_str), Some("Add"), "{why}: the next letter clears the line");
+        assert_eq!(f.box_words(Field::File), "/data/nowhere/a.ggufx", "the letter joins the kept words");
+    }
+    // A path that does not start with / or ~/ is refused here, sends nothing and says why.
+    let mut f = Form::new(Way::File);
+    f.tap(0);
+    type_in(&mut f, "models/a.gguf");
+    assert_eq!(f.key(RETURN, None, false), Step::Stay);
+    assert_eq!((f.lines().last().map(String::as_str), f.focus, f.box_field()), (Some("Start the path with / or ~/"), 0, Some(Field::File)));
 }

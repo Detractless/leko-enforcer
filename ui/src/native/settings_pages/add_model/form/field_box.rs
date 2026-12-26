@@ -33,7 +33,7 @@ mod tests {
 
     fn tool_form() -> Form {
         let mut f = Form::new(Way::Tool);
-        f.boxed = true;
+        (f.boxed, f.rest) = (true, false);
         f
     }
 

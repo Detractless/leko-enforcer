@@ -28,7 +28,7 @@ async function until(pill, row, kind) {
 }
 
 /** From the resting bar: Settings, Models, Add model, then the API key form (its first row is the service). */
-async function openForm(pill) {
+async function openForm(pill, downs = 1) {
   const rest = await reply(pill, SHORT, QUERY);
   const settings = await openMenu(pill, corner(rest).barPt);
   await click(pill, corner(settings, 'settings').rowPt(2));
@@ -36,12 +36,12 @@ async function openForm(pill) {
   const models = await snapshot(pill);
   await click(pill, corner(models, { models: 4 }).rowPt(4));
   await sleep(400);
-  return { rest, shot: await enterForm(pill) };
+  return { rest, shot: await enterForm(pill, downs) };
 }
 
-/** On the Add model page with no row lit: Down lights "API key", the first row, and Return opens its form. */
-async function enterForm(pill) {
-  await key(pill, 125);
+/** On the Add model page with no row lit: Down lights "API key", the first row (more Downs go further down), and Return opens its form. */
+async function enterForm(pill, downs = 1) {
+  for (let i = 0; i < downs; i += 1) await key(pill, 125);
   await key(pill, 36);
   await sleep(600);
   return snapshot(pill);
@@ -152,7 +152,45 @@ test('an empty row shows its own hint and the key cursor matches the others', { 
   }, { modelList: MIXED, hiddenModels: [] });
 });
 
-test('leaving the form takes the box away and gives typing back', { timeout: 120_000 }, async () => {
+test('a form that starts with a text row opens with no cursor and the file row takes a path', { timeout: 120_000 }, async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    // The Command-line tool form (two Downs light its row on the Add model page): it opens with no text box.
+    const { shot } = await openForm(pill, 2);
+    assert.equal(shot.menu.title, 'Command-line tool', 'the tool form is open');
+    assert.deepEqual([shot.form_box.text.open, shot.form_box.key.open, shot.form_box.text.focused], [false, false, false], 'no text box and no cursor until a row is picked');
+    assert.deepEqual(shot.form_box.lines, ['Name', 'Command', 'Add'], 'every row shows only its name; its hint is drawn grey beside it');
+    // A letter at rest is not typed anywhere.
+    await key(pill, 7, 'x');
+    assert.deepEqual((await snapshot(pill)).form_box.lines, ['Name', 'Command', 'Add'], 'a letter typed at rest goes nowhere');
+    // Down opens the Name box with the cursor in it.
+    await key(pill, 125);
+    const name = (await until(pill, 'Name', 'text')).form_box;
+    assert.deepEqual([name.text.open, name.text.focused, name.text.blinks], [true, true, true], 'Down puts the cursor in the Name box');
+  }, { modelList: MIXED, hiddenModels: [] });
+  // The File form (a fresh bar: four Downs light its row on the Add model page): letters go in and the hint shows while empty.
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const { shot: file } = await openForm(pill, 4);
+    assert.equal(file.menu.title, 'File on this Mac', 'the file form is open');
+    assert.equal(file.form_box.text.open, false, 'the file form opens with no cursor either');
+    await key(pill, 125);
+    const empty = (await until(pill, 'File', 'text')).form_box;
+    assert.equal(empty.text.text, '', 'the File box is empty');
+    assert.equal(empty.text.look.hint, 'path to a .gguf file', 'an empty File row shows its hint');
+    await debug(pill, { debug: 'form_text', text: '/data/made-up/model.gguf' });
+    const typed = (await snapshot(pill)).form_box;
+    assert.equal(typed.text.text, '/data/made-up/model.gguf', 'the File row takes the typed path');
+    // One row down the box is gone and the row itself shows the path.
+    await key(pill, 125);
+    await sleep(400);
+    const held = (await snapshot(pill)).form_box;
+    assert.equal(held.text.open, false, 'the box left the File row');
+    assert.ok(held.lines[0].includes('model.gguf'), 'the form holds the path');
+  }, { modelList: MIXED, hiddenModels: [] });
+});
+
+test('leaving the form takes the box away and gives typing back',{ timeout: 120_000 }, async () => {
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     const { rest } = await openForm(pill);

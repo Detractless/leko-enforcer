@@ -132,15 +132,12 @@ impl Controller {
     }
 
     fn form_step(&mut self, step: Step) {
-        let lit = self.thread.menu.lists.form.as_ref().map(|f| f.focus);
+        let lit = self.thread.menu.lists.form.as_ref().and_then(|f| f.lit());
         if let Some(focus) = lit { self.thread.menu.hot = Hot::Row(focus); }
         match step {
             Step::Stay => {}
             Step::Send(payload) => self.form_runs.push(start(payload)),
-            Step::Pick => {
-                let path = super::file_window::choose();
-                if let Some(form) = self.thread.menu.lists.form.as_mut() { form.picked(path); }
-            }
+            Step::Pick => self.form_pick(),
             Step::Leave => { self.thread.menu.lists.back(); self.thread.menu.hot = Hot::None; }
         }
     }
@@ -263,7 +260,7 @@ mod tests {
         use_helper(Some(dir.join("missing")));
         let mut c = form_page();
         c.menu_row(1, 3.0);
-        type_text(&mut c, "Mine");
+        (c.page_key_text(48, None, false, 4.0), type_text(&mut c, "Mine")); // a tool form is at rest until Tab
         c.page_key_text(48, None, false, 5.0);
         type_text(&mut c, "/bin/ls");
         c.page_key_text(36, None, false, 6.0);
@@ -307,7 +304,7 @@ mod tests {
         let mut c = form_page();
         c.menu_row(3, 3.0);
         file_window::use_choice(Some(Some("/data/a/model.gguf".to_string())));
-        c.menu_row(0, 4.0);
+        c.form_pick();
         assert!(c.thread.menu.lists.form.as_ref().unwrap().lines()[0].contains("/data/a/model.gguf"));
         use_helper(Some(stand_in(&dir, r#"{"ok":true,"id":"own-model","name":"model","already":false}"#)));
         c.menu_row(1, 5.0);
@@ -328,14 +325,14 @@ mod tests {
             use_helper(Some(stand_in(&dir, line)));
             let mut c = form_page();
             c.menu_row(1, 3.0);
-            type_text(&mut c, "Mine");
+            (c.page_key_text(48, None, false, 4.0), type_text(&mut c, "Mine")); // a tool form is at rest until Tab
             c.page_key_text(48, None, false, 5.0);
             type_text(&mut c, "/bin/ls");
             c.page_key_text(36, None, false, 6.0);
             c.escape(7.0);
             assert!(c.thread.menu.lists.form.is_none() && c.form_waiting(), "left, and still working");
             c.menu_row(1, 8.0);
-            type_text(&mut c, "Next");
+            (c.page_key_text(48, None, false, 8.5), type_text(&mut c, "Next"));
             let before = c.thread.menu.lists.form.as_ref().unwrap().lines();
             c.take_posts();
             wait_for_answer(&mut c);

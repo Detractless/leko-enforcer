@@ -11,8 +11,8 @@ use crate::native::settings_pages::add_model::form::form_fields::{wipe, Field};
 use crate::native::settings_pages::add_model::form::key_box::KeyBox;
 use crate::native::settings_pages::page_sizes::row_rect_of;
 
-/// The gap between a row's name and its box.
-const NAME_GAP: f64 = 8.0;
+use crate::native::settings_pages::add_model::form::folder_mark::MARK_ROOM;
+use crate::native::settings_pages::add_model::hint_layers::NAME_GAP;
 
 /// The two boxes an add form may have, at most one open: the row it sits in and the words' owner.
 #[derive(Default)]
@@ -41,8 +41,14 @@ impl App {
         let Some(row) = row_rect_of(&self.ctrl.thread.menu.lists.page_rows(), at) else { return self.form_close() };
         let x = row.0 + BUTTON_PAD + name_width(title) + NAME_GAP;
         let (bar_x, bar_y) = self.card.bar_origin();
-        let cell = (x + bar_x, row.1 + bar_y, (row.0 + row.2 - BUTTON_PAD - x).max(1.0), row.3);
+        let end = row.0 + row.2 - BUTTON_PAD - if field == Field::File { MARK_ROOM } else { 0.0 };
+        let cell = (x + bar_x, row.1 + bar_y, (end - x).max(1.0), row.3);
         if self.form_boxes.is_open() {
+            let refill = self.ctrl.thread.menu.lists.form.as_mut().is_some_and(|f| f.take_refill());
+            if refill {
+                let words = self.ctrl.thread.menu.lists.form.as_ref().map(|f| f.box_words(field)).unwrap_or_default();
+                if field != Field::Key { self.form_boxes.text.set_text(&words); }
+            }
             if field == Field::Key { self.form_boxes.key.set_frame(self.win.3, cell); self.form_boxes.key.set_theme(self.palette); }
             else { self.form_boxes.text.set_frame(self.win.3, cell); self.form_boxes.text.set_theme(self.palette); }
             self.form_mirror();

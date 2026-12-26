@@ -7,4 +7,6 @@ pub mod add_layers;
 #[cfg(target_os = "macos")]
 pub mod add_pill;
 pub mod fetch_state;
+#[cfg(target_os = "macos")]
+pub mod hint_layers;
 pub mod form;

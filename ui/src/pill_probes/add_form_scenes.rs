@@ -1,7 +1,7 @@
 //! Scene keys of the picture tool for the add forms and the model page's "Remove": `form` ("key",
 //! "tool", "hub" or "file") draws that add form empty, `form_filled: true` draws it with made-up
 //! words in every row, `armed: true` turns the open model page's "Remove" into "Sure?" and
-//! `add_empty: true` draws the Add model page with no built-in model left to download.
+//! `form_long_path: true` gives the file form a path far wider than its row, `add_empty: true` draws the Add model page with no built-in model left to download.
 //! Every key needs `"list": "menu"` so the page shows.
 
 use crate::native::model_strip::model_states::ModelChoice;
@@ -30,6 +30,7 @@ pub(super) fn apply(lists: &mut StripLists, v: &Value) {
         lists.open = Open::Menu;
         lists.open_form(way);
         if on("form_filled") { fill(lists, way); }
+        if on("form_long_path") && way == Way::File { lists.form.as_mut().map(|f| f.picked(Some(format!("/tmp/{}made-up-model-name-q4.gguf", "made-up-folder/".repeat(12))))); }
     }
     if on("armed") { lists.one.armed = Some(0.0); }
 }

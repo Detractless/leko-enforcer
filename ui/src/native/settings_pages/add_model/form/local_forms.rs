@@ -76,6 +76,23 @@ mod tests {
     }
 
     #[test]
+    fn a_path_with_quotes_or_signs_goes_to_the_helper_as_one_value() {
+        use super::super::{form_fields::Way, form_state::{Form, Step}};
+        for path in ["/data/it's \"a\" model; $(id) `id` | & > x.gguf", "/data/a b/\\n\u{e9}.gguf", "/data/{\"kind\":\"key\"}.gguf"] {
+            // The words are JSON with the path as one string value, and nothing else.
+            let v: Value = serde_json::from_str(&file_words(path)).unwrap();
+            assert_eq!((v.as_object().map(|o| o.len()), v["kind"].as_str(), v["path"].as_str()), (Some(2), Some("file"), Some(path)));
+            // The same through the form: what the helper reads is exactly what was typed.
+            let mut f = Form::new(Way::File);
+            f.tap(0);
+            f.paste(path);
+            let Step::Send(sent) = f.key(36, None, false) else { panic!("a path adds: {path}") };
+            let v: Value = serde_json::from_str(&sent).unwrap();
+            assert_eq!((v.as_object().map(|o| o.len()), v["kind"].as_str(), v["path"].as_str()), (Some(2), Some("file"), Some(path)), "{sent}");
+        }
+    }
+
+    #[test]
     fn a_look_answer_becomes_a_confirm_line_and_the_add_words() {
         let found = json!({ "ok": true, "name": "SmolLM3-3B-GGUF", "repo": "ggml-org/SmolLM3-3B-GGUF", "revision": "89abcdef0123456789abcdef0123456789abcdef",
             "file": "SmolLM3-Q4_K_M.gguf", "bytes": 1915305312u64, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "size": "1.9 GB" });

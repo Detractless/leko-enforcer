@@ -17,9 +17,9 @@ const EXIT: &str = include_str!("../../../assets/state-icons/exit.svg");
 
 /// The pictures: Exit, the download and connect marks, the row's arrow and the back arrow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Glyph { Exit, Download, Connect, RowArrow, Back, Plus, Info, Remove }
+pub enum Glyph { Exit, Download, Connect, RowArrow, Back, Plus, Info, Remove, Folder }
 
-const GLYPHS: [Glyph; 8] = [Glyph::Exit, Glyph::Download, Glyph::Connect, Glyph::RowArrow, Glyph::Back, Glyph::Plus, Glyph::Info, Glyph::Remove];
+const GLYPHS: [Glyph; 9] = [Glyph::Exit, Glyph::Download, Glyph::Connect, Glyph::RowArrow, Glyph::Back, Glyph::Plus, Glyph::Info, Glyph::Remove, Glyph::Folder];
 
 impl Glyph {
     fn svg(self) -> &'static str {
@@ -32,6 +32,7 @@ impl Glyph {
             Glyph::Plus => include_str!("../../../assets/state-icons/plus.svg"),
             Glyph::Info => include_str!("../../../assets/state-icons/info.svg"),
             Glyph::Remove => include_str!("../../../assets/state-icons/remove.svg"),
+            Glyph::Folder => include_str!("../../../assets/form-icons/folder.svg"),
         }
     }
 

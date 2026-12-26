@@ -136,16 +136,16 @@ fn a_picked_file_is_checked_inside_and_used_where_it_is() {
     let put = |name: &str, bytes: Vec<u8>| { let p = folder.join(name); std::fs::write(&p, bytes).unwrap(); p };
     let add = |path: &std::path::Path| lab.run(&["add"], None, &[], &json!({ "kind": "file", "path": path.to_str().unwrap() }).to_string());
     // Refused: a text file with the right ending, an old version, a short file, a missing one, a folder.
-    for (what, path) in [
-        ("renamed text", put("fake.gguf", vec![b'x'; 5000])),
-        ("old version", put("old.gguf", model_file(1, 5000))),
-        ("short", put("short.gguf", b"GGUF".to_vec())),
-        ("missing", folder.join("none.gguf")),
-        ("folder", folder.clone()),
+    for (what, why, path) in [
+        ("renamed text", "bad_file", put("fake.gguf", vec![b'x'; 5000])),
+        ("old version", "bad_file", put("old.gguf", model_file(1, 5000))),
+        ("short", "bad_file", put("short.gguf", b"GGUF".to_vec())),
+        ("missing", "file_gone", folder.join("none.gguf")),
+        ("folder", "not_a_file", folder.clone()),
     ] {
         let out = add(&path);
         assert!(!out.status.success(), "{what}");
-        assert_eq!(json_out(&out)["why"], "bad_file", "{what}");
+        assert_eq!(json_out(&out)["why"], why, "{what}");
     }
     assert!(!lab.list_file().exists());
     // Accepted: saved by its place, never copied, moved or changed.

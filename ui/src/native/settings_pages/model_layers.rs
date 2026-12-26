@@ -4,6 +4,8 @@
 //! inside it as the page scrolls; the title does not move. Every color is neutral gray but the
 //! Claude and Gemini icons. The parts are built when the page opens and dropped when it shuts.
 
+use super::add_model::form::form_lines::RowHint;
+use super::add_model::hint_layers::RowParts;
 use super::add_model::{add_layers::RowExtra, add_pill, fetch_state::side_text};
 use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
 use super::page_rows::{Action, PageRow};
@@ -77,6 +79,8 @@ struct Item {
     /// The words last drawn beside the mark; the name is cut again when they change.
     side: String,
     action: Action,
+    /// On a form row: its hint and, in the File row, the folder mark.
+    parts: Option<RowParts>,
     /// The row's place among the tappable rows, which is its number for the lit row.
     number: usize,
 }
@@ -132,7 +136,7 @@ impl ModelLayers {
     pub(super) fn top_frames(&self) -> (objc2_core_foundation::CGRect, objc2_core_foundation::CGRect) { (self.title.frame(), self.back.frame()) }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String], ready: bool) {
+    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String], hints: &[RowHint], ready: bool) {
         let old: Vec<_> = unsafe { self.content.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
@@ -188,7 +192,11 @@ impl ModelLayers {
                 Some(Mark::Connect) => MarkLayer::Glyph(round_stroke(&group, 1.5), Glyph::Connect),
                 None => MarkLayer::None,
             };
-            Some(Item { group, bg, icon, label, state, mark, extra, side: String::new(), action, number: n })
+            let parts = match action {
+                Action::FormRow(i) if !button => hints.get(i).filter(|h| !h.hint.is_empty() || h.file).map(|h| RowParts::new(&group, self.scale, &font, h, r.2)),
+                _ => None,
+            };
+            Some(Item { group, bg, icon, label, state, mark, extra, side: String::new(), action, parts, number: n })
         }).collect();
         self.lines = line_rects_of(rows).into_iter().map(|l| {
             let line = CALayer::new();
@@ -206,10 +214,10 @@ impl ModelLayers {
             let (rows, choice) = (menu.lists.page_rows(), menu.lists.choice());
             let rings: Vec<bool> = choice.entries().iter().map(|e| matches!(mark_of(choice, e), Mark::Ring(_))).collect();
             let form = menu.lists.form_lines();
-            let ready = menu.lists.form_ready();
-            let key = format!("{:?}", (&rows, &form, ready, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
+            let (ready, hints) = (menu.lists.form_ready(), menu.lists.form_hints());
+            let key = format!("{:?}", (&rows, &form, &hints, ready, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
             if key != self.key {
-                self.build(&rows, choice, &form, ready);
+                self.build(&rows, choice, &form, &hints, ready);
                 set_text(&self.title, menu.lists.page_title());
                 self.key = key;
             }
@@ -238,6 +246,7 @@ impl ModelLayers {
                 item.label.setForegroundColor(Some(&cg(p.ink)));
             }
             if let Some(line) = &item.state { line.setForegroundColor(Some(&cg(p.muted))); }
+            if let Some(parts) = &item.parts { parts.paint(p); }
             let entry = entry_of(&self.choice, item.action);
             if let (Some(layer), Some(icon)) = (&item.icon, entry.as_ref().and_then(icon_of)) { set_icon(layer, icon, p, BUTTON_PAD, ROW_H / 2.0); }
             match &item.mark {
@@ -283,7 +292,7 @@ mod tests {
         assert_eq!(title.size.width, BAR_W - title_x() - ROWS_X, "Command-line tool fits whole");
         assert!(title.size.width > 200.0);
         let rows = [PageRow::Item(Action::FormRow(0)), PageRow::Item(Action::FormRow(1))];
-        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Add".to_string()], true);
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Add".to_string()], &[], true);
         assert!(page.ready && page.send == Some(1), "the last row is the button and it can be pressed");
         let (field, button) = (page.items[0].label.frame(), page.items[1].label.frame());
         let pill = form_pill(row_rect_of(&rows, 1).unwrap().2);
@@ -292,7 +301,7 @@ mod tests {
         assert!(pill.2 > 0.0 && pill.3 / 2.0 <= ROW_H / 2.0, "round ends");
         let state = page.items[1].state.as_ref().map(|s| s.frame());
         assert!(state.is_some_and(|s| s.origin.x + s.size.width <= pill.0), "the state line ends before the pill");
-        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Checking".to_string()], false);
+        page.build(&rows, &ModelChoice::default(), &["Name".to_string(), "Checking".to_string()], &[], false);
         assert!(!page.ready, "the button is quiet while it cannot be pressed");
     }
 }

@@ -231,7 +231,7 @@ impl App {
                 self.bar_press(hit, lp, p, now);
                 match hit {
                     CardHit::Model => self.ctrl.model_toggle(),
-                    CardHit::Row(i) => swallow = self.row_click(i, now),
+                    CardHit::Row(i) => swallow = self.row_click(i, lp.0 - self.card.bar_origin().0, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),

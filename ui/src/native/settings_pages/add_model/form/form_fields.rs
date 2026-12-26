@@ -21,6 +21,8 @@ pub const MAX_NAME: usize = 60;
 const MAX_ADDRESS: usize = 300;
 const MAX_COMMAND: usize = 500;
 const MAX_KEY: usize = 1000;
+/// The longest path macOS takes.
+pub const MAX_PATH: usize = 1024;
 
 impl Field {
     /// The row's name.
@@ -46,16 +48,17 @@ impl Field {
             Field::Name => "shown in your list",
             Field::Command => "as you type it in Terminal",
             Field::Link => "name or link",
+            Field::File => "path to a .gguf file",
             _ => "",
         }
     }
 
-    /// True for a row that takes typed text.
-    pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::File | Field::Send) }
+    /// True for a row that takes typed text (the File row too: a path is typed or pasted, or chosen with the folder mark).
+    pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::Send) }
 
     /// The most letters the row takes.
     pub fn limit(self) -> usize {
-        match self { Field::Address | Field::Link => MAX_ADDRESS, Field::Command => MAX_COMMAND, Field::Key => MAX_KEY, _ => MAX_NAME }
+        match self { Field::Address | Field::Link => MAX_ADDRESS, Field::Command => MAX_COMMAND, Field::Key => MAX_KEY, Field::File => MAX_PATH, _ => MAX_NAME }
     }
 }
 
@@ -115,6 +118,23 @@ mod tests {
         assert_eq!(name.chars().count(), MAX_NAME);
         assert!(!push(Field::Name, &mut String::new(), '\u{7}'), "a control letter is dropped");
         assert!(!push(Field::Service, &mut String::new(), 'a'), "the service row takes no text");
+    }
+
+    #[test]
+    fn the_file_row_takes_a_typed_or_pasted_path_up_to_1024_letters() {
+        assert!(Field::File.is_text() && Field::File.hint() == "path to a .gguf file" && Field::File.limit() == 1024);
+        let mut typed = String::new();
+        for c in "/data/my models/a b.gguf".chars() { assert!(push(Field::File, &mut typed, c), "{c:?}"); }
+        assert_eq!(typed, "/data/my models/a b.gguf");
+        assert!(!push(Field::File, &mut typed, '\u{7}') && !push(Field::File, &mut typed, '\n'), "control marks stay out");
+        let mut pasted = String::new();
+        push_all(Field::File, &mut pasted, "/data/a\nb\tc\u{7}.gguf");
+        assert_eq!(pasted, "/data/a b c.gguf", "a line break or tab counts as a space, a control mark is left out");
+        let mut long = String::new();
+        push_all(Field::File, &mut long, &"p".repeat(5000));
+        assert_eq!(long.chars().count(), 1024, "the limit holds for a paste of 5000 letters");
+        assert!(!push(Field::File, &mut long, 'x'));
+        assert_eq!(fields(Way::File, 0), [Field::File, Field::Send]);
     }
 
     #[test]

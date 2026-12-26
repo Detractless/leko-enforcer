@@ -67,7 +67,8 @@ impl App {
 
     /// A press on row `i` of the open list or page. On the Browse field with the box open the press goes
     /// on to the box itself (the cursor lands where it was pressed); false then. Else the row acts.
-    pub(in crate::native) fn row_click(&mut self, i: usize, now: f64) -> bool {
+    pub(in crate::native) fn row_click(&mut self, i: usize, x: f64, now: f64) -> bool {
+        if self.ctrl.form_mark_click(i, x) { return true; }
         let lists = &self.ctrl.thread.menu.lists;
         if i == 0 && self.browse_box.is_open() && lists.page == Page::Browse && lists.open == Open::Menu {
             panel::allow_key_focus(true);

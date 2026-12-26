@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::form_fields::{self as ff, Field, Way, OTHER, SERVICES};
 use super::form_lines::{self as words, fit, row_text};
-use super::local_forms;
+use super::{local_forms, path_words};
 
 const TAB: u16 = 48;
 const RETURN: u16 = 36;
@@ -37,7 +37,7 @@ pub enum Step {
     Send(String),
     /// Leave the form; what was typed is dropped.
     Leave,
-    /// Open the window that picks a model file.
+    /// Open the window that picks a model file (Return in an empty File row).
     Pick,
 }
 
@@ -48,6 +48,11 @@ pub struct Form {
     pub phase: Phase,
     /// True while the app's real text box sits in the lit text row: that row paints only its name.
     pub boxed: bool,
+    /// True while a form whose first row takes text waits for the user to pick a row: no row is lit,
+    /// no box is open and letters or pastes are dropped. Any click, Tab, arrow or Return ends it.
+    pub rest: bool,
+    /// True after a chosen file filled the File row: the open box must take the new path.
+    refill: bool,
     service: usize,
     address: String,
     model: String,
@@ -64,7 +69,7 @@ impl std::fmt::Debug for Form {
     /// Never the key: only how many letters it has. The bar draws again only when this text changes
     /// (`StripLayers::render`), so it holds every drawn line.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Form {{ way: {:?}, focus: {}, phase: {:?}, lines: {:?}, key: {} dots }}", self.way, self.focus, self.phase, self.lines(), self.key.chars().count())
+        write!(f, "Form {{ way: {:?}, focus: {}, rest: {}, boxed: {}, phase: {:?}, lines: {:?}, key: {} dots }}", self.way, self.focus, self.rest, self.boxed, self.phase, self.lines(), self.key.chars().count())
     }
 }
 
@@ -75,7 +80,8 @@ impl Drop for Form {
 
 impl Form {
     pub fn new(way: Way) -> Form {
-        Form { way, focus: 0, phase: Phase::Fields, boxed: false, service: 0, address: String::new(), model: String::new(), key: String::new(), name: String::new(), command: String::new(), link: String::new(), path: String::new(), pending: None }
+        let rest = ff::fields(way, 0)[0].is_text();
+        Form { way, focus: 0, phase: Phase::Fields, boxed: false, rest, refill: false, service: 0, address: String::new(), model: String::new(), key: String::new(), name: String::new(), command: String::new(), link: String::new(), path: String::new(), pending: None }
     }
 
     /// The page's bold word.
@@ -93,7 +99,8 @@ impl Form {
             Field::Name => Some(&mut self.name),
             Field::Command => Some(&mut self.command),
             Field::Link => Some(&mut self.link),
-            Field::Service | Field::File | Field::Send => None,
+            Field::File => Some(&mut self.path),
+            Field::Service | Field::Send => None,
         }
     }
 
@@ -104,7 +111,6 @@ impl Form {
             Field::Name => &self.name,
             Field::Command => &self.command,
             Field::Link => &self.link,
-            Field::File if self.path.is_empty() => ".gguf file",
             Field::File => &self.path,
             Field::Service => SERVICES[self.service].1,
             Field::Key | Field::Send => "",
@@ -124,10 +130,28 @@ impl Form {
         }).collect()
     }
 
-    /// The text row that has the cursor, when it takes a real box: not while a send is checked.
+    /// The text row that has the cursor, when it takes a real box: not while a send is checked, and
+    /// not while the form is at rest (no row is picked yet).
     pub fn box_field(&self) -> Option<Field> {
-        self.rows().get(self.focus).copied().filter(|f| f.is_text() && self.phase != Phase::Checking)
+        self.rows().get(self.focus).copied().filter(|f| f.is_text() && self.phase != Phase::Checking && !self.rest)
     }
+
+    /// The lit row, or none while the form is at rest.
+    pub fn lit(&self) -> Option<usize> { (!self.rest).then_some(self.focus) }
+
+    /// What each row needs to draw its hint: an empty text row gives its hint, except the row whose
+    /// real box is open (the box shows its own).
+    pub fn hints(&self) -> Vec<words::RowHint> {
+        self.rows().iter().enumerate().map(|(i, f)| words::RowHint {
+            title: f.title(), file: *f == Field::File,
+            hint: if self.boxed && i == self.focus { "" } else { words::hint_for(*f, self.text_of(*f)) },
+        }).collect()
+    }
+
+    /// True once after a chosen file filled the File row: the open box must be given the new words.
+    pub fn take_refill(&mut self) -> bool { std::mem::take(&mut self.refill) }
+
+    fn file_row(&self) -> usize { self.rows().iter().position(|f| *f == Field::File).unwrap_or(0) }
 
     /// The words the box of `field` starts with.
     pub fn box_words(&self, field: Field) -> String { self.text_of(field).to_string() }
@@ -155,7 +179,7 @@ impl Form {
     fn submit(&mut self) -> Step {
         let rows = self.rows();
         if let Some(at) = rows.iter().position(|f| f.is_text() && self.text_of(*f).trim().is_empty()) {
-            (self.focus, self.phase) = (at, Phase::Failed(words::FILL_IN.to_string()));
+            (self.focus, self.phase, self.rest) = (at, Phase::Failed(words::FILL_IN.to_string()), false);
             return Step::Stay;
         }
         let payload = match self.way {
@@ -165,9 +189,13 @@ impl Form {
                 return Step::Send(local_forms::look_words(&repo));
             }
             Way::File => {
-                if self.path.is_empty() { return self.fail(words::reason_line("no_file", &[])); }
+                // The app only tidies the ends of the path; the helper alone judges the file.
+                let Some(path) = path_words::tidy(&self.path, &path_words::home_folder()) else {
+                    self.focus = self.file_row();
+                    return self.fail(words::reason_line("bad_path", &[]));
+                };
                 self.phase = Phase::Checking;
-                return Step::Send(local_forms::file_words(&self.path));
+                return Step::Send(local_forms::file_words(&path));
             }
             Way::Key => {
                 let mut v = json!({"kind": "key", "service": SERVICES[self.service].0, "model": self.model.trim(), "key": self.key.trim()});
@@ -185,7 +213,6 @@ impl Form {
     pub fn ready(&self) -> bool {
         self.phase != Phase::Checking && self.rows().iter().all(|f| match f {
             Field::Service | Field::Send => true,
-            Field::File => !self.path.is_empty(),
             _ => !self.text_of(*f).trim().is_empty(),
         })
     }
@@ -193,7 +220,7 @@ impl Form {
     fn text_of(&self, field: Field) -> &str { if field == Field::Key { &self.key } else { self.text(field) } }
 
     fn fail(&mut self, line: String) -> Step {
-        self.phase = Phase::Failed(line);
+        (self.phase, self.rest) = (Phase::Failed(line), false);
         Step::Stay
     }
 
@@ -218,21 +245,24 @@ impl Form {
         }
     }
 
-    /// The window gave the path of a model file (or was closed, with none).
+    /// The window gave the path of a model file (or was closed, with none: nothing changes). The
+    /// path takes the place of what was typed, and the cursor goes to the File row.
     pub fn picked(&mut self, path: Option<String>) {
-        if let Some(p) = path.filter(|p| !p.is_empty() && !p.chars().any(char::is_control)) { self.path = p; self.phase = Phase::Fields; }
+        let Some(p) = path.filter(|p| !p.is_empty() && p.chars().count() <= Field::File.limit() && !p.chars().any(char::is_control)) else { return };
+        if self.phase == Phase::Checking { return; }
+        (self.path, self.phase, self.rest, self.refill) = (p, Phase::Fields, false, true);
+        self.focus = self.file_row();
     }
 
-    /// A tap on row `i`: it lights the row; the service row steps to the next service, the file row
-    /// asks for the window and the last row sends (or confirms a model that was looked up).
+    /// A tap on row `i`: it lights the row (a text row gets the cursor); the service row steps to the
+    /// next service and the last row sends (or confirms a model that was looked up).
     pub fn tap(&mut self, i: usize) -> Step {
         if self.phase == Phase::Checking || i >= self.rows().len() { return Step::Stay; }
-        if matches!(self.phase, Phase::Confirm(_)) && self.rows()[i] == Field::Send { self.focus = i; return self.confirm(); }
+        if matches!(self.phase, Phase::Confirm(_)) && self.rows()[i] == Field::Send { (self.focus, self.rest) = (i, false); return self.confirm(); }
         self.clear_result();
-        self.focus = i;
+        (self.focus, self.rest) = (i, false);
         match self.rows()[i] {
             Field::Service => { self.cycle_service(1); Step::Stay }
-            Field::File => Step::Pick,
             Field::Send => self.submit(),
             _ => Step::Stay,
         }
@@ -243,11 +273,12 @@ impl Form {
     pub fn key(&mut self, code: u16, letter: Option<char>, shift: bool) -> Step {
         if code == ESC { return Step::Leave; }
         if self.phase == Phase::Checking { return Step::Stay; }
+        if self.rest { return self.wake(code, shift); }
         let (rows, field) = (self.rows(), self.rows()[self.focus.min(self.rows().len() - 1)]);
         if matches!(self.phase, Phase::Confirm(_)) && matches!(code, RETURN | ENTER) { return self.confirm(); }
         self.clear_result();
         match code {
-            RETURN | ENTER if field == Field::File => return Step::Pick,
+            RETURN | ENTER if field == Field::File && self.path.trim().is_empty() => return Step::Pick,
             TAB => self.move_focus(if shift { -1 } else { 1 }),
             DOWN => self.move_focus(1),
             UP => self.move_focus(-1),
@@ -260,9 +291,20 @@ impl Form {
         Step::Stay
     }
 
-    /// Pasted text goes into the lit row if it takes text.
+    /// The first key of a form at rest: Tab, Down or Return puts the cursor in the first row, Up or
+    /// Shift-Tab lights "Add". Every other key (letters, Backspace, Left, Right) changes nothing.
+    fn wake(&mut self, code: u16, shift: bool) -> Step {
+        match code {
+            UP | TAB if code == UP || shift => (self.rest, self.focus) = (false, self.rows().len() - 1),
+            TAB | DOWN | RETURN | ENTER => (self.rest, self.focus) = (false, 0),
+            _ => {}
+        }
+        Step::Stay
+    }
+
+    /// Pasted text goes into the lit row if it takes text; a form at rest drops it.
     pub fn paste(&mut self, text: &str) {
-        if self.phase == Phase::Checking { return; }
+        if self.phase == Phase::Checking || self.rest { return; }
         self.clear_result();
         let field = self.rows()[self.focus.min(self.rows().len() - 1)];
         if let Some(t) = self.text_mut(field) { ff::push_all(field, t, text); }
@@ -273,7 +315,8 @@ impl Form {
         if self.phase != Phase::Checking { return; }
         if ok { ff::wipe(&mut self.key); self.phase = Phase::Done; return; }
         self.phase = Phase::Failed(words::reason_line(why, close));
-        let want = match why { "bad_key" | "key_refused" | "no_key" | "key_chars" | "keychain" => Field::Key, "no_model" => Field::Model, "tool_missing" => Field::Command, _ => Field::Send };
+        let want = match why { "bad_key" | "key_refused" | "no_key" | "key_chars" | "keychain" => Field::Key, "no_model" => Field::Model, "tool_missing" => Field::Command,
+            "file_gone" | "not_a_file" | "bad_file" | "no_file" | "no_memory" if self.way == Way::File => Field::File, _ => Field::Send };
         self.focus = self.rows().iter().position(|f| *f == want).unwrap_or(self.rows().len() - 1);
     }
 }

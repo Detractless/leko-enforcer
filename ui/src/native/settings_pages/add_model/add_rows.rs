@@ -46,6 +46,7 @@ impl StripLists {
     pub fn form_lines(&self) -> Vec<String> { self.form.as_ref().map(Form::lines).unwrap_or_default() }
 
     /// Whether every row of the open form is filled, so its Add pill is solid.
+    pub fn form_hints(&self) -> Vec<super::form::form_lines::RowHint> { self.form.as_ref().map(Form::hints).unwrap_or_default() }
     pub fn form_ready(&self) -> bool { self.form.as_ref().is_some_and(Form::ready) }
 
     /// A tap on row `i` of the Add model page: the download starts, the page steps back to Models
@@ -269,7 +270,7 @@ mod tests {
             assert_eq!((c.thread.menu.lists.page, c.thread.menu.lists.page_title()), (Page::Form, title));
             assert!(c.take_posts().is_empty(), "opening a form sends nothing");
             assert_eq!(c.thread.menu.lists.page_items(), if row == 0 { 4 } else { 3 }, "a row for each field and the state row");
-            if row == 0 { c.page_key_text(48, None, false, 3.5); } // the first row of the key form is the service
+            c.page_key_text(48, None, false, 3.5); // the key form's first row is the service; the tool form is at rest until Tab
             c.page_key_text(0, Some('x'), false, 4.0);
             assert!(c.thread.menu.lists.form_lines().iter().any(|l| l.contains('x')), "the letter went in");
             assert_eq!(c.page_key_text(53, None, false, 5.0), None, "Esc is passed on");

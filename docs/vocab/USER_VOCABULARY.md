@@ -179,4 +179,6 @@ The last row of the Models page is "Add model" (a plus icon). It opens the Add m
 
 ## A model's own page
 
+The page of a model from Hugging Face shows its facts side by side, each value above a small grey label: "State", "Size", "Upload date", "License" and, for a model Leko has tried, "Tested with Leko". The date is always labelled "Upload date"; no file name is shown. Browse and this page are 420 pt wide; every other page stays 348 pt.
+
 A right-click on a model row of the Models page or of the bar's own model list (or the Right arrow key on the lit row of the Models page) opens that model's page: a back arrow, the model's icon and the model's name as the title, then the row "Get info" (an info icon and a row arrow), a thin line and the row "Remove" (a remove icon, red like "Exit"). The page is 119 pt tall. "Get info" opens the page "Info" with three quiet lines: the kind ("Local" or "Cloud via CLI"), the state ("Ready", "Not downloaded", "Downloading" or "Not set up") and where a message goes ("Runs on this Mac" or "Your message and your rules are sent to <name>"). "Remove" sends `remove_model_<id>` once and steps back to Models; it is dimmed for the last model that is both ready and shown. The arrow, the title, Esc and the Left arrow step back one page.

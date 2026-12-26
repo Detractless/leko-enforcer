@@ -6,7 +6,8 @@ use super::{Candidate, OneModel};
 use crate::native::controller::Controller;
 use crate::native::model_strip::model_states::Entry;
 use crate::native::model_strip::strip_lists::{Icon, Open, Page, StripLists};
-use crate::native::model_strip::strip_sizes::{BAR_W, ICON_GAP, ICON_W, ROWS_X};
+use crate::corner_column::page_width::WIDE_W;
+use crate::native::model_strip::strip_sizes::{ICON_GAP, ICON_W, ROWS_X};
 use crate::native::settings_pages::model_rows::{fit_name, icon_of};
 use crate::native::settings_pages::page_rows::Action;
 use crate::native::settings_pages::page_sizes::{title_x, BACK_PAD};
@@ -36,7 +37,7 @@ impl StripLists {
     /// The bold title now shown: the model's name (cut with dots to fit the top row) on its own page.
     pub fn title(&self) -> String {
         if self.page != Page::One { return self.page_title().to_string(); }
-        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, BAR_W - ROWS_X - title_x() - self.title_icon_w() - BACK_PAD))
+        self.one_entry().map_or_else(String::new, |e| fit_name(&e.name, WIDE_W - ROWS_X - title_x() - self.title_icon_w() - BACK_PAD))
     }
 
     /// The icon in front of the name on a model's own page; none on every other page.
@@ -158,8 +159,8 @@ mod tests {
         assert_eq!((lists.open, lists.page), (Open::Menu, Page::One));
         assert_eq!(lists.one.id.as_deref(), Some("codex"), "the row that was clicked, not the lit one");
         assert_eq!(lists.title(), "Codex", "the model's name is the bold title");
-        let facts: Vec<_> = (0..5).map(PageRow::Quiet).collect();
-        assert_eq!(lists.page_rows(), [vec![PageRow::Fit(240)], facts, vec![PageRow::Foot, Button(Action::Remove)]].concat(), "five facts in a room of their own, then the bar with Remove");
+        let facts = vec![PageRow::Quiet(0), PageRow::Facts(1)];
+        assert_eq!(lists.page_rows(), [vec![PageRow::Fit(240)], facts, vec![PageRow::Foot, Button(Action::Remove)]].concat(), "the grey line, State and Messages go to side by side in a room of their own, then the bar with Remove");
         assert_eq!(Action::Remove.label(), "Remove");
         assert_eq!(lists.choice().entries().len(), 4, "nothing is removed");
         // The page's own back area is the arrow and the name.
@@ -230,7 +231,7 @@ mod tests {
         let remove = row_rect_of(&rows, 0).unwrap();
         assert_eq!(remove.3, 25.0, "one 25 pt pill in the bottom bar");
         assert_eq!(page_h_of(&rows), remove.1 + remove.3 + 10.0, "the foot is below the pill");
-        assert_eq!(remove.0 + remove.2, BAR_W - 12.0, "the last pill is at the right side");
+        assert_eq!(remove.0 + remove.2, WIDE_W - 12.0, "the last pill is at the right side of the wide page");
         let mid = remove.0 + remove.2 / 2.0;
         assert_eq!(lists.page_hit(mid, remove.1 + 1.0), Some(StripHit::Row(0)));
         assert_eq!(lists.page_hit(mid, remove.1 + remove.3 - 0.1), Some(StripHit::Row(0)));

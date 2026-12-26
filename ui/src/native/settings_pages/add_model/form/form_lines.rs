@@ -3,7 +3,7 @@
 
 use super::form_fields::Field;
 use crate::native::model_strip::strip_sizes::name_width;
-use crate::native::settings_pages::one_model::info_lines::line_room;
+use crate::native::settings_pages::one_model::info_lines::narrow_room as line_room;
 
 pub const ADD: &str = "Add";
 pub const CHECKING: &str = "Checking";

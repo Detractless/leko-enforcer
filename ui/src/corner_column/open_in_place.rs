@@ -33,6 +33,24 @@ pub fn bar_rect(pill: Rect, screen: Rect, wanted_h: f64) -> Rect {
     (x - SIDE, top, COLUMN_W, h)
 }
 
+/// The column of a page `content_w` wide (`SIDE` of unseen room each side). A narrow page is
+/// `bar_rect`. A wider one keeps the right edge the narrow page had and grows to the left; where
+/// that would pass `SCREEN_EDGE` from the screen's left edge, the whole page moves right just
+/// enough to lie inside the screen (the left edge wins on a screen too small for both).
+pub fn page_rect(pill: Rect, screen: Rect, wanted_h: f64, content_w: f64) -> Rect {
+    let narrow = bar_rect(pill, screen, wanted_h);
+    let w = content_w.max(CONTENT_W) + 2.0 * SIDE;
+    let right = narrow.0 + narrow.2;
+    let most = screen.0 + screen.2 - SCREEN_EDGE + SIDE - w;
+    (fit(right - w, screen.0 + SCREEN_EDGE - SIDE, most.max(screen.0 + SCREEN_EDGE - SIDE)), narrow.1, w, narrow.3)
+}
+
+/// How much of the 72 points a wide page grows to the left is taken away by the screen's left
+/// edge here (0 to 72): the part the widest page is moved right to stay on screen.
+pub fn short_left(pill: Rect, screen: Rect, wanted_h: f64) -> f64 {
+    super::page_width::EXTRA_W - (bar_rect(pill, screen, wanted_h).0 - page_rect(pill, screen, wanted_h, super::page_width::WIDE_W).0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +138,54 @@ mod tests {
         let full = bar_rect(pill_at(370.0, 476.0), small, 9000.0);
         assert_eq!((full.1, full.3), (16.0, 468.0), "the whole bar is on an 800 by 500 screen");
         println!("a long chat stops at the limit and a small screen keeps all of the bar: ok");
+    }
+
+    #[test]
+    fn a_wide_page_keeps_its_right_edge_and_stays_on_screen() {
+        use crate::corner_column::page_width::{NARROW_W, WIDE_W};
+        let small: Rect = (0.0, 0.0, 800.0, 500.0);
+        for screen in [SCREEN, small] {
+            for x in [0.0, 5.0, 60.0, 200.0, 330.0, 700.0, screen.0 + screen.2 - 60.0] {
+                for h in [76.0, 183.0, 300.0] {
+                    let pill = pill_at(x, screen.1 + screen.3 - 100.0);
+                    let (narrow, wide) = (seen(page_rect(pill, screen, h, NARROW_W)), seen(page_rect(pill, screen, h, WIDE_W)));
+                    assert_eq!(page_rect(pill, screen, h, NARROW_W), bar_rect(pill, screen, h), "a narrow page is the plain bar");
+                    assert_eq!((wide.2, wide.1, wide.3), (420.0, narrow.1, narrow.3), "{pill:?}: 420 wide, same top and height");
+                    assert!(inside_by_16(wide, screen), "{pill:?} {screen:?}: the whole page is on screen {wide:?}");
+                    // Room on the left: the right edge is where the narrow page had it. Otherwise the page moves right and sits 16 from the edge.
+                    if narrow.0 + narrow.2 - 420.0 >= screen.0 + 16.0 { assert_eq!(wide.0 + wide.2, narrow.0 + narrow.2, "{pill:?}: right edge stays"); }
+                    else { assert_eq!(wide.0, screen.0 + 16.0, "{pill:?}: held 16 from the left edge"); }
+                }
+            }
+        }
+        // A pill in the left corner: the narrow page is at 16, the wide one too, so it grows right and not off the screen.
+        let corner = pill_at(0.0, 700.0);
+        assert_eq!((seen(bar_rect(corner, SCREEN, 200.0)).0, seen(page_rect(corner, SCREEN, 200.0, WIDE_W)).0), (16.0, 16.0));
+        // Mid-screen: the page grows by 72 to the left and not to the right.
+        let mid = pill_at(700.0, 700.0);
+        let (n, w) = (seen(page_rect(mid, SCREEN, 200.0, NARROW_W)), seen(page_rect(mid, SCREEN, 200.0, WIDE_W)));
+        assert_eq!((w.0, w.0 + w.2), (n.0 - 72.0, n.0 + n.2));
+    }
+
+    #[test]
+    fn the_reach_of_a_page_is_where_page_rect_puts_it_at_every_width_of_the_glide() {
+        use crate::corner_column::page_width::{reach, WIDE_W};
+        let small: Rect = (0.0, 0.0, 800.0, 500.0);
+        for screen in [SCREEN, small] {
+            for x in [0.0, 5.0, 40.0, 60.0, 100.0, 330.0, 700.0, screen.0 + screen.2 - 60.0] {
+                let pill = pill_at(x, screen.1 + screen.3 - 100.0);
+                let short = short_left(pill, screen, 183.0);
+                assert!((0.0..=72.0).contains(&short), "{x}: {short}");
+                for drawn in [348.0, 349.0, 372.0, 384.0, 400.0, 419.0, WIDE_W] {
+                    let (narrow, page) = (bar_rect(pill, screen, 183.0), page_rect(pill, screen, 183.0, drawn));
+                    let (left, right) = reach(drawn, short);
+                    assert_eq!(narrow.0 - page.0, left, "{x} {drawn}: left side");
+                    assert_eq!((page.0 + page.2) - (narrow.0 + narrow.2), right, "{x} {drawn}: right side");
+                }
+            }
+        }
+        assert_eq!(short_left(pill_at(700.0, 700.0), SCREEN, 200.0), 0.0, "mid-screen: the whole 72 is there");
+        assert_eq!(short_left(pill_at(0.0, 700.0), SCREEN, 200.0), 72.0, "in the left corner: none of it");
     }
 
     #[test]

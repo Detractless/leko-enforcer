@@ -54,7 +54,9 @@ pub struct StripLayers {
     /// The shade a hold sweeps across the whole bar, over everything else on it.
     pub shade: Retained<CALayer>,
     /// What the shade was last drawn from, and the stretch the screen is drawing: its end and start.
-    shade_key: ((f64, f64, f64), Option<(f64, f64)>),
+    shade_key: ((f64, f64, f64, f64, f64), Option<(f64, f64)>),
+    /// Where the bar's left edge is in the card and how wide it is, as the last `render` drew it.
+    span: (f64, f64),
     /// Three rows to start with; more are made when a longer list opens, up to the 8 a list shows.
     rows: Vec<Row>,
     /// How strong each row is drawn once it is fully uncovered.
@@ -84,7 +86,7 @@ impl StripLayers {
         (named(&shade, "hold-shade"), shade.setHidden(true));
         let rows = (0..MODEL_ROWS).map(|i| new_row(&group, i, scale)).collect();
         group.setMasksToBounds(true);
-        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0), None), rows, strength: vec![1.0; MODEL_ROWS], line: None, arrow_up: false, page: Pages::default(), scale, key: None };
+        let mut s = StripLayers { group, dividers, icon, name, arrow, shade, shade_key: ((0.0, 0.0, 0.0, 0.0, 0.0), None), span: (crate::corner_column::SIDE, BAR_W), rows, strength: vec![1.0; MODEL_ROWS], line: None, arrow_up: false, page: Pages::default(), scale, key: None };
         (s.set_scale(scale), s.group.setHidden(true));
         s
     }
@@ -117,14 +119,15 @@ impl StripLayers {
     /// Draws the hold's shade `share` of the way across the bar (top at `bar_y`, `bar_h` tall), in a
     /// faint ink. A new `leg` of the hold is handed to the screen whole, which then draws every step.
     pub fn render_shade(&mut self, share: f64, leg: Option<(f64, f64, f64, f64)>, p: &Palette, bar_y: f64, bar_h: f64) {
-        let (key, shown) = (((share, bar_y, bar_h), leg.map(|l| (l.0, l.3))), share > 0.0 || leg.is_some());
+        let (x, w) = self.span;
+        let (key, shown) = (((share, bar_y, bar_h, x, w), leg.map(|l| (l.0, l.3))), share > 0.0 || leg.is_some());
         if self.shade_key == key || (!shown && self.shade.isHidden()) { return; }
         let new_leg = std::mem::replace(&mut self.shade_key, key).1 != key.1;
         (CATransaction::begin(), CATransaction::setDisableActions(true));
         self.shade.setHidden(!shown);
         let ink = Gray { level: p.ink.level, alpha: shade_alpha(p.ink.level) };
-        set_sweep(&self.shade, (crate::corner_column::SIDE, bar_y, BAR_W, bar_h), BAR_RADIUS, ink, share);
-        if new_leg { run_width(&self.shade, leg.map(|l| (BAR_W * share, BAR_W * l.0, l.1 / 1000.0, l.2 / 1000.0))); }
+        set_sweep(&self.shade, (x, bar_y, w, bar_h), BAR_RADIUS, ink, share);
+        if new_leg { run_width(&self.shade, leg.map(|l| (w * share, w * l.0, l.1 / 1000.0, l.2 / 1000.0))); }
         CATransaction::commit();
     }
 
@@ -132,23 +135,25 @@ impl StripLayers {
     pub fn render(&mut self, menu: &CornerMenu, p: &'static Palette, bar_y: f64) {
         // The list is drawn as far as it has opened: the strip's lower edge uncovers the rows.
         let edge = menu.top_h();
-        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, bar_y.round() as i64, edge.to_bits()));
+        let (w, (left, _)) = (menu.drawn_w(), menu.page_reach());
+        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, bar_y.round() as i64, edge.to_bits(), (w.to_bits(), left.to_bits())));
         if self.key.as_deref() == Some(key.as_str()) { return; }
         self.key = Some(key);
+        self.span = (crate::corner_column::SIDE - left, w);
         let lists: &StripLists = &menu.lists;
         // The settings page has no typing line: its rows run down to the room at the bar's foot.
         let (shown, shown_icon, settings) = (lists.shown_name(), lists.shown_icon(), lists.settings());
         let full = edge + if settings { TYPING_H - FOOT } else { 0.0 };
         (CATransaction::begin(), CATransaction::setDisableActions(true));
         self.group.setHidden(false);
-        self.group.setFrame(rect(crate::corner_column::SIDE, bar_y, BAR_W, full));
+        self.group.setFrame(rect(self.span.0, bar_y, w, full));
         let ys = if settings || edge <= STRIP_H { divider_ys(None) } else { vec![STRIP_H - DIVIDER_H, edge - DIVIDER_H] };
         // With no model ready the button is the download icon alone; a lone model has no list arrow.
         let (none, lone) = (lists.choice().none_ready(), lists.choice().lone());
         (self.icon.setHidden(settings || none), self.name.setHidden(settings || none), self.arrow.setHidden(settings || (lone && !none)));
         for (i, d) in self.dividers.iter().enumerate() {
             d.setHidden(i >= ys.len());
-            if let Some(y) = ys.get(i) { d.setFrame(rect(0.0, *y, BAR_W, DIVIDER_H)); }
+            if let Some(y) = ys.get(i) { d.setFrame(rect(0.0, *y, w, DIVIDER_H)); }
             d.setBackgroundColor(Some(&cg(p.close_border)));
         }
         // The model button is never lit: no fill, and only its arrow turns over while the list is open.
@@ -329,5 +334,16 @@ mod tests {
             strip.render(&menu, &DARK, 50.0);
             assert!(!strip.rows[0].group.isHidden() && menu.moving(), "a folding list keeps its rows until it is shut");
         });
+    }
+
+    #[test]
+    fn the_bar_is_420_wide_on_browse_and_one_and_348_elsewhere_with_one_right_edge() {
+        use crate::native::model_strip::strip_lists::Page; for (page, w) in [(Page::Browse, 420.0), (Page::One, 420.0), (Page::Models, 348.0), (Page::Settings, 348.0)] {
+            let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+            (menu.lists.open, menu.lists.page) = (Open::Menu, page);
+            strip.render(&menu, &DARK, 50.0); strip.render_shade(1.0, None, &DARK, 50.0, 76.0);
+            let (f, s) = (strip.group.frame(), strip.shade.frame());
+            assert_eq!((f.size.width, f.origin.x + f.size.width, s.size.width), (w, 360.0, w), "{page:?}");
+        }
     }
 }

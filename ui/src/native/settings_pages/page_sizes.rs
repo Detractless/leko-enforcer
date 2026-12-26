@@ -3,6 +3,7 @@
 //! bar's top-left corner is 0, 0. The title sits in the top 32 pt, and the page has no typing line.
 
 use super::page_rows::{PageRow, ROWS};
+use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::{name_width, Rect, StripHit, BAR_W, CLOSED_H, ICON_GAP, LIST_PAD, NAME_PT, ROWS_X, ROW_H, STRIP_H, TITLE_X};
 
 /// The room a line takes between two rows, and the line itself, 4 pt down inside it.
@@ -23,8 +24,10 @@ pub const BACK_PAD: f64 = 8.0;
 pub fn title_x() -> f64 { TITLE_X + BACK_W + ICON_GAP + 2.0 }
 
 /// A two-line model row, a line of a description, the pills' bar (room above them and their height).
-pub const TALL_H: f64 = 37.0;
+pub const TALL_H: f64 = 46.0;
 pub const TEXT_H: f64 = 17.0;
+/// A row of side-by-side facts: a value over a small grey label.
+pub const CELLS_H: f64 = 38.0;
 pub const PILL_H: f64 = 25.0;
 const BAR_PAD: f64 = 8.0;
 /// A pill's side room, the gap between pills and the room at the bar's sides.
@@ -36,7 +39,7 @@ pub const PILL_PT: f64 = 12.0;
 
 fn height_of(r: &PageRow) -> f64 {
     match r {
-        PageRow::Item(_) => ROW_H, PageRow::Tall(_) => TALL_H, PageRow::Text(_) => TEXT_H, PageRow::Line => LINE_H, PageRow::Quiet(_) => QUIET_H,
+        PageRow::Item(_) => ROW_H, PageRow::Tall(_) => TALL_H, PageRow::Text(_) => TEXT_H, PageRow::Facts(_) => CELLS_H, PageRow::Line => LINE_H, PageRow::Quiet(_) => QUIET_H,
         PageRow::Button(_) | PageRow::Body(_) | PageRow::Fit(_) | PageRow::Foot => 0.0,
     }
 }
@@ -110,11 +113,17 @@ pub fn reveal(rows: &[PageRow], offset: f64, i: usize) -> f64 {
 /// The place in the row list of tappable row `i`.
 fn tap_index(rows: &[PageRow], i: usize) -> usize { rows.iter().enumerate().filter(|(_, r)| r.tap().is_some()).nth(i).map_or(usize::MAX, |p| p.0) }
 
+/// How wide the page of `rows` is. A page with a scrolling room of its own (`Body` or `Fit`) is
+/// Browse or one model's page, the two wide ones; every other page is as wide as the bar.
+pub fn width_of(rows: &[PageRow]) -> f64 {
+    if rows.iter().any(|r| matches!(r, PageRow::Body(_) | PageRow::Fit(_))) { WIDE_W } else { BAR_W }
+}
+
 /// Each pill's left side and width, left to right: the last is at the right side, the rest at the left.
 fn pills_of(rows: &[PageRow]) -> Vec<(f64, f64)> {
     let ws: Vec<f64> = rows.iter().filter_map(|r| if let PageRow::Button(a) = r { Some(name_width(a.label()) * PILL_PT / NAME_PT + 2.0 * PILL_PAD) } else { None }).collect();
-    let (mut x, n) = (SIDE, ws.len());
-    ws.iter().enumerate().map(|(i, w)| if i + 1 == n && n > 0 { (BAR_W - SIDE - w, *w) } else { let at = x; x += w + PILL_GAP; (at, *w) }).collect()
+    let (mut x, n, page_w) = (SIDE, ws.len(), width_of(rows));
+    ws.iter().enumerate().map(|(i, w)| if i + 1 == n && n > 0 { (page_w - SIDE - w, *w) } else { let at = x; x += w + PILL_GAP; (at, *w) }).collect()
 }
 
 /// The widest the pills are together, gaps and sides included: it must fit the bar.
@@ -136,7 +145,7 @@ pub fn row_rect_of(rows: &[PageRow], i: usize) -> Option<Rect> {
         let (x, w) = *pills_of(rows).get(k)?;
         return Some((x, p.0, w, p.1));
     }
-    Some((ROWS_X, p.0, BAR_W - 2.0 * ROWS_X, p.1))
+    Some((ROWS_X, p.0, width_of(rows) - 2.0 * ROWS_X, p.1))
 }
 
 /// Every part with its place and whether it scrolls with the page (for the drawing).
@@ -144,7 +153,7 @@ pub fn placed_of(rows: &[PageRow]) -> Vec<(Rect, PageRow, bool)> {
     let z = zones(rows);
     let mut taps = 0;
     parts_of(rows).into_iter().enumerate().map(|(i, p)| {
-        let r = if p.2.tap().is_some() { taps += 1; row_rect_of(rows, taps - 1).unwrap_or((ROWS_X, p.0, 0.0, p.1)) } else { (ROWS_X, p.0, BAR_W - 2.0 * ROWS_X, p.1) };
+        let r = if p.2.tap().is_some() { taps += 1; row_rect_of(rows, taps - 1).unwrap_or((ROWS_X, p.0, 0.0, p.1)) } else { (ROWS_X, p.0, width_of(rows) - 2.0 * ROWS_X, p.1) };
         (r, p.2, i >= z.start && i < z.end)
     }).collect()
 }
@@ -153,14 +162,14 @@ pub fn row_rect(i: usize) -> Rect { row_rect_of(&ROWS, i).unwrap_or((ROWS_X, 0.0
 
 /// Where each line is drawn: 1 pt tall, as wide as the rows, with no click area.
 pub fn line_rects_of(rows: &[PageRow]) -> Vec<Rect> {
-    parts_of(rows).into_iter().filter(|p| p.2 == PageRow::Line).map(|p| (ROWS_X, p.0 + LINE_TOP, BAR_W - 2.0 * ROWS_X, LINE_PT)).collect()
+    parts_of(rows).into_iter().filter(|p| p.2 == PageRow::Line).map(|p| (ROWS_X, p.0 + LINE_TOP, width_of(rows) - 2.0 * ROWS_X, LINE_PT)).collect()
 }
 
 pub fn line_rects() -> Vec<Rect> { line_rects_of(&ROWS) }
 
 /// Where each quiet line of words sits: as wide as the rows, with no click area.
 pub fn quiet_rects_of(rows: &[PageRow]) -> Vec<Rect> {
-    parts_of(rows).into_iter().filter(|p| matches!(p.2, PageRow::Quiet(_))).map(|p| (ROWS_X, p.0, BAR_W - 2.0 * ROWS_X, p.1)).collect()
+    parts_of(rows).into_iter().filter(|p| matches!(p.2, PageRow::Quiet(_))).map(|p| (ROWS_X, p.0, width_of(rows) - 2.0 * ROWS_X, p.1)).collect()
 }
 
 fn inside(r: Rect, x: f64, y: f64) -> bool { x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 }
@@ -171,7 +180,7 @@ pub fn hit_of(rows: &[PageRow], x: f64, y: f64) -> Option<StripHit> { hit_at(row
 
 /// The same with the rows scrolled up by `offset`: only the room the rows are shown in takes a tap.
 pub fn hit_at(rows: &[PageRow], offset: f64, x: f64, y: f64) -> Option<StripHit> {
-    if x < 0.0 || x >= BAR_W || y < 0.0 { return None; }
+    if x < 0.0 || x >= width_of(rows) || y < 0.0 { return None; }
     let top = STRIP_H + LIST_PAD;
     if y < top || y >= top + view_h_of(rows) { return Some(StripHit::Empty); }
     let (body_top, body_h) = body_of(rows);
@@ -253,11 +262,11 @@ mod tests {
     #[test]
     fn a_page_with_zones_keeps_its_head_and_its_pill_bar_still_and_scrolls_only_the_middle() {
         use PageRow::{Body, Button, Fit, Foot, Quiet, Tall, Text};
-        // A fixed room of 185 pt: the box above it and the last line below it stay, the models scroll.
-        let browse: Vec<PageRow> = [vec![Item(Action::Field), Body(185)], (0..9).map(|i| Tall(Action::Hit(i))).collect(), vec![Foot, Line, Quiet(1)]].concat();
-        assert_eq!(body_of(&browse), (STRIP_H + LIST_PAD + ROW_H, 185.0));
-        assert_eq!(max_offset(&browse), 9.0 * TALL_H - 185.0);
-        assert_eq!(page_h_of(&browse), STRIP_H + LIST_PAD + ROW_H + 185.0 + LINE_H + QUIET_H + FOOT);
+        // A fixed room of 230 pt: the box above it and the last line below it stay, the models scroll.
+        let browse: Vec<PageRow> = [vec![Item(Action::Field), Body(230)], (0..9).map(|i| Tall(Action::Hit(i))).collect(), vec![Foot, Line, Quiet(1)]].concat();
+        assert_eq!(body_of(&browse), (STRIP_H + LIST_PAD + ROW_H, 230.0));
+        assert_eq!(max_offset(&browse), 9.0 * TALL_H - 230.0);
+        assert_eq!(page_h_of(&browse), STRIP_H + LIST_PAD + ROW_H + 230.0 + LINE_H + QUIET_H + FOOT);
         let few = [&browse[..3], &browse[10..]].concat();
         assert_eq!((page_h_of(&few), max_offset(&few)), (page_h_of(&browse), 0.0), "a short list keeps the page's height");
         // The box takes taps wherever the models are scrolled to; a model scrolled out of the room takes none.
@@ -265,7 +274,7 @@ mod tests {
         let (top, _) = body_of(&browse);
         assert_eq!(hit_at(&browse, 0.0, 50.0, top + 5.0), Some(StripHit::Row(1)));
         assert_eq!(hit_at(&browse, TALL_H, 50.0, top + 5.0), Some(StripHit::Row(2)), "scrolled one model up");
-        assert_eq!(hit_at(&browse, 0.0, 50.0, top + 185.0 + 1.0), Some(StripHit::Empty), "under the room");
+        assert_eq!(hit_at(&browse, 0.0, 50.0, top + 230.0 + 1.0), Some(StripHit::Empty), "under the room");
         // A page that fits its facts is as tall as they are; a long one stops at its most and scrolls.
         let facts = |n: u8| [vec![Fit(100), Text(0)], (1..n).map(Quiet).collect(), vec![Foot, Button(Action::OpenPage), Button(Action::Add)]].concat();
         let (short, long) = (facts(2), facts(12));
@@ -274,7 +283,8 @@ mod tests {
         assert_eq!(page_h_of(&short), STRIP_H + LIST_PAD + TEXT_H + QUIET_H + BAR_PAD + PILL_H + FOOT);
         // The pills stay under the room, the last at the right side and the first at the left, apart and inside the bar.
         let (a, b) = (row_rect_of(&short, 0).unwrap(), row_rect_of(&short, 1).unwrap());
-        assert_eq!((a.0, a.1, a.3, b.0 + b.2), (SIDE, b.1, PILL_H, BAR_W - SIDE));
+        assert_eq!((a.0, a.1, a.3, b.0 + b.2), (SIDE, b.1, PILL_H, WIDE_W - SIDE), "a model's page is 420 wide");
+        assert_eq!((width_of(&short), width_of(&browse), width_of(&[Item(Action::Field)])), (WIDE_W, WIDE_W, BAR_W), "only Browse and One are wide");
         assert!(a.0 + a.2 + PILL_GAP <= b.0 && a.1 > body_of(&short).0 + body_of(&short).1);
         let p = row_rect_of(&long, 0).unwrap();
         assert!(hit_at(&long, 60.0, p.0 + 3.0, p.1 + 3.0) == Some(StripHit::Row(0)), "a pill takes its tap at any scroll place");

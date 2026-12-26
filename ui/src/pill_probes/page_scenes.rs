@@ -4,7 +4,6 @@
 
 use super::render_check::{draw, tinted_in, Scene};
 use crate::corner_column::SIDE;
-use crate::native::model_strip::strip_sizes::BAR_W;
 use crate::native::model_strip::strip_lists::ModelChoice;
 use crate::native::model_strip::strip_sizes::{BUTTON_PAD, DIVIDER_H, ICON_W, ROW_H, STRIP_H, TITLE_X};
 use crate::native::settings_pages::model_rows;
@@ -22,8 +21,8 @@ fn bar_in_window(out: &Value, scene: &Scene) -> (f64, f64, f64, f64) {
     let (win, col) = (&layout["window"], &layout["column"]);
     let n = |v: &Value, i: usize| v[i].as_f64().unwrap_or_else(|| panic!("{out}"));
     let card = &scene.card;
-    let (x, y) = (n(col, 0) - n(win, 0) + SIDE, n(col, 1) - n(win, 1) + card.card_h - card.footer_h + card.chips_h);
-    (x, y, BAR_W, page_h())
+    let (x, y) = (n(col, 0) - n(win, 0) + SIDE - card.page.0, n(col, 1) - n(win, 1) + card.card_h - card.footer_h + card.chips_h);
+    (x, y, card.page.1, page_h())
 }
 
 fn scene_line(theme: &str, hot: Option<&str>, list: &str) -> Value {

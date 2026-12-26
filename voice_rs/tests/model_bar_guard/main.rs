@@ -298,6 +298,12 @@ fn the_model_row_options_keep_every_size_folder_dash_and_protected_path_rule() {
     list_look_rules::model_row_options_rules();
 }
 
+/// AC-011 of `wide-model-pages`: the date label is in the vocabulary.
+#[test]
+fn the_upload_date_label_is_in_the_vocabulary() {
+    list_look_rules::the_upload_date_label_is_in_the_vocabulary();
+}
+
 /// AC-013 of `model-remove`: no remove test touches the real Trash or the real models folder.
 #[test]
 fn no_remove_test_touches_the_real_trash_or_the_real_models_folder() {

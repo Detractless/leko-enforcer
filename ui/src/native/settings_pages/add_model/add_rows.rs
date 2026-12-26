@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn without_llama_cpp_both_local_rows_say_so_and_do_nothing() {
         use crate::native::model_strip::strip_sizes::name_width;
-        use crate::native::settings_pages::one_model::info_lines::line_room;
+        use crate::native::settings_pages::one_model::info_lines::narrow_room as line_room;
         let none = ModelChoice::from_value(&json!({"localRunner": false}));
         assert_eq!(rows(&none)[2..4], [PageRow::Item(Action::Needs(0)), PageRow::Item(Action::Needs(1))]);
         for a in [Action::Needs(0), Action::Needs(1)] { assert!(a.label().ends_with("Needs llama.cpp") && a.is_dim() && name_width(a.label()) <= line_room(), "{}", a.label()); }

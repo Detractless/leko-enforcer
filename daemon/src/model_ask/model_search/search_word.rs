@@ -64,7 +64,7 @@ fn row(model: &Value, first: bool, memory: u64, free: u64) -> Option<Value> {
     let facts = model_facts::facts(model);
     let shown = without_maker_prefix(&display_name(repo), facts.get("maker").and_then(Value::as_str), facts.get("author").and_then(Value::as_str));
     let mut out = json!({ "repo": repo, "name": shown, "too_big": too_big, "no_room": no_room, "parts": parts, "gated": gated, "tested": TESTED.contains(&repo) });
-    for key in ["maker", "author"] { if let Some(v) = facts.get(key) { out[key] = v.clone(); } }
+    for key in ["maker", "author", "since"] { if let Some(v) = facts.get(key) { out[key] = v.clone(); } }
     if let (Some(p), false) = (params, parts) { out["size"] = json!(fit_guess::about_text(p)); }
     Some(out)
 }
@@ -119,6 +119,21 @@ mod tests {
         let named = json!({ "id": "a/Mix-GGUF", "gguf": { "total": 4_000_000_000u64 }, "siblings": [f("mix-of-experts-Q4.gguf", 2_000_000_000)] });
         let found: Value = serde_json::from_str(&list_line(&json!([named]), "x", 16_000_000_000, 100_000_000_000)).unwrap();
         assert_eq!((found["models"][0]["parts"].clone(), found["models"][0]["size"].is_string()), (json!(false), true));
+    }
+
+    #[test]
+    fn a_row_carries_a_checked_upload_date() {
+        let at = |created: Value| {
+            let mut m = json!({ "id": "a/Fine-GGUF", "author": "a", "gguf": { "total": 4_000_000_000u64 }, "tags": [] });
+            if !created.is_null() { m["createdAt"] = created; }
+            let found: Value = serde_json::from_str(&list_line(&json!([m]), "x", 16_000_000_000, 100_000_000_000)).unwrap();
+            found["models"][0].get("since").cloned()
+        };
+        assert_eq!(at(json!("2025-04-29T10:00:00.000Z")), Some(json!("2025-04-29")), "the day of createdAt, from the list answer");
+        assert_eq!(at(json!("2024-02-29T00:00:00Z")), Some(json!("2024-02-29")), "a leap day is a day");
+        for bad in [json!("soon"), json!(""), json!(20250429), json!("2025-13-01"), json!("2025-02-30"), json!("2023-02-29"), json!("2025-00-10"), json!("2025-04-00"), json!("<script>alert(1)</script>"), json!("<b>2025-04-29</b>"), json!("2025/04/29"), json!("2025-4-29x"), Value::Null] {
+            assert_eq!(at(bad.clone()), None, "{bad} is not a date, so the row has none");
+        }
     }
 
     #[test]

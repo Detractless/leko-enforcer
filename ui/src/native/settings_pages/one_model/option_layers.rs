@@ -7,9 +7,11 @@
 
 use crate::native::model_strip::models_icons::icon_art::set_icon;
 use crate::native::model_strip::strip_layers::DIM_OPACITY;
+use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::Palette;
 use crate::native::pill_layers::{as_path, cg, line_text, named, rect, round_stroke, rounded_path, set_text, shape};
+use super::side_facts;
 use crate::native::settings_pages::model_layers::count;
 use crate::native::settings_pages::page_layers::exit_red;
 use crate::native::settings_pages::page_rows::{Action, PageRow};
@@ -27,7 +29,10 @@ const VALUE_X: f64 = 142.0;
 struct Pill { group: Retained<CALayer>, bg: Retained<CAShapeLayer>, label: Retained<CATextLayer>, action: Action, number: usize, y: f64, h: f64 }
 
 /// A line of words of the scrolling facts: a label (none for a description line) and a value.
-struct Words { label: Retained<CATextLayer>, value: Retained<CATextLayer>, y: f64, h: f64 }
+struct Words { label: Retained<CATextLayer>, value: Retained<CATextLayer>, y: f64, h: f64, grey: bool }
+
+/// The room kept between two side-by-side cells.
+const CELL_GAP: f64 = 8.0;
 
 pub struct OneLayers {
     holder: Retained<CALayer>,
@@ -56,7 +61,7 @@ impl OneLayers {
         named(&holder, "one-model-page");
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
-        title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - title_x() - ROWS_X, 18.0));
+        title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, WIDE_W - title_x() - ROWS_X, 18.0));
         let back = round_stroke(&holder, 1.5);
         let icon = shape(&holder);
         icon.setLineWidth(0.0);
@@ -92,16 +97,31 @@ impl OneLayers {
                     self.content.addSublayer(&line);
                     lines.push((line, r.1 + 4.0));
                 }
+                PageRow::Facts(i) if scrolls => {
+                    // Side by side: each cell has its value above a small grey label.
+                    let (n, room) = (side_facts::run_len(facts, i as usize), r.2 - 2.0 * BUTTON_PAD);
+                    for (k, (dx, w)) in side_facts::spread(n, room).into_iter().enumerate() {
+                        let (name, text) = facts.get(i as usize + k).cloned().unwrap_or_default();
+                        let (label, value) = (line_text(&self.content, &small, self.scale, false), line_text(&self.content, &small, self.scale, false));
+                        let x = r.0 + BUTTON_PAD + dx;
+                        value.setFrame(rect(x, r.1 + 3.0, w - CELL_GAP, 16.0));
+                        label.setFrame(rect(x, r.1 + 20.0, w - CELL_GAP, 14.0));
+                        (value.setTruncationMode(unsafe { kCATruncationEnd }), label.setTruncationMode(unsafe { kCATruncationEnd }));
+                        (set_text(&label, &name), set_text(&value, &side_facts::shown(&text, w - CELL_GAP)));
+                        words.push(Words { label, value, y: r.1, h: r.3, grey: false });
+                    }
+                }
                 PageRow::Text(i) | PageRow::Quiet(i) if scrolls => {
                     let (name, text) = facts.get(i as usize).cloned().unwrap_or_default();
                     let (label, value) = (line_text(&self.content, &small, self.scale, false), line_text(&self.content, &small, self.scale, false));
                     let (x, y, room) = (r.0 + BUTTON_PAD, r.1 + (r.3 - 16.0) / 2.0, r.2 - 2.0 * BUTTON_PAD);
-                    let shift = if name.is_empty() { 0.0 } else { VALUE_X };
+                    let grey = name == side_facts::BY_LINE;
+                    let (name, shift) = if grey { (String::new(), 0.0) } else { let s = if name.is_empty() { 0.0 } else { VALUE_X }; (name, s) };
                     label.setFrame(rect(x, y, VALUE_X - 6.0, 16.0));
                     value.setFrame(rect(x + shift, y, room - shift, 16.0));
                     value.setTruncationMode(unsafe { kCATruncationEnd });
                     (set_text(&label, &name), set_text(&value, &text));
-                    words.push(Words { label, value, y: r.1, h: r.3 });
+                    words.push(Words { label, value, y: r.1, h: r.3, grey });
                 }
                 PageRow::Button(action) => {
                     let group = CALayer::new();
@@ -136,16 +156,18 @@ impl OneLayers {
                 self.build(&rows, &facts);
                 set_text(&self.title, &lists.title());
                 let x = title_x() + lists.title_icon_w();
-                self.title.setFrame(rect(x, (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - x - ROWS_X, 18.0));
+                self.title.setFrame(rect(x, (STRIP_H - DIVIDER_H - 18.0) / 2.0, WIDE_W - x - ROWS_X, 18.0));
                 self.key = key;
             }
             self.offset = lists.scroll;
         }
-        self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
-        self.fixed.setFrame(rect(0.0, 0.0, BAR_W, full));
+        // The holder is as wide as the page is drawn now; its parts keep the page's own width and
+        // the strip's group, which cuts at its edge, shows as much of them as the glide has reached.
+        self.holder.setFrame(rect(0.0, 0.0, menu.drawn_w(), full));
+        self.fixed.setFrame(rect(0.0, 0.0, WIDE_W, full));
         let (top, view_h) = body_of(&self.rows);
-        self.view.setFrame(rect(0.0, top, BAR_W, view_h));
-        self.content.setFrame(rect(0.0, -top - self.offset, BAR_W, top + view_h + self.offset));
+        self.view.setFrame(rect(0.0, top, WIDE_W, view_h));
+        self.content.setFrame(rect(0.0, -top - self.offset, WIDE_W, top + view_h + self.offset));
         self.title.setHidden(!shown);
         self.back.setHidden(!shown);
         let icon = lists.title_icon().filter(|_| shown);
@@ -173,7 +195,7 @@ impl OneLayers {
             let fade = ((full - (w.y - self.offset)) / w.h).clamp(0.0, 1.0) as f32;
             (w.label.setOpacity(fade), w.value.setOpacity(fade));
             w.label.setForegroundColor(Some(&cg(p.muted)));
-            w.value.setForegroundColor(Some(&cg(p.ink)));
+            w.value.setForegroundColor(Some(&cg(if w.grey { p.muted } else { p.ink })));
         }
     }
 }
@@ -203,7 +225,7 @@ mod tests {
                 menu.lists.open_one(1);
                 strip.render(&menu, p, 50.0);
                 // The holder, the title, the back arrow, the model's icon, the facts' room (clipped, with its content) and the bar; a label and a value for each of five facts and one Remove pill (group, outline, words).
-                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(7 + 2 * 5 + 3)), "cycle {cycle}: built on open, in the place of the Models page");
+                assert_eq!((strip.layer_count(), strip.page_parts()), (rest + 1, Some(7 + 2 + 2 * 2 + 3)), "cycle {cycle}: built on open, in the place of the Models page");
                 assert!(menu.lists.back());
                 strip.render(&menu, p, 50.0);
                 assert_eq!((strip.layer_count(), strip.page_parts()), models, "cycle {cycle}: the Models page holds what it held before, and the page is dropped");
@@ -217,7 +239,44 @@ mod tests {
         });
     }
 
-    fn items(lists: &crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
+    #[test]
+    fn a_long_name_and_four_facts_fit_inside_the_wide_page() {
+        use crate::corner_column::page_width::WIDE_W;
+        use crate::native::model_strip::strip_lists::StripLists;
+        use crate::native::settings_pages::model_rows::fit_name;
+        use crate::native::settings_pages::page_sizes::title_x;
+        objc2::rc::autoreleasepool(|_| {
+            let long = "A very long model name that goes on and on and on past any room the page could have for it";
+            let about = |license: &str| About { repo: "a/B-GGUF".into(), maker: "A".into(), bytes: 5_000_000_000, since: "2025-05-05".into(), license: license.into(), tested: true, ..Default::default() };
+            let (room, name_room) = (WIDE_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD, WIDE_W - title_x() - ROWS_X);
+            let title = fit_name(long, name_room);
+            assert!(title.ends_with("...") && name_width(&title) <= name_room, "a very long name ends with three dots: {title}");
+            for (license, cells) in [("mit", 4), ("", 3)] {
+                let mut lists = StripLists::default();
+                lists.follow(mixed());
+                lists.toggle(Open::Menu);
+                lists.show_models_page();
+                lists.open_candidate(Candidate { entry: Entry { id: "a/B-GGUF".into(), name: long.into(), device: true, state: State::Missing, via: Via::Nothing, about: about(license) }, words: "{}".into(), block: 0 });
+                let (facts, rows) = (lists.fact_list(), lists.page_rows());
+                assert_eq!(rows.iter().filter(|r| matches!(r, PageRow::Facts(_))).count(), 1, "the facts share one row");
+                let at = facts.iter().position(|f| side_facts::is_cell(&f.0)).unwrap();
+                assert_eq!(side_facts::run_len(&facts, at), cells, "an unknown fact is left out");
+                let places = side_facts::spread(cells, room);
+                assert!(places.last().is_some_and(|(x, w)| x + w <= room && x + w > room - cells as f64), "the cells spread over the whole row: {places:?}");
+                for ((_, text), (_, w)) in facts[at..].iter().zip(&places) {
+                    let shown = side_facts::shown(text, w - CELL_GAP);
+                    assert!(name_width(&shown) <= w - CELL_GAP, "{shown} fits its cell");
+                }
+                // The page draws the same cells: a value and a label for each, plus the grey line.
+                let (mut strip, mut menu) = (StripLayers::new(&CALayer::new(), 2.0), CornerMenu::default());
+                menu.lists = lists.clone();
+                strip.render(&menu, &DARK, 300.0);
+                assert!(strip.page_parts().is_some_and(|n| n >= 2 * cells), "{:?}", strip.page_parts());
+            }
+        });
+    }
+
+    fn items(lists:&crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
         lists.page_rows().into_iter().filter_map(|r| if let PageRow::Button(a) = r { Some(a) } else { None }).collect()
     }
 

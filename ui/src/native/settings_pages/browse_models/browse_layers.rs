@@ -5,6 +5,7 @@
 //! title does not move. The parts are built when the page opens and dropped when it shuts.
 
 use super::browse_rows::{field_text, quiet};
+use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_layers::DIM_OPACITY;
 use crate::native::model_strip::strip_lists::StripLists;
 use crate::native::model_strip::strip_sizes::*;
@@ -22,7 +23,7 @@ use objc2_app_kit::NSFont;
 use objc2_quartz_core::{kCAAlignmentRight, CALayer, CAShapeLayer, CATextLayer};
 
 /// The most room the size words at the right of a row take.
-const SIZE_ROOM: f64 = 78.0;
+const SIZE_ROOM: f64 = 84.0;
 
 /// A tappable row: its group, backing, row arrow, the magnifier of the box, its words and its place.
 struct Item { group: Retained<CALayer>, bg: Retained<CAShapeLayer>, arrow: Option<Retained<CAShapeLayer>>, marks: Vec<Retained<CAShapeLayer>>, labels: Vec<Retained<CATextLayer>>, action: Action, number: usize, scrolls: bool }
@@ -53,7 +54,7 @@ impl BrowseLayers {
         named(&holder, "browse-models-page");
         parent.addSublayer(&holder);
         let title = line_text(&holder, &NSFont::systemFontOfSize_weight(NAME_PT, 0.4), scale, false);
-        (set_text(&title, "Browse models"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, BAR_W - title_x() - ROWS_X, 18.0)));
+        (set_text(&title, "Browse models"), title.setFrame(rect(title_x(), (STRIP_H - DIVIDER_H - 18.0) / 2.0, WIDE_W - title_x() - ROWS_X, 18.0)));
         let back = round_stroke(&holder, 1.5);
         let fixed = CALayer::new();
         holder.addSublayer(&fixed);
@@ -130,11 +131,13 @@ impl BrowseLayers {
                             let Some(hit) = browse.hits.get(i) else { continue };
                             let arrow_w = Glyph::RowArrow.size().0;
                             let text_room = room - SIZE_ROOM - arrow_w - ICON_GAP;
-                            labels.push(self.label(&group, &font, (BUTTON_PAD, 3.0), text_room, &fit_name(&hit.name, text_room)));
-                            labels.push(self.label(&group, &small, (BUTTON_PAD, 19.0), text_room, &fit_name(&hit.by_line(), text_room)));
-                            let size = self.label(&group, &small, (r.2 - BUTTON_PAD - arrow_w - ICON_GAP - SIZE_ROOM, mid), SIZE_ROOM, &hit.size_label());
-                            size.setAlignmentMode(unsafe { kCAAlignmentRight });
-                            labels.push(size);
+                            labels.push(self.label(&group, &font, (BUTTON_PAD, 5.0), text_room, &fit_name(&hit.name, text_room)));
+                            labels.push(self.label(&group, &small, (BUTTON_PAD, 23.0), text_room, &fit_name(&hit.by_line(), text_room)));
+                            for (y, words) in [(5.0, hit.size_label()), (23.0, hit.date_label())] {
+                                let right = self.label(&group, &small, (r.2 - BUTTON_PAD - arrow_w - ICON_GAP - SIZE_ROOM, y), SIZE_ROOM, &words);
+                                right.setAlignmentMode(unsafe { kCAAlignmentRight });
+                                labels.push(right);
+                            }
                             arrow = Some(round_stroke(&group, 1.5));
                         }
                         _ => labels.push(self.label(&group, &font, (BUTTON_PAD, mid), room, action.label())),
@@ -158,11 +161,13 @@ impl BrowseLayers {
             if key != self.key { self.build(&rows, lists); self.key = key; }
             self.offset = lists.scroll;
         }
-        self.holder.setFrame(rect(0.0, 0.0, BAR_W, full));
-        self.fixed.setFrame(rect(0.0, 0.0, BAR_W, full));
+        // The holder is as wide as the page is drawn now; its parts keep the page's own width and
+        // the strip's group, which cuts at its edge, shows as much of them as the glide has reached.
+        self.holder.setFrame(rect(0.0, 0.0, menu.drawn_w(), full));
+        self.fixed.setFrame(rect(0.0, 0.0, WIDE_W, full));
         let (top, view_h) = body_of(&self.rows);
-        self.view.setFrame(rect(0.0, top, BAR_W, view_h));
-        self.content.setFrame(rect(0.0, -top - self.offset, BAR_W, top + view_h + self.offset));
+        self.view.setFrame(rect(0.0, top, WIDE_W, view_h));
+        self.content.setFrame(rect(0.0, -top - self.offset, WIDE_W, top + view_h + self.offset));
         self.title.setHidden(!shown);
         self.back.setHidden(!shown);
         self.title.setForegroundColor(Some(&cg(p.ink)));
@@ -183,7 +188,7 @@ impl BrowseLayers {
                 label.setForegroundColor(Some(&cg(if muted { p.muted } else { p.ink })));
             }
             for mark in &item.marks { mark.setStrokeColor(Some(&cg(p.muted))); mark.setFillColor(None); }
-            if let Some(arrow) = &item.arrow { set_glyph(arrow, Glyph::RowArrow, &cg(p.muted), BAR_W - 2.0 * ROWS_X - BUTTON_PAD - Glyph::RowArrow.size().0, r.3 / 2.0); }
+            if let Some(arrow) = &item.arrow { set_glyph(arrow, Glyph::RowArrow, &cg(p.muted), r.2 - BUTTON_PAD - Glyph::RowArrow.size().0, r.3 / 2.0); }
         }
         for (text, q, scrolls) in &self.quiet {
             text.setOpacity(((full - (q.1 - up(*scrolls))) / q.3).clamp(0.0, 1.0) as f32);
@@ -210,7 +215,7 @@ mod tests {
         menu.lists.toggle(crate::native::model_strip::strip_lists::Open::Menu);
         menu.lists.open_browse(0.0);
         assert_eq!(menu.lists.page, Page::Browse);
-        let hit = |n: &str| Hit { repo: format!("a/{n}"), name: n.into(), maker: "A".into(), author: String::new(), size: "about 2 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false };
+        let hit = |n: &str| Hit { repo: format!("a/{n}"), name: n.into(), maker: "A".into(), author: String::new(), size: "about 2 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() };
         menu.lists.browse.phase = crate::native::settings_pages::browse_models::search_state::Phase::Ready;
         menu.lists.browse.hits = vec![hit("One"), hit("Two"), hit("A very long model name that cannot fit on one row at all")];
         let mut page = BrowseLayers::new(&CALayer::new(), 2.0);
@@ -223,6 +228,6 @@ mod tests {
         assert_eq!(page.part_count(), first, "a new box text builds the same parts");
         assert_eq!(page.items.len(), 1 + 3, "the box and one row for each model");
         let long = &page.items[3].labels;
-        assert!(long[0].frame().size.width + long[2].frame().size.width < BAR_W, "a long name leaves the size its room");
+        assert!(long[0].frame().size.width + long[2].frame().size.width < WIDE_W - 2.0 * ROWS_X, "a long name leaves the size its room in the wide page");
     }
 }

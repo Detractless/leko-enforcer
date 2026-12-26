@@ -4,6 +4,7 @@
 //! answer never replaces a newer one. Plain state with no drawing and no network.
 
 use crate::native::settings_pages::add_model::form::local_forms::parse_repo;
+use crate::native::settings_pages::one_model::info_lines::date_text;
 use serde_json::Value;
 
 /// How long (ms) the box must rest before a search starts.
@@ -18,12 +19,20 @@ pub enum Phase { #[default] Loading, Ready, Empty, Offline, Busy, NotStarted, Ba
 /// A model of the list: its repo, its name, its maker, who made the file, its size words, and
 /// whether it is too big, has no room on the disk, comes in parts, needs a login or was tried by Leko.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hit { pub repo: String, pub name: String, pub maker: String, pub author: String, pub size: String, pub too_big: bool, pub no_room: bool, pub parts: bool, pub gated: bool, pub tested: bool }
+pub struct Hit { pub repo: String, pub name: String, pub maker: String, pub author: String, pub size: String, pub too_big: bool, pub no_room: bool, pub parts: bool, pub gated: bool, pub tested: bool, pub since: String }
 
 impl Hit {
     /// The words at the right of the row: one true word for what stops it, else its size.
     pub fn size_label(&self) -> String {
-        if self.too_big { "Too big" } else if self.no_room { "No room" } else if self.parts { "In parts" } else { return self.size.clone() }.to_string()
+        if self.too_big { "Too big" } else if self.no_room { "No room" } else if self.parts { "In parts" } else { return self.size.replacen("about ", "~", 1) }.to_string()
+    }
+
+    /// The upload date as "Apr 29, 2025"; nothing when the list gave none.
+    pub fn date_label(&self) -> String {
+        let long = date_text(&self.since);
+        if long == self.since { return String::new(); }
+        let (month, rest) = long.split_once(' ').unwrap_or(("", ""));
+        format!("{} {rest}", month.get(..3).unwrap_or(month))
     }
 
     /// The second line: the maker, and "file by ..." when the file is by someone else, so two of one name differ.
@@ -109,7 +118,7 @@ impl Browse {
 fn hit_of(v: &Value) -> Option<Hit> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let repo = text("repo");
-    (!repo.is_empty()).then(|| Hit { name: if text("name").is_empty() { repo.clone() } else { text("name") }, maker: text("maker"), author: text("author"), size: text("size"), too_big: v["too_big"] == true, no_room: v["no_room"] == true, parts: v["parts"] == true, gated: v["gated"] == true, tested: v["tested"] == true, repo })
+    (!repo.is_empty()).then(|| Hit { name: if text("name").is_empty() { repo.clone() } else { text("name") }, maker: text("maker"), author: text("author"), size: text("size"), too_big: v["too_big"] == true, no_room: v["no_room"] == true, parts: v["parts"] == true, gated: v["gated"] == true, tested: v["tested"] == true, since: text("since"), repo })
 }
 
 #[cfg(test)]
@@ -179,7 +188,7 @@ mod tests {
         e.started(1, Query::Exact("a/B-GGUF".into()));
         assert_eq!(e.answer(1, true, "", &json!({})), Got::Found);
         assert_eq!((e.due(1.0), e.text.as_str()), (Some(Query::Popular), ""), "with no hits the popular list is asked for");
-        let h = |maker: &str, author: &str| Hit { repo: "a/B".into(), name: "Qwen3 4B".into(), maker: maker.into(), author: author.into(), size: String::new(), too_big: false, no_room: false, parts: false, gated: false, tested: false };
+        let h = |maker: &str, author: &str| Hit { repo: "a/B".into(), name: "Qwen3 4B".into(), maker: maker.into(), author: author.into(), size: String::new(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() };
         assert_eq!((h("Qwen", "Qwen").by_line().as_str(), h("Qwen", "unsloth").by_line().as_str()), ("Qwen", "Qwen, file by unsloth"));
         for (why, phase) in [("not_started", Phase::NotStarted), ("bad_answer", Phase::BadAnswer), ("slow", Phase::Busy)] {
             let mut f = Browse::default();

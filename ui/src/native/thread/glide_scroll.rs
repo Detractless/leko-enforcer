@@ -97,4 +97,34 @@ mod tests {
         g.follow();
         assert!(g.following);
     }
+
+    #[test]
+    fn with_a_screen_tick_only_the_tick_steps_the_list_and_each_picture_is_one_even_step() {
+        use super::super::corner_menu::{step_time, CornerMenu, LIST_MS};
+        use crate::native::model_strip::strip_lists::Open;
+        let frame = 1000.0 / 60.0;
+        assert_eq!(step_time(false, false, 10.0, 0.0, 0.0), Some(10.0), "no tick: every redraw steps to now");
+        assert_eq!(step_time(true, false, 10.0, 0.0, frame), None, "a mouse move between two ticks steps nothing");
+        assert_eq!(step_time(true, true, 10.0, 0.0, frame), Some(10.0 + frame), "the tick steps to when its picture shows");
+        assert_eq!(step_time(true, false, 51.0, 0.0, frame), Some(51.0), "a tick gone quiet hands back to the timer");
+        // A click at 1000 ms, then ticks 5 ms later and every screen picture after it, with a
+        // mouse move 3 ms after each tick.
+        let mut m = CornerMenu::default();
+        m.lists.toggle(Open::Models);
+        m.step(step_time(false, false, 1000.0, 0.0, 0.0).unwrap());
+        let (mut seen, mut last) = (Vec::new(), 1000.0);
+        for i in 0..14 {
+            let now = 1005.0 + i as f64 * frame;
+            m.step(step_time(true, true, now, last, frame).unwrap());
+            last = now;
+            seen.push((now + frame, m.top_h(), m.motion.steps));
+            if let Some(t) = step_time(true, false, now + 3.0, last, frame) { m.step(t); }
+            assert_eq!((m.top_h(), m.motion.steps), (seen[i].1, seen[i].2), "the mouse move changed nothing");
+            if !m.moving() { break; }
+        }
+        let curve = |t: f64| (32.0 + 105.0 * (1.0 - (1.0 - ((t - 1000.0) / LIST_MS).clamp(0.0, 1.0)).powi(3))).round();
+        assert!(seen.iter().all(|(shown, h, _)| *h == curve(*shown)), "each picture is the curve at its own time: {seen:?}");
+        assert_eq!(seen.len(), 12, "a 200 ms move is 12 pictures at 60 a second");
+        assert_eq!((seen[11].1, m.moving()), (137.0, false));
+    }
 }

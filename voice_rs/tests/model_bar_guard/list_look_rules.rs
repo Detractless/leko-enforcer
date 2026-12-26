@@ -71,6 +71,17 @@ pub fn model_row_options_rules() {
     ]);
 }
 
+/// Piece `wide-model-pages`: the date of a model is labelled "Upload date" in the one vocabulary
+/// (the words and the ladder), and the older label is nowhere in them.
+pub fn the_upload_date_label_is_in_the_vocabulary() {
+    let root = root();
+    for file in ["docs/vocab/USER_VOCABULARY.md", "docs/vocab/leko-ladder.json"] {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.contains("Upload date"), "{file} lacks the label Upload date");
+        assert!(!text.contains("On Hugging Face since"), "{file} still holds the older date label");
+    }
+}
+
 /// Every code file under `dir` with its text.
 fn code_under(dir: &Path) -> Vec<(PathBuf, String)> {
     let (mut out, mut todo) = (Vec::new(), vec![dir.to_path_buf()]);

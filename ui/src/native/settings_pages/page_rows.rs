@@ -55,7 +55,7 @@ impl Action {
 /// `Fit(h)` starts it at its own height up to `h`; `Foot` ends it. What is before the start and
 /// after the end stays in place. With none of them the whole page is the part that scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PageRow { Item(Action), Line, Quiet(u8), Tall(Action), Text(u8), Button(Action), Body(u16), Fit(u16), Foot }
+pub enum PageRow { Item(Action), Line, Quiet(u8), Tall(Action), Text(u8), Facts(u8), Button(Action), Body(u16), Fit(u16), Foot }
 
 impl PageRow {
     /// The action of a row that can be tapped.

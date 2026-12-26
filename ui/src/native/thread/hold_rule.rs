@@ -64,4 +64,33 @@ mod tests {
         assert_eq!(plan(Phase::FirstThinking, false).posts, &["stop", "ptt_start"]);
         assert_eq!(plan(Phase::NoCard, false).posts, &["ptt_start"]);
     }
+
+    #[test]
+    fn a_hold_waits_a_quarter_of_a_second_then_shades_the_bar_across_and_opens_at_eight_tenths() {
+        use super::super::corner_menu::{BarHold, CornerMenu, HOLD_MS, HOLD_SLOP, HOLD_WAIT_MS};
+        assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_WAIT_MS + HOLD_MS, HOLD_SLOP), (250.0, 550.0, 800.0, 4.0));
+        let (mut h, at) = (BarHold::default(), (50.0, 60.0));
+        assert!(!h.active(0.0) && !h.step(0.0, at, true), "nothing is held at rest");
+        h.press(1000.0, at);
+        assert_eq!((h.shade(1000.0), h.shade(1150.0), h.shade(1250.0)), (0.0, 0.0, 0.0), "a plain click, even one a quarter second long, draws nothing");
+        assert_eq!((h.shade(1525.0), h.shade(1800.0)), (0.5, 1.0));
+        assert_eq!((h.leg(1040.0), h.leg(1525.0)), (Some((1.0, 210.0, 550.0, 1000.0)), Some((1.0, 0.0, 275.0, 1000.0))), "one stretch, handed over at the press");
+        assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet across");
+        assert!(h.step(1800.0, (53.0, 60.0), true), "across: the menu opens, and a 3 pt shake is still a hold");
+        assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.shade(1816.0) == 0.0, "it opens once and the shade is gone");
+        // Let go at the halfway point: the shade runs back from there and nothing opens.
+        h.press(2000.0, at);
+        assert!(!h.step(2525.0, at, false));
+        assert_eq!((h.shade(2525.0), h.shade(2615.0), h.shade(2705.0)), (0.5, 0.25, 0.0));
+        assert_eq!((h.leg(2615.0), h.leg(2705.0)), (Some((0.0, 0.0, 90.0, 2525.0)), None), "one stretch back");
+        assert!(h.active(2615.0) && !h.active(2705.0), "redraws stop when the shade is back");
+        assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
+        // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.
+        h.press(4000.0, at);
+        assert!(!h.step(4300.0, (55.0, 60.0), true) && !h.step(5000.0, (55.0, 60.0), true));
+        let mut m = CornerMenu::default();
+        m.hold.press(0.0, at);
+        m.reset();
+        assert!(!m.hold.active(10.0) && !m.hold.step(900.0, at, true));
+    }
 }

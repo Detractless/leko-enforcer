@@ -2,6 +2,7 @@
 //! the cards inside the thread all read these, so no part is laid out for another width.
 
 pub mod open_in_place;
+pub mod page_width;
 pub mod placement;
 
 /// The column's width.

@@ -22,12 +22,17 @@ fn owner_of(repo: &str) -> Option<String> {
 /// The number of parameters (`gguf.total`); this is a count, never a size in bytes.
 pub fn params(model: &Value) -> Option<u64> { model.get("gguf")?.get("total")?.as_u64().filter(|n| *n > 0) }
 
-/// The date part of `createdAt` when it looks like one (year-month-day), else nothing.
-fn since(model: &Value) -> Option<String> {
+/// The date part of `createdAt` when it is a real day (year-month-day, month 1 to 12, a day the
+/// month has), else nothing. A word, a piece of page code or a day that never was gives no date.
+pub fn since(model: &Value) -> Option<String> {
     let day: String = model.get("createdAt")?.as_str()?.chars().take(10).collect();
     let digits = |s: &str, n: usize| s.len() == n && s.chars().all(|c| c.is_ascii_digit());
     let parts: Vec<&str> = day.split('-').collect();
-    (parts.len() == 3 && digits(parts[0], 4) && digits(parts[1], 2) && digits(parts[2], 2)).then_some(day)
+    if !(parts.len() == 3 && digits(parts[0], 4) && digits(parts[1], 2) && digits(parts[2], 2)) { return None; }
+    let (y, m, d): (u32, u32, u32) = (parts[0].parse().ok()?, parts[1].parse().ok()?, parts[2].parse().ok()?);
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let last = match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, 2 => 28 + u32::from(leap), _ => return None };
+    (y >= 1 && (1..=last).contains(&d)).then_some(day)
 }
 
 /// The facts as `maker`, `author` (only when it differs), `since` and `license`.

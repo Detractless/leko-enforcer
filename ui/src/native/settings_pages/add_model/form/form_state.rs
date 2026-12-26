@@ -247,7 +247,7 @@ impl Form {
 mod tests {
     use super::*;
     use crate::native::model_strip::strip_sizes::name_width;
-    use crate::native::settings_pages::one_model::info_lines::line_room;
+    use crate::native::settings_pages::one_model::info_lines::narrow_room as line_room;
 
     fn type_in(form: &mut Form, text: &str) { for c in text.chars() { form.key(0, Some(c), false); } }
 

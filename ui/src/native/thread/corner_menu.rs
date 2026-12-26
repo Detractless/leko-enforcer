@@ -1,6 +1,7 @@
 //! The state behind the message bar's top strip: which part the pointer is over, the mute
 //! choice and the open list. The column has no floating capsule; it keeps a 6 pt top margin.
 
+use crate::corner_column::page_width::{self, WidthMotion};
 use crate::native::model_strip::strip_lists::StripLists;
 use crate::native::settings_pages::page_rows::TimeChoice;
 use crate::native::model_strip::strip_sizes::STRIP_H;
@@ -138,6 +139,11 @@ pub struct CornerMenu {
     pub motion: ListMotion,
     /// The press held on the bar that opens the menu.
     pub hold: BarHold,
+    /// The drawn width of the open page, easing with the height.
+    pub width: WidthMotion,
+    /// How much of the 72 points a wide page grows left the screen's left edge takes away (the
+    /// app sets it from `open_in_place::short_left`); 0 where the page has all of it.
+    pub short_left: f64,
 }
 
 impl CornerMenu {
@@ -158,9 +164,20 @@ impl CornerMenu {
     /// The strip's height plus the list as drawn right now: what sits above the typing line.
     pub fn top_h(&self) -> f64 { STRIP_H + if self.motion.moving { self.motion.at } else { self.list_h() } }
 
+    /// The width the open page wants: 420 for Browse and one model's page, else 348.
+    pub fn page_w(&self) -> f64 { if self.lists.settings() { page_width::of(self.lists.page) } else { page_width::NARROW_W } }
+
+    /// The page's width as drawn now: the glide while it runs, else the width it wants.
+    pub fn drawn_w(&self) -> f64 { if self.width.moving() { self.width.at() } else { self.page_w() } }
+
+    /// How far the page as drawn now reaches past the narrow page's left and right sides.
+    pub fn page_reach(&self) -> (f64, f64) { page_width::reach(self.drawn_w(), self.short_left) }
+
     /// Moves the drawn list height to `now`. A list that opened, folded or changed since the
-    /// last step starts from where it is drawn, fast at first and slowing to a stop.
+    /// last step starts from where it is drawn, fast at first and slowing to a stop. The width
+    /// of the page glides in the same steps.
     pub fn step(&mut self, now: f64) {
+        self.width.step(now, self.page_w(), LIST_MS);
         let want = self.list_h();
         let m = &mut self.motion;
         if want != m.to { *m = ListMotion { from: m.at, to: want, start: now, at: m.at, moving: true, steps: 0 }; }
@@ -173,7 +190,7 @@ impl CornerMenu {
     }
 
     /// True while the list still opens or folds.
-    pub fn moving(&self) -> bool { self.motion.moving }
+    pub fn moving(&self) -> bool { self.motion.moving || self.width.moving() }
 
     /// How much taller than drawn now the list is at the tallest point of the move under way.
     /// The window keeps this room for the whole move, so it is resized once and not per step.
@@ -182,7 +199,7 @@ impl CornerMenu {
     pub fn close(&mut self) { self.lists.fold(); self.hot = Hot::None; }
 
     /// A conversation ended: the list folds at once, but the mute and model choices stay.
-    pub fn reset(&mut self) { self.close(); (self.motion, self.hold) = Default::default(); }
+    pub fn reset(&mut self) { self.close(); (self.motion, self.hold, self.width) = Default::default(); }
 }
 
 #[cfg(test)]
@@ -266,31 +283,36 @@ mod tests {
     }
 
     #[test]
-    fn with_a_screen_tick_only_the_tick_steps_the_list_and_each_picture_is_one_even_step() {
-        let frame = 1000.0 / 60.0;
-        assert_eq!(step_time(false, false, 10.0, 0.0, 0.0), Some(10.0), "no tick: every redraw steps to now");
-        assert_eq!(step_time(true, false, 10.0, 0.0, frame), None, "a mouse move between two ticks steps nothing");
-        assert_eq!(step_time(true, true, 10.0, 0.0, frame), Some(10.0 + frame), "the tick steps to when its picture shows");
-        assert_eq!(step_time(true, false, 51.0, 0.0, frame), Some(51.0), "a tick gone quiet hands back to the timer");
-        // A click at 1000 ms, then ticks 5 ms later and every screen picture after it, with a
-        // mouse move 3 ms after each tick.
+    fn the_width_glides_with_the_height_and_ends_exact() {
+        use crate::native::model_strip::strip_lists::Page;
         let mut m = CornerMenu::default();
-        m.lists.toggle(Open::Models);
-        m.step(step_time(false, false, 1000.0, 0.0, 0.0).unwrap());
-        let (mut seen, mut last) = (Vec::new(), 1000.0);
-        for i in 0..14 {
-            let now = 1005.0 + i as f64 * frame;
-            m.step(step_time(true, true, now, last, frame).unwrap());
-            last = now;
-            seen.push((now + frame, m.top_h(), m.motion.steps));
-            if let Some(t) = step_time(true, false, now + 3.0, last, frame) { m.step(t); }
-            assert_eq!((m.top_h(), m.motion.steps), (seen[i].1, seen[i].2), "the mouse move changed nothing");
-            if !m.moving() { break; }
-        }
-        let curve = |t: f64| (32.0 + 105.0 * (1.0 - (1.0 - ((t - 1000.0) / LIST_MS).clamp(0.0, 1.0)).powi(3))).round();
-        assert!(seen.iter().all(|(shown, h, _)| *h == curve(*shown)), "each picture is the curve at its own time: {seen:?}");
-        assert_eq!(seen.len(), 12, "a 200 ms move is 12 pictures at 60 a second");
-        assert_eq!((seen[11].1, m.moving()), (137.0, false));
+        m.lists.toggle(Open::Menu);
+        m.lists.page = Page::Models;
+        m.step(0.0);
+        m.step(LIST_MS);
+        assert_eq!((m.drawn_w(), m.moving(), m.page_w()), (348.0, false, 348.0), "the Models list is narrow");
+        let h0 = m.top_h();
+        m.lists.page = Page::Browse;
+        let h1 = m.lists.page_extra() + STRIP_H;
+        let seen: Vec<(f64, f64)> = (0..=12).map(|i| { m.step(1000.0 + if i == 12 { LIST_MS } else { i as f64 * LIST_FRAME_MS }); (m.drawn_w(), m.top_h()) }).collect();
+        assert_eq!((seen[12], m.moving()), ((420.0, h1), false), "both end exactly and nothing is left running");
+        assert!(seen.windows(2).all(|w| w[1].0 >= w[0].0) && (h1 - h0).abs() > 50.0, "{seen:?}");
+        // The same steps move both: the share of the way done is the same for the width and the height.
+        for (w, h) in &seen { assert!(((w - 348.0) / 72.0 - (h - h0) / (h1 - h0)).abs() < 0.03, "{w} {h}"); }
+        // Back to a narrow page with a turn in the middle: no jump, and it ends on 348.
+        m.lists.page = Page::Models;
+        (m.step(2000.0), m.step(2064.0));
+        let mid = m.drawn_w();
+        assert!(mid > 348.0 && mid < 420.0 && m.moving(), "{mid}");
+        m.lists.page = Page::One;
+        m.step(2080.0);
+        assert!((m.drawn_w() - mid).abs() < 20.0, "no jump at the turn");
+        m.lists.page = Page::Models;
+        (m.step(3000.0), m.step(3000.0 + LIST_MS));
+        assert_eq!((m.drawn_w(), m.moving()), (348.0, false));
+        (m.lists.page, m.width) = (Page::Browse, WidthMotion::default());
+        m.close();
+        assert_eq!(m.page_w(), 348.0, "a folded menu is narrow");
     }
 
     #[test]
@@ -315,33 +337,5 @@ mod tests {
         assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"]);
         m.muted = true;
         assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"], "the names stay; the switch shows the on or off state");
-    }
-
-    #[test]
-    fn a_hold_waits_a_quarter_of_a_second_then_shades_the_bar_across_and_opens_at_eight_tenths() {
-        assert_eq!((HOLD_WAIT_MS, HOLD_MS, HOLD_WAIT_MS + HOLD_MS, HOLD_SLOP), (250.0, 550.0, 800.0, 4.0));
-        let (mut h, at) = (BarHold::default(), (50.0, 60.0));
-        assert!(!h.active(0.0) && !h.step(0.0, at, true), "nothing is held at rest");
-        h.press(1000.0, at);
-        assert_eq!((h.shade(1000.0), h.shade(1150.0), h.shade(1250.0)), (0.0, 0.0, 0.0), "a plain click, even one a quarter second long, draws nothing");
-        assert_eq!((h.shade(1525.0), h.shade(1800.0)), (0.5, 1.0));
-        assert_eq!((h.leg(1040.0), h.leg(1525.0)), (Some((1.0, 210.0, 550.0, 1000.0)), Some((1.0, 0.0, 275.0, 1000.0))), "one stretch, handed over at the press");
-        assert!(!h.step(1799.0, at, true) && h.active(1799.0), "not yet across");
-        assert!(h.step(1800.0, (53.0, 60.0), true), "across: the menu opens, and a 3 pt shake is still a hold");
-        assert!(!h.step(1816.0, at, true) && !h.active(1816.0) && h.shade(1816.0) == 0.0, "it opens once and the shade is gone");
-        // Let go at the halfway point: the shade runs back from there and nothing opens.
-        h.press(2000.0, at);
-        assert!(!h.step(2525.0, at, false));
-        assert_eq!((h.shade(2525.0), h.shade(2615.0), h.shade(2705.0)), (0.5, 0.25, 0.0));
-        assert_eq!((h.leg(2615.0), h.leg(2705.0)), (Some((0.0, 0.0, 90.0, 2525.0)), None), "one stretch back");
-        assert!(h.active(2615.0) && !h.active(2705.0), "redraws stop when the shade is back");
-        assert!(!h.step(3000.0, at, true), "holding again without a new press opens nothing");
-        // A pointer that moves 5 pt, as when text is picked, ends the hold; so does closing the column.
-        h.press(4000.0, at);
-        assert!(!h.step(4300.0, (55.0, 60.0), true) && !h.step(5000.0, (55.0, 60.0), true));
-        let mut m = CornerMenu::default();
-        m.hold.press(0.0, at);
-        m.reset();
-        assert!(!m.hold.active(10.0) && !m.hold.step(900.0, at, true));
     }
 }

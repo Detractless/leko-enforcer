@@ -6,10 +6,15 @@
 use super::super::model_rows::fit_name;
 use crate::native::model_strip::model_states::{Entry, ModelChoice, State, Via};
 use crate::native::model_strip::strip_lists::StripLists;
+use super::side_facts::BY_LINE;
+use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::{name_width, BAR_W, BUTTON_PAD, ROWS_X};
 
-/// How wide a line of the page may be: the rows' width less the padding on both sides.
-pub fn line_room() -> f64 { BAR_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
+/// How wide a line of a wide page (Browse or one model) may be: the 420 wide rows less the padding on both sides.
+pub fn line_room() -> f64 { WIDE_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
+
+/// The same for the pages that keep the 348 bar (Add and Form).
+pub fn narrow_room() -> f64 { BAR_W - 2.0 * ROWS_X - 2.0 * BUTTON_PAD }
 
 /// One fact: its label and its value. A description line has no label.
 pub type Fact = (String, String);
@@ -92,32 +97,35 @@ fn state_text(entry: &Entry, choice: &ModelChoice) -> &'static str {
 /// `fits` is false for one this Mac cannot take, so its size does not say it fits.
 pub fn facts(entry: &Entry, choice: &ModelChoice, candidate: bool) -> Vec<Fact> { facts_for(entry, choice, candidate, true) }
 
-pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, fits: bool) -> Vec<Fact> {
+pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, _fits: bool) -> Vec<Fact> {
     let a = &entry.about;
     let mut out: Vec<Fact> = wrap(&a.description, line_room(), DESC_LINES).into_iter().map(|l| (String::new(), l)).collect();
+    // A Hugging Face model: one grey line (the maker and "Local") before the description, then cells.
+    let hub = entry.device && !a.repo.is_empty();
+    if hub { out.insert(0, (BY_LINE.to_string(), if a.maker.trim().is_empty() { "Local".to_string() } else { format!("{}, Local", a.maker) })); }
     let mut put = |label: &str, value: String| if !value.trim().is_empty() { out.push((label.to_string(), value)); };
     let kind = match (entry.device, entry.via) { (_, Via::Key) => "Cloud via API key", (true, _) => "Local", _ => "Cloud via CLI" };
-    if entry.device && !a.repo.is_empty() {
-        put("Made by", a.maker.clone());
-        if !a.author.eq_ignore_ascii_case(&a.maker) { put("File by", a.author.clone()); }
-        put("On Hugging Face since", date_text(&a.since));
-        let size = size_text(a.bytes);
-        put("Size", if size.is_empty() || !fits { size } else { format!("{size}, fits this Mac") });
+    if hub {
+        if !candidate { put("State", state_text(entry, choice).to_string()); }
+        put("Size", size_text(a.bytes));
+        put("Upload date", date_text(&a.since));
         put("License", license_text(&a.license));
-        put("File", a.file.clone());
         if a.tested { put("Leko", "Tested with Leko".to_string()); }
+        return out;
     } else if entry.device && !a.path.is_empty() {
         let path = std::path::Path::new(&a.path);
         put("File", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
         put("Folder", path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default());
     } else if entry.device {
         put("Comes with", "Leko".to_string());
-    } else {
+    } else if !entry.device {
+        // A cloud model: one grey line ("Cloud via CLI"), the description, then State and where messages go side by side.
+        drop(put);
+        out.insert(0, (BY_LINE.to_string(), kind.to_string()));
+        if !candidate { out.push(("State".to_string(), state_text(entry, choice).to_string())); }
         let company = company_of(entry);
-        put("Model", a.model.clone());
-        put("Company", company.clone());
-        put("Way in", (if entry.via == Via::Key { "API key" } else { "Command-line tool" }).to_string());
-        put("Messages go to", company);
+        if !company.trim().is_empty() { out.push(("Messages go to".to_string(), company)); }
+        return out;
     }
     put("Type", kind.to_string());
     if !candidate { put("State", state_text(entry, choice).to_string()); }
@@ -159,17 +167,23 @@ mod tests {
     }
 
     #[test]
-    fn a_hugging_face_model_shows_name_maker_date_size_license_and_links() {
+    fn a_hugging_face_model_shows_side_by_side_facts_with_upload_date_and_no_file_name() {
         let about = json!({ "maker": "Qwen", "author": "unsloth", "since": "2025-04-28", "license": "Apache 2.0", "description": "A small chat model that is quick on a laptop and good at short answers." });
         let choice = hub_row(about);
         let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
         let list = facts(&entry, &choice, false);
-        assert!(list[0].0.is_empty() && list[0].1.starts_with("A small chat model"), "the description comes first, with no label");
-        for (label, value) in [("Made by", "Qwen"), ("File by", "unsloth"), ("On Hugging Face since", "April 28, 2025"), ("Size", "2.5 GB, fits this Mac"), ("License", "Apache 2.0"), ("File", "q.gguf"), ("Type", "Local"), ("State", "Ready")] {
+        assert_eq!(list[0], ("Made by".to_string(), "Qwen, Local".to_string()), "one grey line with the maker and Local comes first");
+        assert!(list[1].0.is_empty() && list[1].1.starts_with("A small chat model"), "then the description, with no label");
+        for (label, value) in [("State", "Ready"), ("Size", "2.5 GB"), ("Upload date", "April 28, 2025"), ("License", "Apache 2.0")] {
             assert_eq!(get(&list, label), Some(value), "{label}");
         }
-        assert_eq!(get(&list, "Name"), None, "the repo name is not a fact");
-        assert_eq!(get(&facts_for(&entry, &choice, false, false), "Size"), Some("2.5 GB"), "a model that does not fit does not say it does");
+        for gone in ["Name", "File", "File by", "On Hugging Face since", "Type"] { assert_eq!(get(&list, gone), None, "{gone} is not a fact"); }
+        assert!(list.iter().all(|f| f.1 != "q.gguf"), "no file name is shown");
+        assert_eq!(get(&list, "Leko"), None, "an untested model does not say it was tested");
+        let tested = hub_row(json!({ "maker": "Qwen", "since": "2025-04-28", "license": "mit", "tested": true }));
+        let t = facts(&tested.entries().into_iter().find(|e| e.id == "own-qwen").unwrap(), &tested, true);
+        assert_eq!(t.iter().filter(|f| super::super::side_facts::is_cell(&f.0)).map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Size", "Upload date", "License", "Leko"], "a candidate has no state; the tested one is the fourth fact");
+        assert_eq!(get(&t, "Leko"), Some("Tested with Leko"));
         assert_eq!((date_text("2025-05-05"), license_text("other"), license_text("mit"), date_text("soon")), ("May 5, 2025".to_string(), String::new(), "MIT".to_string(), "soon".to_string()));
         // Through the page: a button for the Hugging Face page and one for Finder, then Remove, and each does its one thing.
         let mut c = models_page(choice);
@@ -195,18 +209,30 @@ mod tests {
     }
 
     #[test]
-    fn a_cloud_model_shows_its_company_its_way_in_and_where_messages_go() {
+    fn a_downloaded_and_a_cloud_model_each_show_their_own_facts() {
+        // A downloaded model shows State, Size and Upload date, with its three buttons.
+        let down = hub_row_at("/m/own-qwen/q.gguf");
+        let list = facts(&down.entries().into_iter().find(|e| e.id == "own-qwen").unwrap(), &down, false);
+        assert_eq!([get(&list, "State"), get(&list, "Size"), get(&list, "Upload date")], [Some("Ready"), Some("2.5 GB"), Some("April 28, 2025")]);
         let choice = mixed();
         let of = |id: &str| facts(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice, false);
         let claude = of("claude");
-        assert_eq!((get(&claude, "Company"), get(&claude, "Way in"), get(&claude, "Messages go to"), get(&claude, "Type")), (Some("Anthropic"), Some("Command-line tool"), Some("Anthropic"), Some("Cloud via CLI")));
-        assert_eq!(get(&claude, "State"), Some("Ready"));
+        assert_eq!(claude[0], ("Made by".to_string(), "Cloud via CLI".to_string()), "the grey line comes first");
+        assert_eq!((get(&claude, "Messages go to"), get(&claude, "State")), (Some("Anthropic"), Some("Ready")));
+        for gone in ["Company", "Way in", "Type", "Model"] { assert_eq!(get(&claude, gone), None, "{gone} is not a fact"); }
+        let at = claude.iter().position(|f| f.0 == "State").unwrap();
+        assert_eq!((claude[at + 1].0.as_str(), super::super::side_facts::run_len(&claude, at)), ("Messages go to", 2), "State and Messages go to share one row");
+        let mut c = models_page(mixed());
+        assert!(c.thread.menu.lists.open_one(1));
+        let rows = c.thread.menu.lists.page_rows();
+        assert_eq!(rows.iter().filter(|r| matches!(r, PageRow::Facts(_))).count(), 1);
+        assert_eq!(rows.last(), Some(&PageRow::Button(Action::Remove)), "Remove ends the page");
         assert_eq!(get(&of("gemini"), "State"), Some("Not set up"), "a tool that is not set up is never Ready");
         // A model reached by a key says so, names its service, and no fact holds a key.
         let row = json!({ "id": "own-gpt", "name": "My GPT", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
         let key = ModelChoice::from_value(&json!({ "modelList": [row] }));
         let list = facts(&key.entries()[0], &key, false);
-        assert_eq!((get(&list, "Way in"), get(&list, "Company"), get(&list, "Type")), (Some("API key"), Some("OpenAI"), Some("Cloud via API key")));
+        assert_eq!((list[0].1.as_str(), get(&list, "Messages go to")), ("Cloud via API key", Some("OpenAI")));
         assert!(list.iter().all(|f| !f.1.contains("sk-") && !f.1.to_lowercase().contains("nothing leaves")), "{list:?}");
         // A cloud page has no Hugging Face button and no Finder button.
         let mut c = models_page(mixed());
@@ -220,7 +246,8 @@ mod tests {
         let entry = choice.entries().into_iter().find(|e| e.id == "own-qwen").unwrap();
         let bare = Entry { about: crate::native::model_strip::model_states::About { repo: "a/b".into(), ..Default::default() }, ..entry };
         let list = facts(&bare, &choice, true);
-        assert_eq!(list.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Type"], "no maker, date, size, license, file or description, and no state for a model not added");
+        assert_eq!(list.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Made by"], "only the grey line (Local) is known: no date, size, license or description, and no state for a model not added");
+        assert_eq!(list[0].1, "Local");
         assert!(list.iter().all(|f| !f.1.trim().is_empty()));
         // A file model shows its file name and folder; Instant shows that it comes with Leko.
         let file = json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": "/data/a/notes.gguf" });

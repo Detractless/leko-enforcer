@@ -8,6 +8,7 @@
 pub mod info_lines;
 pub mod link_open;
 pub mod option_rows;
+pub mod side_facts;
 #[cfg(target_os = "macos")]
 pub mod option_layers;
 
@@ -31,11 +32,19 @@ pub fn rows(lists: &StripLists) -> Vec<PageRow> {
     let cand = lists.one.cand.as_ref();
     // The facts scroll in a room of their own height (up to a most); the buttons sit in a bar below that never moves.
     let facts = lists.fact_list();
-    let described = facts.first().is_some_and(|f| f.0.is_empty());
     let mut rows = vec![PageRow::Fit(FACTS_H)];
-    for (i, f) in facts.iter().enumerate() {
-        if i > 0 && described && !f.0.is_empty() && facts[i - 1].0.is_empty() { rows.push(PageRow::Line); }
+    let hub = facts.first().is_some_and(|f| f.0 == side_facts::BY_LINE);
+    let mut i = 0;
+    while i < facts.len() {
+        let f = &facts[i];
+        if i > 0 && !f.0.is_empty() && facts[i - 1].0.is_empty() { rows.push(PageRow::Line); }
+        if hub && side_facts::is_cell(&f.0) {
+            rows.push(PageRow::Facts(i as u8));
+            i += side_facts::run_len(&facts, i);
+            continue;
+        }
         rows.push(if f.0.is_empty() { PageRow::Text(i as u8) } else { PageRow::Quiet(i as u8) });
+        i += 1;
     }
     rows.push(PageRow::Foot);
     let (hub, file) = (e.device && link_open::hub_page(&e.about.repo).is_some(), !e.about.path.is_empty() && std::path::Path::new(&e.about.path).exists());

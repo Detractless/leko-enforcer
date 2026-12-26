@@ -31,8 +31,14 @@ test('a right-click on a model opens its own page and removes nothing', { timeou
     // The facts sit on the same page, so the only button for an added model is Remove, once.
     assert.deepEqual(labels(page).filter((l) => l === 'Remove'), ['Remove'], 'Remove appears once on the page');
     assert.equal(labels(page).includes('Get info'), false, 'there is no separate Info page any more');
-    // The back arrow goes straight back to Models.
-    await click(pill, corner(page, { one: 'model' }).backPt, 40);
+    // The new look: the date is "Upload date" (never the older label) and no file name row is shown.
+    assert.equal(labels(page).some((l) => l === 'On Hugging Face since' || l === 'File'), false, 'no older date label and no file name');
+    // The wide look: a model's page is 420 wide (the Models page stays 348) and keeps the right edge of the 348 bar.
+    assert.deepEqual([models.menu.width, page.menu.width], [348, 420], 'the page of a model is 420 wide and the Models page 348');
+    assert.equal(labels(page).includes('Upload date'), false, 'the facts are drawn side by side, not as rows of the list');
+    // The back arrow goes straight back to Models. On the wide page it stands 72 points further left (the bar grew to the left).
+    const wide = corner(page, { one: 'model' });
+    await click(pill, { x: wide.backPt.x - (page.menu.width - 348), y: wide.backPt.y }, 40);
     await sleep(400);
     const back = await snapshot(pill);
     assert.deepEqual([back.menu.open, back.menu.title, back.menu.rows.length], [true, 'Models', 5], 'the model is still listed: four models and Add model');
@@ -62,7 +68,9 @@ test('a right-click on a model in the bar\'s own list opens its page and picks n
     const page = await rightClick(pill, { x: list.card[0] + 186, y: lit.row1 });
     assert.deepEqual([page.menu.list, page.menu.title, labels(page), page.menu.model], ['Menu', 'Codex', ['Remove'], rest.menu.model], 'the page of that model opens and the shown model stays');
     assert.equal(page.card[3], rest.card[3] + page.menu.top_h - 32, 'the card grows by exactly what the page needs');
-    await click(pill, corner(page, { one: 'model' }).backPt, 40);
+    assert.equal(page.menu.width, 420, 'the page of a model is 420 wide');
+    const backPt = corner(page, { one: 'model' }).backPt;
+    await click(pill, { x: backPt.x - (page.menu.width - 348), y: backPt.y }, 40);
     await sleep(400);
     const back = await snapshot(pill);
     assert.deepEqual([back.menu.open, back.menu.title], [true, 'Models'], 'the back arrow steps to the Models page');

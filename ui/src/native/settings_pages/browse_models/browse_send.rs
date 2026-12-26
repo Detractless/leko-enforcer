@@ -246,7 +246,7 @@ mod tests {
         poll_until(&mut c, |c| !c.thread.menu.lists.browse.pending());
         let lists = &mut c.thread.menu.lists;
         lists.browse.phase = Phase::Ready;
-        lists.browse.hits = vec![Hit { repo: "a/B-GGUF".into(), name: "B".into(), maker: "A".into(), author: "A".into(), size: "5 MB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false }];
+        lists.browse.hits = vec![Hit { repo: "a/B-GGUF".into(), name: "B".into(), maker: "A".into(), author: "A".into(), size: "5 MB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() }];
         // Row 0 is the box and row 1 the model: a tap opens the model's page.
         c.menu_row(1, 10.0);
         poll_until(&mut c, |c| c.thread.menu.lists.page == Page::One);
@@ -261,6 +261,24 @@ mod tests {
         assert_eq!(runs.lines().collect::<Vec<_>>(), ["search", "about a/B-GGUF", "add"], "the popular list, one look and one add, no more");
         use_helper(None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arrow_keys_return_and_escape_work_on_the_wide_pages() {
+        let mut c = models_page(mixed());
+        c.thread.menu.lists.open_browse(0.0);
+        let hit = |n: &str| Hit { repo: format!("a/{n}"), name: n.into(), maker: "A".into(), author: "A".into(), size: "about 5.7 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: "2025-04-29".into() };
+        c.thread.menu.lists.browse.phase = Phase::Ready;
+        c.thread.menu.lists.browse.hits = vec![hit("One"), hit("Two"), hit("Three")];
+        let before = c.thread.menu.lists.browse.text.clone();
+        for (code, row) in [(125, 0), (125, 1), (125, 2), (126, 1)] {
+            assert_eq!(c.browse_key(code, None, 1.0), Some(true));
+            assert_eq!(c.thread.menu.hot, Hot::Row(row), "key {code}");
+        }
+        assert_eq!(c.thread.menu.lists.browse.text, before, "an arrow types nothing into the box");
+        assert_eq!(c.browse_key(53, None, 2.0), None, "Esc is left to the page to step back");
+        c.thread.menu.hot = Hot::None;
+        assert_eq!(c.browse_key(36, None, 3.0), Some(true), "Return with no lit row searches now");
     }
 
     #[test]

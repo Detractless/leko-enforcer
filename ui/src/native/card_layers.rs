@@ -62,6 +62,8 @@ pub struct CardLayers {
     pub scroll: f64,
     pub card_x: f64,
     pub card_y: f64,
+    /// The bar's reach to the left of the narrow bar and its drawn width, set in `render`.
+    pub page: (f64, f64),
     scale: f64,
 }
 
@@ -86,7 +88,7 @@ impl CardLayers {
         CardLayers {
             card, viewport, fade, content, bubbles, strip, glide: Glide::default(), seen_serial: 0, built: None,
             fade_key: None, tab_rect: None, live_bottom: 0.0, footer, footer_h: 0.0, chips_h: 0.0, trace: None, card_h: 0.0, content_h: 0.0, scroll: 0.0,
-            card_x: 0.0, card_y: 0.0, scale: 2.0,
+            card_x: 0.0, card_y: 0.0, page: (0.0, strip_sizes::BAR_W), scale: 2.0,
         }
     }
 
@@ -197,7 +199,11 @@ impl CardLayers {
         (self.card_x, self.card_y) = (card_x, card_y);
         let entering = self.card.isHidden();
         self.card.setHidden(false);
-        self.card.setFrame(rect(card_x, card_y, CARD_W, self.card_h));
+        self.set_page(thread.menu.page_reach().0, thread.menu.drawn_w());
+        // The card clips its parts, so it reaches over the wide page; its parts keep their own places.
+        let ((l, r), h) = (self.card_span(), self.card_h);
+        self.card.setBounds(rect(-l, 0.0, CARD_W + l + r, h));
+        self.card.setPosition(objc2_core_foundation::CGPoint::new(card_x - l + (CARD_W + l + r) / 2.0, card_y + h / 2.0));
         let view_h = self.view_h();
         self.viewport.setFrame(rect(0.0, TOP_MARGIN, CARD_W, view_h));
         self.fade.setFrame(rect(0.0, 0.0, CARD_W, view_h));
@@ -271,26 +277,15 @@ impl CardLayers {
         out
     }
 
-    /// True when a window-local point is on the message bar: its strip, an open list or the typing line.
-    pub fn on_bar(&self, x: f64, y: f64) -> bool {
-        let (bx, by) = (x - self.card_x - crate::corner_column::SIDE, y - self.card_y - (self.card_h - self.footer_h + self.chips_h));
-        self.footer_h > 0.0 && bx >= 0.0 && bx < strip_sizes::BAR_W && by >= 0.0 && y - self.card_y < self.card_h
-    }
-
-    /// The bar as drawn for `state` in a column at `column`: the strip, an open list or page and
-    /// the typing line. Not the chat above it, the chip row, or the unseen room at each side.
-    pub fn bar_box(&self, column: (f64, f64, f64, f64), state: &FooterState) -> (f64, f64, f64, f64) {
-        let h = self.footer_h - if state.count() > 0 { CHIPS_H } else { 0.0 };
-        (column.0 + crate::corner_column::SIDE, column.1 + self.card_h - h, strip_sizes::BAR_W, h)
-    }
-
-    /// What a window-local point is over.
+    /// What a window-local point is over. A wide page also takes the points of its extra room.
     pub fn hit(&self, x: f64, y: f64, menu: &CornerMenu) -> CardHit {
         let (cx, cy) = (x - self.card_x, y - self.card_y);
-        if cx < 0.0 || cy < 0.0 || cx >= CARD_W || cy >= self.card_h { return CardHit::Outside; }
+        let (l, r) = self.card_span();
+        if cx < -l || cy < 0.0 || cx >= CARD_W + r || cy >= self.card_h { return CardHit::Outside; }
+        let inside = cx >= 0.0 && cx < CARD_W;
         if self.footer_h > 0.0 && cy >= self.card_h - self.footer_h {
             let fy = cy - (self.card_h - self.footer_h);
-            let bar = (cx - crate::corner_column::SIDE, fy - self.chips_h);
+            let bar = (self.bar_x(cx), fy - self.chips_h);
             let settings = menu.lists.settings();
             let on = if settings { menu.lists.page_hit(bar.0, bar.1) } else { menu.lists.bar_hit(bar.0, bar.1) };
             return match on {
@@ -299,9 +294,11 @@ impl CardLayers {
                 // On a page the empty top row starts the shutting hold; any other empty spot does nothing.
                 Some(StripHit::Empty) if settings => if bar.1 < strip_sizes::STRIP_H { CardHit::Bar } else { CardHit::Page },
                 Some(StripHit::Empty) => CardHit::Bar,
-                None => CardHit::Footer(cx, fy),
+                None if inside => CardHit::Footer(cx, fy),
+                None => CardHit::Outside,
             };
         }
+        if !inside { return CardHit::Outside; }
         if menu.is_open() { return CardHit::Card; }
         let sy = cy - TOP_MARGIN + self.scroll;
         if let Some((qx, qy, qw, qh)) = self.tab_rect {

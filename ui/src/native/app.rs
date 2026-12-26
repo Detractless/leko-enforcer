@@ -114,12 +114,12 @@ impl App {
         if self.ctrl.card.active { self.ctrl.fit_bar(); self.card.footer_h =self.ctrl.footer.height(); self.card.layout(&self.ctrl.card, &self.ctrl.thread, self.palette, open_in_place::tallest(screen)); }
         // The bar grows out of the pill's spot and shrinks back into it; the window is the bar's
         // alone until the shrink ends, and the pill is drawn only when it has.
-        let bar = open_in_place::bar_rect(self.slot, screen, self.card.card_h);
-        let room = open_in_place::bar_rect(self.slot, screen, self.card.card_h + self.ctrl.thread.menu.room_above());
+        self.card.fit_page(&mut self.ctrl.thread.menu, self.slot, screen); let bar = open_in_place::bar_rect(self.slot, screen, self.card.card_h);
+        let room = self.card.wide_room(self.slot, screen, self.ctrl.thread.menu.room_above());
         let step = self.grow.step(self.ctrl.card.active, now, Placed { pill: self.slot, bar, room, seen: self.card.bar_box(bar, &self.ctrl.footer) });
         let (card, entering, visible) = (step.card, step.entering(), step.card.is_some());
         self.card_win = step.take;
-        self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()));
+        self.ctrl.thread.menu.pointer_in = card.is_some_and(|c| inside(c, self.mouse()) || inside(self.card.bar_box(bar, &self.ctrl.footer), self.mouse()));
         // One layout step with implicit animations off: the window frame, the pill anchor and
         // the card change together, so the pill's screen center never drifts. While a list moves
         // the window already has the room of its tallest point, so it is not resized per step.
@@ -144,7 +144,7 @@ impl App {
         self.sync_footer(visible, entering, now);
         let p = self.mouse();
         // Clicks land only on the pill and inside the column; the rest of the window lets them through.
-        let interactive = takes_clicks(!visible && inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p));
+        let interactive = takes_clicks(!visible && inside(self.slot, p), self.ctrl.hold_active(), self.press.pressed(), placement::takes_point(self.slot, self.card_win, p) || visible && inside(self.card.bar_box(bar, &self.ctrl.footer), p));
         if interactive == self.ignoring { self.ignoring = !interactive; self.panel.set_ignores_mouse(self.ignoring); }
         let over = if visible { self.card.hit(p.0 - win.0, p.1 - win.1, &self.ctrl.thread.menu) } else { CardHit::Outside };
         let hand = match over { CardHit::Footer(x, y) => self.footer_hand(x, y), h => h.points() };

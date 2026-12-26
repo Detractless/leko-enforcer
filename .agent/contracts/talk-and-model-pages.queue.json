@@ -14,7 +14,7 @@
     "model-show-cards",
     "model-change-drafts"
   ],
-  "position": 3,
+  "position": 4,
   "approval": {
     "words": "build all eight parts with the recommended answers, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -537,14 +537,24 @@
       "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test usage_answers --test harness_chat && /Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib usage_card && /Users/calibro/.cargo/bin/cargo test --locked -p leko-cli --lib usage_clock",
       "time": "2026-12-26T03:38:53.526Z",
       "criteria": 7
+    },
+    "wide-model-pages": {
+      "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-pill --lib -- only_browse_and_the_model_page_are_wide a_wide_page_keeps_its_right_edge_and_stays_on_screen the_width_glides_with_the_height_and_ends_exact a_row_shows_name_maker_size_and_upload_date loading_empty_offline_and_busy_each_have_their_own_line a_hugging_face_model_shows_side_by_side_facts_with_upload_date_and_no_file_name a_downloaded_and_a_cloud_model_each_show_their_own_facts a_long_name_and_four_facts_fit_inside_the_wide_page arrow_keys_return_and_escape_work_on_the_wide_pages the_bar_is_420_wide a_click_in_the_left_72 near_the_left_edge && /Users/calibro/.cargo/bin/cargo test --locked -p leko-daemon --bin leko-model-ask --test model_ask && /Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test model_bar_guard the_upload_date_label_is_in_the_vocabulary",
+      "time": "2026-12-26T04:17:04.247Z",
+      "criteria": 11
     }
   },
   "checkpoints": {
     "greeting-to-model": "d3b94a051a9b88ee7b4f816fa6c9d45d70cea5fe",
     "model-file-pick": "163828834f16caa7631ef165172447f4ad115554",
-    "usage-full-list": "040ffbdf3533f2a7d0d01d1dce8d069421919ec3"
+    "usage-full-list": "040ffbdf3533f2a7d0d01d1dce8d069421919ec3",
+    "site-recording-note": "74f94b63a6389b1067d8f630a9a0fed9976e6a1a"
   },
-  "amendments": {},
+  "amendments": {
+    "wide-model-pages": [
+      "Decision was added: New code goes in `ui/src/corner_column/page_width.rs` | the width o..."
+    ]
+  },
   "pause": null,
   "drop": null
 }

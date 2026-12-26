@@ -16,9 +16,7 @@ pub const BUSY: &str = "Hugging Face is busy. Try again soon.";
 pub const NOT_STARTED: &str = "The search could not start. Try again.";
 pub const BAD_ANSWER: &str = "The answer from Hugging Face was not readable.";
 /// The models take this much room in every state, so the page never changes height: five two-line rows.
-pub const BODY_H: u16 = 185;
-/// Said at the end of the page.
-pub const SENT: &str = "What you search for is sent to Hugging Face.";
+pub const BODY_H: u16 = 230;
 /// Shown in the box while it is empty.
 pub const PLACEHOLDER: &str = "Search, or paste a name or link";
 
@@ -30,13 +28,12 @@ pub fn rows(b: &Browse) -> Vec<PageRow> {
         Phase::Loading => {}
         _ => rows.push(PageRow::Item(Action::Retry)),
     }
-    rows.extend([PageRow::Foot, PageRow::Line, PageRow::Quiet(1)]);
+    rows.push(PageRow::Foot);
     rows
 }
 
-/// Quiet line `i`: what the list is, or the line for why there is none; then where the words go.
-pub fn quiet(b: &Browse, i: usize) -> String {
-    if i == 1 { return SENT.to_string(); }
+/// The one quiet line: what the list is, or the line for why there is none.
+pub fn quiet(b: &Browse, _i: usize) -> String {
     match b.phase {
         Phase::Loading => LOADING,
         Phase::Ready if b.text.trim().is_empty() => POPULAR,
@@ -64,7 +61,7 @@ impl StripLists {
 /// (still looking), `empty`, `offline` or `busy`.
 pub fn scene(lists: &mut StripLists, kind: &str) {
     use super::search_state::Hit;
-    let hit = |name: &str, maker: &str, size: &str, too_big: bool| Hit { repo: format!("{maker}/{name}"), name: name.into(), maker: maker.into(), author: maker.into(), size: size.into(), too_big, no_room: false, parts: false, gated: false, tested: false };
+    let hit = |name: &str, maker: &str, size: &str, too_big: bool| Hit { repo: format!("{maker}/{name}"), name: name.into(), maker: maker.into(), author: maker.into(), size: size.into(), too_big, no_room: false, parts: false, gated: false, tested: false, since: String::new() };
     lists.show_models_page();
     lists.show_add_page();
     lists.open_browse(0.0);
@@ -86,6 +83,22 @@ mod tests {
     use crate::native::settings_pages::browse_models::search_state::{Hit, Query};
 
     #[test]
+    fn a_row_shows_name_maker_size_and_upload_date() {
+        use crate::native::settings_pages::page_sizes::{page_h_of, TALL_H};
+        let hit = Hit { repo: "unsloth/Qwen3-GGUF".into(), name: "Qwen3 4B".into(), maker: "Qwen".into(), author: "Qwen".into(), size: "about 5.7 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: "2025-04-29".into() };
+        assert_eq!((hit.size_label().as_str(), hit.date_label().as_str()), ("~5.7 GB", "Apr 29, 2025"), "the size is a guess and says so with a tilde");
+        assert_eq!(hit.by_line(), "Qwen");
+        let none = Hit { since: String::new(), ..hit.clone() };
+        assert_eq!(none.date_label(), "", "no date known: nothing is shown or guessed");
+        let stuck = Hit { too_big: true, ..hit.clone() };
+        assert_eq!(stuck.size_label(), "Too big");
+        assert_eq!((TALL_H, BODY_H as f64), (46.0, 5.0 * 46.0), "a model row is 46 points high and five fit the room");
+        let mut b = Browse::open(0.0);
+        (b.phase, b.hits) = (Phase::Ready, vec![hit; 2]);
+        assert!(page_h_of(&rows(&b)) > 0.0);
+    }
+
+    #[test]
     fn loading_empty_offline_and_busy_each_have_their_own_line() {
         let mut b = Browse::open(0.0);
         let mut lines = Vec::new();
@@ -93,7 +106,8 @@ mod tests {
             b.phase = phase;
             lines.push(quiet(&b, 0));
             let retry = rows(&b).contains(&PageRow::Item(Action::Retry));            assert_eq!(retry, phase != Phase::Loading, "{phase:?}: it offers to try again once it has failed or found nothing");
-            assert!(rows(&b).first() == Some(&PageRow::Item(Action::Field)) && rows(&b).last() == Some(&PageRow::Quiet(1)));
+            assert!(rows(&b).first() == Some(&PageRow::Item(Action::Field)) && rows(&b).last() == Some(&PageRow::Foot));
+            assert!(!rows(&b).contains(&PageRow::Quiet(1)), "the line about what is sent is gone");
         }
         assert_eq!(lines, [LOADING, EMPTY, OFFLINE, BUSY, NOT_STARTED, BAD_ANSWER]);
         let mut all = lines.clone();
@@ -102,16 +116,17 @@ mod tests {
         // Every state keeps the page one height: the models' room is fixed.
         let heights: Vec<f64> = [Phase::Loading, Phase::Empty, Phase::Offline, Phase::Busy].map(|p| { b.phase = p; crate::native::settings_pages::page_sizes::page_h_of(&rows(&b)) }).to_vec();
         assert!(heights.windows(2).all(|w| w[0] == w[1]), "{heights:?}");
-        for line in lines.iter().map(String::as_str).chain([SENT, PLACEHOLDER]) {
+        for line in lines.iter().map(String::as_str).chain([PLACEHOLDER]) {
+            assert!(!line.contains("sent to Hugging Face"), "{line}");
             assert!(name_width(line) <= line_room(), "{line} fits the page");
             assert!(!line.to_lowercase().contains("nothing leaves"), "{line}");
         }
         // A list shows one row for each model, with the popular line when the box is empty and Results when it is not.
         b.phase = Phase::Ready;
-        b.hits = vec![Hit { repo: "a/B".into(), name: "B".into(), maker: "A".into(), author: "A".into(), size: "about 2 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false }; 3];
+        b.hits = vec![Hit { repo: "a/B".into(), name: "B".into(), maker: "A".into(), author: "A".into(), size: "about 2 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() }; 3];
         assert_eq!(rows(&b).iter().filter(|r| matches!(r, PageRow::Tall(Action::Hit(_)))).count(), 3);
         assert!(!rows(&b).contains(&PageRow::Item(Action::Retry)));
-        assert_eq!((quiet(&b, 0).as_str(), quiet(&b, 1).as_str()), (POPULAR, SENT));
+        assert_eq!(quiet(&b, 0), POPULAR);
         b.type_text("qwen", 0.0);
         assert_eq!(quiet(&b, 0), RESULTS);
         // The exact-name way stays: a pasted name or link in the same box asks for that one model.

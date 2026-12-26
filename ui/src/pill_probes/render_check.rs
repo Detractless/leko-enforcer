@@ -227,8 +227,9 @@ impl Scene {
             ctrl.fit_bar();
             if ctrl.card.active { card.footer_h = if footer { ctrl.footer.height() } else { 0.0 }; card.layout(&ctrl.card, &ctrl.thread, p, max_h); }
             if let Some(dy) = v.get("scroll").and_then(Value::as_f64) { card.scroll_by(dy); }
+            card.fit_page(&mut ctrl.thread.menu, slot, screen);
             let at = visible.then(|| open_in_place::bar_rect(slot, screen, card.card_h));
-            let win = placement::window(panel_window(slot), at);
+            let win = placement::window(panel_window(slot), at.map(|_| card.wide_room(slot, screen, 0.0)));
             ctrl.thread.menu.pointer_in = v.get("pointer_in").and_then(Value::as_bool).unwrap_or(ctrl.thread.menu.hot != Hot::None);
             let (w, h) = (win.2, win.3);
             CATransaction::begin();

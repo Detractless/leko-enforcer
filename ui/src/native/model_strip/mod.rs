@@ -9,6 +9,8 @@ pub mod strip_sizes;
 #[cfg(test)]
 mod strip_shown_tests;
 #[cfg(target_os = "macos")]
+pub mod wide_bar;
+#[cfg(target_os = "macos")]
 pub mod models_icons;
 #[cfg(target_os = "macos")]
 pub mod strip_layers;

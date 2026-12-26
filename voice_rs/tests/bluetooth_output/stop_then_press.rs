@@ -116,12 +116,14 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
     assert!(!stop.contains("sleep") && !stop.contains("join"), "a stop must not wait, the press right behind it opens the mic");
 
     // The press ends the old turn again, checks the devices, then opens the mic before all else.
+    // The wake tone starts only after the mic: a headset that is starting to play holds up the mic.
     let press = cut("\"ptt_start\" =>", "\"ptt_cancel\" | \"stop\" =>");
     ordered(
         press,
-        &["runner.cancel()", "speech_cancel.store(true", "live().press()", "prev.stop()", "MicCapture::start", "open_hold(", "prespawn_on_ptt_start", "stream_feed::start"],
+        &["runner.cancel()", "speech_cancel.store(true", "live().press_check()", "prev.stop()", "MicCapture::start", "live().press_tone()", "open_hold(", "prespawn_on_ptt_start", "stream_feed::start"],
         "ptt_start",
     );
+    assert!(!press.contains("live().press()"), "the press must not start the tone before the mic is open");
     let before_mic = &press[..press.find("MicCapture::start").unwrap()];
     assert!(!before_mic.contains("sleep"), "nothing waits between the press and the open mic");
     // open_hold (39d79f3): the mic opens, `listening` goes out, and only then do the workers warm.

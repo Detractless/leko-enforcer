@@ -196,12 +196,12 @@ fn run_ui_loop() {
                 "ptt_start" => {
                     runner.cancel();
                     speech_cancel.store(true, Ordering::SeqCst);
-                    leko_voice::bluetooth_output::live().press();
+                    leko_voice::bluetooth_output::live().press_check();
                     if let Some(prev) = mic.take() {
                         let _ = prev.stop();
                     }
                     let sink_c = Arc::clone(&sink);
-                    let open_mic = || MicCapture::start(move |lvl| emit_event(&sink_c, &lvl));
+                    let open_mic = || { let m = MicCapture::start(move |lvl| emit_event(&sink_c, &lvl)); leko_voice::bluetooth_output::live().press_tone(); m };
                     mic = open_hold(open_mic, &mut |e| emit_event(&sink, &e), |m| {
                         glide.prespawn_on_ptt_start();
                         stt.prespawn_on_ptt_start();

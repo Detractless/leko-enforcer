@@ -50,6 +50,30 @@ fn the_wake_tone_starts_at_the_press_only_on_a_bluetooth_speaker() {
     println!("the wake tone starts at the press only on a bluetooth speaker: ok");
 }
 
+/// "the device check of a press starts no tone, the tone step after the mic does"
+#[test]
+fn the_device_check_of_a_press_starts_no_tone_and_the_tone_step_after_the_mic_does() {
+    let (w, audio, tone) = warmer(headset(), BOTH_ON, Timing::LIVE);
+    w.press_check();
+    std::thread::sleep(ms(40));
+    assert_eq!((tone.opened(), w.tone_threads(), w.tone_is_on()), (0, 0, false), "the check alone plays nothing while the mic opens");
+    assert_eq!(w.press_mic().as_deref(), Some(LAPTOP_MIC), "the mic is already picked for the open");
+    w.press_tone();
+    assert!(w.tone_is_on(), "the tone is asked for right after the mic");
+    assert!(wait_until(ms(2000), || tone.alive() == 1), "the tone starts after the mic");
+    assert_eq!(audio.checks(), 1, "both steps share one device check");
+    w.release();
+    assert_eq!(tone.opened(), 1, "one stream for the whole press");
+    w.settle();
+
+    let (w, audio, tone) = warmer(laptop(), BOTH_ON, Timing::LIVE);
+    w.press_check();
+    w.press_tone();
+    std::thread::sleep(ms(40));
+    assert_eq!((tone.opened(), w.tone_threads(), w.tone_is_on(), audio.checks()), (0, 0, false, 1), "laptop speakers get no tone from either step");
+    println!("the device check of a press starts no tone, the tone step after the mic does: ok");
+}
+
 /// "the wake tone is a faint 180 hz sine that fades in"
 #[test]
 fn the_wake_tone_is_a_faint_180_hz_sine_that_fades_in() {

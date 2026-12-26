@@ -1,8 +1,10 @@
 //! Bluetooth reply audio: keeps earbuds awake so a reply is heard from its first word.
 //!
 //! The steps of a turn, in order:
-//! - `press`: one check of the sound devices. It picks the mic for this press and, on a
-//!   Bluetooth speaker, starts the wake tone.
+//! - `press_check`: one check of the sound devices. It picks the mic for this press.
+//! - the mic opens.
+//! - `press_tone`: on a Bluetooth speaker, starts the wake tone. It comes after the mic,
+//!   because a headset that is just starting to play holds up the search for the mic.
 //! - `release`: keeps the tone on for the thinking time, with a fresh safety cap.
 //! - `settle`: a stop or cancel lets the tone go a few seconds later.
 //! - `speak`: one check at the reply start, then the reply audio is made, the missing warm-up
@@ -75,12 +77,25 @@ impl Warmer {
         Warmer { lookup, output, switches, timing, shared: Arc::new(ToneShared::default()), last_press: Mutex::new(PressState::default()) }
     }
 
-    /// Push-to-talk went down. Call it after the old reply was told to stop and before the mic opens.
+    /// Push-to-talk went down, both steps at once: the device check, then the tone.
     pub fn press(&self) {
+        self.press_check();
+        self.press_tone();
+    }
+
+    /// First step of a press: checks the devices and picks the mic. Call it after the old
+    /// reply was told to stop and before the mic opens. It starts no sound.
+    pub fn press_check(&self) {
         let snapshot = if self.switches.mic || self.switches.warm { self.lookup.snapshot() } else { Snapshot::default() };
         let mic = if self.switches.mic { mic_choice::choose_mic(&snapshot) } else { None };
         let bluetooth = self.switches.warm && snapshot.speaker_is_bluetooth();
         *self.last_press.lock().unwrap_or_else(|p| p.into_inner()) = PressState { mic, bluetooth };
+    }
+
+    /// Second step of a press: starts the wake tone on the speaker the check saw. Call it
+    /// right after the mic opened, or failed to open.
+    pub fn press_tone(&self) {
+        let bluetooth = self.last_press.lock().unwrap_or_else(|p| p.into_inner()).bluetooth;
         if bluetooth {
             self.keep_on(self.timing.cap, true, &|| false);
         } else {

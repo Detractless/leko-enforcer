@@ -168,3 +168,28 @@ fn a_stop_during_the_wait_sends_no_card_and_plays_no_sound() {
     assert!(began.elapsed() >= ms(5000), "the tone went {:?} after the start, before the 5 s were over", began.elapsed());
     println!("a stop during the wait sends no card and plays no sound: ok");
 }
+
+/// "a failed voice step gives a silent reply with its card and no other voice"
+#[test]
+fn a_failed_voice_step_gives_a_silent_reply_with_its_card_and_no_other_voice() {
+    // A reply with no sound still hands its card on, with no length.
+    let (w, _, _) = warmer(laptop(), BOTH_ON, Timing::LIVE);
+    let mut card_ms = None;
+    w.speak(None, || Some((Vec::<u8>::new(), 0)), |length| card_ms = Some(length), |levels| assert!(levels.is_empty()));
+    assert_eq!(card_ms, Some(0));
+    w.settle();
+
+    // The player makes that silent reply itself when the voice step fails, and starts no other voice.
+    let player = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio.rs")).unwrap();
+    assert!(!player.contains("Command::new(\"say\")"), "no other voice may step in");
+    let speak = &player[player.find("pub fn speak_macos_with_levels").unwrap()..];
+    let (failed, silent) = (speak.find("if !voiced {").expect("the failed step"), speak.find("return Some((Vec::new(), 0));").expect("the silent reply"));
+    assert!(failed < silent && silent - failed < 60, "a failed voice step is a silent reply");
+    assert!(speak.find("if !tmp.is_file() {").unwrap() < speak.find("Command::new(\"afplay\")").unwrap(), "no sound file, no playback");
+
+    // The voice step reads its files from disk first and only then tries the network, and logs why it failed.
+    let (offline, tries) = (player.find("cmd.env(\"HF_HUB_OFFLINE\", \"1\")"), player.find("for online in [false, true]"));
+    assert!(offline.is_some() && tries.is_some(), "the first try must not wait on the network");
+    assert!(player.contains("Err(why) => eprintln!(\"[voice] online={online}: {why}\")"), "the reason is logged");
+    println!("a failed voice step gives a silent reply with its card and no other voice: ok");
+}

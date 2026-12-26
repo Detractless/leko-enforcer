@@ -255,8 +255,23 @@ pub(crate) fn run_with_timeout(mut cmd: std::process::Command, timeout_ms: u64, 
 #[cfg(target_os = "macos")]
 fn synthesize_ptts_zoey_wav(text: &str, out_wav: &Path, cancel: Option<&AtomicBool>) -> bool {
     let Some(py) = ptts_python_bin() else {
+        eprintln!("[voice] no Python program for the voice step");
         return false;
     };
+    // The voice files are on disk after the first use, so the first try never waits on the network.
+    for online in [false, true] {
+        match voice_step(&py, text, out_wav, online, cancel) {
+            Ok(()) => return true,
+            Err(_) if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) => return false,
+            Err(why) => eprintln!("[voice] online={online}: {why}"),
+        }
+    }
+    false
+}
+
+/// One run of the voice step. Its failure reason goes back to the caller, never the sentence itself.
+#[cfg(target_os = "macos")]
+fn voice_step(py: &Path, text: &str, out_wav: &Path, online: bool, cancel: Option<&AtomicBool>) -> Result<(), String> {
     let script = r#"import sys, wave, numpy as np, ptts
 text, out = sys.argv[1], sys.argv[2]
 tts = ptts.TTS("hf://gradium/phonon-31m-en", lang="en", quant="f32", voice_catalog="hf://gradium/phonon-voices")
@@ -268,13 +283,19 @@ with wave.open(out, "wb") as w:
 "#;
     let mut cmd = std::process::Command::new(py);
     cmd.args(["-c", script, text, &out_wav.to_string_lossy()]);
-    run_with_timeout(cmd, 20_000, "ptts", cancel)
-        .map(|o| o.status.success() && out_wav.is_file())
-        .unwrap_or(false)
+    if online { cmd.env_remove("HF_HUB_OFFLINE"); } else { cmd.env("HF_HUB_OFFLINE", "1"); }
+    let out = run_with_timeout(cmd, 20_000, "ptts", cancel)?;
+    if out.status.success() && out_wav.is_file() {
+        return Ok(());
+    }
+    let errors = String::from_utf8_lossy(&out.stderr);
+    let last: String = errors.lines().last().unwrap_or("no error text").chars().take(200).collect();
+    Err(format!("ptts ended with {}: {last}", out.status))
 }
 
-/// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`, or macOS `say` fallback) to a temp WAV,
-/// call `on_ready(duration_ms)`, stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV.
+/// Synthesize Maeve ("Zoey" via exits-when-idle `ptts`) to a temp WAV, call `on_ready(duration_ms)`,
+/// stream 40 ms RMS `audio_level` events during `afplay`, and delete the WAV. No other voice steps in:
+/// when the voice step fails the reply is silent, and `on_ready(0)` still shows its card.
 /// On Bluetooth earbuds `bluetooth_output` holds `on_ready` and the sound back until the earbuds are awake.
 #[cfg(target_os = "macos")]
 pub fn speak_macos_with_levels<R, F>(text: &str, stamp: u64, cancel: Option<&AtomicBool>, mut on_ready: R, mut on_level: F) -> Result<u64, String>
@@ -282,15 +303,12 @@ where R: FnMut(u64), F: FnMut(Value) {
     let tmp = std::env::temp_dir().join(format!("leko-tts-{}-{}.wav", std::process::id(), stamp));
     let stopped = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let make = || {
-        let ok = synthesize_ptts_zoey_wav(text, &tmp, cancel)
-            || (!stopped()
-                && std::process::Command::new("say")
-                    .args(["-o", &tmp.to_string_lossy(), "--data-format=LEI16@16000", text])
-                    .status()
-                    .map(|s| s.success() && tmp.is_file())
-                    .unwrap_or(false));
-        if !ok || stopped() {
+        let voiced = synthesize_ptts_zoey_wav(text, &tmp, cancel);
+        if stopped() {
             return None;
+        }
+        if !voiced {
+            return Some((Vec::new(), 0));
         }
         let (pcm, sr) = read_wav_pcm(&tmp).unwrap_or_default();
         let levels = crate::ui_bridge::sample_pcm_rms_levels(&pcm, sr.max(16_000), 0.15);
@@ -298,6 +316,9 @@ where R: FnMut(u64), F: FnMut(Value) {
     };
     let mut duration_ms = 0;
     let play = |levels: Vec<Value>| -> Result<(), String> {
+        if !tmp.is_file() {
+            return Ok(()); // a silent reply has no sound to play
+        }
         let mut child = std::process::Command::new("afplay").arg(&tmp).spawn().map_err(|e| format!("afplay failed: {e}"))?;
         for lvl in levels {
             if stopped() {

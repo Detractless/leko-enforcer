@@ -46,7 +46,7 @@ pub struct Form {
     pub way: Way,
     pub focus: usize,
     pub phase: Phase,
-    /// True while the app's real text box sits in the lit text row: that row paints only its name.
+    /// True while the app's real text box sits in the lit text row: that row paints only its name and colon.
     pub boxed: bool,
     /// True while a form whose first row takes text waits for the user to pick a row: no row is lit,
     /// no box is open and letters or pastes are dropped. Any click, Tab, arrow or Return ends it.
@@ -125,7 +125,7 @@ impl Form {
             (Field::Send, Phase::Done) => "Added".to_string(),
             (Field::Send, Phase::Confirm(line)) => fit(line),
             (Field::Send, Phase::Fields) => words::ADD.to_string(),
-            _ if self.boxed && i == self.focus => field.title().to_string(),
+            _ if self.boxed && i == self.focus => format!("{}:", field.title()),
             _ => row_text(*field, self.text(*field), self.key.chars().count()),
         }).collect()
     }
@@ -139,14 +139,8 @@ impl Form {
     /// The lit row, or none while the form is at rest.
     pub fn lit(&self) -> Option<usize> { (!self.rest).then_some(self.focus) }
 
-    /// What each row needs to draw its hint: an empty text row gives its hint, except the row whose
-    /// real box is open (the box shows its own).
-    pub fn hints(&self) -> Vec<words::RowHint> {
-        self.rows().iter().enumerate().map(|(i, f)| words::RowHint {
-            title: f.title(), file: *f == Field::File,
-            hint: if self.boxed && i == self.focus { "" } else { words::hint_for(*f, self.text_of(*f)) },
-        }).collect()
-    }
+    /// Which rows are the File row, which draws the folder mark.
+    pub fn file_marks(&self) -> Vec<bool> { self.rows().iter().map(|f| *f == Field::File).collect() }
 
     /// True once after a chosen file filled the File row: the open box must be given the new words.
     pub fn take_refill(&mut self) -> bool { std::mem::take(&mut self.refill) }
@@ -179,7 +173,7 @@ impl Form {
     fn submit(&mut self) -> Step {
         let rows = self.rows();
         if let Some(at) = rows.iter().position(|f| f.is_text() && self.text_of(*f).trim().is_empty()) {
-            (self.focus, self.phase, self.rest) = (at, Phase::Failed(words::FILL_IN.to_string()), false);
+            (self.focus, self.rest) = (at, false);
             return Step::Stay;
         }
         let payload = match self.way {

@@ -4,7 +4,6 @@
 //! inside it as the page scrolls; the title does not move. Every color is neutral gray but the
 //! Claude and Gemini icons. The parts are built when the page opens and dropped when it shuts.
 
-use super::add_model::form::form_lines::RowHint;
 use super::add_model::hint_layers::RowParts;
 use super::add_model::{add_layers::RowExtra, add_pill, fetch_state::side_text};
 use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
@@ -136,7 +135,7 @@ impl ModelLayers {
     pub(super) fn top_frames(&self) -> (objc2_core_foundation::CGRect, objc2_core_foundation::CGRect) { (self.title.frame(), self.back.frame()) }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String], hints: &[RowHint], ready: bool) {
+    fn build(&mut self, rows: &[PageRow], choice: &ModelChoice, form: &[String], files: &[bool], ready: bool) {
         let old: Vec<_> = unsafe { self.content.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
@@ -193,7 +192,7 @@ impl ModelLayers {
                 None => MarkLayer::None,
             };
             let parts = match action {
-                Action::FormRow(i) if !button => hints.get(i).filter(|h| !h.hint.is_empty() || h.file).map(|h| RowParts::new(&group, self.scale, &font, h, r.2)),
+                Action::FormRow(i) if !button && files.get(i).copied().unwrap_or(false) => Some(RowParts::new(&group, r.2)),
                 _ => None,
             };
             Some(Item { group, bg, icon, label, state, mark, extra, side: String::new(), action, parts, number: n })
@@ -214,10 +213,10 @@ impl ModelLayers {
             let (rows, choice) = (menu.lists.page_rows(), menu.lists.choice());
             let rings: Vec<bool> = choice.entries().iter().map(|e| matches!(mark_of(choice, e), Mark::Ring(_))).collect();
             let form = menu.lists.form_lines();
-            let (ready, hints) = (menu.lists.form_ready(), menu.lists.form_hints());
-            let key = format!("{:?}", (&rows, &form, &hints, ready, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
+            let (ready, files) = (menu.lists.form_ready(), menu.lists.form_file_marks());
+            let key = format!("{:?}", (&rows, &form, &files, ready, choice.entries().iter().map(|e| (&e.id, &e.name, e.state)).collect::<Vec<_>>(), choice.unreadable, &choice.add_models, rings, menu.lists.page));
             if key != self.key {
-                self.build(&rows, choice, &form, &hints, ready);
+                self.build(&rows, choice, &form, &files, ready);
                 set_text(&self.title, menu.lists.page_title());
                 self.key = key;
             }

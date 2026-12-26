@@ -74,7 +74,7 @@ mod tests {
         let mut shown = String::new();
         for _ in 0..80 { shown.push('x'); shown = f.from_box(Field::Name, &shown); }
         assert_eq!(shown.chars().count(), Field::Name.limit());
-        assert_eq!(f.lines()[0], "Name", "under the box the row paints only its name");
+        assert_eq!(f.lines()[0], "Name:", "under the box the row paints only its name and colon");
         assert_eq!(f.from_box(Field::Name, &"y".repeat(5000)).chars().count(), Field::Name.limit());
     }
 }

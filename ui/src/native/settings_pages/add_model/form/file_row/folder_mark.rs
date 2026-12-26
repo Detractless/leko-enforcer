@@ -81,11 +81,11 @@ mod tests {
         file_window::use_choice(Some(Some("/data/not-asked.gguf".to_string())));
         assert!(!c.form_mark_click(0, beside) && !c.form_mark_click(0, row.0 + row.2 - BUTTON_PAD - MARK_ROOM - 0.5));
         assert!(!c.form_mark_click(1, on), "the Add row has no mark");
-        assert_eq!(path_line(&c), "File", "the row is still empty");
+        assert_eq!(path_line(&c), "File:", "the row is still empty");
         // A closed window changes nothing, not even the rest.
         file_window::use_choice(Some(None));
         assert!(c.form_mark_click(0, on), "a press on the mark is used");
-        assert_eq!((path_line(&c), c.thread.menu.hot, c.thread.menu.lists.form.as_ref().map(|f| f.rest)), ("File".to_string(), Hot::None, Some(true)));
+        assert_eq!((path_line(&c), c.thread.menu.hot, c.thread.menu.lists.form.as_ref().map(|f| f.rest)), ("File:".to_string(), Hot::None, Some(true)));
         // The chosen file fills the row and the cursor goes to it.
         file_window::use_choice(Some(Some("/data/a/model.gguf".to_string())));
         assert!(c.form_mark_click(0, on));

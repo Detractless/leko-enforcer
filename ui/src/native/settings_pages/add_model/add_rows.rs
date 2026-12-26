@@ -46,7 +46,7 @@ impl StripLists {
     pub fn form_lines(&self) -> Vec<String> { self.form.as_ref().map(Form::lines).unwrap_or_default() }
 
     /// Whether every row of the open form is filled, so its Add pill is solid.
-    pub fn form_hints(&self) -> Vec<super::form::form_lines::RowHint> { self.form.as_ref().map(Form::hints).unwrap_or_default() }
+    pub fn form_file_marks(&self) -> Vec<bool> { self.form.as_ref().map(Form::file_marks).unwrap_or_default() }
     pub fn form_ready(&self) -> bool { self.form.as_ref().is_some_and(Form::ready) }
 
     /// A tap on row `i` of the Add model page: the download starts, the page steps back to Models

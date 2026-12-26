@@ -117,6 +117,21 @@ impl KeyBox {
         }
     }
 
+    /// The faint words shown while the box is empty, in the same grey and font as the other boxes' hint.
+    pub fn set_placeholder(&self, text: &str) {
+        let Some(field) = &self.field else { return };
+        unsafe {
+            let font: Option<Retained<AnyObject>> = msg_send![&**field, font];
+            let attrs: Retained<AnyObject> = msg_send![class!(NSMutableDictionary), dictionary];
+            let faint: Retained<AnyObject> = msg_send![class!(NSColor), placeholderTextColor];
+            if let Some(font) = font { let _: () = msg_send![&*attrs, setObject: &*font, forKey: &*NSString::from_str("NSFont")]; }
+            let _: () = msg_send![&*attrs, setObject: &*faint, forKey: &*NSString::from_str("NSColor")];
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSAttributedString), alloc];
+            let hint: Retained<AnyObject> = msg_send![alloc, initWithString: &*NSString::from_str(text), attributes: &*attrs];
+            let _: () = msg_send![&**field, setPlaceholderAttributedString: &*hint];
+        }
+    }
+
     /// Gives the box the keys, with the cursor at the end.
     pub fn focus(&self, window: &NSPanel) {
         let Some(field) = &self.field else { return };
@@ -198,6 +213,17 @@ mod tests {
 
     /// What the message bar's box asks for its cursor (`type_field.rs`): the theme's ink, as an sRGB color.
     fn bar_cursor(p: &Palette) -> (f64, f64) { (p.ink.level, p.ink.alpha) }
+
+    #[test]
+    fn the_key_box_takes_its_hint_as_a_placeholder_and_the_snapshot_reads_it_back() {
+        use crate::native::settings_pages::add_model::form::form_fields::Field;
+        let field: Retained<AnyObject> = unsafe { let a: Allocated<AnyObject> = msg_send![class!(NSSecureTextField), alloc]; msg_send![a, init] };
+        let key = KeyBox { field: Some(field), ..KeyBox::default() };
+        assert_eq!(crate::pill_probes::scroll_bar_facts::box_facts::hint_of(key.view().unwrap()), "", "none before it is given");
+        key.set_placeholder(Field::Key.hint());
+        assert_eq!(crate::pill_probes::scroll_bar_facts::box_facts::hint_of(key.view().unwrap()), "paste your key");
+        assert_eq!(key.text(), "", "the hint is no typed word");
+    }
 
     #[test]
     fn the_key_box_uses_the_same_cursor_color_as_every_other_box() {

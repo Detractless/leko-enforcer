@@ -112,7 +112,7 @@ test('the key row shows dots and gives nothing to copy', { timeout: 120_000 }, a
       assert.equal(typed.form_box.key.len, SECRET.length, 'the box holds the letters');
       assert.ok(!JSON.stringify(typed).includes(SECRET), 'the key is nowhere in the snapshot');
       assert.ok(!pill.output().includes(SECRET) && !pill.errors().includes(SECRET), 'the key is in nothing the pill printed');
-      assert.equal(typed.form_box.lines[2], 'Key', 'under the password box the row paints only its name');
+      assert.equal(typed.form_box.lines[2], 'Key:', 'under the password box the row paints only its name and colon');
       // Select all, copy and cut are sent the way the Edit menu sends them: the password box gives nothing.
       await debug(pill, { debug: 'form_edit', what: 'select_all' });
       await debug(pill, { debug: 'form_edit', what: 'copy' });
@@ -145,6 +145,7 @@ test('an empty row shows its own hint and the key cursor matches the others', { 
     await key(pill, 125); // down to the Key row
     const secret = (await until(pill, 'Key', 'key')).form_box;
     assert.equal(secret.key.len, 0, 'the Key box is empty');
+    assert.equal(secret.key.look.hint, 'paste your key', 'an empty Key row shows its own hint');
     assert.notEqual(secret.key.look.hint, 'Type a message...', 'the Key box does not carry the message bar\'s hint');
     assert.ok(Array.isArray(secret.key.look.cursor), 'the Key box has a cursor to read');
     assert.deepEqual(secret.key.look.cursor, text.text.look.cursor, 'the Key cursor is the same color as the Model name cursor, not Mac blue');
@@ -159,14 +160,15 @@ test('a form that starts with a text row opens with no cursor and the file row t
     const { shot } = await openForm(pill, 2);
     assert.equal(shot.menu.title, 'Command-line tool', 'the tool form is open');
     assert.deepEqual([shot.form_box.text.open, shot.form_box.key.open, shot.form_box.text.focused], [false, false, false], 'no text box and no cursor until a row is picked');
-    assert.deepEqual(shot.form_box.lines, ['Name', 'Command', 'Add'], 'every row shows only its name; its hint is drawn grey beside it');
+    assert.deepEqual(shot.form_box.lines, ['Name:', 'Command:', 'Add'], 'every row shows only its name and colon; no hint is drawn beside a row without the cursor');
     // A letter at rest is not typed anywhere.
     await key(pill, 7, 'x');
-    assert.deepEqual((await snapshot(pill)).form_box.lines, ['Name', 'Command', 'Add'], 'a letter typed at rest goes nowhere');
+    assert.deepEqual((await snapshot(pill)).form_box.lines, ['Name:', 'Command:', 'Add'], 'a letter typed at rest goes nowhere');
     // Down opens the Name box with the cursor in it.
     await key(pill, 125);
     const name = (await until(pill, 'Name', 'text')).form_box;
     assert.deepEqual([name.text.open, name.text.focused, name.text.blinks], [true, true, true], 'Down puts the cursor in the Name box');
+    assert.equal(name.text.look.hint, 'shown in your list', 'the Name box shows its own hint');
   }, { modelList: MIXED, hiddenModels: [] });
   // The File form (a fresh bar: four Downs light its row on the Add model page): letters go in and the hint shows while empty.
   await withDebugPill(async (pill) => {

@@ -27,7 +27,7 @@ fn a_form_is_filled_sent_and_left_by_keyboard_alone() {
     assert_eq!(f.key(RETURN, None, false), Step::Stay);
     assert_eq!(f.focus, 2);
     assert_eq!(f.key(RETURN, None, false), Step::Stay, "an empty key is not sent");
-    assert_eq!((f.focus, f.lines().last().map(String::as_str)), (2, Some(words::FILL_IN)));
+    assert_eq!((f.focus, f.lines().last().map(String::as_str)), (2, Some("Add")), "no line is said; the cursor stays in the empty row");
     f.paste("sk-test-123\n");
     let Step::Send(payload) = f.key(RETURN, None, false) else { panic!("Return on the last field sends") };
     let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
@@ -156,6 +156,24 @@ fn a_form_that_starts_with_a_text_row_opens_with_no_cursor_until_a_click_tab_or_
         // A letter now goes in, once the cursor is somewhere (the File row takes it as a path).
         g.key(0, Some('x'), false);
         assert!(g.lines()[0].contains('x'), "{way:?}");
+    }
+}
+
+#[test]
+fn add_with_an_empty_row_puts_the_cursor_in_the_first_empty_row_and_says_nothing() {
+    assert_eq!(words::reason_line("missing_field", &[]), words::reason_line("never_heard_of_it", &[]), "the general line");
+    assert_eq!(words::reason_line("bad_field", &[]), "That model could not be added");
+    for way in [Way::Key, Way::Tool, Way::Hub, Way::File] {
+        for last in [false, true] {
+            let mut f = Form::new(way);
+            let send = f.rows().len() - 1;
+            if last { f.tap(send); } else { f.key(TAB, None, true); f.key(RETURN, None, false); }
+            if f.rows()[f.focus] == Field::Send && !last { f.key(RETURN, None, false); }
+            let first_empty = f.rows().iter().position(|r| r.is_text()).unwrap();
+            assert_eq!((f.focus, f.rest, f.phase.clone()), (first_empty, false, Phase::Fields), "{way:?} last {last}");
+            assert!(f.lines().iter().all(|l| !l.contains("Fill in")), "{way:?}: {:?}", f.lines());
+            assert_eq!(f.lines().last().map(String::as_str), Some("Add"));
+        }
     }
 }
 

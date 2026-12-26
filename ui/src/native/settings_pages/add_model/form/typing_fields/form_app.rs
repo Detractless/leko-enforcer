@@ -6,13 +6,13 @@
 
 use super::super::*;
 use crate::native::model_strip::strip_lists::{Open, Page};
-use crate::native::model_strip::strip_sizes::{name_width, BUTTON_PAD, NAME_PT};
+use crate::native::model_strip::strip_sizes::{BUTTON_PAD, NAME_PT};
 use crate::native::settings_pages::add_model::form::form_fields::{wipe, Field};
+use crate::native::settings_pages::add_model::form::form_lines::words_x;
 use crate::native::settings_pages::add_model::form::key_box::KeyBox;
 use crate::native::settings_pages::page_sizes::row_rect_of;
 
 use crate::native::settings_pages::add_model::form::folder_mark::MARK_ROOM;
-use crate::native::settings_pages::add_model::hint_layers::NAME_GAP;
 
 /// The two boxes an add form may have, at most one open: the row it sits in and the words' owner.
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl App {
         let Some((field, at, title)) = want else { return self.form_close() };
         if self.form_boxes.field.is_some() && self.form_boxes.field != Some(field) { self.form_close(); }
         let Some(row) = row_rect_of(&self.ctrl.thread.menu.lists.page_rows(), at) else { return self.form_close() };
-        let x = row.0 + BUTTON_PAD + name_width(title) + NAME_GAP;
+        let x = row.0 + words_x(title);
         let (bar_x, bar_y) = self.card.bar_origin();
         let end = row.0 + row.2 - BUTTON_PAD - if field == Field::File { MARK_ROOM } else { 0.0 };
         let cell = (x + bar_x, row.1 + bar_y, (end - x).max(1.0), row.3);
@@ -58,6 +58,7 @@ impl App {
             if field == Field::Key {
                 self.form_boxes.key.on_edit = Some(box_edited);
                 self.form_boxes.key.open(&self.panel.window, self.win.3, cell, self.palette, NAME_PT);
+                self.form_boxes.key.set_placeholder(field.hint());
                 self.form_boxes.key.set_text(&words);
                 wipe(&mut words);
             } else {

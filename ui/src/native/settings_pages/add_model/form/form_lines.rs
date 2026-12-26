@@ -7,7 +7,6 @@ use crate::native::settings_pages::one_model::info_lines::narrow_room as line_ro
 
 pub const ADD: &str = "Add";
 pub const CHECKING: &str = "Checking";
-pub const FILL_IN: &str = "Fill in every row";
 const GENERAL: &str = "That model could not be added";
 /// The most dots a key shows as, however long it is.
 const MAX_DOTS: usize = 24;
@@ -22,7 +21,7 @@ pub fn reason_line(why: &str, close: &[String]) -> String {
         "offline" => "No connection",
         "slow" => "The service was too slow",
         "bad_address" | "not_https" => "The address must start with https",
-        "missing_field" | "bad_field" => FILL_IN,
+        "missing_field" | "bad_field" => GENERAL,
         "bad_name" => "That is not a Hugging Face name or link",
         "not_found" => "Hugging Face has no model with that name",
         "gated" => "That model needs a login on Hugging Face",
@@ -56,22 +55,20 @@ pub fn fit(text: &str) -> String {
         .find(|t| name_width(t) <= room).unwrap_or_else(|| "...".to_string())
 }
 
-/// What a row draws as its hint: the faint words of a text row that holds nothing. The Key row has
-/// none, and a row with words has none.
-pub fn hint_for(field: Field, value: &str) -> &'static str { if field.is_text() && value.is_empty() { field.hint() } else { "" } }
+/// Where the words of a text row start, counted from the row's left: after its name, its colon and
+/// the space. The real box starts here, so typed words sit where `Name: words` draws them.
+pub fn words_x(title: &str) -> f64 {
+    crate::native::model_strip::strip_sizes::BUTTON_PAD + name_width(&format!("{title}: x")) - name_width("x")
+}
 
-/// What the page needs to draw one row's hint: the row's name (the hint starts after it), the hint
-/// (empty when none shows) and whether the row is the File row, which has the folder mark.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowHint { pub title: &'static str, pub hint: &'static str, pub file: bool }
-
-/// One row's text: its name, then its value. A long value shows its end, where the typing is, cut
-/// to fit the bar; a long path (File row) shows its end with three dots first, and leaves the room
-/// of the folder mark. The key is `dots` dots and nothing else. A row with nothing in it is only its
-/// name: the hint is drawn after it by the page. Nothing is painted for a caret: the real text box has its own.
+/// One row's text: its name and a colon, then its value. A long value shows its end, where the
+/// typing is, cut to fit the bar; a long path (File row) shows its end with three dots first, and
+/// leaves the room of the folder mark. The key is `dots` dots and nothing else. A row with nothing
+/// in it is only its name and colon; the box in the lit row gives the hint. Nothing is painted for a
+/// caret: the real text box has its own.
 pub fn row_text(field: Field, value: &str, dots: usize) -> String {
     let shown = if field == Field::Key { "\u{2022}".repeat(dots.min(MAX_DOTS)) } else { value.to_string() };
-    if shown.is_empty() && field.is_text() { return field.title().to_string(); }
+    if shown.is_empty() && field.is_text() { return format!("{}:", field.title()); }
     let head = format!("{}: ", field.title());
     let room = if field == Field::File { line_room() - super::folder_mark::MARK_ROOM } else { line_room() };
     let chars: Vec<char> = shown.chars().collect();
@@ -95,45 +92,44 @@ mod tests {
     }
 
     #[test]
-    fn each_form_row_has_its_own_hint_and_none_says_type_a_message() {
-        let want = [(Field::Model, "as the service names it"), (Field::Address, "https://..."), (Field::Name, "shown in your list"), (Field::Command, "as you type it in Terminal"), (Field::Link, "name or link"), (Field::File, "path to a .gguf file"), (Field::Key, "")];
+    fn each_text_row_has_its_own_hint_and_none_says_type_a_message() {
+        let want = [(Field::Model, "as the service names it"), (Field::Address, "https://..."), (Field::Name, "shown in your list"), (Field::Command, "as you type it in Terminal"), (Field::Link, "name or link"), (Field::File, "path to a .gguf file"), (Field::Key, "paste your key")];
         for (field, hint) in want { assert_eq!(field.hint(), hint, "{field:?}"); }
         for field in [Field::Service, Field::Address, Field::Model, Field::Key, Field::Name, Field::Command, Field::Link, Field::File, Field::Send] {
             assert!(!field.hint().contains("Type a message"), "{field:?}");
         }
-        // The Key row shows no hint, and the rows with a box are exactly the text rows that have one.
-        assert!(Field::Key.hint().is_empty());
-        for field in [Field::Address, Field::Model, Field::Name, Field::Command, Field::Link, Field::File] { assert!(field.is_text() && !field.hint().is_empty(), "{field:?}"); }
+        // Every text row has a hint (the Key row too), and the others have none.
+        for field in [Field::Address, Field::Model, Field::Key, Field::Name, Field::Command, Field::Link, Field::File] { assert!(field.is_text() && !field.hint().is_empty(), "{field:?}"); }
+        assert!(Field::Service.hint().is_empty() && Field::Send.hint().is_empty());
     }
 
     #[test]
-    fn every_empty_text_row_gives_its_hint_and_a_filled_row_or_the_key_row_gives_none() {
+    fn every_row_line_starts_with_its_name_and_a_colon_and_no_row_line_draws_a_hint() {
         use crate::native::settings_pages::add_model::form::{form_fields::Way, form_state::Form};
-        let want = [(Field::Model, "as the service names it"), (Field::Address, "https://..."), (Field::Name, "shown in your list"), (Field::Command, "as you type it in Terminal"), (Field::Link, "name or link"), (Field::File, "path to a .gguf file")];
-        for (field, hint) in want {
-            assert_eq!(hint_for(field, ""), hint, "{field:?} empty");
-            assert_eq!(hint_for(field, "x"), "", "{field:?} with words");
-        }
-        assert_eq!((hint_for(Field::Key, ""), hint_for(Field::Service, ""), hint_for(Field::Send, "")), ("", "", ""), "the Key row, the service and Add have none");
-        // Whole forms, whichever row has the cursor: every empty text row gives its hint, the Key row none.
+        let hints = ["as the service names it", "https://...", "shown in your list", "as you type it in Terminal", "name or link", "path to a .gguf file", "paste your key"];
         for way in [Way::Key, Way::Tool, Way::Hub, Way::File] {
             let mut f = Form::new(way);
             for at in 0..f.rows().len() {
                 f.tap(at);
-                for (i, (row, fact)) in f.rows().iter().zip(f.hints()).enumerate() {
-                    assert_eq!((fact.title, fact.file), (row.title(), *row == Field::File), "{way:?} lit {at} row {i}");
-                    assert_eq!(fact.hint, if row.is_text() && *row != Field::Key { row.hint() } else { "" }, "{way:?} lit {at} row {i}: the hint does not depend on the lit row");
+                for boxed in [false, true] {
+                    f.boxed = boxed;
+                    for (i, (row, line)) in f.rows().iter().zip(f.lines()).enumerate() {
+                        if *row == Field::Send { assert_eq!(line, ADD, "{way:?} lit {at}"); continue; }
+                        assert!(line.starts_with(&format!("{}:", row.title())), "{way:?} lit {at} boxed {boxed} row {i}: {line}");
+                        assert!(!hints.iter().any(|h| line.contains(h)), "{way:?} lit {at} row {i}: no hint is drawn outside the box: {line}");
+                        if row.is_text() { assert_eq!(line, format!("{}:", row.title()), "an empty text row is its name and colon"); }
+                    }
                 }
             }
         }
-        // A row that has words gives none; the others still do.
+        // A row with words draws "Name: words", with or without the box.
         let mut f = Form::new(Way::Tool);
         f.tap(0);
         f.paste("My tool");
-        assert_eq!(f.hints().iter().map(|h| h.hint).collect::<Vec<_>>(), ["", "as you type it in Terminal", ""]);
-        // Empty rows draw only their name; a row with words draws "Name: words".
-        assert_eq!(f.lines()[1], "Command");
-        assert_eq!(f.lines()[0], "Name: My tool");
+        assert_eq!((f.lines()[0].as_str(), f.lines()[1].as_str()), ("Name: My tool", "Command:"));
+        f.boxed = true;
+        assert_eq!(f.lines()[0], "Name:", "under the box the row is its name and colon");
+        assert!(words_x("Name") > crate::native::model_strip::strip_sizes::BUTTON_PAD + name_width("Name"), "the box starts after the colon");
     }
 
     #[test]

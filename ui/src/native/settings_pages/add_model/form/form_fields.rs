@@ -40,9 +40,11 @@ impl Field {
         }
     }
 
-    /// The faint words of an empty text row; the Key row has none, so no dots or words show before the first letter.
+    /// The faint words of an empty text row, shown only as the placeholder of the box in the row
+    /// that has the cursor. The Key row's are `paste your key`.
     pub fn hint(self) -> &'static str {
         match self {
+            Field::Key => "paste your key",
             Field::Model => "as the service names it",
             Field::Address => "https://...",
             Field::Name => "shown in your list",

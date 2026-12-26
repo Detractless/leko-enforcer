@@ -64,7 +64,8 @@ pub fn the_cli_is_started_in_one_file_and_the_fake_is_debug_only() {
     for krate in ["reqwest", "hyper", "ureq", "isahc", "surf", "attohttpc", "curl", "tungstenite"] {
         assert!(!manifest.contains(krate), "{krate} in Cargo.toml");
     }
-    let base = "9075aeb80fa7c030c14a1a2d25470fd362987e10";
+    // 2026-12-26: moved to the commit that removed voice isolation (the alkove packages left the lock).
+    let base = "67deed8f356028ee9e74c8d001cd4ba4ea508ecc";
     let unchanged = std::process::Command::new("git").current_dir(root).args(["diff", "--quiet", base, "--", "Cargo.lock", "voice_rs/Cargo.toml"]).status().unwrap();
     assert!(unchanged.success(), "Cargo.lock and voice_rs/Cargo.toml are unchanged");
 }

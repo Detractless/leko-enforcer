@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BASE: &str = "9075aeb80fa7c030c14a1a2d25470fd362987e10";
+// 2026-12-26: moved to the commit that removed voice isolation (the alkove packages left the lock).
+const BASE: &str = "67deed8f356028ee9e74c8d001cd4ba4ea508ecc";
 const CAP: usize = 349;
 
 fn root() -> PathBuf {

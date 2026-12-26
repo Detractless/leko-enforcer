@@ -68,6 +68,11 @@ impl std::fmt::Debug for Form {
     }
 }
 
+impl Drop for Form {
+    /// A form that is left takes its key's copy with it.
+    fn drop(&mut self) { ff::wipe(&mut self.key); }
+}
+
 impl Form {
     pub fn new(way: Way) -> Form {
         Form { way, focus: 0, phase: Phase::Fields, boxed: false, service: 0, address: String::new(), model: String::new(), key: String::new(), name: String::new(), command: String::new(), link: String::new(), path: String::new(), pending: None }
@@ -171,7 +176,7 @@ impl Form {
             }
             Way::Tool => json!({"kind": "tool", "name": self.name.trim(), "command": self.command.trim()}),
         };
-        ff::wipe(&mut self.key);
+        // The key stays (as dots only) while the answer is awaited, so a refusal keeps every typed row.
         self.phase = Phase::Checking;
         Step::Send(payload.to_string())
     }
@@ -266,9 +271,9 @@ impl Form {
     /// The helper's answer: only a form that is checking takes it.
     pub fn reply(&mut self, ok: bool, why: &str, close: &[String]) {
         if self.phase != Phase::Checking { return; }
-        if ok { self.phase = Phase::Done; return; }
+        if ok { ff::wipe(&mut self.key); self.phase = Phase::Done; return; }
         self.phase = Phase::Failed(words::reason_line(why, close));
-        let want = match why { "bad_key" | "key_refused" | "no_key" => Field::Key, "no_model" => Field::Model, "tool_missing" => Field::Command, _ => Field::Send };
+        let want = match why { "bad_key" | "key_refused" | "no_key" | "key_chars" | "keychain" => Field::Key, "no_model" => Field::Model, "tool_missing" => Field::Command, _ => Field::Send };
         self.focus = self.rows().iter().position(|f| *f == want).unwrap_or(self.rows().len() - 1);
     }
 }

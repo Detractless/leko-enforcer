@@ -126,6 +126,7 @@ impl App {
     /// A press on the bar's empty top row or its typing line starts the hold that opens the
     /// menu, or folds it when it is open. A press on a button, a chip or a row starts none.
     pub(super) fn bar_press(&mut self, hit: CardHit, lp: (f64, f64), p: (f64, f64), now: f64) {
+        self.ctrl.press_elsewhere(if let CardHit::Row(i) = hit { Some(i) } else { None });
         let plain = match hit { CardHit::Bar => true, CardHit::Footer(x, y) => self.composer().hit(x, y) == ComposerHit::Input, _ => false };
         if plain && self.card.on_bar(lp.0, lp.1) { self.ctrl.thread.menu.hold.press(now, p); }
     }

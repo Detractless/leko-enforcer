@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(lists.shown(), Model::Claude);
         assert_eq!(names(&lists), ["Instant", "Gemini", "Codex"], "the order does not change with the choice");
         let rows = lists.model_rows();
-        assert_eq!((rows[0].hint.as_str(), rows[0].icon), ("Local", Some(Icon::Bolt)));
+        assert_eq!((rows[0].hint.as_str(), rows[0].icon), ("Local on disk", Some(Icon::Bolt)));
         assert_eq!((rows[1].icon, rows[2].icon), (Some(Icon::Gemini), Some(Icon::Codex)));
         assert_eq!(ALL.map(Model::icon), [Icon::Bolt, Icon::Claude, Icon::Gemini, Icon::Codex], "every model has its own icon");
         for m in ALL {
@@ -186,7 +186,7 @@ mod tests {
             l.follow(choice(m.name(), &["claude", "gemini", "codex"]));
             assert_eq!(l.model_rows().len(), MODEL_ROWS, "{m:?} in use leaves exactly 3 rows");
             assert!(l.model_rows().iter().all(|r| r.label != l.shown().name()), "no name shows twice");
-            assert!(l.model_rows().iter().all(|r| ["Local", "Cloud via CLI"].contains(&r.hint.as_str()) && !r.hint.contains(r.label)), "{m:?}: only the new words, and no hint names its tool");
+            assert!(l.model_rows().iter().all(|r| ["Local on disk", "Cloud via CLI"].contains(&r.hint.as_str()) && !r.hint.contains(r.label)), "{m:?}: only the new words, and no hint names its tool");
         }
     }
 
@@ -278,7 +278,7 @@ mod tests {
         let mut c = open_column();
         c.menu_toggle();
         assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.open_rows()), (Open::Menu, Some(4)));
-        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"]);
+        assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"]);
         c.menu_row(0, 10.0);
         assert_eq!(c.take_posts(), ["mute_on"]);
         assert!(c.thread.menu.muted, "the switch shows its state");

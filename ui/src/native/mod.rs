@@ -85,6 +85,8 @@ pub fn next_wake(ctrl: &controller::Controller, now: f64) -> Option<f64> {
     // The "Link copied" sign ends at its time, with no move of the pointer.
     let copied = ctrl.thread.menu.lists.one.copied_until;
     if copied > 0.0 { next = Some(next.map_or(copied, |x| x.min(copied))); }
+    // "Sure?" turns back into "Remove" at its time.
+    if let Some(at) = ctrl.thread.menu.lists.one.armed { let end = at + settings_pages::one_model::option_rows::SURE_LIFE_MS; next = Some(next.map_or(end, |x| x.min(end))); }
     if ctrl.hold_active() { let at = now + controller::WATCHDOG_MS; next = Some(next.map_or(at, |x| x.min(at))); }
     next
 }

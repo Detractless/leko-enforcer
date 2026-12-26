@@ -135,9 +135,13 @@ pub fn facts_for(entry: &Entry, choice: &ModelChoice, candidate: bool, _fits: bo
     out
 }
 
-/// The kind of `e`, drawn small and grey at the right end of the title row: "Cloud via API key"
-/// for a model reached by a key, "Local" for any model on this Mac, else "Cloud via CLI".
-pub fn kind_of(e: &Entry) -> &'static str { match (e.device, e.via) { (_, Via::Key) => "Cloud via API key", (true, _) => "Local", _ => "Cloud via CLI" } }
+/// The kind of `e`, drawn small and grey at the right end of the title row: "Cloud via API"
+/// for a model reached by a key, "Local on disk" for any model on this Mac, else "Cloud via CLI".
+/// The words are the ones of the model list's hints.
+pub fn kind_of(e: &Entry) -> &'static str {
+    use crate::native::model_strip::local_pick::bar_rows::{HINT_CLOUD, HINT_CLOUD_KEY, HINT_LOCAL};
+    match (e.device, e.via) { (_, Via::Key) => HINT_CLOUD_KEY, (true, _) => HINT_LOCAL, _ => HINT_CLOUD }
+}
 
 /// How wide `kind` is drawn: at the hint size, scaled from the measure taken at the name size.
 pub fn kind_width(kind: &str) -> f64 { name_width(kind) * HINT_PT / NAME_PT }
@@ -245,8 +249,8 @@ mod tests {
         let row = json!({ "id": "own-gpt", "name": "My GPT", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
         let key = ModelChoice::from_value(&json!({ "modelList": [row] }));
         let list = facts(&key.entries()[0], &key, false);
-        assert_eq!((kind_of(&key.entries()[0]), get(&list, "Messages go to"), get(&list, "Made by")), ("Cloud via API key", Some("OpenAI"), None));
-        assert_eq!((kind_of(&choice.entries()[1]), kind_of(&choice.entries()[0])), ("Cloud via CLI", "Local"), "a tool is by CLI and Instant is local");
+        assert_eq!((kind_of(&key.entries()[0]), get(&list, "Messages go to"), get(&list, "Made by")), ("Cloud via API", Some("OpenAI"), None));
+        assert_eq!((kind_of(&choice.entries()[1]), kind_of(&choice.entries()[0])), ("Cloud via CLI", "Local on disk"), "a tool is by CLI and Instant is local");
         assert!(list.iter().all(|f| !f.1.contains("sk-") && !f.1.to_lowercase().contains("nothing leaves")), "{list:?}");
         // A cloud page has no Hugging Face button and no Finder button.
         let mut c = models_page(mixed());
@@ -261,13 +265,13 @@ mod tests {
         let bare = Entry { about: crate::native::model_strip::model_states::About { repo: "a/b".into(), ..Default::default() }, ..entry };
         let list = facts(&bare, &choice, true);
         assert!(list.is_empty(), "nothing is known: no maker, date, size, license or description, and no state for a model not added: {list:?}");
-        assert_eq!(kind_of(&bare), "Local");
+        assert_eq!(kind_of(&bare), "Local on disk");
         // A file model shows its file name and folder; Instant shows that it comes with Leko.
         let file = json!({ "id": "own-notes", "name": "Notes", "group": "tool", "kind": "file", "state": "ready", "path": "/data/a/notes.gguf" });
         let choice = ModelChoice::from_value(&json!({ "modelList": [{ "id": "instant", "name": "Instant", "group": "device", "state": "ready" }, file] }));
         let at = |id: &str| facts(&choice.entries().into_iter().find(|e| e.id == id).unwrap(), &choice, false);
         assert_eq!((get(&at("own-notes"), "File"), get(&at("own-notes"), "Folder"), get(&at("own-notes"), "Type")), (Some("notes.gguf"), Some("/data/a"), None), "no Type row: the kind is in the corner");
-        assert_eq!(choice.entries().iter().map(kind_of).collect::<Vec<_>>(), ["Local", "Local"], "Instant and a file say Local");
+        assert_eq!(choice.entries().iter().map(kind_of).collect::<Vec<_>>(), ["Local on disk", "Local on disk"], "Instant and a file say Local on disk");
         assert_eq!((get(&at("instant"), "Comes with"), get(&at("instant"), "Company")), (Some("Leko"), None));
         // A size that is not known is not written, a long description stops at three lines ending in dots, and no word claims nothing leaves.
         assert_eq!((size_text(0), size_text(320_000_000), size_text(1_900_000_000)), (String::new(), "320 MB".to_string(), "1.9 GB".to_string()));
@@ -278,6 +282,21 @@ mod tests {
             let list = facts(&Entry { id: m.id(), name: m.name().into(), device: !m.is_tool(), state: State::Ready, via: Via::Nothing, about: Default::default() }, &ModelChoice::default(), false);
             assert!(list.iter().all(|f| !f.1.to_lowercase().contains("leaves") && !f.1.to_lowercase().contains("smart")), "{list:?}");
         }
+    }
+
+    /// The corner of the page and the small model list say the kind in the same three words.
+    #[test]
+    fn the_kind_reads_local_on_disk_cloud_via_cli_or_cloud_via_api() {
+        let item = |id: &str, group: &str, kind: &str| json!({ "id": id, "name": id, "group": group, "kind": kind, "state": "ready" });
+        let list = vec![item("instant", "device", "builtin"), item("own-file", "tool", "file"), item("claude", "tool", "builtin"), item("own-keyed", "tool", "key"), item("own-cli", "tool", "tool")];
+        let choice = ModelChoice::from_value(&json!({ "chosenModel": "instant", "modelList": list }));
+        let corner: Vec<_> = choice.entries().iter().map(|e| (e.id.clone(), kind_of(e))).collect();
+        assert_eq!(corner, [("instant".to_string(), "Local on disk"), ("own-file".to_string(), "Local on disk"), ("claude".to_string(), "Cloud via CLI"), ("own-keyed".to_string(), "Cloud via API"), ("own-cli".to_string(), "Cloud via CLI")]);
+        let mut lists = StripLists::default();
+        lists.follow(choice);
+        let hints: Vec<_> = lists.model_rows().iter().map(|r| r.hint.clone()).collect();
+        assert_eq!(hints, ["Local on disk", "Cloud via CLI", "Cloud via API", "Cloud via CLI"], "the small list after the shown model's name");
+        assert!(corner.iter().all(|c| c.1 != "Local" && !c.1.ends_with("API key")), "the old words are gone");
     }
 
     fn full_about() -> serde_json::Value {
@@ -309,7 +328,7 @@ mod tests {
         assert_eq!(list[0], ("Made by".to_string(), "Qwen".to_string()), "the grey line holds only the maker");
         assert_eq!([get(&list, "Upload date"), get(&list, "License"), get(&list, "Size"), get(&list, "Leko")], [Some("April 28, 2025"), Some("MIT"), Some("2.5 GB"), Some("Tested with Leko")]);
         assert_eq!(get(&list, "State"), None, "it has no state yet");
-        assert_eq!(kind_of(&entry), "Local", "it says Local in the corner");
+        assert_eq!(kind_of(&entry), "Local on disk", "it says Local on disk in the corner");
         let nameless = Entry { about: crate::native::model_strip::model_states::About { maker: String::new(), ..entry.about.clone() }, ..entry };
         assert_eq!(get(&facts(&nameless, &choice, true), "Made by"), None, "no line when the maker is not known");
     }

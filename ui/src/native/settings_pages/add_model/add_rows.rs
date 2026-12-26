@@ -11,10 +11,11 @@ use crate::native::settings_pages::page_rows::{Action, PageRow};
 /// one row for each model that can be downloaded, or the one dimmed note when there is none.
 pub fn rows(choice: &ModelChoice) -> Vec<PageRow> {
     let (hub, file) = if choice.runner_missing { (Action::Needs(0), Action::Needs(1)) } else { (Action::AddHub, Action::AddFile) };
-    let ways = [PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Item(hub), PageRow::Item(file), PageRow::Line];
-    if choice.add_models.is_empty() { return [ways.to_vec(), vec![PageRow::Item(Action::Note(2))]].concat(); }
+    let ways = [PageRow::Item(Action::AddKey), PageRow::Item(Action::AddTool), PageRow::Item(hub), PageRow::Item(file)];
+    // With no built-in model left to download the page simply ends after the four ways: no line, no note.
+    if choice.add_models.is_empty() { return ways.to_vec(); }
     let listed = (0..choice.add_models.len()).map(|i| PageRow::Item(Action::AddEntry(i)));
-    ways.into_iter().chain(listed).collect()
+    ways.into_iter().chain([PageRow::Line]).chain(listed).collect()
 }
 
 /// A tap on row `i`: the download starts (the model gets its row with the ring) and the word to
@@ -109,14 +110,18 @@ mod tests {
         // A model already on this Mac (it has a row) is not offered again.
         let listed = ModelChoice::from_value(&json!({"modelList": [entry("instant", "device", "ready")], "addModels": [{"id": "tiny", "name": "Tiny", "size": "850 MB"}]}));
         assert_eq!(rows(&listed).len(), 6, "the four ways, a line and one model");
-        // With nothing to add the page shows one dimmed row under the ways and a tap on it does nothing.
-        let mut c = add_page(json!([]));
-        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Item(Action::AddHub), Item(Action::AddFile), Line, Item(Action::Note(2))]);
-        assert_eq!(Action::Note(2).label(), "No models to add");
-        c.menu_row(4, 3.0);
-        assert!(c.take_posts().is_empty() && c.thread.menu.lists.page == Page::Add, "nothing is sent and the page stays");
         let mut none = ModelChoice::default();
         assert_eq!(tap(&mut none, 0), None);
+    }
+
+    #[test]
+    fn the_add_page_ends_after_the_four_ways_when_nothing_is_left_to_download() {
+        use PageRow::Item;
+        let c = add_page(json!([]));
+        assert_eq!(c.thread.menu.lists.page_rows(), [Item(Action::AddKey), Item(Action::AddTool), Item(Action::AddHub), Item(Action::AddFile)], "no line and no note row");
+        assert_eq!(c.thread.menu.lists.page_items(), 4);
+        assert_eq!(rows(&ModelChoice::default()).len(), 4);
+        assert_eq!(rows(&choice(two())).len(), 7, "with models to download the line and their rows stay");
     }
 
     #[test]

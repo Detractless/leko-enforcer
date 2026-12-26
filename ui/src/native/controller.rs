@@ -11,6 +11,7 @@ use super::thread::Thread;
 use serde_json::Value;
 
 mod thread_actions;
+mod remove_check;
 mod speech_rest;
 mod event_state;
 

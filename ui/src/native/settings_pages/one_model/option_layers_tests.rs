@@ -75,7 +75,65 @@ fn a_long_name_and_four_facts_fit_inside_the_wide_page() {
     });
 }
 
-fn items(lists: &crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
+/// The first three numbers of a drawn color (red, green, blue).
+fn rgb(c: &objc2_core_graphics::CGColor) -> [f64; 3] {
+    let n = objc2_core_graphics::CGColor::number_of_components(Some(c));
+    assert!(n >= 3);
+    let all = unsafe { std::slice::from_raw_parts(objc2_core_graphics::CGColor::components(Some(c)), n) };
+    [all[0], all[1], all[2]]
+}
+
+/// The WCAG contrast ratio of two colors.
+fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let lum = |c: [f64; 3]| { let f = |v: f64| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }; 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]) };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The layer that draws `word`, found below `layer`.
+fn text_of(layer: &CALayer, word: &str) -> Option<objc2::rc::Retained<CATextLayer>> {
+    for sub in unsafe { layer.sublayers() }?.iter() {
+        if let Some(found) = text_of(&sub, word) { return Some(found); }
+        let Ok(text) = sub.downcast::<CATextLayer>() else { continue };
+        let shown = text.string().and_then(|s| s.downcast::<objc2_foundation::NSString>().ok()).map(|s| s.to_string());
+        if shown.as_deref() == Some(word) { return Some(text); }
+    }
+    None
+}
+
+#[test]
+fn sure_is_solid_red_with_words_that_read_in_both_looks() {
+    use crate::native::settings_pages::page_layers::exit_red_rgb;
+    objc2::rc::autoreleasepool(|_| {
+        for (look, p) in [("light", &LIGHT), ("dark", &DARK)] {
+            let mut c = models_page(mixed());
+            c.right_click(Some(1));
+            let card = CALayer::new();
+            let mut strip = StripLayers::new(&card, 2.0);
+            strip.render(&c.thread.menu, p, 300.0);
+            let before = text_of(&card, "Remove").expect("Remove is drawn first");
+            let size = (before.frame().size.width, before.frame().size.height);
+            c.menu_row(0, 1000.0);
+            assert!(c.thread.menu.lists.is_sure(), "{look}: the first click asks");
+            strip.render(&c.thread.menu, p, 300.0);
+            assert!(text_of(&card, "Remove").is_none(), "{look}: the word is replaced");
+            let word = text_of(&card, "Sure?").unwrap_or_else(|| panic!("{look}: Sure? is drawn"));
+            assert_eq!((word.frame().size.width, word.frame().size.height), size, "{look}: the pill keeps its size");
+            let (r, g, b) = exit_red_rgb(p);
+            let red = [r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0];
+            let group = word.superlayer().expect("the pill");
+            let shape = unsafe { group.sublayers() }.unwrap().iter().find_map(|l| l.downcast::<CAShapeLayer>().ok()).expect("its outline");
+            let (fill, ink) = (rgb(&shape.fillColor().expect("filled")), rgb(&word.foregroundColor().expect("word color")));
+            assert!(fill.iter().zip(red).all(|(a, b)| (a - b).abs() < 0.002), "{look}: the fill is the page's red: {fill:?}");
+            let ratio = contrast(ink, fill);
+            assert!(ratio >= 4.5, "{look}: the words read at {ratio:.2} to 1 against the red");
+            let want = if look == "light" { [1.0; 3] } else { [0.0; 3] };
+            assert!(ink.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.002), "{look}: white on the light look, black on the dark: {ink:?}");
+        }
+    });
+}
+
+fn items(lists:&crate::native::model_strip::strip_lists::StripLists) -> Vec<Action> {
     lists.page_rows().into_iter().filter_map(|r| if let PageRow::Button(a) = r { Some(a) } else { None }).collect()
 }
 

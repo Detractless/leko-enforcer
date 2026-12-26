@@ -9,9 +9,9 @@ use crate::native::settings_pages::page_rows::{Action, PageRow};
 use crate::native::settings_pages::page_sizes::{self, MAX_ROWS};
 
 /// The three hints a row can carry, written once for every row.
-pub const HINT_LOCAL: &str = "Local";
+pub const HINT_LOCAL: &str = "Local on disk";
 pub const HINT_CLOUD: &str = "Cloud via CLI";
-pub const HINT_CLOUD_KEY: &str = "Cloud via API key";
+pub const HINT_CLOUD_KEY: &str = "Cloud via API";
 pub const HINT_NOT_SET_UP: &str = "not set up";
 
 impl ListRow {

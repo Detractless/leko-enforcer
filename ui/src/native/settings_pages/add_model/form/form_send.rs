@@ -274,6 +274,25 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_key_shows_its_plain_reason_and_keeps_what_was_typed() {
+        use super::super::form_fields::Field;
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = std::env::temp_dir().join(format!("leko-form-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        use_helper(Some(stand_in(&dir, r#"{"ok":false,"why":"key_chars","close":[]}"#)));
+        let mut c = form_page();
+        c.menu_row(0, 3.0);
+        for (code, text) in [(48, ""), (0, "gpt-4o"), (48, ""), (0, "sk-SECRET a\"b"), (36, "")] { if code != 0 { c.page_key_text(code, None, false, 5.0); } type_text(&mut c, text); }
+        wait_for_answer(&mut c);
+        let form = c.thread.menu.lists.form.as_ref().unwrap();
+        assert_eq!((form.lines().last().map(String::as_str), form.focus, form.box_field()), (Some("A key has only plain letters, numbers and signs"), 2, Some(Field::Key)));
+        assert_eq!((form.box_words(Field::Model), form.box_words(Field::Key)), ("gpt-4o".to_string(), "sk-SECRET a\"b".to_string()), "every typed row stays");
+        assert!(form.lines().iter().all(|l| !l.contains("SECRET")) && !format!("{form:?}").contains("SECRET"), "the key is never repeated");
+        use_helper(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_hugging_face_model_is_looked_up_then_added_only_after_the_confirm_and_a_file_is_added_in_place() {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let dir = std::env::temp_dir().join(format!("leko-form-local-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));

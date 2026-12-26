@@ -28,6 +28,9 @@ fn color(g: Gray) -> Retained<AnyObject> {
     unsafe { msg_send![class!(NSColor), colorWithSRGBRed: g.level, green: g.level, blue: g.level, alpha: g.alpha] }
 }
 
+/// The cursor's color in a box whose text is `ink`: the same ink the message bar's box gives its cursor.
+pub fn cursor_gray(ink: Gray) -> Gray { ink }
+
 impl KeyBox {
     pub fn is_open(&self) -> bool { self.field.is_some() }
 
@@ -76,13 +79,25 @@ impl KeyBox {
     /// Paints the dots in the theme's ink and gives the box the theme's light or dark look.
     pub fn set_theme(&mut self, p: &Palette) {
         let Some(field) = &self.field else { return };
-        if self.ink == Some(p.ink) { return; }
+        // The cursor is painted at every sync: a field editor made after a click starts with the Mac's blue.
+        if self.ink == Some(p.ink) { self.paint_cursor(); return; }
         self.ink = Some(p.ink);
         let name = NSString::from_str(if p.ink.level > 0.5 { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
         unsafe {
             let look: Option<Retained<AnyObject>> = msg_send![class!(NSAppearance), appearanceNamed: &*name];
             if let Some(look) = look { let _: () = msg_send![&**field, setAppearance: &*look]; }
             let _: () = msg_send![&**field, setTextColor: &*color(p.ink)];
+        }
+        self.paint_cursor();
+    }
+
+    /// Gives the cursor the theme's ink, like every other text box. A secure field has no insertion
+    /// point of its own: the cursor belongs to its field editor, which exists only while the box is edited.
+    fn paint_cursor(&self) {
+        let (Some(field), Some(ink)) = (&self.field, self.ink) else { return };
+        unsafe {
+            let editor: Option<Retained<AnyObject>> = msg_send![&**field, currentEditor];
+            if let Some(editor) = editor { let _: () = msg_send![&*editor, setInsertionPointColor: &*color(cursor_gray(ink))]; }
         }
     }
 
@@ -105,6 +120,7 @@ impl KeyBox {
             window.makeKeyWindow();
             let _: Bool = msg_send![window, makeFirstResponder: &**field];
         }
+        self.paint_cursor();
     }
 
     /// Whether the box has the keys in `window`: while it is edited its text editor is the first responder.
@@ -168,5 +184,24 @@ impl KeyBox {
             let _: Bool = msg_send![window, makeFirstResponder: None::<&AnyObject>];
             let _: () = msg_send![&*field, removeFromSuperview];
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::palette::{DARK, LIGHT};
+
+    /// What the message bar's box asks for its cursor (`type_field.rs`): the theme's ink, as an sRGB color.
+    fn bar_cursor(p: &Palette) -> (f64, f64) { (p.ink.level, p.ink.alpha) }
+
+    #[test]
+    fn the_key_box_uses_the_same_cursor_color_as_every_other_box() {
+        for (look, p) in [("light", &LIGHT), ("dark", &DARK)] {
+            let asked = cursor_gray(p.ink);
+            assert_eq!((asked.level, asked.alpha), bar_cursor(p), "{look}: the Key box asks for the ink every other box asks for");
+            assert_eq!(asked.alpha, 1.0, "{look}: the cursor is solid");
+        }
+        assert!(cursor_gray(LIGHT.ink).level < 0.5 && cursor_gray(DARK.ink).level > 0.5, "dark on the light look, light on the dark look");
     }
 }

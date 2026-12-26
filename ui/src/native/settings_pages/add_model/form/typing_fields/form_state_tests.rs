@@ -63,8 +63,7 @@ fn every_form_state_and_error_line_fits_the_bar() {
             for field in f.rows() { if let Some(t) = f.text_mut(field) { ff::push_all(field, t, &"w".repeat(100)); } }
             let mut states = vec![f.clone()];
             states.extend(codes.iter().map(|c| { let mut g = f.clone(); g.phase = Phase::Checking; g.reply(false, c, &long); g }));
-            states.push(Form { phase: Phase::Done, ..f.clone() });
-            states.push(Form { phase: Phase::Checking, ..f.clone() });
+            for phase in [Phase::Done, Phase::Checking] { let mut g = f.clone(); g.phase = phase; states.push(g); }
             for state in states {
                 for (i, line) in state.lines().iter().enumerate() {
                     assert!(!line.is_empty() && name_width(line) <= line_room(), "{way:?} {service} row {i}: {line:?}");
@@ -98,6 +97,29 @@ fn the_key_is_never_drawn_printed_or_posted() {
     assert!(!format!("{f:?}").contains("SECRET") && format!("{f:?}").contains("21 dots"), "{f:?}");
     let Step::Send(payload) = f.key(RETURN, None, false) else { panic!("sent") };
     assert!(payload.contains(SECRET), "the helper's input holds it");
-    assert!(f.key.is_empty() && !format!("{f:?}").contains("SECRET") && !f.lines().join("").contains("SECRET"), "wiped once sent");
-    assert_eq!(f.lines()[2], "Key: ");
+    assert!(!format!("{f:?}").contains("SECRET") && !f.lines().join("").contains("SECRET"), "kept only for a refusal, still never shown");
+    assert!(f.lines()[2].starts_with("Key: \u{2022}"));
+    f.reply(true, "", &[]);
+    assert!(f.key.is_empty(), "wiped once the key is saved");
+}
+
+#[test]
+fn a_key_with_spaces_or_quotes_stays_out_of_debug_text_and_every_line_shown() {
+    const ODD: &str = "sk-QWERTY a\"b'c\\d";
+    for refused in [false, true] {
+        let mut f = Form::new(Way::Key);
+        f.key(TAB, None, false);
+        type_in(&mut f, "gpt-4o");
+        f.key(TAB, None, false);
+        type_in(&mut f, ODD);
+        assert_eq!(f.key, ODD, "every printable letter is kept as typed");
+        let Step::Send(payload) = f.key(RETURN, None, false) else { panic!("sent") };
+        assert!(payload.contains("QWERTY"), "only the helper's input holds it");
+        if refused { f.reply(false, "key_chars", &[]); }
+        let (debug, lines) = (format!("{f:?}"), f.lines().join("\n"));
+        for text in [&debug, &lines] {
+            assert!(!text.contains("QWERTY") && !text.contains("a\"b") && !text.contains("c\\d") && !text.contains("sk-"), "{text}");
+        }
+        assert!(debug.contains("17 dots"), "{debug}");
+    }
 }

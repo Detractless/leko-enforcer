@@ -28,7 +28,9 @@ impl KeyStore {
 
     /// Saves the key and reads it back, because `security -i` can end well after a refusal.
     pub fn save(&self, id: &str, key: &str) -> Result<(), String> {
-        let line = format!("add-generic-password -U -a {id} -s {SERVICE} -w \"{key}\"\n");
+        // The password goes as lowercase hex (`-X`), so no space, quote or backslash can break the line.
+        let hex: String = key.bytes().map(|b| format!("{b:02x}")).collect();
+        let line = format!("add-generic-password -U -a {id} -s {SERVICE} -X {hex}\n");
         self.run(&["-i"], Some(&line))?;
         match self.read(id)? {
             Some(back) if back == key => Ok(()),
@@ -84,5 +86,34 @@ impl KeyStore {
             }
         };
         Ok((code, reader.join().unwrap_or_default()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_key_with_spaces_quotes_or_a_backslash_is_saved_as_typed_and_cannot_break_the_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let (seen, hex_file) = (dir.path().join("seen.txt"), dir.path().join("hex.txt"));
+        // A stand-in `security`: `-i` records the one line it is given; a find prints the hex's bytes back.
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = \"-i\" ]; then cat > '{s}'; sed -n 's/.* -X \\([0-9a-f]*\\)$/\\1/p' '{s}' > '{h}'; exit 0; fi\nxxd -r -p '{h}'; exit 0\n",
+            s = seen.display(), h = hex_file.display());
+        let program = dir.path().join("fake-security");
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let store = KeyStore::with_tool(program);
+        for key in ["sk a b", "sk\"quoted\"", "sk'one'", "a\\b\\", "x\" -w \"y; delete-generic-password -a z", "  inner  spaces  "] {
+            store.save("m1", key).unwrap_or_else(|e| panic!("{key:?}: {e}"));
+            let line = std::fs::read_to_string(&seen).unwrap();
+            assert_eq!(line.lines().count(), 1, "one line, however odd the key");
+            assert!(line.starts_with("add-generic-password -U -a m1 -s com.leko.model-key -X "), "{line}");
+            assert!(!line.contains(key) || key.chars().all(|c| c.is_ascii_hexdigit()), "the key's own letters are not in the line");
+            assert!(line.trim_end().rsplit(' ').next().unwrap().chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "lowercase hex only");
+            assert_eq!(store.read("m1").unwrap().as_deref(), Some(key), "what was saved is what comes back");
+        }
     }
 }

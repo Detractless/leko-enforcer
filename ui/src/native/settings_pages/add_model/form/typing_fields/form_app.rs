@@ -58,6 +58,7 @@ impl App {
                 self.form_boxes.text.one_line = true;
                 self.form_boxes.text.on_edit = Some(box_edited);
                 self.form_boxes.text.open(&self.panel.window, self.win.3, cell, self.palette, NAME_PT, true, None);
+                self.form_boxes.text.set_placeholder(field.hint());
                 self.form_boxes.text.set_text(&words);
                 self.form_boxes.text.focus(&self.panel.window);
             }

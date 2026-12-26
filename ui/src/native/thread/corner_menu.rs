@@ -335,10 +335,10 @@ mod tests {
     }
 
     #[test]
-    fn the_two_rows_read_mute_voice_and_exit() {
+    fn the_rows_read_voice_time_style_models_and_exit() {
         let mut m = CornerMenu::default();
-        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"]);
+        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"]);
         m.muted = true;
-        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Mute voice", "Time style", "Models", "Exit"], "the names stay; the switch shows the on or off state");
+        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"], "the names stay; the grey word shows On or Muted");
     }
 }

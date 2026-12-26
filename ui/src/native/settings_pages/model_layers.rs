@@ -4,10 +4,10 @@
 //! inside it as the page scrolls; the title does not move. Every color is neutral gray but the
 //! Claude and Gemini icons. The parts are built when the page opens and dropped when it shuts.
 
-use super::add_model::{add_layers::RowExtra, fetch_state::side_text};
+use super::add_model::{add_layers::RowExtra, add_pill, fetch_state::side_text};
 use super::model_rows::{entry_of, fit_name, hint_room, icon_of, label_room, label_x, mark_of, Mark};
 use super::page_rows::{Action, PageRow};
-use super::page_sizes::{form_pill, line_rects_of, row_rect_of, title_x, view_h_of, LINE_H, PILL_PT};
+use super::page_sizes::{form_pill, line_rects_of, row_rect_of, title_x, view_h_of, LINE_H};
 use super::state_icons::{set_glyph, Glyph, ICON_BOX};
 use super::browse_models::browse_layers::BrowseLayers;
 use super::one_model::option_layers::OneLayers;
@@ -136,7 +136,7 @@ impl ModelLayers {
         let old: Vec<_> = unsafe { self.content.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
         old.iter().for_each(|l| l.removeFromSuperlayer());
         let font = NSFont::systemFontOfSize_weight(NAME_PT, 0.0);
-        let pill_font = NSFont::systemFontOfSize_weight(PILL_PT, 0.2);
+        let pill_font = add_pill::word_font();
         let mut number = 0;
         self.send = rows.iter().filter_map(|r| if let PageRow::Item(Action::FormRow(i)) = r { Some(*i) } else { None }).max();
         self.ready = ready;
@@ -153,8 +153,7 @@ impl ModelLayers {
             bg.setLineWidth(0.0);
             let button = matches!(action, Action::FormRow(i) if Some(i) == send);
             let pill = form_pill(r.2);
-            let shape_path = if button { rounded_path(pill.0, pill.1, pill.2, pill.3, [pill.3 / 2.0; 4]) } else { rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]) };
-            bg.setPath(Some(as_path(&shape_path)));
+            if button { add_pill::shape_outline(&bg, pill); } else { bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4])))); }
             let entry = entry_of(choice, action);
             let icon = entry.as_ref().and_then(icon_of).map(|_| { let s = shape(&group); s.setLineWidth(0.0); s });
             let label = line_text(&group, if button { &pill_font } else { &font }, self.scale, false);
@@ -232,13 +231,12 @@ impl ModelLayers {
             item.group.setOpacity(((full - y) / ROW_H).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
             let lit = shown && !dim && menu.hot == Hot::Row(item.number);
             let button = matches!(item.action, Action::FormRow(i) if Some(i) == self.send);
-            let (fill, ink) = match (button, self.ready) {
-                (true, true) => (p.ink, p.fill),
-                (true, false) => (backing(Part::MessageBar, p), p.muted),
-                _ => (if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) }, p.ink),
-            };
-            item.bg.setFillColor(Some(&cg(fill)));
-            item.label.setForegroundColor(Some(&cg(ink)));
+            if button {
+                // The form's Add is the model page's Add pill, faded while a row is empty.
+                add_pill::paint(&item.bg, &item.label, p, self.ready);            } else {
+                item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
+                item.label.setForegroundColor(Some(&cg(p.ink)));
+            }
             if let Some(line) = &item.state { line.setForegroundColor(Some(&cg(p.muted))); }
             let entry = entry_of(&self.choice, item.action);
             if let (Some(layer), Some(icon)) = (&item.icon, entry.as_ref().and_then(icon_of)) { set_icon(layer, icon, p, BUTTON_PAD, ROW_H / 2.0); }

@@ -1,5 +1,5 @@
 //! The plain rules of the real text box that sits in the lit text row of an add form: what the
-//! box may hold (one line, the field's own limit, only a key's letters in the Key row) and which
+//! box may hold (one line, the field's own limit, no line break in the Key row) and which
 //! keys leave it for the form. No drawing here, so each rule is checked fast.
 
 use super::form_fields::{push_all, Field};
@@ -13,9 +13,9 @@ const DOWN: u16 = 125;
 const UP: u16 = 126;
 
 /// What `field` keeps of the words in its box: one line (a line break reads as a space), cut to the
-/// field's limit, a key with only the letters a key may have.
+/// field's limit. A key keeps every printable letter and loses its line breaks (they are no part of a key).
 pub fn reconcile(field: Field, in_box: &str) -> String {
-    let flat: String = in_box.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+    let flat: String = in_box.chars().map(|c| if field != Field::Key && matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
     let mut kept = String::new();
     push_all(field, &mut kept, &flat);
     kept
@@ -68,7 +68,7 @@ mod tests {
         }
         assert_eq!(reconcile(Field::Name, "one\ntwo"), "one two", "a line break reads as a space");
         assert_eq!(reconcile(Field::Name, "qwen "), "qwen ", "a space typed at the end stays");
-        assert_eq!(reconcile(Field::Key, "  sk-a\"b c\n"), "sk-abc", "a key keeps only the letters a key may have");
+        assert_eq!(reconcile(Field::Key, "  sk-a\"b c\n"), "  sk-a\"b c", "a key keeps every printable letter, and only its line break goes");
         // Typed one letter at a time, the form stops at the limit and the box is told what it holds now.
         let mut f = tool_form();
         let mut shown = String::new();

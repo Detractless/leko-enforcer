@@ -1,5 +1,5 @@
-//! Draws the Settings page with Core Animation layers: the bold title, the "Mute voice" row with
-//! its switch, a line and the red "Exit" row with its icon. The parts are built when the page
+//! Draws the Settings page with Core Animation layers: the bold title, the "Voice" row with
+//! its grey "On" or "Muted" at the right (no switch), a line and the red "Exit" row with its icon. The parts are built when the page
 //! opens and dropped when it shuts, so the resting bar holds none of them. Every color is neutral
 //! gray except the "Exit" word and its icon.
 
@@ -19,23 +19,33 @@ use objc2_quartz_core::{CALayer, CAShapeLayer, CATextLayer};
 
 /// The one color on the page: "Exit" and its icon, in the dark theme and in the light one.
 pub fn exit_red(p: &Palette) -> CFRetained<CGColor> {
-    let (r, g, b) = if p.ink.level > 0.5 { (0xFF, 0x62, 0x59) } else { (0xC4, 0x26, 0x1D) };
+    let (r, g, b) = exit_red_rgb(p);
     CGColor::new_srgb(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0, 1.0)
 }
 
+/// The red as bytes: the lighter one in the dark look, the deeper one in the light look.
+pub fn exit_red_rgb(p: &Palette) -> (u8, u8, u8) { if p.ink.level > 0.5 { (0xFF, 0x62, 0x59) } else { (0xC4, 0x26, 0x1D) } }
+
+/// The words of "Sure?" on the solid red: black in the dark look, white in the light look.
+pub fn sure_word(p: &Palette) -> Gray { Gray { level: if p.ink.level > 0.5 { 0.0 } else { 1.0 }, alpha: 1.0 } }
+
 /// The room of the words "Time style" before the choice is written at the row's right end.
 const TIME_LABEL_W: f64 = 90.0;
+
+/// The grey words at the right of a row: the voice's "On" or "Muted", or the time style's choice.
+pub fn voice_or_style(action: Action, menu: &CornerMenu) -> &'static str {
+    if action == Action::Mute { if menu.muted { "Muted" } else { "On" } } else { menu.time_style.label() }
+}
 
 struct Item {
     group: Retained<CALayer>,
     bg: Retained<CAShapeLayer>,
     label: Retained<CATextLayer>,
     action: Action,
-    switch: Option<Retained<CAShapeLayer>>,
     icon: Option<Retained<CAShapeLayer>>,
     /// The arrow at the right end of the "Models" row.
     arrow: Option<Retained<CAShapeLayer>>,
-    /// The choice at the right end of the "Time style" row.
+    /// The choice at the right end of the "Time style" row, or "On" / "Muted" on the "Voice" row.
     value: Option<Retained<CATextLayer>>,
 }
 
@@ -65,24 +75,20 @@ impl PageLayers {
             let bg = shape(&group);
             bg.setLineWidth(0.0);
             bg.setPath(Some(as_path(&rounded_path(0.0, 0.0, r.2, r.3, [ROW_CORNER; 4]))));
-            let switch = (action == Action::Mute).then(|| {
-                let (sw, s) = (shape(&group), switch_rect());
-                (sw.setLineWidth(0.0), sw.setCornerRadius(SWITCH_H / 2.0), sw.setFrame(rect(s.0, s.1, s.2, s.3)));
-                sw
-            });
             let icon = (action == Action::Exit).then(|| round_stroke(&group, STROKE));
             let left = if icon.is_some() { BUTTON_PAD + ICON_BOX + ICON_GAP } else { BUTTON_PAD };
             let label = line_text(&group, &font, scale, false);
-            let label_w = if action == Action::TimeStyle { TIME_LABEL_W } else { r.2 - left - BUTTON_PAD - if switch.is_some() { SWITCH_W + BUTTON_PAD } else { 0.0 } };
+            let has_value = matches!(action, Action::TimeStyle | Action::Mute);
+            let label_w = if has_value { TIME_LABEL_W } else { r.2 - left - BUTTON_PAD };
             label.setFrame(rect(left, (ROW_H - 18.0) / 2.0, label_w, 18.0));
             set_text(&label, action.label());
             let arrow = (action == Action::Models).then(|| round_stroke(&group, STROKE));
-            let value = (action == Action::TimeStyle).then(|| {
+            let value = has_value.then(|| {
                 let value = line_text(&group, &font, scale, true);
                 value.setFrame(rect(left + TIME_LABEL_W, (ROW_H - 18.0) / 2.0, r.2 - left - TIME_LABEL_W - BUTTON_PAD, 18.0));
                 value
             });
-            Item { group, bg, label, action, switch, icon, arrow, value }
+            Item { group, bg, label, action, icon, arrow, value }
         }).collect();
         let lines = line_rects().into_iter().map(|l| {
             let line = CALayer::new();
@@ -111,7 +117,6 @@ impl PageLayers {
         self.title.setForegroundColor(Some(&cg(p.ink)));
         set_glyph(&self.back, Glyph::Back, &cg(p.muted), TITLE_X, (STRIP_H - DIVIDER_H) / 2.0);
         let red = exit_red(p);
-        let solid = |level| cg(Gray { level, alpha: 1.0 });
         for (i, item) in self.items.iter().enumerate() {
             item.group.setOpacity(((full - row_rect(i).1) / ROW_H).clamp(0.0, 1.0) as f32);
             let lit = shown && menu.hot == Hot::Row(i);
@@ -119,13 +124,8 @@ impl PageLayers {
             let ink = if item.action == Action::Exit { red.clone() } else { cg(p.ink) };
             item.label.setForegroundColor(Some(&ink));
             if let Some(icon) = &item.icon { set_exit_icon(icon, &red, BUTTON_PAD, ROW_H / 2.0); }
-            if let Some(value) = &item.value { (set_text(value, menu.time_style.label()), value.setForegroundColor(Some(&cg(p.muted)))); }
+            if let Some(value) = &item.value { (set_text(value, voice_or_style(item.action, menu)), value.setForegroundColor(Some(&cg(p.muted)))); }
             if let Some(arrow) = &item.arrow { set_glyph(arrow, Glyph::RowArrow, &cg(p.muted), row_rect(i).2 - BUTTON_PAD - Glyph::RowArrow.size().0, ROW_H / 2.0); }
-            if let Some(switch) = &item.switch {
-                let (track, knob) = switch_grays(menu.muted, p.ink.level, backing(Part::MessageBar, p).level);
-                (switch.setBackgroundColor(Some(&solid(track))), switch.setFillColor(Some(&solid(knob))));
-                switch.setPath(Some(as_path(&rounded_path(knob_x(menu.muted), 2.0, KNOB, KNOB, [KNOB / 2.0; 4]))));
-            }
         }
         for line in &self.lines {
             line.setOpacity(((full - line.frame().origin.y) / LINE_H).clamp(0.0, 1.0) as f32);

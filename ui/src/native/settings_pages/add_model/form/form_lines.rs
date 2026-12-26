@@ -16,6 +16,7 @@ const MAX_DOTS: usize = 24;
 pub fn reason_line(why: &str, close: &[String]) -> String {
     let line = match why {
         "bad_key" | "key_refused" | "no_key" => "That key was refused",
+        "key_chars" => "A key has only plain letters, numbers and signs",
         "no_model" if close.is_empty() => "No model with that name",
         "no_model" => return format!("No model with that name. Try {}", close.join(", ")),
         "offline" => "No connection",
@@ -76,6 +77,18 @@ mod tests {
         assert_eq!(reason_line("offline", &[]), "No connection");
         assert_eq!(reason_line("tool_missing", &[]), "That command was not found");
         assert_eq!(reason_line("never_heard_of_it", &[]), GENERAL);
+    }
+
+    #[test]
+    fn each_form_row_has_its_own_hint_and_none_says_type_a_message() {
+        let want = [(Field::Model, "as the service names it"), (Field::Address, "https://..."), (Field::Name, "shown in your list"), (Field::Command, "as you type it in Terminal"), (Field::Link, "name or link"), (Field::Key, "")];
+        for (field, hint) in want { assert_eq!(field.hint(), hint, "{field:?}"); }
+        for field in [Field::Service, Field::Address, Field::Model, Field::Key, Field::Name, Field::Command, Field::Link, Field::File, Field::Send] {
+            assert!(!field.hint().contains("Type a message"), "{field:?}");
+        }
+        // The Key row shows no hint, and the rows with a box are exactly the text rows that have one.
+        assert!(Field::Key.hint().is_empty());
+        for field in [Field::Address, Field::Model, Field::Name, Field::Command, Field::Link] { assert!(field.is_text() && !field.hint().is_empty(), "{field:?}"); }
     }
 
     #[test]

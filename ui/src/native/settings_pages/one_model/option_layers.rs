@@ -11,12 +11,13 @@ use crate::native::model_strip::strip_layers::DIM_OPACITY;
 use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::Palette;
-use crate::native::pill_layers::{as_path, cg, line_text, named, rect, round_stroke, rounded_path, set_text, shape};
+use crate::native::pill_layers::{cg, line_text, named, rect, round_stroke, set_text, shape};
 use super::side_facts;
+use crate::native::settings_pages::add_model::add_pill;
 use crate::native::settings_pages::model_layers::count;
-use crate::native::settings_pages::page_layers::exit_red;
+use crate::native::settings_pages::page_layers::{exit_red, sure_word};
 use crate::native::settings_pages::page_rows::{Action, PageRow};
-use crate::native::settings_pages::page_sizes::{body_of, placed_of, title_x, PILL_PT};
+use crate::native::settings_pages::page_sizes::{body_of, placed_of, title_x};
 use crate::native::settings_pages::state_icons::{set_glyph, Glyph};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
 use objc2::rc::Retained;
@@ -91,12 +92,12 @@ impl OneLayers {
     pub fn remove(&self) { self.holder.removeFromSuperlayer(); }
 
     /// Builds the rows of `rows` anew, dropping the ones there were.
-    fn build(&mut self, rows: &[PageRow], facts: &[(String, String)], copied: bool) {
+    fn build(&mut self, rows: &[PageRow], facts: &[(String, String)], copied: bool, sure: bool) {
         for parent in [&self.content, &self.fixed] {
             let old: Vec<_> = unsafe { parent.sublayers() }.map_or_else(Vec::new, |subs| subs.iter().collect());
             old.iter().for_each(|l| l.removeFromSuperlayer());
         }
-        let (font, small) = (NSFont::systemFontOfSize_weight(PILL_PT, 0.2), NSFont::systemFontOfSize_weight(HINT_PT, 0.0));
+        let (font, small) = (add_pill::word_font(),NSFont::systemFontOfSize_weight(HINT_PT, 0.0));
         let (mut pills, mut lines, mut words, mut number) = (Vec::new(), Vec::new(), Vec::new(), 0);
         for (r, row, scrolls) in placed_of(rows) {
             match row {
@@ -137,13 +138,12 @@ impl OneLayers {
                     group.setFrame(rect(r.0, r.1, r.2, r.3));
                     self.fixed.addSublayer(&group);
                     let bg = shape(&group);
-                    bg.setLineWidth(1.0);
-                    bg.setPath(Some(as_path(&rounded_path(0.5, 0.5, r.2 - 1.0, r.3 - 1.0, [r.3 / 2.0 - 0.5; 4]))));
+                    add_pill::shape_outline(&bg, (0.0, 0.0, r.2, r.3));
                     let label = line_text(&group, &font, self.scale, false);
                     label.setFrame(rect(0.0, (r.3 - 18.0) / 2.0, r.2, 18.0));
                     label.setAlignmentMode(unsafe { kCAAlignmentCenter });
                     // The pill keeps the width of its own words; only the words swap while the sign shows.
-                    set_text(&label, if copied && matches!(action, Action::Reveal | Action::CopyLink) { "Link copied" } else { action.label() });
+                    set_text(&label, if copied && matches!(action, Action::Reveal | Action::CopyLink) { "Link copied" } else if sure && action == Action::Remove { "Sure?" } else { action.label() });
                     pills.push(Pill { group, bg, label, action, number, y: r.1, h: r.3 });
                     number += 1;
                 }
@@ -161,10 +161,10 @@ impl OneLayers {
         if shown {
             let rows = lists.page_rows();
             let facts = lists.fact_list();
-            let (kind, copied) = (lists.kind(), lists.link_copied());
-            let key = format!("{:?}", (&rows, lists.page, lists.title(), &facts, kind, copied));
+            let (kind, copied, sure) = (lists.kind(), lists.link_copied(), lists.is_sure());
+            let key = format!("{:?}", (&rows, lists.page, lists.title(), &facts, kind, copied, sure));
             if key != self.key {
-                self.build(&rows, &facts, copied);
+                self.build(&rows, &facts, copied, sure);
                 set_text(&self.title, &lists.title());
                 set_text(&self.kind, kind);
                 let x = title_x() + lists.title_icon_w();
@@ -192,11 +192,15 @@ impl OneLayers {
         let (red, dimmed) = (exit_red(p), lists.remove_dimmed());
         // The pills: Add is filled, the others are outlined, Remove in red; a dimmed one does nothing.
         for pill in &self.pills {
-            let dim = (pill.action == Action::Remove && dimmed) || pill.action.is_dim() || (pill.action == Action::Add && lists.one.adding.is_some());
-            pill.group.setOpacity(((full - pill.y) / pill.h).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
+            let adding = pill.action == Action::Add && lists.one.adding.is_some();
+            let dim = (pill.action == Action::Remove && dimmed) || pill.action.is_dim() || adding;
+            // Add's own fade (while an add runs) is part of the shared pill; the others fade as a group.
+            pill.group.setOpacity(((full - pill.y) / pill.h).clamp(0.0, 1.0) as f32 * if dim && pill.action != Action::Add { DIM_OPACITY } else { 1.0 });
             let lit = shown && !dim && menu.hot == Hot::Row(pill.number);
-            let (stroke, ink) = match pill.action { Action::Remove => (red.clone(), red.clone()), Action::Add => (cg(p.ink), cg(p.fill)), _ => (cg(p.close_border), cg(p.ink)) };
-            let fill = if pill.action == Action::Add { Some(cg(p.ink)) } else if lit { Some(cg(p.hover)) } else { None };
+            let solid = pill.action == Action::Remove && lists.is_sure(); // "Sure?": filled with the red, its words in the look's own contrast
+            if pill.action == Action::Add { add_pill::paint(&pill.bg, &pill.label, p, !adding); continue; }
+            let (stroke, ink) = match pill.action { Action::Remove if solid => (red.clone(), cg(sure_word(p))), Action::Remove => (red.clone(), red.clone()), _ => (cg(p.close_border), cg(p.ink)) };
+            let fill = if solid { Some(red.clone()) } else if lit { Some(cg(p.hover)) } else { None };
             pill.bg.setFillColor(fill.as_deref());
             pill.bg.setStrokeColor(Some(&stroke));
             pill.label.setForegroundColor(Some(&ink));
@@ -260,7 +264,7 @@ mod tests {
     fn the_kind_is_drawn_at_the_right_end_of_the_title_row_and_not_under_it() {
         use crate::corner_column::page_width::WIDE_W;
         objc2::rc::autoreleasepool(|_| {
-            for (page, want) in [("cloud", "Cloud via CLI"), ("key", "Cloud via API key"), ("hub", "Local"), ("file", "Local"), ("instant", "Local"), ("candidate", "Local")] {
+            for (page, want) in [("cloud", "Cloud via CLI"), ("key", "Cloud via API"), ("hub", "Local on disk"), ("file", "Local on disk"), ("instant", "Local on disk"), ("candidate", "Local on disk")] {
                 let (card, mut menu) = (CALayer::new(), CornerMenu::default());
                 let mut strip = StripLayers::new(&card, 2.0);
                 menu.lists = page_of(page);
@@ -282,7 +286,7 @@ mod tests {
             let words = |seen: Vec<(String, f64, f64, f64)>| seen.into_iter().map(|t| t.0).filter(|w| w.starts_with("Cloud via")).collect::<Vec<_>>();
             assert_eq!(words(drawn(&mut strip, &card, &menu)), ["Cloud via CLI"]);
             menu.lists.one.id = Some("own-gpt".to_string());
-            assert_eq!(words(drawn(&mut strip, &card, &menu)), ["Cloud via API key"], "the corner is in the page's redraw key");
+            assert_eq!(words(drawn(&mut strip, &card, &menu)), ["Cloud via API"], "the corner is in the page's redraw key");
         });
     }
 

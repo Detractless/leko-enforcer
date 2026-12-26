@@ -54,7 +54,7 @@ async fn add_key(opts: &Options, req: &Value, list: AddedList) -> Result<Added, 
     let service = field(req, "service", 20)?;
     let model = field(req, "model", MAX_NAME)?;
     if model.contains(char::is_whitespace) { return Err(Fail::new("bad_field", "model has a space in it")); }
-    let key = key_rules::clean(req.get("key").and_then(Value::as_str).unwrap_or("")).map_err(|_| Fail::new("bad_key", "that key cannot be used"))?;
+    let key = key_rules::clean(req.get("key").and_then(Value::as_str).unwrap_or("")).map_err(|line| Fail::new("key_chars", line))?;
     let address = if service == "other" { Some(service_table::other_address(&field(req, "address", 300)?)?) } else { None };
     let target = service_table::target(&service, address.as_deref(), opts.base_url.as_deref())?;
     let mut pairs = vec![("service", service.as_str()), ("model", model.as_str())];

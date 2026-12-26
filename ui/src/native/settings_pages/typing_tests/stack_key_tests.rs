@@ -19,7 +19,9 @@ fn the_right_arrow_opens_the_model_page_and_the_keys_reach_remove() {
     c.right_click(Some(1));
     c.page_key(125, 10.0);
     c.page_key(49, 11.0);
-    assert_eq!((c.take_posts().last().cloned(), page(&c)), (Some("remove_model_claude".to_string()), Page::Models), "Space acts on Remove");
+    assert_eq!((c.take_posts().last().cloned(), page(&c)), (None, Page::One), "Space on Remove only asks");
+    c.page_key(49, 611.0);
+    assert_eq!((c.take_posts().last().cloned(), page(&c)), (Some("remove_model_claude".to_string()), Page::Models), "Space again acts on Remove");
 }
 
 #[test]
@@ -60,7 +62,7 @@ fn arrow_keys_move_the_lit_row_return_acts_on_it_and_esc_shuts() {
     let (mut c, _) = open_page();
     let lit = |c: &Controller| c.thread.menu.hot;
     assert_eq!(c.page_key(125, 1.0), Some(true));
-    assert_eq!(lit(&c), Hot::Row(0), "Down lights Mute voice first");
+    assert_eq!(lit(&c), Hot::Row(0), "Down lights Voice first");
     c.page_key(125, 2.0);
     assert_eq!(lit(&c), Hot::Row(1), "the next row is Time style");
     c.page_key(125, 2.5);
@@ -73,11 +75,11 @@ fn arrow_keys_move_the_lit_row_return_acts_on_it_and_esc_shuts() {
     assert_eq!(lit(&c), Hot::Row(3), "Up wraps the other way");
     for at in [4.5, 4.8, 5.0] { c.page_key(126, at); }
     assert_eq!(lit(&c), Hot::Row(0));
-    assert_eq!(c.thread.menu.lists.page_items(), 4, "the back arrow is no row: Up from Mute voice lands on Exit, never on the arrow");
+    assert_eq!(c.thread.menu.lists.page_items(), 4, "the back arrow is no row: Up from Voice lands on Exit, never on the arrow");
     c.page_key(126, 5.5);
     assert!(lit(&c) == Hot::Row(3) && lit(&c) != Hot::Row(BACK_ROW));
     c.page_key(125, 5.7);
-    // Return and Space act on the lit row; the page stays open on Mute voice.
+    // Return and Space act on the lit row; the page stays open on Voice.
     assert_eq!(c.page_key(36, 6.0), Some(true));
     assert_eq!(c.take_posts(), ["mute_on"]);
     assert_eq!(c.page_key(49, 7.0), Some(true));

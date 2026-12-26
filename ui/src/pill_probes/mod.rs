@@ -8,6 +8,8 @@ pub mod local_pick;
 #[cfg(target_os = "macos")]
 pub mod png_writer;
 #[cfg(target_os = "macos")]
+mod add_form_scenes;
+#[cfg(target_os = "macos")]
 pub mod render_check;
 #[cfg(all(test, target_os = "macos"))]
 mod page_scenes;

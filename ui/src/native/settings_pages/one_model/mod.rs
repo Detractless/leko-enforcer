@@ -26,7 +26,8 @@ pub struct Candidate { pub entry: Entry, pub words: String, pub block: u8 }
 /// `adding` is true from the first tap on Add, so a second tap starts nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 /// `copied_until` is the time (ms) until which the file button says "Link copied"; 0 when it does not.
-pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64, pub cand: Option<Candidate>, pub from_browse: bool, pub adding: Option<u64>, pub error: String, pub copied_until: f64 }
+/// `armed` is the time (ms) of the first tap on "Remove", while it shows "Sure?".
+pub struct OneModel { pub id: Option<String>, pub back_scroll: f64, pub quiet_until: f64, pub cand: Option<Candidate>, pub from_browse: bool, pub adding: Option<u64>, pub error: String, pub copied_until: f64, pub armed: Option<f64> }
 
 /// The rows of the model's page: its facts, then a line and the buttons that fit this model.
 pub fn rows(lists: &StripLists) -> Vec<PageRow> {

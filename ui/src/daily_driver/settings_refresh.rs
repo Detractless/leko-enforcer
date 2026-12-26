@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(update.models.as_ref(), Some(&second.models));
         strip.follow(update.models.unwrap());
         assert_eq!(strip.shown(), Model::Claude);
-        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local", "Cloud via CLI", "not set up"]);
+        assert_eq!(strip.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local on disk", "Cloud via CLI", "not set up"]);
         // The tool goes away while the app runs: the strip falls back to Instant.
         std::fs::write(&path, r#"{"chosenModel":"claude","modelTools":[]}"#).unwrap();
         let third = read();

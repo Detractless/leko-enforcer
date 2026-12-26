@@ -4,5 +4,7 @@
 pub mod add_rows;
 #[cfg(target_os = "macos")]
 pub mod add_layers;
+#[cfg(target_os = "macos")]
+pub mod add_pill;
 pub mod fetch_state;
 pub mod form;

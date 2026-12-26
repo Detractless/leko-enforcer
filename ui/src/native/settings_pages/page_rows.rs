@@ -1,4 +1,4 @@
-//! The Settings page's one row list: the "Mute voice" row, a line and the "Exit" row. The page
+//! The Settings page's one row list: the "Voice" row, a line and the "Exit" row. The page
 //! height, every click area, the keys and the drawing all read this list, so a row added here
 //! shows up in each of them. Rows that can be tapped are numbered 0, 1, ... in list order; the
 //! line has no number and takes no click.
@@ -22,7 +22,7 @@ impl Action {
     /// The row's words; a model row has its name in the list instead.
     pub fn label(self) -> &'static str {
         match self {
-            Action::Mute => "Mute voice",
+            Action::Mute => "Voice",
             Action::TimeStyle => "Time style",
             Action::Models => "Models",
             Action::Exit => "Exit",
@@ -125,7 +125,7 @@ mod tests {
     fn the_settings_page_lists_its_rows_a_line_and_exit_and_nothing_else() {
         assert_eq!(ROWS, [PageRow::Item(Action::Mute), PageRow::Item(Action::TimeStyle), PageRow::Item(Action::Models), PageRow::Line, PageRow::Item(Action::Exit)]);
         assert_eq!((item_count(), line_count()), (4, 1));
-        assert_eq!(labels(), [("Mute voice", false), ("Time style", false), ("Models", false), ("Exit", false)]);
+        assert_eq!(labels(), [("Voice", false), ("Time style", false), ("Models", false), ("Exit", false)]);
         assert_eq!((action(0), action(1), action(2), action(3), action(4)), (Some(Action::Mute), Some(Action::TimeStyle), Some(Action::Models), Some(Action::Exit), None));
         for gone in ["Done", "Close"] { assert!(labels().iter().all(|l| l.0 != gone), "{gone} is gone"); }
         let c = open_page();
@@ -156,7 +156,28 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_on_mute_voice_flips_the_switch_sends_one_word_and_keeps_the_page_open() {
+    fn the_voice_row_reads_on_or_muted_and_a_tap_flips_it() {
+        use crate::native::palette::{DARK, LIGHT};
+        use crate::native::settings_pages::page_layers::{voice_or_style, PageLayers};
+        use objc2_quartz_core::CALayer;
+        let mut c = open_page();
+        assert_eq!((Action::Mute.label(), voice_or_style(Action::Mute, &c.thread.menu)), ("Voice", "On"), "a name and a grey word, not a switch");
+        c.menu_row(0, 10.0);
+        assert_eq!((voice_or_style(Action::Mute, &c.thread.menu), c.take_posts()), ("Muted", vec!["mute_on".to_string()]));
+        // Return on the lit row flips it back; the page stays open either way.
+        c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(0);
+        assert_eq!(c.page_key(36, 11.0), Some(true));
+        assert_eq!((voice_or_style(Action::Mute, &c.thread.menu), c.take_posts(), c.thread.menu.lists.open), ("On", vec!["mute_off".to_string()], Open::Menu));
+        // The row is drawn the way the Time style row is: a name and one grey value, in both looks.
+        objc2::rc::autoreleasepool(|_| for p in [&DARK, &LIGHT] {
+            let page = PageLayers::new(&CALayer::new(), 2.0);
+            page.render(&c.thread.menu, p, 183.0, true);
+            assert_eq!(page.part_count(), 1 + 1 + 1 + 4 + (3 + 3 + 3 + 3) + 1, "every row has a background, a name and one more part: no switch is left");
+        });
+    }
+
+    #[test]
+    fn a_tap_on_voice_sends_one_word_and_keeps_the_page_open() {
         let mut c = open_page();
         c.menu_row(0, 10.0);
         assert!(c.thread.menu.muted);

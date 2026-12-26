@@ -68,6 +68,7 @@ fn the_page_follows_its_model_by_id_and_steps_back_when_the_model_is_gone() {
     assert_eq!((lists.page, lists.title()), (Page::One, "claude".to_string()));
     assert_eq!(lists.one_entry().map(|e| e.state), Some(crate::native::model_strip::model_states::State::Connect), "with its new state");
     c.menu_row(0, 100.0);
+    c.menu_row(0, 600.0);
     assert_eq!(c.take_posts(), ["remove_model_claude"], "Remove still belongs to Claude after the rows were renumbered");
     // The page steps back to Models when its model leaves the list.
     let mut c = models_page(mixed());
@@ -100,15 +101,17 @@ fn remove_sends_one_word_for_the_pages_model_and_steps_back_to_models() {
     c.thread.menu.hot = Hot::Row(0);
     c.right_click(Some(3));
     c.menu_row(0, 1000.0);
+    assert!(c.take_posts().is_empty() && c.thread.menu.lists.is_sure(), "the first click only asks");
+    c.menu_row(0, 1500.0);
     assert_eq!(c.take_posts(), ["remove_model_codex"], "the word carries the page's model, not the lit row's");
     let lists = &c.thread.menu.lists;
     assert_eq!((lists.open, lists.page), (Open::Menu, Page::Models));
     // A second click, as a double click would, lands on the Models list and sends nothing.
-    c.menu_row(1, 1100.0);
+    c.menu_row(1, 1600.0);
     assert!(c.take_posts().is_empty(), "a second click sends nothing");
     assert_eq!(c.thread.menu.lists.page, Page::Models);
     // Later the Models list takes clicks again.
-    c.menu_row(1, 1500.0);
+    c.menu_row(1, 2000.0);
     assert_eq!(c.take_posts(), ["hide_model_claude"]);
     // Return on the lit row does the same, once.
     let mut c = models_page(mixed());
@@ -116,8 +119,59 @@ fn remove_sends_one_word_for_the_pages_model_and_steps_back_to_models() {
     c.page_key(125, 10.0);
     assert_eq!(c.thread.menu.hot, Hot::Row(0));
     c.page_key(36, 12.0);
-    c.page_key(36, 13.0);
+    assert!(c.take_posts().is_empty(), "Return only asks");
+    c.page_key(36, 700.0);
+    c.page_key(36, 701.0);
     assert_eq!(c.take_posts(), ["remove_model_gemini"]);
+}
+
+#[test]
+fn sure_waits_for_a_second_click_and_turns_back_by_time_escape_the_arrow_or_another_click() {
+    let page = || { let mut c = models_page(mixed()); c.right_click(Some(1)); c };
+    // A double click removes nothing; a click after 0.4 s removes.
+    let mut c = page();
+    c.menu_row(0, 1000.0);
+    c.menu_row(0, 1100.0);
+    assert!(c.take_posts().is_empty() && c.thread.menu.lists.is_sure(), "a click inside 0.4 s does nothing");
+    c.menu_row(0, 1400.0);
+    assert_eq!(c.take_posts(), ["remove_model_claude"]);
+    // After 4 s it is "Remove" again, and the wake is booked for that moment.
+    let mut c = page();
+    c.menu_row(0, 1000.0);
+    assert_eq!(crate::native::next_wake(&c, 1000.0), Some(5000.0));
+    c.hold_tick(4999.0, (0.0, 0.0), false);
+    assert!(c.thread.menu.lists.is_sure());
+    c.hold_tick(5000.0, (0.0, 0.0), false);
+    assert!(!c.thread.menu.lists.is_sure());
+    c.menu_row(0, 6000.0);
+    assert!(c.take_posts().is_empty() && c.thread.menu.lists.is_sure(), "a late click asks again");
+    // Escape takes the question back and the page stays; the second Escape steps back.
+    c.key("cancel", 6100.0);
+    assert!(!c.thread.menu.lists.is_sure() && c.thread.menu.lists.page == Page::One);
+    c.key("cancel", 6200.0);
+    assert_eq!(c.thread.menu.lists.page, Page::Models);
+    // The back arrow, a click elsewhere and leaving the page all turn it back; nothing is removed.
+    let mut c = page();
+    c.menu_row(0, 1000.0);
+    c.press_elsewhere(None);
+    assert!(!c.thread.menu.lists.is_sure());
+    c.menu_row(0, 2000.0);
+    c.press_elsewhere(Some(0));
+    assert!(c.thread.menu.lists.is_sure(), "a press on Remove itself keeps it");
+    c.menu_row(crate::native::model_strip::strip_lists::BACK_ROW, 2100.0);
+    assert!(!c.thread.menu.lists.is_sure());
+    c.right_click(Some(1));
+    assert!(!c.thread.menu.lists.is_sure(), "the page opens as Remove");
+    c.menu_row(0, 3000.0);
+    c.thread.menu.close();
+    c.thread.menu.lists.show_models_page();
+    c.right_click(Some(1));
+    assert!(!c.thread.menu.lists.is_sure() && c.take_posts().iter().all(|w| w == "check_models"));
+    // A dimmed Remove never asks.
+    let mut c = models_page(choice(&[("instant", "device", "ready"), ("claude", "tool", "ready")], &["instant"]));
+    c.right_click(Some(1));
+    c.menu_row(0, 100.0);
+    assert!(!c.thread.menu.lists.is_sure());
 }
 
 #[test]
@@ -137,6 +191,7 @@ fn the_last_ready_model_shows_remove_dimmed_and_a_click_sends_nothing() {
     c.right_click(Some(2));
     assert!(!c.thread.menu.lists.remove_dimmed());
     c.menu_row(0, 100.0);
+    c.menu_row(0, 600.0);
     assert_eq!(c.take_posts(), ["remove_model_gemini"]);
     // Instant has no Remove on its page at all.
     let mut c = models_page(only());

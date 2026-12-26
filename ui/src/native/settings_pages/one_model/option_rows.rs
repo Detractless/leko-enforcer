@@ -22,6 +22,9 @@ const QUIET_MS: f64 = 400.0;
 pub const KIND_GAP: f64 = 12.0;
 /// How long (ms) the file button says "Link copied" after a tap that copied the link.
 pub const COPIED_MS: f64 = 1500.0;
+/// "Sure?" takes no click for this long (ms) after it shows, and turns back after `SURE_LIFE_MS`.
+pub const SURE_WAIT_MS: f64 = 400.0;
+pub const SURE_LIFE_MS: f64 = 4000.0;
 
 impl StripLists {
     /// The model whose page is open, as the settings now say; none when it is gone or the file cannot be read.
@@ -49,8 +52,14 @@ impl StripLists {
     /// True while the file button says "Link copied" (until `OneModel::copied_until`).
     pub fn link_copied(&self) -> bool { self.one.copied_until > 0.0 }
 
-    /// The clock reached `now`: the "Link copied" sign ends at its time.
-    pub fn one_tick(&mut self, now: f64) { if self.link_copied() && now >= self.one.copied_until { self.one.copied_until = 0.0; } }
+    /// The clock reached `now`: the "Link copied" sign and "Sure?" end at their times.
+    pub fn one_tick(&mut self, now: f64) {
+        if self.link_copied() && now >= self.one.copied_until { self.one.copied_until = 0.0; }
+        if self.one.armed.is_some_and(|at| now >= at + SURE_LIFE_MS) { self.one.armed = None; }
+    }
+
+    /// True while "Remove" shows as "Sure?".
+    pub fn is_sure(&self) -> bool { self.one.armed.is_some() }
 
     /// The icon in front of the name on a model's own page; none on every other page.
     pub fn title_icon(&self) -> Option<Icon> {
@@ -101,6 +110,7 @@ impl StripLists {
 
     /// Back from a model's page: to Browse (at its old place) for a found model, else to the Models page.
     pub(crate) fn one_back(&mut self) -> (Page, f64) {
+        self.one.armed = None;
         let to = if self.one.from_browse { (Page::Browse, self.one.back_scroll) } else { (Page::Models, self.one.back_scroll) };
         if self.one.from_browse { self.one = OneModel::default(); }
         to
@@ -232,7 +242,7 @@ mod tests {
         let named = |mut row: serde_json::Value| { row["name"] = serde_json::json!(long); row };
         let key = serde_json::json!({ "id": "own-gpt", "name": "x", "group": "tool", "kind": "key", "state": "ready", "service": "openai" });
         let cli = serde_json::json!({ "id": "claude", "name": "x", "group": "tool", "state": "ready" });
-        for (row, kind) in [(key, "Cloud via API key"), (hub_row(REPO, GONE), "Local"), (cli, "Cloud via CLI")] {
+        for (row, kind) in [(key, "Cloud via API"), (hub_row(REPO, GONE), "Local on disk"), (cli, "Cloud via CLI")] {
             let c = one_page(named(row));
             let lists = &c.thread.menu.lists;
             let title = lists.title();

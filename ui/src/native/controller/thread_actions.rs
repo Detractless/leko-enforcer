@@ -145,6 +145,7 @@ impl Controller {
 
     /// Esc: the Models page steps back to Settings first; then the menu shuts; then the card closes.
     pub fn escape_step(&mut self) -> bool {
+        if self.thread.menu.lists.one.armed.take().is_some() { return true; } // "Sure?" only turns back into "Remove"
         let back = self.thread.menu.lists.back();
         if back { self.thread.menu.hot = Hot::None; }
         back
@@ -207,11 +208,14 @@ impl Controller {
         if row.is_some_and(|i| lists.open_one(i) || lists.open_listed(i)) { self.thread.menu.hot = Hot::None; }
     }
 
-    /// "Remove" on a model's page: one word for the page's model, then back to the Models page.
+    /// "Remove" on a model's page: the first tap asks "Sure?", the second sends one word for the
+    /// page's model and goes back to the Models page.
     /// The last ready and shown model is not removed.
     fn remove_tap(&mut self, now: f64) {
         let lists = &mut self.thread.menu.lists;
         if lists.remove_dimmed() { return; }
+        if !self.sure_tap(now) { return; }
+        let lists = &mut self.thread.menu.lists;
         let Some(id) = lists.leave_one(now) else { return };
         self.thread.menu.hot = Hot::None;
         self.post(&format!("remove_model_{id}"));

@@ -38,6 +38,18 @@ impl Field {
         }
     }
 
+    /// The faint words of an empty text row; the Key row has none, so no dots or words show before the first letter.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Field::Model => "as the service names it",
+            Field::Address => "https://...",
+            Field::Name => "shown in your list",
+            Field::Command => "as you type it in Terminal",
+            Field::Link => "name or link",
+            _ => "",
+        }
+    }
+
     /// True for a row that takes typed text.
     pub fn is_text(self) -> bool { !matches!(self, Field::Service | Field::File | Field::Send) }
 
@@ -58,11 +70,9 @@ pub fn fields(way: Way, service: usize) -> Vec<Field> {
     }
 }
 
-/// True when `c` may go into `field`: a key takes plain printable letters with no space or quote
-/// (what the helper takes), any other text field takes any printable letter.
-pub fn takes(field: Field, c: char) -> bool {
-    if field == Field::Key { c.is_ascii_graphic() && !matches!(c, '"' | '\'' | '\\') } else { field.is_text() && !c.is_control() }
-}
+/// True when `c` may go into `field`: every text field takes any printable letter, a key included
+/// (spaces, quotes, backslashes and letters of any language); only line ends and control marks stay out.
+pub fn takes(field: Field, c: char) -> bool { field.is_text() && !c.is_control() && !(field == Field::Key && matches!(c, '\u{2028}' | '\u{2029}')) }
 
 /// Adds `c` to `text` when `field` takes it and has room; true when it was added.
 pub fn push(field: Field, text: &mut String, c: char) -> bool {
@@ -71,12 +81,11 @@ pub fn push(field: Field, text: &mut String, c: char) -> bool {
     true
 }
 
-/// Adds the letters of `pasted` that `field` takes, up to its limit. A key loses the spaces and
-/// line ends around it first; in another field a line end counts as a space.
+/// Adds the letters of `pasted` that `field` takes, up to its limit. A line end or tab counts as a
+/// space in every row but the Key row, which leaves them out; the key's ends are trimmed at Add.
 pub fn push_all(field: Field, text: &mut String, pasted: &str) {
-    let pasted = if field == Field::Key { pasted.trim() } else { pasted };
     for c in pasted.chars() {
-        push(field, text, if c == '\n' || c == '\t' { ' ' } else { c });
+        if field == Field::Key { push(field, text, c); } else { push(field, text, if c == '\n' || c == '\t' { ' ' } else { c }); }
     }
 }
 
@@ -104,11 +113,22 @@ mod tests {
         let mut name = String::new();
         push_all(Field::Name, &mut name, &"x".repeat(80));
         assert_eq!(name.chars().count(), MAX_NAME);
-        let mut key = String::new();
-        push_all(Field::Key, &mut key, "  sk-a\"b c\n");
-        assert_eq!(key, "sk-abc", "the quote and the space are not taken, the ends are trimmed");
         assert!(!push(Field::Name, &mut String::new(), '\u{7}'), "a control letter is dropped");
         assert!(!push(Field::Service, &mut String::new(), 'a'), "the service row takes no text");
+    }
+
+    #[test]
+    fn the_key_row_takes_spaces_and_every_other_printable_key() {
+        let mut key = String::new();
+        push_all(Field::Key, &mut key, "  sk-a\"b c\\d'e \u{e9}\u{4e2d}\n\r\t\u{2028}");
+        assert_eq!(key, "  sk-a\"b c\\d'e \u{e9}\u{4e2d}", "spaces, quotes, a backslash and other languages enter; only line breaks and control marks stay out");
+        let mut typed = String::new();
+        for c in "a b".chars() { assert!(push(Field::Key, &mut typed, c), "{c:?} is taken one by one too"); }
+        assert_eq!(typed, "a b", "a typed space does not vanish");
+        assert!(!push(Field::Key, &mut typed, '\n') && !push(Field::Key, &mut typed, '\u{7}'));
+        let mut long = String::new();
+        push_all(Field::Key, &mut long, &format!("{}\n", "k ".repeat(2500)));
+        assert_eq!(long.chars().count(), 1000, "the limit stays");
         wipe(&mut key);
         assert!(key.is_empty());
     }

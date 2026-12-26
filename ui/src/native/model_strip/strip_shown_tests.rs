@@ -151,10 +151,10 @@ fn the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name() {
     lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "missing")], &[]));
     assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "on-device first, then tools; a model that is not ready is not offered");
     assert_eq!(lists.model_rows().iter().map(|r| r.word).collect::<Vec<_>>(), ["model_qwen-4", "model_claude"]);
-    // An added model says "Local" like Instant does, and the tool says "Cloud via CLI": one set of words.
-    assert_eq!(lists.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local", "Cloud via CLI"]);
+    // An added model says "Local on disk" like Instant does, and the tool says "Cloud via CLI": one set of words.
+    assert_eq!(lists.model_rows().iter().map(|r| r.hint.as_str()).collect::<Vec<_>>(), ["Local on disk", "Cloud via CLI"]);
     lists.follow(with_added("qwen-4", &[("qwen-4", "Qwen 4", "ready")], &[]));
-    assert_eq!(lists.model_rows().iter().map(|r| (r.label, r.hint.as_str())).collect::<Vec<_>>(), [("Instant", "Local"), ("Claude", "Cloud via CLI")]);
+    assert_eq!(lists.model_rows().iter().map(|r| (r.label, r.hint.as_str())).collect::<Vec<_>>(), [("Instant", "Local on disk"), ("Claude", "Cloud via CLI")]);
     lists.follow(with_added("instant", &[("qwen-4", "Qwen 4", "ready"), ("tiny-2", "Tiny 2", "ready")], &["tiny-2"]));
     assert_eq!(labels(&lists), ["Qwen 4", "Claude"], "a hidden added model is not offered");
     // The added model in use is the shown one and leaves the rows; Instant takes its place in them.

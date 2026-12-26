@@ -127,13 +127,13 @@ test('a_term_in_an_inspector_value_is_clickable', { timeout: 120_000 }, async ()
     await place(pill, 'bottom');
     const rules = [{ id: 'rule-001', name: 'Focus', target: 'Websites: news.com', schedule: 'Pomodoro Schedule', penalty: 'Force Close', enabled: true, sealed: false }];
     let r = await showCard(pill, 'You have one rule.', { rules_table: { rows: rules } });
+    // A row opens the rule's page; its values sit on the right, in gray.
     r = await press(pill, r, 'Row(0)');
-    // The details are behind the chevron now; the description shows first.
-    r = await press(pill, r, 'Chevron(0)');
     await sleep(400);
+    r = await report(pill);
     const t = await hints(pill);
     const mark = t.marks.find((x) => x.term === 'pomodoro_schedule');
-    assert.ok(mark, `the inspector value is underlined: ${JSON.stringify(t.marks.map((x) => x.term))}`);
+    assert.ok(mark, `the value on the rule's page is underlined: ${JSON.stringify(t.marks.map((x) => x.term))}`);
     await click(pill, centre(mark));
     await sleep(300);
     assert.deepEqual(asked(pill).map((l) => l.text), [`What is ${word('pomodoro_schedule')}?`]);

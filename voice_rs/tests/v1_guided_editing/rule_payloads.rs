@@ -83,7 +83,7 @@ fn rules_question_gives_one_sentence_and_a_table() {
     let reply = t.say("What rules do I have?");
     assert!(!reply.contains("News") && !reply.contains("Video"), "no rule is read out: {reply}");
     // The count, then where to change them (the wording asked for on 2026-12-22): two short sentences.
-    assert_eq!(reply, "You have 2 rules. You can manage them below, or ask me to make a change.");
+    assert_eq!(reply, "You have 2 rules.");
     assert_eq!(t.payload().unwrap()["rules_table"]["rows"].as_array().unwrap().len(), 2);
 
     // Many rules still give one sentence.
@@ -91,7 +91,7 @@ fn rules_question_gives_one_sentence_and_a_table() {
     let mut t = Thread::with(many);
     let reply = t.say("What rules do I have?");
     assert!(!reply.contains("Rule Name"), "{reply}");
-    assert_eq!(reply, "You have 12 rules. You can manage them below, or ask me to make a change.");
+    assert_eq!(reply, "You have 12 rules.");
     assert_eq!(t.payload().unwrap()["rules_table"]["rows"].as_array().unwrap().len(), 12);
 
     // No rules: one short sentence and an empty table.

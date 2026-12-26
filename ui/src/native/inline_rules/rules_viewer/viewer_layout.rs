@@ -1,26 +1,26 @@
-//! The Rules Viewer body: a full-width 30 px search, a hairline, a list with 32 px rows and
-//! toggles, then a hairline and the inspector of the picked rule under it, all the card's width.
-//! The list scrolls inside its own clipped viewport; its pieces and hits are list-local.
+//! The Rules Viewer card: a list of 32 px rows (a name, a lock when sealed, a switch and a small
+//! arrow), with a search box over it from seven rules up, and the slide that swaps the list for
+//! one rule's page. The list scrolls inside its own clipped viewport; its pieces and hits are
+//! list-local. The card ends where its content ends.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
-use super::{Row, Viewer};
+use super::detail_slide::page;
+use super::Viewer;
 use crate::native::inline_rules::card_shell::inner_scroll::ListSpec;
+use crate::native::inline_rules::card_shell::names_list::{self, Names};
 use crate::native::inline_rules::card_shell::search_box::{self, SEARCH_H};
-use crate::native::inline_rules::card_shell::shell_layout::{kv_row, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_W, PAD_L, PAD_R, PAD_T, SMALL_PT};
-use crate::native::inline_rules::card_shell::names_list::target_row;
+use crate::native::inline_rules::card_shell::shell_layout::{compose, IconKind, Measure, Paint, Piece, Scene, BODY_PT, CARD_RADII, CARD_W, PAD_L, PAD_R, PAD_T, PROMPT_PT};
 use crate::native::inline_rules::Hit;
 
-/// The list and the details under it are each as wide as the card.
-pub const LIST_W: f64 = CARD_W;
-pub const INSPECTOR_W: f64 = CARD_W;
 pub const ROW_H: f64 = 32.0;
+/// Five and a half rows show; the half row says there is more to scroll to.
 pub const LIST_MAX_H: f64 = 176.0;
-const BTN: f64 = 26.0;
+/// The search box shows from this many rules up: with fewer, every rule is in sight.
+pub const SEARCH_FROM: usize = 7;
+/// What the empty search box says.
+pub const SEARCH_WORDS: &str = "Search rules";
 
 /// The toggle switch of one row at (x, y): a 30x17 track and a round knob.
-fn toggle(on: bool, sealed: bool, x: f64, y: f64, pieces: &mut Vec<Piece>) {
+pub fn toggle(on: bool, sealed: bool, x: f64, y: f64, pieces: &mut Vec<Piece>) {
     let opacity = if sealed { 0.6 } else { 1.0 };
     let (track, stroke) = if on { (Paint::Ink, Paint::Ink) } else { (Paint::Hover, Paint::CloseBorder) };
     pieces.push(Piece::Box { r: (x, y, 30.0, 17.0), radii: [8.5; 4], fill: track, stroke, opacity, name: "toggle-track" });
@@ -28,302 +28,193 @@ fn toggle(on: bool, sealed: bool, x: f64, y: f64, pieces: &mut Vec<Piece>) {
     pieces.push(Piece::Box { r: (kx, y + 2.0, 13.0, 13.0), radii: [6.5; 4], fill: knob, stroke: Paint::Clear, opacity, name: "toggle-knob" });
 }
 
-/// The state word of the inspector header.
-pub fn state_word(enabled: bool, sealed: bool) -> &'static str {
-    if sealed { "Sealed" } else if enabled { "On" } else { "Off" }
-}
-
-fn list(m: Measure, viewer: &Viewer, shown: &[usize], current: Option<usize>) -> ListSpec {
+/// The rows of the rules in `shown`: flat, none of them boxed. The whole row opens its rule's
+/// page; only the switch on it does something else. A long name is cut to its row.
+fn list(m: Measure, viewer: &Viewer, shown: &[usize]) -> ListSpec {
     let n = shown.len();
     let view_h = (n as f64 * ROW_H).min(LIST_MAX_H);
-    let mut spec = ListSpec { view: (8.0, 0.0, LIST_W - 16.0, view_h), content_h: n as f64 * ROW_H, ..ListSpec::default() };
+    let mut spec = ListSpec { view: (8.0, 0.0, CARD_W - 16.0, view_h), content_h: n as f64 * ROW_H, ..ListSpec::default() };
     let w = spec.view.2;
     for (k, &i) in shown.iter().enumerate() {
-        let row = &viewer.rows[i];
-        let y = k as f64 * ROW_H;
-        if current == Some(i) { spec.pieces.push(Piece::Box { r: (0.0, y, w, ROW_H), radii: [7.0; 4], fill: Paint::UserBubble, stroke: Paint::ListenBorder, opacity: 1.0, name: "row-selected" }); }
-        let tx = w - 30.0 - 8.0;
-        let name_w = if row.sealed { tx - 6.0 - 11.0 - 6.0 - 10.0 } else { tx - 6.0 - 10.0 };
+        let (row, y) = (&viewer.rows[i], k as f64 * ROW_H);
+        let tx = w - 56.0;
+        let name_w = tx - 8.0 - 10.0 - if row.sealed { 17.0 } else { 0.0 };
         let th = m(&row.name, BODY_PT, 1.0e4).1;
         spec.pieces.push(Piece::Text { r: (10.0, y + (ROW_H - th) / 2.0, name_w, th), text: row.name.clone(), pt: BODY_PT, paint: Paint::Ink, opacity: 1.0, right: false, wrap: false });
-        if row.sealed { spec.pieces.push(Piece::Icon { kind: IconKind::Padlock, r: (tx - 6.0 - 11.0, y + 10.5, 11.0, 11.0), paint: Paint::Muted, opacity: 1.0 }); }
+        if row.sealed { spec.pieces.push(Piece::Icon { kind: IconKind::Padlock, r: (tx - 17.0, y + 10.5, 11.0, 11.0), paint: Paint::Muted, opacity: 1.0 }); }
         toggle(row.enabled, row.sealed, tx, y + (ROW_H - 17.0) / 2.0, &mut spec.pieces);
+        spec.pieces.push(Piece::Icon { kind: IconKind::Forward, r: (w - 20.0, y + 10.0, 12.0, 12.0), paint: Paint::Muted, opacity: 1.0 });
+        // The switch comes first: the first area under a click wins.
         spec.hits.push(((tx - 4.0, y, 38.0, ROW_H), Hit::Toggle(i)));
         spec.hits.push(((0.0, y, w, ROW_H), Hit::Row(i)));
     }
     spec
 }
 
-/// The description view of `row` at the origin, and its height: the words wrap and are never cut.
-/// A note about a damaged descriptions file is one small muted line under them.
-fn description_view(m: Measure, row: &Row, note: &str, w: f64) -> (Scene, f64) {
-    let (mut scene, mut h) = (Scene::default(), m(&row.description, BODY_PT, w).1);
-    scene.text((0.0, 0.0, w, h), &row.description, BODY_PT, Paint::Ink, 1.0, false, true);
-    if !note.is_empty() {
-        let nh = m(note, SMALL_PT, w).1;
-        scene.text((0.0, h + 6.0, w, nh), note, SMALL_PT, Paint::Muted, 1.0, false, true);
-        h += 6.0 + nh;
-    }
-    (scene, h)
-}
-
-/// The height of the area under the header: the tallest view of any rule, at least four lines.
-/// It is measured once for the words and width it was measured for, so a slide does not measure
-/// every row of every rule again on each picture.
-fn tallest(m: Measure, viewer: &Viewer, w: f64) -> f64 {
-    let mut hasher = DefaultHasher::new();
-    (w.to_bits(), &viewer.note).hash(&mut hasher);
-    for r in &viewer.rows { (&r.description, &r.target, &r.schedule, &r.penalty, &r.seal, &r.pass, &r.names.list, &r.names.noun).hash(&mut hasher); }
-    let key = hasher.finish();
-    if let Some((_, tall)) = viewer.tall.get().filter(|(seen, _)| *seen == key) { return tall; }
-    let floor = 4.0 * m("A", BODY_PT, 1.0e4).1;
-    let tall = viewer.rows.iter().map(|r| description_view(m, r, &viewer.note, w).1.max(details_view(m, r, w).1)).fold(floor, f64::max);
-    viewer.tall.set(Some((key, tall)));
-    tall
-}
-
-/// The details view of `row` at the origin (the Target row with its count first), and its height.
-fn details_view(m: Measure, row: &Row, w: f64) -> (Scene, f64) {
-    let (mut scene, mut cy) = (Scene::default(), 0.0);
-    cy += target_row(m, &mut scene, (0.0, cy, w), 64.0, &row.target, &row.names) + 8.0;
-    for (label, value) in [("Schedule", &row.schedule), ("Penalty", &row.penalty), ("Seal", &row.seal), ("Pass", &row.pass)] {
-        cy += kv_row(m, &mut scene, (0.0, cy, w), 64.0, label, value) + 8.0;
-    }
-    (scene, cy - 8.0)
-}
-
-/// The inspector of `row` at (x, y), card coordinates relative to the body: the header with its
-/// three buttons, a hairline, then the description and the details side by side, slid by the
-/// chevron. The area under the header is as tall as the tallest view of any rule (at least four
-/// lines for the 200 characters of a description), so the card keeps one height. Returns its bottom.
-fn inspector(m: Measure, out: &mut Scene, viewer: &Viewer, i: usize, (x, y): (f64, f64)) -> f64 {
-    let row = &viewer.rows[i];
-    let w = INSPECTOR_W - 2.0 * PAD_L;
-    let head_w = w - 3.0 * BTN - 20.0;
-    let head = format!("{} \u{b7} {}", row.name, state_word(row.enabled, row.sealed));
-    let th = m(&head, BODY_PT, 1.0e4).1;
-    out.text((x, y + (BTN - th) / 2.0, head_w, th), &head, BODY_PT, Paint::Ink, 1.0, false, false);
-    let p = viewer.slide.progress();
-    let chevron = if p >= 0.5 { IconKind::Back } else { IconKind::Forward };
-    let buttons = [(chevron, x + w - 3.0 * BTN - 12.0, 1.0, Hit::Chevron(i)), (IconKind::Pencil, x + w - 2.0 * BTN - 6.0, 1.0, Hit::Pencil(i)), (IconKind::Trash, x + w - BTN, if row.sealed { 0.45 } else { 1.0 }, Hit::Trash(i))];
-    for (kind, bx, opacity, hit) in buttons {
-        out.boxed((bx, y, BTN, BTN), [7.0; 4], Paint::Clear, Paint::CloseBorder, opacity, "inspector-button");
-        out.icon(kind, (bx + 6.0, y + 6.0, 14.0, 14.0), Paint::Ink, opacity);
-        out.hits.push(((bx, y, BTN, BTN), hit));
-    }
-    out.line((0.0, y + BTN + 8.0, CARD_W, 1.0), Paint::Hairline);
-    let top = y + BTN + 8.0 + 1.0 + 12.0;
-    let tall = tallest(m, viewer, w);
-    // The description leaves to the right as the details come in from the left. While they
-    // move, both live in one clipped area as wide as the card, so nothing shows past its edge.
-    let shift = (p * CARD_W).round();
-    let moving = p > 0.0 && p < 1.0;
-    let mut clip = ListSpec { view: (0.0, top, CARD_W, tall), content_h: tall, ..ListSpec::default() };
-    let mut place = |scene: Scene, dx: f64, taps: bool| {
-        let (ox, oy) = if moving { (x + dx, 0.0) } else { (x + dx, top) };
-        let into = if moving { &mut clip.pieces } else { &mut out.pieces };
-        into.extend(scene.pieces.iter().map(|piece| piece.shifted(ox, oy)));
-        if taps { out.hits.extend(scene.hits.iter().map(|(r, hit)| ((r.0 + x + dx, r.1 + top, r.2, r.3), *hit))); }
-    };
-    if p < 1.0 { place(description_view(m, row, &viewer.note, w).0, shift, false); }
-    if p > 0.0 { place(details_view(m, row, w).0, shift - CARD_W, viewer.slide.at_details()); }
-    if moving { out.moving = Some(clip); }
-    top + tall
-}
-
-/// The viewer body for `viewer` filtered by `query`.
+/// The list under the card's first line, filtered by `query`. The search box and its hairline
+/// are there from seven rules up, and while a search is typed.
 pub fn body(m: Measure, viewer: &Viewer, query: &str, searching: bool) -> Scene {
-    let mut out = Scene::default();
-    let w = CARD_W - PAD_L - PAD_R;
-    let placeholder = format!("Search {} rules...", viewer.rows.len());
-    search_box::draw(m, &mut out, (PAD_L, PAD_T, w), query, &placeholder, searching);
-    let top = PAD_T + SEARCH_H + PAD_T;
-    out.line((0.0, top, CARD_W, 1.0), Paint::Hairline);
-    let pane_y = top + 1.0;
+    let (mut out, mut top) = (Scene::default(), 0.0);
+    if viewer.rows.len() >= SEARCH_FROM || searching || !query.is_empty() {
+        search_box::draw(m, &mut out, (PAD_L, PAD_T, CARD_W - PAD_L - PAD_R), query, SEARCH_WORDS, searching);
+        out.line((0.0, PAD_T + SEARCH_H + PAD_T, CARD_W, 1.0), Paint::Hairline);
+        top = PAD_T + SEARCH_H + PAD_T + 1.0;
+    }
     let shown = viewer.visible(query);
-    let current = viewer.current(query);
-    let mut spec = list(m, viewer, &shown, current);
-    spec.view.1 = pane_y + 8.0;
-    // The list takes the top of the card; with no rule in it, the empty state takes its place.
-    let list_h = if shown.is_empty() { ROW_H } else { spec.view.3 };
-    let list_bottom = pane_y + 8.0 + list_h + 8.0;
+    let mut spec = list(m, viewer, &shown);
+    spec.view.1 = top + 8.0;
+    // With no rule in the list, the empty state takes one row's place.
+    out.h = top + 8.0 + if shown.is_empty() { ROW_H } else { spec.view.3 } + 8.0;
     if shown.is_empty() {
         let th = m("No rules match", BODY_PT, 1.0e4).1;
-        out.text((8.0, pane_y + 8.0 + (ROW_H - th) / 2.0, LIST_W - 16.0, th), "No rules match", BODY_PT, Paint::Muted, 1.0, false, false);
+        out.text((18.0, top + 8.0 + (ROW_H - th) / 2.0, CARD_W - 36.0, th), "No rules match", BODY_PT, Paint::Muted, 1.0, false, false);
     } else {
         out.list = Some(spec);
     }
-    out.h = list_bottom;
-    // The picked rule's details sit under the list, behind a hairline.
-    if let Some(i) = current {
-        out.line((0.0, list_bottom, CARD_W, 1.0), Paint::Hairline);
-        out.h = inspector(m, &mut out, viewer, i, (PAD_L, list_bottom + 1.0 + PAD_L)) + PAD_L;
+    out
+}
+
+/// `spec` moved `dx` sideways and cut at the card's edges, with nothing on it to tap.
+fn slid(mut spec: ListSpec, dx: f64) -> ListSpec {
+    let (from, to) = ((spec.view.0 + dx).max(0.0), (spec.view.0 + dx + spec.view.2).min(CARD_W));
+    let inner = spec.view.0 + dx - from;
+    spec.pieces = spec.pieces.iter().map(|piece| piece.shifted(inner, 0.0)).collect();
+    (spec.view.0, spec.view.2, spec.hits) = (from, (to - from).max(0.0), Vec::new());
+    spec
+}
+
+/// The whole card. At rest it is the list under the card's first line, or one rule's page from
+/// the card's top edge (`names` in its place while the list of its target names is open). Between
+/// the two, the list leaves to the left with the first line as the page comes in from the right,
+/// in one area clipped at the card's edge: the card is then as tall as the taller of the two and
+/// nothing on it can be tapped.
+pub fn card(m: Measure, viewer: &Viewer, (query, searching): (&str, bool), prompt_h: f64, names: Option<&Names>) -> Scene {
+    let rest = compose(prompt_h, body(m, viewer, query, searching));
+    let Some(i) = viewer.page() else { return rest };
+    let (p, mut sheet) = (viewer.slide.progress(), page(m, viewer, i));
+    if let Some(names) = names { sheet = names_list::body(m, names, sheet.h); }
+    let h = if p < 1.0 { rest.h.max(sheet.h) } else { sheet.h };
+    let mut out = Scene { h, ..Scene::default() };
+    out.boxed((0.0, 0.0, CARD_W, h), CARD_RADII, Paint::BotBubble, Paint::BotBorder, 1.0, "rule-card");
+    if p >= 1.0 {
+        out.pieces.extend(sheet.pieces);
+        (out.hits, out.list) = (sheet.hits, sheet.list);
+        return out;
     }
+    let shift = (p * CARD_W).round();
+    let mut clip = ListSpec { view: (0.0, 0.0, CARD_W, h), content_h: h, ..ListSpec::default() };
+    let said = rest.prompt;
+    clip.pieces.push(Piece::Text { r: (said.0 - shift, said.1, said.2, said.3), text: viewer.said.clone(), pt: PROMPT_PT, paint: Paint::Ink, opacity: 1.0, right: false, wrap: true });
+    // The list card's own box stays put: only what is on it moves.
+    clip.pieces.extend(rest.pieces.iter().skip(1).map(|piece| piece.shifted(-shift, 0.0)));
+    clip.pieces.extend(sheet.pieces.iter().map(|piece| piece.shifted(CARD_W - shift, 0.0)));
+    out.list = rest.list.map(|spec| slid(spec, -shift));
+    out.moving = Some(clip);
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native::inline_rules::card_shell::shell_layout::fake;
+    use crate::native::inline_rules::card_shell::shell_layout::{fake, R};
     use crate::native::inline_rules::rules_viewer::Row;
 
     fn row(i: usize, name: &str, sealed: bool, on: bool) -> Row {
         Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), description: "Keeps me off video during work hours.".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
     }
 
-    fn viewer() -> Viewer {
-        Viewer { rows: vec![row(1, "News", false, true), row(2, "A very long rule name that cannot fit in the list pane at all", true, false), row(3, "Video", false, true)], selected: None, slide: Default::default(), note: String::new(), tall: Default::default() }
+    /// `n` rules, three at least: the second one sealed, off and with a name too long for its row.
+    fn viewer(n: usize) -> Viewer {
+        let mut rows = vec![row(1, "News", false, true), row(2, "A very long rule name that cannot fit in the list pane at all", true, false), row(3, "Video", false, true)];
+        rows.extend((4..=n).map(|i| row(i, &format!("Rule {i}"), false, true)));
+        Viewer { rows, selected: None, slide: Default::default(), note: String::new(), said: "You have 3 rules.".into() }
     }
 
-    /// AC-001: the description is the first view, and the three buttons stay where they are.
+    /// A tap on a row: the list and the first line leave to the left as the page comes in from
+    /// the right, clipped at the card's edge, at the taller of the two heights.
     #[test]
-    fn the_description_shows_first_and_edit_and_delete_never_move() {
-        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
-        pretend_reduce(false);
-        let mut v = viewer();
+    fn the_list_leaves_left_as_the_page_comes_in_at_the_taller_height() {
+        let mut v = viewer(3);
+        let list = card(&fake, &v, ("", false), 14.0, None);
         v.selected = Some("rule-003".into());
-        v.rows[2].description = "x ".repeat(100);
-        let words = |s: &Scene| s.pieces.iter().chain(s.moving.iter().flat_map(|a| a.pieces.iter())).filter_map(|p| match p { Piece::Text { text, .. } => Some(text.clone()), _ => None }).collect::<Vec<_>>();
-        let buttons = |s: &Scene| s.hits.iter().filter(|(_, h)| matches!(h, Hit::Chevron(_) | Hit::Pencil(_) | Hit::Trash(_))).map(|(r, h)| (*r, *h)).collect::<Vec<_>>();
-        let first = body(&fake, &v, "", false);
-        assert!(words(&first).iter().any(|t| t.starts_with("x x")) && !words(&first).contains(&"Schedule".to_string()), "the description shows first");
-        assert!(first.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Forward, .. })), "the chevron points on to the details");
-        let home = buttons(&first);
-        assert_eq!(home.len(), 3);
-        assert!(home.windows(2).all(|w| (w[1].0.0 - w[0].0.0 - 32.0).abs() < 0.01), "chevron, edit and delete are 32 apart");
         v.slide.flip(false);
+        assert_eq!(format!("{:?}", card(&fake, &v, ("", false), 14.0, None)), format!("{list:?}"), "nothing moves before the first picture");
         v.slide.step(0.0);
         v.slide.step(80.0);
-        let mid = body(&fake, &v, "", false);
+        let mid = card(&fake, &v, ("", false), 14.0, None);
         v.slide.step(400.0);
-        let last = body(&fake, &v, "", false);
-        assert!(words(&last).contains(&"Schedule".to_string()) && last.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Back, .. })));
-        for scene in [&mid, &last] {
-            assert_eq!(buttons(scene).iter().map(|b| (b.0, b.1)).collect::<Vec<_>>(), home, "the buttons never move");
-            assert_eq!(scene.h, first.h, "one height");
-        }
-        v.selected = Some("rule-001".into());
-        assert_eq!(body(&fake, &v, "", false).h, first.h, "one height for another rule");
-        assert_eq!(buttons(&body(&fake, &v, "", false)).len(), 3);
+        let last = card(&fake, &v, ("", false), 14.0, None);
+        let area = mid.moving.as_ref().expect("an area that clips");
+        assert_eq!(area.view, (0.0, 0.0, CARD_W, mid.h));
+        assert_eq!(mid.h, list.h.max(last.h), "the taller of the two while it moves");
+        let x_of = |word: &str| area.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } | Piece::Strong { r, text, .. } if text.starts_with(word) => Some(r.0), _ => None }).unwrap_or(f64::NAN);
+        assert!(x_of("You have 3 rules.") < PAD_L, "the first line leaves with the list");
+        assert!(x_of("Video") > PAD_L + 22.0 && x_of("Schedule") < CARD_W, "the page comes in from the right");
+        assert_eq!(mid.pieces.len(), 1, "only the card's box stays put");
+        let rows = mid.list.as_ref().expect("the rows, still clipped");
+        assert!(mid.hits.is_empty() && rows.hits.is_empty(), "nothing is tapped mid move");
+        assert!(rows.view.0 == 0.0 && rows.view.2 < CARD_W - 16.0, "the rows are cut at the card's left edge");
+        assert!(last.moving.is_none() && last.list.is_none() && last.prompt.3 == 0.0, "the page has the whole card");
+        assert!(!last.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "You have 3 rules.")));
+        assert!(matches!(last.pieces.first(), Some(Piece::Box { r, name: "rule-card", .. }) if r.3 == last.h));
     }
 
-    fn texts(s: &Scene) -> Vec<(String, f64, crate::native::inline_rules::card_shell::shell_layout::R)> {
-        s.pieces.iter().filter_map(|p| match p { Piece::Text { text, pt, r, .. } => Some((text.clone(), *pt, *r)), _ => None }).collect()
-    }
-
-    /// Review 3: a damaged-file note is one small muted line under the description, inside the same height.
+    /// The card ends where its content ends, and the list shows five and a half rows at most.
     #[test]
-    fn a_damaged_file_note_is_a_small_line_under_the_description_inside_the_same_height() {
-        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
-        pretend_reduce(false);
-        let mut v = viewer();
-        v.selected = Some("rule-003".into());
-        let plain = body(&fake, &v, "", false);
-        v.note = "The descriptions file was damaged and was left alone.".into();
-        let noted = body(&fake, &v, "", false);
-        let line = texts(&noted).into_iter().find(|(t, ..)| t.starts_with("The descriptions file")).expect("the note is drawn");
-        let words = texts(&noted).into_iter().find(|(t, ..)| t.starts_with("Keeps me")).unwrap();
-        assert!(line.1 < BODY_PT && line.2 .1 > words.2 .1 + words.2 .3, "smaller, and under the description");
-        assert!(noted.pieces.iter().any(|p| matches!(p, Piece::Text { text, paint: Paint::Muted, .. } if text.starts_with("The descriptions file"))));
-        assert_eq!(noted.h, plain.h, "the card is not taller");
-        assert!(!texts(&plain).iter().any(|(t, ..)| t.starts_with("The descriptions file")));
-    }
-
-    /// Review 9: under the Pass row the card keeps as much room as at its sides.
-    #[test]
-    fn the_pass_row_keeps_the_side_padding_below_it() {
-        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
-        pretend_reduce(true);
-        let mut v = viewer();
-        v.selected = Some("rule-003".into());
-        v.slide.flip(true);
-        let scene = body(&fake, &v, "", false);
-        let pass = scene.pieces.iter().filter_map(|p| match p { Piece::Text { r, text, .. } if text == "None" || text == "Pass" => Some(r.1 + r.3), _ => None }).fold(0.0, f64::max);
-        // The measured text box is a point taller than the glyphs, so the gap may be a point more.
-        assert!(scene.h - pass >= PAD_L && scene.h - pass < PAD_L + 2.0,"{} under the Pass row, not {}", scene.h - pass, PAD_L);
-        pretend_reduce(false);
-    }
-
-    /// Review 11: with 50 rules the slide measures their text once, not again on each picture.
-    #[test]
-    fn fifty_rules_are_measured_once_and_not_on_every_slide_picture() {
-        use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
-        use std::cell::Cell;
-        pretend_reduce(false);
-        let mut v = viewer();
-        v.rows = (0..50).map(|i| row(i, &format!("Rule {i}"), false, true)).collect();
-        v.selected = Some("rule-001".into());
-        let calls = Cell::new(0usize);
-        let counted = |t: &str, pt: f64, w: f64| { calls.set(calls.get() + 1); fake(t, pt, w) };
-        body(&counted, &v, "", false);
-        let first = calls.replace(0);
-        v.slide.flip(false);
-        for at in [0.0, 50.0, 100.0, 150.0, 200.0] {
-            v.slide.step(at);
-            body(&counted, &v, "", false);
-        }
-        let later = calls.get();
-        assert!(first > 200, "the first picture measures every rule: {first}");
-        assert!(later < first, "five more pictures cost less than the first one: {later} against {first}");
-        v.rows[3].description = "Another".repeat(40);
-        calls.set(0);
-        body(&counted, &v, "", false);
-        assert!(calls.get() > 100, "changed words are measured again");
-    }
-
-    /// AC-021: the list on top, the details of the picked rule under it, all inside 316.
-    #[test]
-    fn the_viewer_stacks_its_list_over_its_details_at_316_points() {
-        use crate::corner_column::CONTENT_W;
-        let mut v = viewer();
-        v.selected = Some("rule-003".into());
-        let scene = body(&fake, &v, "", false);
-        let spec = scene.list.as_ref().expect("a list");
-        let list_bottom = spec.view.1 + spec.view.3;
-        let inside = |r: (f64, f64, f64, f64)| r.0 >= -0.01 && r.0 + r.2 <= CONTENT_W + 0.01;
-        assert!(inside(spec.view) && spec.view.2 + 16.0 == CONTENT_W, "the list is as wide as the card");
-        let rule = scene.pieces.iter().find_map(|p| match p { Piece::Line { r, .. } if r.1 >= list_bottom => Some(*r), _ => None }).expect("a hairline under the list");
-        assert_eq!((rule.0, rule.2), (0.0, CONTENT_W));
-        let head = scene.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } if text.starts_with("Video") => Some(*r), _ => None }).expect("the picked rule's header");
-        assert!(head.1 > rule.1, "the details sit under the list, not beside it");
-        for piece in &scene.pieces {
+    fn the_card_ends_with_its_content_and_a_long_list_scrolls_inside() {
+        let card_of = |n: usize| card(&fake, &viewer(n), ("", false), 14.0, None);
+        let three = card_of(3);
+        assert_eq!(three.h, 11.0 + 14.0 + 11.0 + 1.0 + 8.0 + 3.0 * ROW_H + 8.0, "three rules: no room left over");
+        assert!(matches!(three.pieces.first(), Some(Piece::Box { name: "rule-card", .. })) && three.moving.is_none());
+        let twelve = card_of(12);
+        let spec = twelve.list.as_ref().unwrap();
+        assert_eq!((spec.view.3, spec.content_h), (LIST_MAX_H, 12.0 * ROW_H));
+        assert!(spec.max_offset() > 0.0 && twelve.h == card_of(40).h, "more rules scroll inside the same card");
+        assert_eq!(spec.view.1 + spec.view.3 + 8.0, twelve.h, "the card ends 8 under the list");
+        let inside = |r: R| r.0 >= -0.01 && r.0 + r.2 <= CARD_W + 0.01 && r.1 + r.3 <= twelve.h + 0.01;
+        for piece in &twelve.pieces {
             if let Piece::Box { r, .. } | Piece::Line { r, .. } | Piece::Text { r, .. } | Piece::Icon { r, .. } = piece { assert!(inside(*r), "{r:?} leaves the card"); }
         }
-        assert!(scene.hits.iter().all(|(r, _)| inside(*r)), "every hit is inside");
-        assert!(scene.hits.iter().filter(|(_, h)| matches!(h, Hit::Pencil(_) | Hit::Trash(_))).all(|(r, _)| r.1 > rule.1), "the pencil and trash are under the list");
-        assert!(scene.hits.iter().any(|(_, h)| matches!(h, Hit::Pencil(_))) && scene.hits.iter().any(|(_, h)| matches!(h, Hit::Trash(_))));
-        assert!(spec.hits.iter().all(|(r, _)| inside((r.0 + spec.view.0, r.1, r.2, r.3))), "list rows and toggles are inside");
-        let search = scene.pieces.iter().find_map(|p| match p { Piece::Box { r, name: "search-box", .. } => Some(*r), _ => None }).unwrap();
-        assert!(inside(search));
-        let empty = body(&fake, &v, "zzz", true);
-        assert!(empty.list.is_none() && empty.h > 0.0 && empty.pieces.iter().all(|p| !matches!(p, Piece::Text { r, .. } if !inside(*r))));
+        assert!(spec.hits.iter().all(|(r, _)| r.0 >= 0.0 && r.0 + r.2 <= spec.view.2), "rows and switches are inside the list");
     }
 
-    /// AC-003: 32 px rows, an empty state.
+    /// The search box is there from seven rules up, and reads "Search rules".
     #[test]
-    fn rows_are_32px_with_toggles_and_an_empty_state() {
-        let v = viewer();
-        let scene = body(&fake, &v, "", false);
+    fn the_search_box_shows_only_from_seven_rules() {
+        let search = |s: &Scene| s.pieces.iter().find_map(|p| match p { Piece::Box { r, radii, fill, name: "search-box", .. } => Some((r.2, r.3, radii[0], *fill)), _ => None });
+        let words = |s: &Scene| s.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.clone()), _ => None }).collect::<Vec<_>>();
+        let few = body(&fake, &viewer(6), "", false);
+        assert!(search(&few).is_none() && words(&few).is_empty(), "six rules: only the list");
+        assert_eq!(few.list.as_ref().unwrap().view.1, 8.0, "the list starts at the top");
+        let many = body(&fake, &viewer(7), "", false);
+        assert_eq!(search(&many), Some((320.0, 30.0, 8.0, Paint::SearchFill)));
+        assert!(words(&many).contains(&"Search rules".to_string()), "{:?}", words(&many));
+        assert_eq!(many.list.as_ref().unwrap().view.1, 53.0 + 8.0, "the list sits under the box and its line");
+        let none = body(&fake, &viewer(7), "zzz", true);
+        assert!(none.list.is_none() && words(&none).contains(&"No rules match".to_string()), "{:?}", words(&none));
+        assert!(none.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Caret, .. })), "the caret shows while searching");
+        assert_eq!(none.h, 53.0 + 8.0 + ROW_H + 8.0, "the empty state takes one row");
+    }
+
+    /// The list: flat 32 px rows, each with its name, a lock when sealed, a switch and an arrow.
+    #[test]
+    fn rows_are_flat_32px_with_a_switch_and_an_arrow_and_none_is_boxed() {
+        let scene = body(&fake, &viewer(3), "", false);
         let spec = scene.list.as_ref().expect("a list");
         assert_eq!((spec.view.2 + 16.0, spec.content_h), (348.0, 96.0));
-        assert!(spec.hits.iter().filter(|(_, h)| matches!(h, Hit::Row(_))).all(|(r, _)| r.3 == 32.0));
-        let sel = spec.pieces.iter().find_map(|p| match p { Piece::Box { radii, fill, stroke, name: "row-selected", .. } => Some((*radii, *fill, *stroke)), _ => None }).unwrap();
-        assert_eq!(sel, ([7.0; 4], Paint::UserBubble, Paint::ListenBorder));
-        let locks = spec.pieces.iter().filter(|p| matches!(p, Piece::Icon { kind: IconKind::Padlock, r, .. } if r.2 == 11.0)).count();
-        assert_eq!(locks, 1, "only the sealed row shows a lock");
-        let track = spec.pieces.iter().find_map(|p| match p { Piece::Box { r, name: "toggle-track", .. } => Some((r.2, r.3)), _ => None }).unwrap();
-        assert_eq!(track, (30.0, 17.0));
-        let search = scene.pieces.iter().find_map(|p| match p { Piece::Box { r, radii, fill, name: "search-box", .. } => Some((r.2, r.3, radii[0], *fill)), _ => None }).unwrap();
-        assert_eq!(search, (320.0, 30.0, 8.0, Paint::SearchFill));
-        let ph = scene.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "Search 3 rules..."));
-        assert!(ph, "the placeholder counts the rules");
-        let names: Vec<&str> = scene.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
-        assert!(names.contains(&"News \u{b7} On"), "{names:?}");
-        let none = body(&fake, &v, "zzz", true);
-        assert!(none.list.is_none());
-        let words: Vec<&str> = none.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.as_str()), _ => None }).collect();
-        assert!(words.contains(&"No rules match"), "{words:?}");
-        assert!(none.pieces.iter().any(|p| matches!(p, Piece::Icon { kind: IconKind::Caret, .. })), "the caret shows while searching");
+        assert!(spec.hits.iter().filter(|(_, h)| matches!(h, Hit::Row(_))).all(|(r, _)| (r.0, r.2, r.3) == (0.0, spec.view.2, 32.0)), "the whole row opens the rule");
+        assert!(!spec.pieces.iter().any(|p| matches!(p, Piece::Box { name, .. } if !name.starts_with("toggle"))), "no row is boxed");
+        let icons = |which: IconKind| spec.pieces.iter().filter_map(|p| match p { Piece::Icon { kind, r, paint, .. } if *kind == which => Some((*r, *paint)), _ => None }).collect::<Vec<_>>();
+        let (locks, arrows) = (icons(IconKind::Padlock), icons(IconKind::Forward));
+        assert_eq!(locks.len(), 1, "only the sealed row shows a lock");
+        let tracks: Vec<R> = spec.pieces.iter().filter_map(|p| match p { Piece::Box { r, name: "toggle-track", .. } => Some(*r), _ => None }).collect();
+        assert!(tracks.len() == 3 && tracks.iter().all(|r| (r.2, r.3) == (30.0, 17.0)));
+        assert_eq!(arrows.len(), 3, "every row has its arrow");
+        assert!(arrows.iter().zip(&tracks).all(|((a, paint), t)| *paint == Paint::Muted && a.0 >= t.0 + t.2 + 4.0 && a.0 + a.2 <= spec.view.2), "a small gray arrow at the right end");
+        let long = spec.pieces.iter().find_map(|p| match p { Piece::Text { r, text, wrap: false, .. } if text.starts_with("A very long") => Some(r.0 + r.2), _ => None }).expect("the long name, on one line");
+        assert!(long <= locks[0].0.0, "a long name is cut before the lock");
+        for (k, pair) in spec.hits.chunks(2).enumerate() {
+            assert!(matches!(pair, [(t, Hit::Toggle(i)), (_, Hit::Row(j))] if *i == k && *j == k && t.0 <= tracks[k].0 && t.0 + t.2 >= tracks[k].0 + 30.0), "the switch is tapped before its row");
+        }
     }
 }

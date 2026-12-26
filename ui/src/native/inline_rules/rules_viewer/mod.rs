@@ -31,15 +31,14 @@ pub struct Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Viewer {
     pub rows: Vec<Row>,
-    /// The selected rule's id.
+    /// The id of the rule whose page is open, or was open last.
     pub selected: Option<String>,
-    /// Which of the two views of the picked rule shows, and how far its slide has come.
+    /// Whether the list or that rule's page shows, and how far the slide between them has come.
     pub slide: Slide,
     /// The one line about a damaged descriptions file, or empty.
     pub note: String,
-    /// The inspector's height with the signature of the words it was measured for, so a slide
-    /// does not measure every rule again on each picture.
-    pub tall: std::cell::Cell<Option<(u64, f64)>>,
+    /// The card's own first line, which leaves with the list when a page slides in.
+    pub said: String,
 }
 
 fn text(v: &Value, key: &str) -> String { v.get(key).and_then(Value::as_str).unwrap_or("").to_string() }
@@ -64,7 +63,7 @@ fn read_row(v: &Value) -> Option<Row> {
 pub fn parse(event: &Value) -> Option<Viewer> {
     let rows: Vec<Row> = event.get("rules_table")?.get("rows")?.as_array()?.iter().filter_map(read_row).collect();
     let note = text(event, "description_note");
-    (!rows.is_empty()).then_some(Viewer { rows, selected: None, slide: Slide::default(), note, tall: Default::default() })
+    (!rows.is_empty()).then_some(Viewer { rows, selected: None, slide: Slide::default(), note, said: text(event, "text") })
 }
 
 impl Viewer {
@@ -73,33 +72,46 @@ impl Viewer {
         (0..self.rows.len()).filter(|&i| matches(query, &self.rows[i].name)).collect()
     }
 
-    /// The row the inspector shows: the selected one if it is still listed, else the first listed.
+    /// The row a key press opens: the one opened last if it is still listed, else the first listed.
     pub fn current(&self, query: &str) -> Option<usize> {
         let shown = self.visible(query);
         let chosen = self.selected.as_ref().and_then(|id| shown.iter().copied().find(|&i| self.rows[i].id == *id));
         chosen.or_else(|| shown.first().copied())
     }
 
-    /// Takes the rows of an in-place reply, keeping the selection when its rule is still there.
-    pub fn update(&mut self, fresh: Viewer) {
-        let keep = self.selected.clone().filter(|id| fresh.rows.iter().any(|r| r.id == *id));
-        *self = Viewer { selected: keep, slide: self.slide, ..fresh };
+    /// The row whose page shows or slides; None while only the list is on the card.
+    pub fn page(&self) -> Option<usize> {
+        let id = self.selected.as_ref().filter(|_| self.slide.progress() > 0.0)?;
+        self.rows.iter().position(|r| r.id == *id)
     }
 
-    /// A click. Toggle, edit and delete always send: a refused one is explained out loud by the voice.
+    /// Takes the rows of an in-place reply. An open page stays open while its rule is still there;
+    /// when the rule is gone the card is back on its list. The first line stays as it was said.
+    pub fn update(&mut self, fresh: Viewer) {
+        let keep = self.selected.clone().filter(|id| fresh.rows.iter().any(|r| r.id == *id));
+        let slide = if keep.is_some() { self.slide } else { Slide::default() };
+        *self = Viewer { selected: keep, slide, said: std::mem::take(&mut self.said), ..fresh };
+    }
+
+    /// A click. A row opens its rule's page and the page's top strip goes back to the list. Toggle,
+    /// edit and delete always send: a refused one is explained out loud by the voice.
     pub fn click(&mut self, hit: Hit) -> Act {
         let id = |i: usize| self.rows.get(i).map(|r| r.id.clone());
         match hit {
             Hit::Search => Act::Search,
             Hit::Clear => Act::ClearSearch,
             Hit::Row(i) => match id(i) {
-                Some(id) => { self.selected = Some(id); Act::Leave }
+                Some(id) => {
+                    self.selected = Some(id);
+                    if !self.slide.wants_page() { self.slide.flip(reduce_motion()); }
+                    Act::Leave
+                }
                 None => Act::None,
             },
             Hit::Toggle(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("toggle:{id}")))),
             Hit::Pencil(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("edit:{id}")))),
             Hit::Trash(i) => id(i).map_or(Act::None, |id| Act::Send(pick_line("rules_table", &format!("delete:{id}")))),
-            Hit::Chevron(_) => { self.slide.flip(reduce_motion()); Act::Redraw }
+            Hit::Chevron(_) if self.slide.wants_page() => { self.slide.flip(reduce_motion()); Act::Redraw }
             _ => Act::None,
         }
     }
@@ -122,15 +134,27 @@ mod tests {
         assert_eq!(v.rows[0].penalty, "Force Close, Strict");
         assert_eq!(v.visible("vid"), vec![1]);
         assert_eq!(v.current(""), Some(0));
+        assert_eq!((v.page(), v.click(Hit::Chevron(0))), (None, Act::None), "the list has no way back");
+        detail_slide::pretend_reduce(true);
         assert_eq!(v.click(Hit::Row(1)), Act::Leave);
-        assert_eq!(v.current(""), Some(1));
-        assert_eq!(v.current("news"), Some(0), "a selection that is filtered out falls back");
+        assert_eq!((v.current(""), v.page()), (Some(1), Some(1)), "a row opens its rule's page");
+        assert_eq!(v.current("news"), Some(0), "a rule that is filtered out falls back");
         assert_eq!(v.click(Hit::Toggle(1)), Act::Send(r#"{"action":"footer_pick","id":"toggle:rule-002","node":"rules_table"}"#.into()));
         assert_eq!(v.click(Hit::Trash(0)), Act::Send(r#"{"action":"footer_pick","id":"delete:rule-001","node":"rules_table"}"#.into()));
+        v.said = "You have 2 rules.".into();
         let mut fresh = parse(&event()).unwrap();
         fresh.rows[1].enabled = true;
         v.update(fresh);
         assert!(v.rows[1].enabled && v.selected.as_deref() == Some("rule-002"));
+        assert_eq!((v.page(), v.said.as_str()), (Some(1), "You have 2 rules."), "the page stays open and the first line stays");
+        assert_eq!((v.click(Hit::Chevron(1)), v.page()), (Act::Redraw, None), "the top strip goes back");
+        assert_eq!(v.selected.as_deref(), Some("rule-002"), "the rule opened last is remembered");
+        v.click(Hit::Row(1));
+        let mut gone = parse(&event()).unwrap();
+        gone.rows.pop();
+        v.update(gone);
+        assert_eq!((v.page(), v.slide.wants_page()), (None, false), "a page whose rule is gone gives way to the list");
+        detail_slide::pretend_reduce(false);
         assert!(parse(&json!({ "rules_table": { "rows": [] } })).is_none());
     }
 }

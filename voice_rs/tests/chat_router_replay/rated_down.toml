@@ -266,7 +266,7 @@ turn = 474
 rated = "reported 12-22"
 state = "fixed"
 said = "Do you have any rules set up?"
-expect = "You have 1 rule. You can manage it below"
+expect = "You have 1 rule."
 never = "want me to make one"
 
 [[row]]
@@ -274,7 +274,7 @@ turn = 408
 rated = "reported 12-22"
 state = "fixed"
 said = "Show my rules."
-expect = "You have 1 rule. You can manage it below"
+expect = "You have 1 rule."
 never = "no rules on"
 
 # Turn 501 on 12-22: "Can you turn them both off?" after the rule list got the calm line. The

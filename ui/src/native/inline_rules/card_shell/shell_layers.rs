@@ -195,7 +195,8 @@ pub(super) fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, pi
             layer.setLineCap(unsafe { kCALineCapRound });
             layer.setLineWidth(1.3);
             layer.setFillColor(None);
-            layer.setStrokeColor(Some(&cg(paint(p, *which))));
+            // The same colour its word beside it gets, so a red action's mark is red too.
+            layer.setStrokeColor(fill_of(p, *which).as_deref());
             layer.setPath(Some(as_path(&lines(&refs))));
             layer.setOpacity(*opacity);
             named(&layer, &format!("icon-{kind:?}").to_lowercase());

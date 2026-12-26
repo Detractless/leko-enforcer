@@ -8,7 +8,8 @@ use crate::native::inline_rules::{Act, Hit, RuleViews, View};
 use serde_json::Value;
 
 pub const NAME_ROW_H: f64 = 28.0;
-const HEAD_H: f64 = 36.0;
+/// The top strip with the way back; a rule's page in the viewer has the same one.
+pub const HEAD_H: f64 = 36.0;
 /// The space above and below the names, given up on a card too short for it.
 const LIST_GAP: f64 = 8.0;
 /// How much wider the count's heavier digits are than the plain ones that are measured.
@@ -96,12 +97,12 @@ pub fn body(m: Measure, names: &Names, h: f64) -> Scene {
 }
 
 impl RuleViews {
-    /// The names behind the count of the open card: the picked rule's, or the one rule's a setup,
-    /// edit or delete card is about. None when the card shows them all already.
+    /// The names behind the count of the open card: those of the rule whose page is open, or the
+    /// one rule's a setup, edit or delete card is about. None when the card shows them all already.
     pub fn names(&self) -> Option<&Names> {
         let names = match &self.view {
-            // Only the details view has the count, so the list opens from it and goes back to it.
-            View::Viewer(v) if v.slide.at_details() => &v.rows[v.current(&self.query)?].names,
+            // Only a rule's page has the count, so the list opens from it and goes back to it.
+            View::Viewer(v) if v.slide.at_page() => &v.rows[v.page()?].names,
             View::Viewer(_) => return None,
             View::Setup(s) => &s.steps.iter().find(|s| s.names.opens())?.names,
             View::Edit(e) => &e.fields.iter().find(|f| f.names.opens())?.names,
@@ -152,11 +153,11 @@ mod tests {
         json!({ "rules_table": { "rows": [{ "id": "rule-001", "name": "Video", "target": target, "targets": names(n), "noun": "websites", "enabled": true }] } })
     }
 
-    /// The count is in the details view: the chevron shows it, at once.
+    /// The count is on the rule's page: a tap on its row shows it, at once.
     fn open_details(v: &mut RuleViews) {
         use crate::native::inline_rules::rules_viewer::detail_slide::pretend_reduce;
         pretend_reduce(true);
-        v.click(Hit::Chevron(0));
+        v.click(Hit::Row(0));
         pretend_reduce(false);
     }
 
@@ -164,7 +165,7 @@ mod tests {
     fn the_count_opens_all_names_at_a_fixed_height_with_a_way_back() {
         let mut v = RuleViews::default();
         v.from_reply(&table(21));
-        assert!(v.names().is_none() && v.click(Hit::Count) == Act::None, "the description view has no count");
+        assert!(v.names().is_none() && v.click(Hit::Count) == Act::None, "the list has no count");
         open_details(&mut v);
         let closed = v.scene(&fake, 14.0).unwrap();
         assert!(closed.hits.iter().any(|(_, h)| *h == Hit::Count), "the count is a tap area");

@@ -51,10 +51,10 @@ mod tests {
     #[test]
     fn clear_button_shows_only_with_text() {
         let mut s = Scene::default();
-        draw(&fake, &mut s, (14.0, 11.0, 512.0), "", "Search 3 rules...", true);
+        draw(&fake, &mut s, (14.0, 11.0, 512.0), "", "Search rules", true);
         assert!(s.hits.iter().all(|(_, h)| *h != Hit::Clear));
         let mut t = Scene::default();
-        draw(&fake, &mut t, (14.0, 11.0, 512.0), "you", "Search 3 rules...", true);
+        draw(&fake, &mut t, (14.0, 11.0, 512.0), "you", "Search rules", true);
         assert_eq!(t.hits[0].1, Hit::Clear, "the clear button wins over the box");
         assert_eq!(t.hits[1], ((14.0, 11.0, 512.0, 30.0), Hit::Search));
     }

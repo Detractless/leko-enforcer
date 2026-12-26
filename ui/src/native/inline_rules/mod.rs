@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 pub enum Hit {
     Step(usize), Toggle(usize), Row(usize), Pencil(usize), Trash(usize), Search, Clear,
     Pick(usize), Custom, Bar(usize), Choice(usize, usize), FieldRow(usize), Pill(usize),
-    /// The chevron of a rule's inspector: the description or the details.
+    /// The top strip of a rule's page in the viewer: back to the list.
     Chevron(usize),
     /// The "+N" of a long target list, and the way back out of the list it opens.
     Count, NamesBack,
@@ -126,7 +126,8 @@ impl RuleViews {
         let body = match &self.view {
             View::None => return None,
             View::Setup(s) => rule_setup::setup_layout::body(m, s),
-            View::Viewer(v) => rules_viewer::viewer_layout::body(m, v, &self.query, self.searching),
+            // A rule's page takes the whole card, so the viewer builds its card itself.
+            View::Viewer(v) => return Some(rules_viewer::viewer_layout::card(m, v, (&self.query, self.searching), prompt_h, self.names().filter(|_| self.names_open.is_some()))),
             View::Edit(e) => edit_cards::edit_layout::body(m, e),
             View::Delete(d) => edit_cards::delete_card::body(m, d),
             View::Picker(p) => rule_targets::picker_layout::body(m, p, &self.query, self.searching),
@@ -151,7 +152,7 @@ impl RuleViews {
     pub fn placeholder(&self) -> String {
         match &self.view {
             View::Picker(p) => p.placeholder(),
-            View::Viewer(v) => format!("Search {} rules...", v.rows.len()),
+            View::Viewer(_) => rules_viewer::viewer_layout::SEARCH_WORDS.to_string(),
             _ => String::new(),
         }
     }
@@ -172,7 +173,8 @@ impl RuleViews {
         match act {
             Act::Search => self.searching = true,
             Act::ClearSearch => (self.query, self.list_offset) = (String::new(), 0.0),
-            Act::Leave => (self.query, self.searching, self.list_offset) = (String::new(), false, 0.0),
+            // Out of a search the list starts at its top; with no search it keeps its place.
+            Act::Leave => (self.list_offset, self.query, self.searching) = (if self.query.is_empty() { self.list_offset } else { 0.0 }, String::new(), false),
             _ => {}
         }
         // A pick on the edit card closes its row at once.

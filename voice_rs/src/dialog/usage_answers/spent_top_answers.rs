@@ -64,6 +64,71 @@ fn listed(rows: &[Row]) -> String {
     rows.iter().map(|row| format!("{} {}", row.name, period_words::short(row.seconds))).collect::<Vec<_>>().join(", ")
 }
 
+/// Up to 10 rows with a minute or more, most time first, then how many more there are.
+fn ten_listed(rows: &[Row]) -> String {
+    let kept: Vec<Row> = rows.iter().filter(|row| row.seconds >= 60).cloned().collect();
+    let shown = listed(&kept[..kept.len().min(10)]);
+    match kept.len().saturating_sub(10) {
+        0 => shown,
+        more => format!("{shown}, {}", spec::say("usage.all_more", &[("n", &more.to_string())])),
+    }
+}
+
+/// "What apps and sites do I use?": every app and every site with a minute or more, up to 10 of
+/// each, and how many more there are. An unreadable day file is said so, never read as no use.
+pub fn full_list(period: Period, rules_path: &Path, now: &ProofNow) -> String {
+    let all = totals(rules_path, &period_words::dates(period, now));
+    if all.unreadable {
+        return spec::say("usage.unreadable", &[]);
+    }
+    let when = period_words::say(period);
+    let (apps, sites) = (ten_listed(&all.apps), ten_listed(&all.sites));
+    match (apps.is_empty(), sites.is_empty()) {
+        (true, _) => spec::say("usage.top_none", &[("period", &when)]),
+        (false, true) => spec::say("usage.all_apps_only", &[("period", &when), ("apps", &apps)]),
+        _ => spec::say("usage.all", &[("period", &when), ("apps", &apps), ("sites", &sites)]),
+    }
+}
+
+/// What a picked model asked its usage look-up for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Look {
+    /// The Mac's total time.
+    Total,
+    /// What was used most.
+    Most,
+    /// Every app and site.
+    All,
+    /// One app or site by name.
+    Name(String),
+}
+
+/// The reply to a usage look-up, after the user's message words (lowercase, one word each) have put
+/// right what a small model gets wrong: the whole Mac for "and the whole Mac?" when it still looks
+/// at the site from before, what was used most for "where does most of my time go", and the full
+/// list for "what apps and sites do I use" when only the total was asked for.
+pub fn look_up(look: Look, period: Period, words: &[String], rules_path: &Path, now: &ProofNow) -> String {
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+    let mac = has(&["mac", "computer"]);
+    let said = |site: &str| {
+        let lower = site.to_lowercase();
+        let first = lower.split(|c: char| !(c.is_alphanumeric() || c == '.')).find(|part| !part.is_empty()).and_then(|part| part.split('.').next());
+        first.is_some_and(|first| words.iter().any(|word| word.split('.').next() == Some(first)))
+    };
+    let look = match look {
+        Look::Name(site) if mac && !said(&site) => Look::Total,
+        other => other,
+    };
+    match look {
+        Look::Total if !mac && has(&["most"]) => top(period, rules_path, now),
+        Look::Total if has(&["app", "apps", "site", "sites", "website", "websites"]) => full_list(period, rules_path, now),
+        Look::Total => spent(&Target::Mac, period, rules_path, now),
+        Look::Name(name) => spent(&Target::Name(name), period, rules_path, now),
+        Look::Most => top(period, rules_path, now),
+        Look::All => full_list(period, rules_path, now),
+    }
+}
+
 /// "What did I use most this week?": the top 3 apps and the top site.
 pub fn top(period: Period, rules_path: &Path, now: &ProofNow) -> String {
     let all = totals(rules_path, &period_words::dates(period, now));

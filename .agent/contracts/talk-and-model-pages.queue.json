@@ -14,7 +14,7 @@
     "model-show-cards",
     "model-change-drafts"
   ],
-  "position": 1,
+  "position": 2,
   "approval": {
     "words": "build all eight parts with the recommended answers, run the on-screen tests once, install, join into main and save online when the tests pass",
     "date": "2026-12-26",
@@ -527,10 +527,16 @@
       "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-daemon --bin leko-model-ask --test model_ask",
       "time": "2026-12-26T03:10:54.291Z",
       "criteria": 5
+    },
+    "usage-full-list": {
+      "command": "/Users/calibro/.cargo/bin/cargo test --locked -p leko-voice --test usage_answers --test harness_chat",
+      "time": "2026-12-26T03:21:57.421Z",
+      "criteria": 6
     }
   },
   "checkpoints": {
-    "greeting-to-model": "d3b94a051a9b88ee7b4f816fa6c9d45d70cea5fe"
+    "greeting-to-model": "d3b94a051a9b88ee7b4f816fa6c9d45d70cea5fe",
+    "model-file-pick": "163828834f16caa7631ef165172447f4ad115554"
   },
   "amendments": {},
   "pause": null,

@@ -76,6 +76,54 @@ fn a_read_tool_gets_one_more_ask_with_the_real_result_and_never_a_third() {
     assert_eq!(chat.asks(), 10);
 }
 
+/// A chat whose Mac has today's use in its day file: two apps and a site.
+fn used_today() -> ChatLab {
+    let chat = ChatLab::new();
+    chat.day("2026-12-10", &[("com.alpha", "Alpha", 7200), ("com.beta", "Beta", 600)], &[("news.example", 900)]);
+    chat
+}
+
+const LIST: &str = "Apps today: Alpha 2h 0m, Beta 10m. Sites: news.example 15m.";
+
+/// What the app gave the model in the second ask.
+fn given(chat: &ChatLab) -> String {
+    chat.request(2)["results"][0]["result"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn the_model_asks_for_the_full_list_and_tells_it_to_the_user() {
+    let _lock = serial();
+    let mut chat = used_today();
+    let told = "You used Alpha for 2 hours and Beta for 10 minutes. On news.example you spent 15 minutes.";
+    let ask = |of: &str| json!([{"tool": "see_usage", "of": of, "period": "today"}]);
+    chat.next(&[reply("", ask("all")), reply(told, json!([]))]);
+    assert_eq!(chat.say("which apps did I use today"), told);
+    assert_eq!(given(&chat), LIST, "the real result, not the model's guess");
+    // The words a small model writes in its place give the same list.
+    for (i, of) in ["everything", "apps", "sites", "list", "ALL"].into_iter().enumerate() {
+        chat.next(&[reply("", ask(of)), reply(told, json!([]))]);
+        chat.say("which apps did I use today");
+        assert_eq!(chat.request(4 + 2 * i)["results"][0]["result"], LIST, "{of}");
+    }
+}
+
+#[test]
+fn a_question_about_apps_and_sites_gets_the_list_not_only_the_total() {
+    let _lock = serial();
+    let mut chat = used_today();
+    let mac = json!([{"tool": "see_usage", "of": "mac", "period": "today"}]);
+    chat.next(&[reply("", mac.clone()), reply("Here you go.", json!([]))]);
+    chat.say("what apps and sites do I use");
+    assert_eq!(given(&chat), LIST);
+    // A question about the total only still gets the total, and "most" still gets the top.
+    chat.next(&[reply("", mac.clone()), reply("Done.", json!([]))]);
+    chat.say("how long was my mac on today");
+    assert_eq!(chat.request(4)["results"][0]["result"], "You spent 2 hours and 10 minutes on your Mac today.");
+    chat.next(&[reply("", mac), reply("Done.", json!([]))]);
+    chat.say("which apps did I use the most today");
+    assert_eq!(chat.request(6)["results"][0]["result"], "Most today: Alpha 2h 0m, Beta 10m. Top site: news.example 15m.");
+}
+
 #[test]
 fn only_the_allowed_fields_are_sent() {
     let _lock = serial();

@@ -64,7 +64,7 @@
     {"type": "function", "function": {"name": "start_pomodoro", "description": "Start a pomodoro on a rule.", "parameters": {"type": "object", "properties": {
       "rule": {"type": "string", "description": "the id of the rule"}}, "required": ["rule"]}}},
     {"type": "function", "function": {"name": "see_usage", "description": "Look up how long the user spent on the Mac, an app or a site, or what they used the most.", "parameters": {"type": "object", "properties": {
-      "of": {"type": "string", "description": "the word most when the user asks which sites or apps they use the most or where their time goes, the word mac for the whole Mac, or else the name of one app or site"},
+      "of": {"type": "string", "description": "the word most when the user asks which sites or apps they use the most or where their time goes, the word all when the user asks which apps and sites they use, the word mac for the whole Mac, or else the name of one app or site"},
       "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_7_days", "this_month"]}}, "required": ["of", "period"]}}},
     {"type": "function", "function": {"name": "explain_word", "description": "Look up what a Leko word means, such as seal or pass.", "parameters": {"type": "object", "properties": {
       "word": {"type": "string"}}, "required": ["word"]}}}

@@ -16,7 +16,7 @@ Reply with exactly one JSON object and nothing else:
 "tools": 0 to 3 calls. Leave it empty when talking is enough. The rules in the request are up to date, so answer questions about them without a tool.
 
 Look things up (you are asked again with the real result):
-{"tool":"see_usage","of":"mac" or an app or site name,"period":"today"|"yesterday"|"this_week"|"last_7_days"|"this_month"}
+{"tool":"see_usage","of":"mac" or "all" for every app and site or an app or site name,"period":"today"|"yesterday"|"this_week"|"last_7_days"|"this_month"}
 {"tool":"explain_word","word":"seal"} for what a Leko word means
 
 Change things (only when the user asks for it):

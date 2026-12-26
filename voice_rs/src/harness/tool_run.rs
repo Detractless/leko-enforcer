@@ -16,9 +16,8 @@ use crate::dialog::setup::{InstalledApp, LiveSetupSnapshot};
 use crate::dialog::slots::Span;
 use crate::dialog::spec;
 use crate::dialog::term_help::{explain, terms};
-use crate::dialog::usage_answers::ask_reader::Target;
 use crate::dialog::usage_answers::period_words::{self, Period};
-use crate::dialog::usage_answers::spent_top_answers::{spent, top};
+use crate::dialog::usage_answers::spent_top_answers::{look_up, Look};
 use crate::seal_gate::{by_id, load_rules, IdChange};
 use chrono::Timelike;
 use leko_core::domain::ProofNow;
@@ -122,19 +121,6 @@ fn hold_days(call: &mut Call, words: &[String], snap: &LiveSetupSnapshot) {
     }
 }
 
-/// Looks up what the message names: the Mac for "and the whole Mac?" when the model still looks at the
-/// site from before, and what was used most for "where does most of my time go".
-fn meant_usage(call: &mut Call, words: &[String]) {
-    let Call::SeeUsage { name, period } = call else { return };
-    let mac = words.iter().any(|word| word == "mac" || word == "computer");
-    let said = |name: &String| words_of(name).first().is_some_and(|first| words.iter().any(|word| word.split('.').next() == first.split('.').next()));
-    match name {
-        Some(site) if mac && !said(site) => *name = None,
-        None if !mac && words.iter().any(|word| word == "most") => *call = Call::SeeMost { period: *period },
-        _ => {}
-    }
-}
-
 /// Puts right what the message itself says and small models get wrong: a plain length written as clock
 /// times, evening hours written as morning hours, days nobody named, and a look-up of something else.
 /// A call that changes nothing is dropped when another one is left.
@@ -147,7 +133,6 @@ pub fn mend(calls: &mut Vec<Call>, message: &str, snap: &LiveSetupSnapshot, now:
     let (length, later, named) = (plain_length(message), late_clocks(&words), period_words::read(&message.to_lowercase()));
     for call in calls.iter_mut() {
         hold_days(call, &words, snap);
-        meant_usage(call, &words);
         let routine = call.rule_id().and_then(|id| snap.rule(id)).is_some_and(|view| matches!(view.rule.schedule.time_based, TimeBasedSchedule::RoutineSchedule { .. }));
         match call {
             Call::AddRule { when, .. } | Call::SetSchedule { when, .. } => match (when, length) {
@@ -167,7 +152,7 @@ pub fn mend(calls: &mut Vec<Call>, message: &str, snap: &LiveSetupSnapshot, now:
                 }
                 _ => {}
             },
-            Call::SeeUsage { period, .. } | Call::SeeMost { period } if !matches!(named, Period::Today | Period::LastDays(_)) => *period = named,
+            Call::SeeUsage { period, .. } | Call::SeeMost { period } | Call::SeeAll { period } if !matches!(named, Period::Today | Period::LastDays(_)) => *period = named,
             _ => {}
         }
     }
@@ -309,11 +294,9 @@ fn takes_all(rule_id: &str, sites: &[String], snap: &LiveSetupSnapshot) -> bool 
 pub fn run(call: &Call, frame: &mut DialogueFrame, input: &TurnIn) -> String {
     let (path, now) = (input.rules_path, &input.now);
     let reply = match call {
-        Call::SeeUsage { name, period } => {
-            let target = name.clone().map_or(Target::Mac, Target::Name);
-            return spent(&target, *period, path, now);
-        }
-        Call::SeeMost { period } => return top(*period, path, now),
+        Call::SeeUsage { name, period } => return look_up(name.clone().map_or(Look::Total, Look::Name), *period, &words_of(input.text), path, now),
+        Call::SeeMost { period } => return look_up(Look::Most, *period, &words_of(input.text), path, now),
+        Call::SeeAll { period } => return look_up(Look::All, *period, &words_of(input.text), path, now),
         Call::ExplainWord { word } => return terms::named(word).map_or_else(|| explain::unknown(word), explain::explain),
         Call::AddRule { sites, apps, when } => return add_rule(frame, sites, apps, when, input),
         Call::Delete { rule_id } => return delete(frame, rule_id, input),

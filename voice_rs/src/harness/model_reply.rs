@@ -35,6 +35,8 @@ pub enum Call {
     SeeUsage { name: Option<String>, period: Period },
     /// `see_usage` of "most": the apps and the site used the most.
     SeeMost { period: Period },
+    /// `see_usage` of "all": every app and site of the period, up to 10 of each.
+    SeeAll { period: Period },
     ExplainWord { word: String },
     AddRule { sites: Vec<String>, apps: Vec<String>, when: When },
     SetSchedule { rule_id: String, when: When },
@@ -52,13 +54,13 @@ pub enum Call {
 impl Call {
     /// True for a tool that only looks something up.
     pub fn reads(&self) -> bool {
-        matches!(self, Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::ExplainWord { .. })
+        matches!(self, Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. })
     }
 
     /// The rule the call is about, if it is about a saved one.
     pub fn rule_id(&self) -> Option<&str> {
         match self {
-            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
+            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
             Call::SetSchedule { rule_id, .. }
             | Call::SetSites { rule_id, .. }
             | Call::Rename { rule_id, .. }
@@ -74,7 +76,7 @@ impl Call {
     /// The name the model uses for the tool.
     pub fn tool(&self) -> &'static str {
         match self {
-            Call::SeeUsage { .. } | Call::SeeMost { .. } => "see_usage",
+            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } => "see_usage",
             Call::ExplainWord { .. } => "explain_word",
             Call::AddRule { .. } => "add_rule",
             Call::SetSchedule { .. } => "set_schedule",
@@ -214,7 +216,9 @@ fn period_of(keys: &Keys) -> Result<Period, String> {
 }
 
 /// `see_usage` of what is used most: the agreed word, and the kinds small models write in its place.
-const MOST_WORDS: [&str; 7] = ["most", "site", "sites", "website", "websites", "app", "apps"];
+const MOST_WORDS: [&str; 5] = ["most", "site", "website", "websites", "app"];
+/// `see_usage` of the full list: the agreed word, and the kinds small models write in its place.
+const ALL_WORDS: [&str; 5] = ["all", "everything", "apps", "sites", "list"];
 const WHEN_KEYS: [&str; 5] = ["always", "minutes", "days", "start", "end"];
 
 /// The keys a tool may have besides its name; None for a tool that is not on the list.
@@ -247,6 +251,9 @@ fn call(value: &Value, open: bool) -> Result<Call, String> {
             let of = text_of(keys, "of", 60)?;
             if MOST_WORDS.contains(&of.to_lowercase().as_str()) {
                 return Ok(Call::SeeMost { period: period_of(keys)? });
+            }
+            if ALL_WORDS.contains(&of.to_lowercase().as_str()) {
+                return Ok(Call::SeeAll { period: period_of(keys)? });
             }
             Call::SeeUsage { name: (!of.eq_ignore_ascii_case("mac")).then_some(of), period: period_of(keys)? }
         }

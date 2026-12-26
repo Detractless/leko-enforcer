@@ -83,4 +83,5 @@ Not used: this contract has Domains ui and web.
 - The date keeps its meaning, the day the model's page was made on Hugging Face, and is now called "Upload date" | the user's word for it | REVERSIBLE
 - The line "What you search for is sent to Hugging Face." is removed; search words still go to Hugging Face | the user asked for the line to go | REVERSIBLE
 - The window keeps one size for the widest page and the page is drawn inside it | the drawing code uses one fixed canvas width today | REVERSIBLE
+- New code goes in `ui/src/corner_column/page_width.rs` | the width of a page belongs with the column's other sizes, and the first criterion already names this file | REVERSIBLE
 - The on-screen suite `pill-native-model-options` is brought up to the new look and run once, in the last step of the queue | on-screen tests run only once and only with the user's yes | REVERSIBLE

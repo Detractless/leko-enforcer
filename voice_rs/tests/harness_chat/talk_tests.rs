@@ -58,6 +58,22 @@ fn the_cloud_request_says_how_to_answer_a_hello() {
 }
 
 #[test]
+fn both_request_forms_offer_the_full_usage_list() {
+    let _lock = serial();
+    let mut chat = ChatLab::new();
+    chat.say_to("the red one", reply("Hello.", json!([])));
+    let prompt = chat.prompt(1);
+    assert!(prompt.contains(r#""of":"mac" or "all" for every app and site"#), "{prompt}");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/dialogue/local_model_request.json");
+    let local: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let tools = local["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 13, "no new tool");
+    let usage = tools.iter().find(|tool| tool["function"]["name"] == "see_usage").expect("the usage look-up");
+    let of = usage["function"]["parameters"]["properties"]["of"]["description"].as_str().unwrap();
+    assert!(of.contains("the word all"), "{of}");
+}
+
+#[test]
 fn an_open_question_or_an_offered_button_never_starts_the_tool() {
     let _lock = serial();
     let mut chat = ChatLab::with(vec![youtube(Seal::NoSeal)]);

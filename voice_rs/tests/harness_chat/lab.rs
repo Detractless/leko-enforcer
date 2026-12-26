@@ -165,6 +165,19 @@ impl ChatLab {
         self.lab.thread.open_node()
     }
 
+    /// Writes the day file of `date` ("2026-12-10", the day of the scripted clock) with these apps
+    /// (id, name, seconds) and sites (domain, seconds), next to the rules file.
+    pub fn day(&self, date: &str, apps: &[(&str, &str, u64)], sites: &[(&str, u64)]) {
+        use leko_core::services::usage_days::{days_dir, AppDay, DayFile, SiteDay};
+        let file = DayFile {
+            apps: apps.iter().map(|(id, name, seconds)| (id.to_string(), AppDay { name: name.to_string(), seconds: *seconds, opens: 1 })).collect(),
+            sites: sites.iter().map(|(domain, seconds)| (domain.to_string(), SiteDay { seconds: *seconds, opens: 1 })).collect(),
+        };
+        let dir = days_dir(&self.lab.thread.rules);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{date}.json")), serde_json::to_vec(&file).unwrap()).unwrap();
+    }
+
     pub fn last_row(&self) -> Value {
         self.lab.log_rows().last().cloned().expect("a decision log row")
     }

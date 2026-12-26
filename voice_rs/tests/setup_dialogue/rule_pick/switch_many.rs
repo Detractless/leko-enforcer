@@ -9,7 +9,7 @@ use crate::COUNTDOWN;
 #[test]
 fn shown_rules_then_turn_them_both_off_and_one_undo_brings_both_back() {
     let mut thread = two(Seal::NoSeal);
-    assert_eq!(thread.say("What rules do I have?"), "You have 2 rules.");
+    assert_eq!(thread.say("What rules do I have?"), "You have 2 rules. You can manage them below, or ask me to make a change.");
     let calls = thread.calls();
     assert_eq!(thread.say("Can you turn them both off?"), "Both rules are off now. Say undo to turn them back on.");
     assert_eq!(on(&thread), [false, false]);

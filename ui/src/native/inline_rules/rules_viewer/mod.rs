@@ -19,8 +19,6 @@ pub struct Row {
     pub penalty: String,
     pub seal: String,
     pub pass: String,
-    /// The words the user wrote, or the plain description the voice made from the rule.
-    pub description: String,
     pub enabled: bool,
     pub sealed: bool,
     pub actions: Vec<String>,
@@ -54,7 +52,7 @@ fn read_row(v: &Value) -> Option<Row> {
     Some(Row {
         name: text(v, "name"), target: or_none(text(v, "target")), schedule: or_none(text(v, "schedule")),
         penalty: if modifier.is_empty() || modifier == "None" { penalty } else { format!("{penalty}, {modifier}") },
-        seal: or_none(text(v, "seal")), pass: or_none(text(v, "pass")), description: text(v, "description"), enabled: flag("enabled"), sealed: flag("sealed"), actions, id,
+        seal: or_none(text(v, "seal")), pass: or_none(text(v, "pass")), enabled: flag("enabled"), sealed: flag("sealed"), actions, id,
         names: Names::read(v),
     })
 }

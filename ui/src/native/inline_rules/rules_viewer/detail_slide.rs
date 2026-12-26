@@ -116,8 +116,9 @@ fn act_row(m: Measure, out: &mut Scene, y: f64, (kind, word, paint, opacity, hit
 }
 
 /// The page of rule `i` from the card's top edge: the back arrow, the name and the switch, the
-/// rule's own sentence (with the note about a damaged descriptions file under it), the rows that
-/// are set, a thin line, then Edit and a red Delete that is dimmed for a sealed rule.
+/// note about a damaged descriptions file when there is one, the rows that are set, a thin line,
+/// then Edit and a red Delete that is dimmed for a sealed rule. The rule's sentence is not shown:
+/// the rows under it say the same.
 pub fn page(m: Measure, viewer: &Viewer, i: usize) -> Scene {
     let (row, mut out) = (&viewer.rows[i], Scene::default());
     let tx = CARD_W - 16.0 - 30.0;
@@ -133,10 +134,9 @@ pub fn page(m: Measure, viewer: &Viewer, i: usize) -> Scene {
     out.hits.push(((0.0, 0.0, CARD_W, HEAD_H), Hit::Chevron(i)));
     out.line((0.0, HEAD_H, CARD_W, 1.0), Paint::Hairline);
     let mut cy = HEAD_H + 1.0 + 8.0;
-    for (words, pt, paint) in [(&row.description, BODY_PT, Paint::Ink), (&viewer.note, SMALL_PT, Paint::Muted)] {
-        if words.is_empty() { continue; }
-        let h = m(words, pt, ROW_END - ROW_X).1;
-        out.text((ROW_X, cy + 4.0, ROW_END - ROW_X, h), words, pt, paint, 1.0, false, true);
+    if !viewer.note.is_empty() {
+        let h = m(&viewer.note, SMALL_PT, ROW_END - ROW_X).1;
+        out.text((ROW_X, cy + 4.0, ROW_END - ROW_X, h), &viewer.note, SMALL_PT, Paint::Muted, 1.0, false, true);
         cy += 4.0 + h + 6.0;
     }
     let none = Names::default();
@@ -226,8 +226,9 @@ mod tests {
         assert!(matches!(open.pieces[0], Piece::Icon { kind: IconKind::Back, .. }) && matches!(&open.pieces[1], Piece::Strong { text, .. } if text == "Video"));
         assert_eq!(open.hits[..2].iter().map(|(_, h)| *h).collect::<Vec<_>>(), vec![Hit::Toggle(0), Hit::Chevron(0)], "the switch, then the strip that goes back");
         assert!(open.pieces.iter().any(|p| matches!(p, Piece::Box { name: "toggle-track", .. })));
-        let (said, note) = (find(&open, "Keeps me"), find(&open, "The descriptions file"));
-        assert!(said.0.1 > HEAD_H && note.0.1 > said.0.1 + said.0.3 && (note.1, note.2) == (SMALL_PT, Paint::Muted), "the sentence, then the small gray note");
+        let note = find(&open, "The descriptions file");
+        assert!(note.0.1 > HEAD_H && note.0.1 < find(&open, "Target").0.1 && (note.1, note.2) == (SMALL_PT, Paint::Muted), "the small gray note, above the rows");
+        assert!(!words(&open).iter().any(|t| t.starts_with("Keeps me")), "the rule's sentence is not on the page");
         assert!(!has(&open, "Seal") && !has(&open, "Pass") && !has(&open, "None"), "rows that are not set are left out");
         let (key, value) = (find(&open, "Schedule"), find(&open, "Weekdays"));
         assert_eq!((key.0.0, key.2, key.4), (ROW_X, Paint::Ink, false));

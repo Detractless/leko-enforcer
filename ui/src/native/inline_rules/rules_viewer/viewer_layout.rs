@@ -120,7 +120,7 @@ mod tests {
     use crate::native::inline_rules::rules_viewer::Row;
 
     fn row(i: usize, name: &str, sealed: bool, on: bool) -> Row {
-        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), description: "Keeps me off video during work hours.".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
+        Row { id: format!("rule-{i:03}"), name: name.into(), target: "Websites: youtube.com".into(), schedule: "Always On".into(), penalty: "Force Close".into(), seal: "None".into(), pass: "None".into(), enabled: on, sealed, actions: vec![], names: Default::default() }
     }
 
     /// `n` rules, three at least: the second one sealed, off and with a name too long for its row.

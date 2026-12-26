@@ -235,6 +235,8 @@ impl CardLayers {
         CATransaction::setDisableActions(true);
         self.chips_h = if state.count() > 0 { CHIPS_H } else { 0.0 };
         self.footer.render(state, p, self.card_h - self.footer_h, CARD_W, has_text, now);
+        // The backing is as wide as the page drawn on it, from the page's own left edge.
+        self.footer.span_box(crate::corner_column::SIDE - menu.page_reach().0, menu.drawn_w());
         let bar_y = self.card_h - self.footer_h + self.chips_h;
         self.strip.render(menu, p, bar_y);
         self.strip.render_shade(menu.hold.shade(now), menu.hold.leg(now), p, bar_y, self.card_h - bar_y);

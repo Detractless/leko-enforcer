@@ -224,6 +224,13 @@ impl FooterLayers {
         }
     }
 
+    /// Moves the bar's backing to a page's own left edge and width (Browse and one model's page
+    /// are wider than the typing bar), keeping its top and height.
+    pub fn span_box(&self, x: f64, width: f64) {
+        let f = self.composer_box.frame();
+        self.composer_box.setFrame(rect(x, f.origin.y, width, f.size.height));
+    }
+
     pub fn report(&self, state: &FooterState, y: f64) -> Value {
         json!({ "options": state.count(), "dictating": state.dictating, "height": state.height(),
             "top": y, "texts": self.shown, "chip_looks": self.looks, "input": self.input })

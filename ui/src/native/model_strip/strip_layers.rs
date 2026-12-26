@@ -136,7 +136,7 @@ impl StripLayers {
         // The list is drawn as far as it has opened: the strip's lower edge uncovers the rows.
         let edge = menu.top_h();
         let (w, (left, _)) = (menu.drawn_w(), menu.page_reach());
-        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, bar_y.round() as i64, edge.to_bits(), (w.to_bits(), left.to_bits())));
+        let key = format!("{:?}", (p as *const Palette as usize, menu.hot, &menu.lists, menu.muted, menu.time_style, bar_y.round() as i64, edge.to_bits(), (w.to_bits(), left.to_bits())));
         if self.key.as_deref() == Some(key.as_str()) { return; }
         self.key = Some(key);
         self.span = (crate::corner_column::SIDE - left, w);

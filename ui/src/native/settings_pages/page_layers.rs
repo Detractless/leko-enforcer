@@ -175,6 +175,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_on_time_style_shows_the_new_choice_at_once_with_the_pointer_still_on_the_row() {
+        use crate::native::thread::corner_menu::Hot;
+        use objc2_foundation::NSString;
+        use objc2_quartz_core::CATextLayer;
+        fn words(layer: &CALayer, out: &mut Vec<String>) {
+            let Some(subs) = (unsafe { layer.sublayers() }) else { return };
+            for sub in subs.iter() {
+                words(&sub, out);
+                if let Ok(text) = sub.downcast::<CATextLayer>() { out.extend(text.string().and_then(|s| s.downcast::<NSString>().ok()).map(|s| s.to_string())); }
+            }
+        }
+        objc2::rc::autoreleasepool(|_| {
+            let card = CALayer::new();
+            let (mut strip, mut menu) = (StripLayers::new(&card, 2.0), CornerMenu::default());
+            menu.lists.toggle(Open::Menu);
+            // The pointer is on the row and stays there: nothing but the choice changes between draws.
+            menu.hot = Hot::Row(1);
+            let choices = ["Same as my Mac", "12-hour", "24-hour"];
+            for want in ["Same as my Mac", "12-hour", "24-hour", "Same as my Mac"] {
+                strip.render(&menu, &DARK, 50.0);
+                let mut seen = Vec::new();
+                words(&card, &mut seen);
+                seen.retain(|w| choices.contains(&w.as_str()));
+                assert_eq!(seen, [want], "the row says the choice just picked, before the pointer moves");
+                menu.time_style = menu.time_style.next();
+            }
+        });
+    }
+
+    #[test]
     fn the_settings_title_has_the_back_arrow_and_starts_where_the_models_title_starts() {
         use super::super::model_layers::ModelLayers;
         use super::super::page_sizes::{page_h, title_x};

@@ -112,6 +112,36 @@ mod tests {
     }
 
     #[test]
+    fn the_bars_backing_is_as_wide_as_the_page_drawn_on_it() {
+        use crate::native::settings_pages::one_model::fixtures::{mixed, models_page};
+        use crate::native::thread::column_parts::drawn_column::Column;
+        objc2::rc::autoreleasepool(|_| {
+            let mut menu = models_page(mixed()).thread.menu.clone();
+            let mut seen = Vec::new();
+            for case in ["models", "one model", "browse", "near the left edge"] {
+                match case {
+                    "one model" => assert!(menu.lists.open_one(1)),
+                    "browse" => menu.lists.open_browse(0.0),
+                    "near the left edge" => menu.short_left = 42.0,
+                    _ => {}
+                }
+                let (mut c, mut state) = (Column::new("dark"), FooterState::default());
+                c.thread.menu = menu.clone();
+                let (shape, backing) = c.bar(&mut state, &menu, 640.0);
+                let rows = c.named("model-strip")[0];
+                assert_eq!((backing.0, backing.2), (rows.0, rows.2), "{case}: the page's rows stand on the backing, side to side");
+                assert_eq!(shape, backing, "{case}: the grow out of the pill ends as the backing");
+                assert_eq!(backing.1 + backing.3, c.card.card_h, "{case}: the backing keeps its foot");
+                // Drawn for real: solid 10 points inside the backing's left edge, clear 10 points outside it.
+                let (pic, y) = (c.picture(), backing.1 + backing.3 / 2.0);
+                if backing.0 >= 0.0 { assert_eq!((pic.at(backing.0 + 10.0, y), pic.at(backing.0 - 10.0, y)), (255, 0), "{case}"); }
+                seen.push((backing.0, backing.2));
+            }
+            assert_eq!(seen, [(SIDE, NARROW_W), (SIDE - 72.0, WIDE_W), (SIDE - 72.0, WIDE_W), (SIDE - 30.0, WIDE_W)]);
+        });
+    }
+
+    #[test]
     fn near_the_left_edge_the_page_reaches_right_instead() {
         let c = card(30.0, WIDE_W);
         assert_eq!(c.card_span(), (30.0, SIDE - 30.0 + WIDE_W - CARD_W));

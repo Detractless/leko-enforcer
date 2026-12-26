@@ -63,8 +63,7 @@ fn say(out: &mut impl Write, line: &serde_json::Value) -> bool {
     writeln!(out, "{line}").and_then(|_| out.flush()).is_ok()
 }
 
-/// Read one request. `Ok(None)` is a clean EOF between requests. The isolation worker reads its
-/// requests the same way.
+/// Read one request. `Ok(None)` is a clean EOF between requests.
 pub fn read_request(input: &mut impl Read) -> Result<Option<Vec<f32>>, String> {
     let mut len = [0u8; 4];
     match input.read_exact(&mut len) {

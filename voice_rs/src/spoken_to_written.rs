@@ -64,3 +64,28 @@ fn word_number(w: &str) -> Option<u32> {
         _ => None,
     }
 }
+
+/// True when `text` is nothing but one filler ("Yeah.", "Mm-hmm", "uh huh"): what Kroko makes
+/// of near silence. The card mic does not type it when the turn held hardly any speech.
+pub fn is_lone_filler(text: &str) -> bool {
+    const FILLERS: [&str; 15] = ["um", "uh", "hm", "hmm", "mm", "mmm", "ah", "oh", "er", "huh", "yeah", "yep", "mhm", "mmhmm", "uhhuh"];
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+    !words.is_empty() && words.len() <= 2 && FILLERS.contains(&words.concat().as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_lone_filler;
+
+    #[test]
+    fn a_lone_filler_is_told_from_real_words() {
+        for filler in ["yeah", "Yeah.", "Mm-hmm.", "mhm", "uh huh", "Uh-huh!", "Hmm"] {
+            assert!(is_lone_filler(filler), "{filler:?} is a lone filler");
+        }
+        for words in ["", "yeah that works", "open mail", "oh yeah", "no", "yes", "okay"] {
+            assert!(!is_lone_filler(words), "{words:?} is not a lone filler");
+        }
+        println!("a lone filler is told from real words: ok");
+    }
+}

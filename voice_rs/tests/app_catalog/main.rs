@@ -272,7 +272,7 @@ fn the_app_catalog_keeps_layout_caps_and_leaves_protected_files_unchanged() {
         assert!(lines <= 349, "{} has {lines} lines", file.display());
     }
     let main = std::fs::read_to_string(repo().join("voice_rs/src/main.rs")).unwrap();
-    assert_eq!(main.lines().count(), 348, "voice_rs/src/main.rs gains no logic");
+    assert_eq!(main.lines().count(), 336, "voice_rs/src/main.rs gains no logic");
     let git = |args: &[&str]| {
         let out = std::process::Command::new("git").args(args).current_dir(repo()).output().unwrap();
         String::from_utf8_lossy(&out.stdout).to_string()

@@ -1,13 +1,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::isolation::stream_feed::HoldFeed;
 use crate::replies::{run_turn, TurnResult, TurnSignal};
 use crate::turn_context::TurnContext;
 use crate::workers::{GlideWorker, KrokoSttWorker};
@@ -191,15 +190,7 @@ pub fn handoff_speech(handoff: &Value) -> String {
         .to_string()
 }
 
-pub use crate::isolation::{isolate_and_verify_speaker, isolate_and_verify_speaker_cancellable};
-
-pub fn verify_speaker_voiceprint(pcm_16k: &[f32], support_dir: &Path) -> bool {
-    let mut buf = pcm_16k.to_vec();
-    isolate_and_verify_speaker(&mut buf, support_dir)
-}
-
 pub struct TurnRequest {
-    pub support_dir: PathBuf,
     pub rules_path: PathBuf,
     pub pill_config_path: PathBuf,
     pub decision_log_path: PathBuf,
@@ -207,8 +198,6 @@ pub struct TurnRequest {
     pub glide: Arc<GlideWorker>,
     pub ctx: TurnContext,
     pub pcm: Vec<f32>,
-    /// The hold's isolation stream, taken by the turn (dropping it stops the feeder).
-    pub isolation_feed: Mutex<Option<HoldFeed>>,
     /// The card mic's stop: send the words to the pill's box and skip the AI.
     pub fill: bool,
 }

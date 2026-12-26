@@ -103,14 +103,19 @@ fn ptt_start_opens_mic_first_and_voiceprint_keeps_quiet_onsets() {
     assert!(mic < stt_prespawn, "mic must open before the stt prespawn");
     assert!(!branch.contains("from_millis(30)"), "no 30 ms delay before capture");
 
-    // The isolation script moved from ui_bridge.rs to isolation/oneshot.rs; check both files.
-    let bridge = include_str!("../src/ui_bridge.rs");
-    let oneshot = include_str!("../src/isolation/oneshot.rs");
-    for src in [bridge, oneshot] {
-        assert!(!src.contains("0.15 * ci"), "relative gate must not zero quiet onsets");
+    // The speaker check is gone: no voiceprint step can zero a quiet onset or drop a turn.
+    // The recording goes from the quiet speech gain straight to Kroko.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    assert!(!src.join("isolation").exists() && !src.join("speaker_enrollment").exists(), "the speaker check folders stay removed");
+    let replies = include_str!("../src/replies.rs");
+    let turn = &replies[replies.find("pub fn run_turn").expect("run_turn")..];
+    let gain = turn.find("normalize_quiet_speech(&mut pcm)").expect("the quiet speech gain");
+    let kroko = turn.find("transcribe_primary_cancellable(&pcm").expect("the Kroko step");
+    let between = &turn[gain..kroko];
+    assert!(gain < kroko && !between.contains("TurnResult::Ignored"), "nothing drops a turn between the gain and Kroko");
+    for word in ["isolat", "voiceprint", "alkove"] {
+        assert!(!replies.contains(word) && !main.contains(word) && !include_str!("../src/ui_bridge.rs").contains(word), "`{word}` is back in the turn path");
     }
-    // The absolute frame gate now lives in isolation/verdict.rs as GATE_RMS.
-    assert!(include_str!("../src/isolation/verdict.rs").contains("GATE_RMS: f32 = 0.003"), "absolute frame gate retained");
 }
 
 /// Mock `--stt-worker`: logs each spawn to `<script>.spawns`, waits `ready` s before its ready line,

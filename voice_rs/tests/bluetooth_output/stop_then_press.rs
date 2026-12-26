@@ -105,7 +105,7 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
 
     // A stop ends the turn, the speech and any open mic, and never waits.
     let stop = cut("\"ptt_cancel\" | \"stop\" =>", "\"ptt_end\" =>");
-    ordered(stop, &["silence(Silence::Stop", "live())", "hold_feed = None", "cap.stop()", "event_state(\"idle\""], "stop");
+    ordered(stop, &["silence(Silence::Stop", "live())", "cap.stop()", "event_state(\"idle\""], "stop");
     // The silence step itself: turn, speech, then the tone, then the context. It never waits.
     let conversation = include_str!("../../src/conversation/pill_actions.rs");
     // Only the body of `silence`, up to its closing brace (open_hold now sits right after it).
@@ -120,7 +120,7 @@ fn stop_and_press_run_in_an_order_that_cannot_lose_the_new_recording() {
     let press = cut("\"ptt_start\" =>", "\"ptt_cancel\" | \"stop\" =>");
     ordered(
         press,
-        &["runner.cancel()", "speech_cancel.store(true", "live().press_check()", "prev.stop()", "MicCapture::start", "live().press_tone()", "open_hold(", "prespawn_on_ptt_start", "stream_feed::start"],
+        &["runner.cancel()", "speech_cancel.store(true", "live().press_check()", "prev.stop()", "MicCapture::start", "live().press_tone()", "open_hold(", "prespawn_on_ptt_start"],
         "ptt_start",
     );
     assert!(!press.contains("live().press()"), "the press must not start the tone before the mic is open");

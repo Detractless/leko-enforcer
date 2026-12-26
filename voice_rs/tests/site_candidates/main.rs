@@ -237,7 +237,7 @@ fn the_layout_rules_hold_and_no_daemon_or_extension_file_changes() {
         }
     }
     assert_eq!(packages(&std::fs::read_to_string(root.join("Cargo.lock")).unwrap()), packages(&git(&["show", "HEAD:Cargo.lock"])), "Cargo.lock gained a package");
-    assert_eq!(std::fs::read_to_string(root.join("voice_rs/src/main.rs")).unwrap().lines().count(), 348);
+    assert_eq!(std::fs::read_to_string(root.join("voice_rs/src/main.rs")).unwrap().lines().count(), 336);
     let crate_src = std::fs::read_dir(root.join("voice_rs/src")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rs")).count();
     assert_eq!(crate_src, 8, "voice_rs/src keeps exactly 8 files");
     println!("the layout rules hold and no daemon or extension file changes: ok");

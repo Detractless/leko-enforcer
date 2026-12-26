@@ -99,11 +99,10 @@ fn live_core_command_execution_pill_config_and_normalization_hold_headless() {
     let cfg_txt = std::fs::read_to_string(&pill_cfg_path).unwrap();
     assert!(cfg_txt.contains("\"light\""));
 
-    // 3. RMS normalization & fail-open voiceprint when voiceprint.json is absent
+    // 3. RMS normalization
     let mut quiet = vec![0.01_f32; 3200];
     leko_voice::audio::normalize_quiet_speech(&mut quiet);
     assert!(quiet[0] > 0.05);
-    assert!(leko_voice::ui_bridge::verify_speaker_voiceprint(&quiet, dir.path()));
 
     // 4. Decision log append
     leko_voice::turn_context::append_decision_log(

@@ -1,45 +1,37 @@
-//! Idle unload checks: the two defaults, the overrides, and that a busy worker is never unloaded.
+//! Idle unload checks: the default, the override, and that a busy worker is never unloaded.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use leko_voice::dictation::idle_settings::{isolation_idle_timeout, speech_idle_timeout};
+use leko_voice::dictation::idle_settings::speech_idle_timeout;
 use leko_voice::workers::{KrokoSttWorker, SttBackend};
 
 const SPEECH: &str = "LEKO_STT_IDLE_UNLOAD_SECONDS";
-const ISOLATION: &str = "LEKO_ISOLATION_IDLE_UNLOAD_SECONDS";
 
 fn secs(d: Duration) -> u64 {
     d.as_secs()
 }
 
 #[test]
-fn speech_and_isolation_both_keep_three_hundred_idle_seconds() {
-    let name = "speech and isolation both keep three hundred idle seconds";
+fn speech_keeps_three_hundred_idle_seconds() {
+    let name = "speech keeps three hundred idle seconds";
     println!("{name}");
     std::env::remove_var(SPEECH);
-    std::env::remove_var(ISOLATION);
-    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 300), "defaults");
+    assert_eq!(secs(speech_idle_timeout()), 300, "default");
 
-    // Each setting moves only its own worker.
     std::env::set_var(SPEECH, "40");
-    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (40, 300), "speech override");
-    std::env::remove_var(SPEECH);
-    std::env::set_var(ISOLATION, "600");
-    assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 600), "isolation override");
+    assert_eq!(secs(speech_idle_timeout()), 40, "speech override");
 
     // Zero means never unload; empty or text falls back to the default.
-    std::env::set_var(ISOLATION, "0");
-    assert_eq!(secs(isolation_idle_timeout()), 0);
+    std::env::set_var(SPEECH, "0");
+    assert_eq!(secs(speech_idle_timeout()), 0);
     for bad in ["", "soon", "-5", "1.5"] {
         std::env::set_var(SPEECH, bad);
-        std::env::set_var(ISOLATION, bad);
-        assert_eq!((secs(speech_idle_timeout()), secs(isolation_idle_timeout())), (300, 300), "value {bad:?}");
+        assert_eq!(secs(speech_idle_timeout()), 300, "value {bad:?}");
     }
     std::env::remove_var(SPEECH);
-    std::env::remove_var(ISOLATION);
 
     // The worker built with no override really starts with the 300 s speech timeout.
     let worker = KrokoSttWorker::default();

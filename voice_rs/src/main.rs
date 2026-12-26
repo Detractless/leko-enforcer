@@ -6,7 +6,6 @@ use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use leko_voice::audio::MicCapture;
-use leko_voice::isolation::stream_feed::{self, HoldFeed};
 use leko_voice::replies::{TurnResult, TurnSignal};
 use leko_voice::conversation::footer::{line::is_footer_line, pill_lines, turn as footer_turn};
 use leko_voice::conversation::pill_actions::{end_without_reply, open_hold, show_muted_reply, silence, silent_reply, Silence};
@@ -156,7 +155,6 @@ fn run_ui_loop() {
     let sink: PillSink = Arc::new(Mutex::new(pill_stdin));
 
     let stt = Arc::new(KrokoSttWorker::default());
-    let isolation = leko_voice::isolation::worker_client::client();
     let tts = Arc::new(NativeOsTts::default());
     let mut runner = TurnRunner::new();
     let glide = default_glide_worker();
@@ -165,7 +163,6 @@ fn run_ui_loop() {
     // Looks for the tools; a saved choice whose tool is gone goes back to Instant.
     leko_voice::model_choice::model_tools::start(&pill_config_path);
     let mut mic: Option<MicCapture> = None;
-    let mut hold_feed: Option<HoldFeed> = None;
     let mut turn_tag = None;
     let mut speech_cancel = Arc::new(AtomicBool::new(false));
     let mut last_handoff_id = String::new();
@@ -202,16 +199,13 @@ fn run_ui_loop() {
                     }
                     let sink_c = Arc::clone(&sink);
                     let open_mic = || { let m = MicCapture::start(move |lvl| emit_event(&sink_c, &lvl)); leko_voice::bluetooth_output::live().press_tone(); m };
-                    mic = open_hold(open_mic, &mut |e| emit_event(&sink, &e), |m| {
+                    mic = open_hold(open_mic, &mut |e| emit_event(&sink, &e), |_| {
                         glide.prespawn_on_ptt_start();
                         stt.prespawn_on_ptt_start();
-                        isolation.prespawn_on_ptt_start(&support);
-                        hold_feed = m.and_then(|m| stream_feed::start(isolation, m.buffer(), &support));
                     });
                 }
                 "ptt_cancel" | "stop" => {
                     silence(Silence::Stop, &mut conv, &mut runner, &speech_cancel, leko_voice::bluetooth_output::live());
-                    hold_feed = None;
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
                     }
@@ -222,7 +216,6 @@ fn run_ui_loop() {
                 "ptt_fill" | "ptt_end" => {
                     leko_voice::bluetooth_output::live().release();
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
-                    let feed = hold_feed.take();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
                     eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
                     if pcm.len() < 2400 {
@@ -232,17 +225,16 @@ fn run_ui_loop() {
                         continue;
                     }
                     runner.start(TurnRequest {
-                        support_dir: support.clone(), rules_path: rules_path.clone(),
+                        rules_path: rules_path.clone(),
                         pill_config_path: pill_config_path.clone(), decision_log_path: decision_log_path.clone(),
                         stt: Arc::clone(&stt), glide: Arc::clone(&glide), ctx: conv.context().clone(), pcm,
-                        isolation_feed: Mutex::new(feed), fill: action == "ptt_fill",
+                        fill: action == "ptt_fill",
                     });
                     turn_tag = Some(conv.begin_turn(runner.last_started_id()));
                 }
                 "hush" | "thread_end" => {
                     let kind = if action == "hush" { Silence::Hush } else { Silence::ThreadEnd };
                     silence(kind, &mut conv, &mut runner, &speech_cancel, leko_voice::bluetooth_output::live());
-                    hold_feed = None;
                     if let Some(cap) = mic.take() {
                         let _ = cap.stop();
                     }
@@ -318,7 +310,6 @@ fn run_ui_loop() {
 
         glide.maybe_unload_if_idle();
         stt.maybe_unload_if_idle();
-        isolation.maybe_unload_if_idle();
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -327,9 +318,6 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--stt-worker") {
         return leko_voice::dictation::worker_main::run(&args[1..]);
-    }
-    if args.first().is_some_and(|a| a == "--isolation-worker") {
-        return leko_voice::isolation::worker_main::run(&args[1..]);
     }
     let ui = match parse_args(&args) {
         Ok(v) => v,

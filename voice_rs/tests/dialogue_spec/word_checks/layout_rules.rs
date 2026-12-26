@@ -60,8 +60,8 @@ pub fn layout_problems() -> Vec<String> {
         problems.push(format!("voice_rs/src holds {} files, exactly 8 are kept", per_folder[&root.join("src")]));
     }
     let main_lines = std::fs::read_to_string(root.join("src/main.rs")).unwrap().lines().count();
-    if main_lines != 348 {
-        problems.push(format!("voice_rs/src/main.rs has {main_lines} lines, it stays at 348"));
+    if main_lines != 336 {
+        problems.push(format!("voice_rs/src/main.rs has {main_lines} lines, it stays at 336"));
     }
     for line in git(&["status", "--porcelain", "-uall", "--", "voice_rs/src"]).lines().filter(|l| l.starts_with("??")) {
         let path = line[3..].trim();
@@ -120,7 +120,7 @@ fn word_checks_split_keeps_every_check_and_stays_in_caps() {
     for call in ["old_sentence_problems()", "reply_problems()", "layout_problems()", "reworded_source()"] {
         assert!(main.contains(&format!("word_checks::{call}")), "main.rs no longer runs {call}");
     }
-    assert_eq!(line_count(&crate_root().join("src/main.rs")), 348, "voice_rs/src/main.rs stays at 348");
+    assert_eq!(line_count(&crate_root().join("src/main.rs")), 336, "voice_rs/src/main.rs stays at 336");
     let mut top = Vec::new();
     for entry in std::fs::read_dir(crate_root().join("src")).unwrap().flatten() {
         if entry.path().extension().is_some_and(|e| e == "rs") {

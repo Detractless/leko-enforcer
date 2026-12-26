@@ -78,7 +78,7 @@ fn the_spec_lock_keeps_layout_caps_the_lock_file_and_protected_files_unchanged()
     assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stdout));
 
     let main = std::fs::read_to_string(repo_root().join("voice_rs/src/main.rs")).unwrap();
-    assert_eq!(main.lines().count(), 348, "voice_rs/src/main.rs gains no logic");
+    assert_eq!(main.lines().count(), 336, "voice_rs/src/main.rs gains no logic");
     let replies = std::fs::read_to_string(repo_root().join("voice_rs/src/replies.rs")).unwrap();
     assert!(replies.lines().count() < 350, "replies.rs stays under the cap");
 

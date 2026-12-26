@@ -14,9 +14,6 @@ name = "leko-voice"
 path = "src/main.rs"
 
 [dependencies]
-alkove-core = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
-alkove-engine = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137", features = ["fma"] }
-alkove-native = { git = "https://github.com/Detractless/alkove", rev = "9eeb44b19178733df361af5f0e3f9e052dcc8137" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"
 cpal = "0.15"
@@ -27,11 +24,11 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
-sha2 = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 leko-platform-macos = { path = "../platform/macos" }
 
 [dev-dependencies]
 leko-pill = { path = "../ui" }
+sha2 = "0.10"
 tempfile = "3"

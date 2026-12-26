@@ -1,7 +1,7 @@
 {
   "version": 1,
   "queue": "model-pages-file-form",
-  "state": "active",
+  "state": "ready-to-merge",
   "created": "2026-12-26",
   "minFreeMb": 3000,
   "contracts": [
@@ -176,7 +176,8 @@
     }
   },
   "checkpoints": {
-    "model-page-cells": "e1be8b6380249db1b47f8cc38f6cef093bd59785"
+    "model-page-cells": "e1be8b6380249db1b47f8cc38f6cef093bd59785",
+    "form-rest-and-file-row": "aeacf53751b57a3d67324bd693980a4890e074b6"
   },
   "amendments": {},
   "pause": null,

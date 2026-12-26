@@ -190,7 +190,7 @@ test('the bar a click on the pill opens is the bar alone: 16 pt under the screen
   await withDebugPill(async (pill) => {
     const near = (a, b) => Math.abs(a - b) <= 1;
     for (const where of ['top', 'bottom']) {
-      // No raise: the 30 pt pill at the usual bottom spot ends 20 pt above the screen foot, clear of the bar's 16 pt screen margin.
+      // No raise: the pill at the usual bottom spot ends 20 pt above the screen foot, clear of the bar's 16 pt screen margin.
       const slot = await place(pill, where);
       await click(pill, mid(slot));
       assert.ok(await waitFor(async () => (await snapshot(pill)).card !== null, 1500), `${where}: a click on the pill opens the bar`);

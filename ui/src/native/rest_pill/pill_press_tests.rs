@@ -1,8 +1,8 @@
-//! What the pill does under the pointer and the mouse: it never changes size or word, it ignores
+//! What the pill does under the pointer and the mouse: it never changes size or logo, it ignores
 //! the pointer resting on it, it never listens to a press, a click opens the bar (which hides it and
 //! takes its place), and the window around it takes clicks only on the pill itself.
 
-use super::pill_sizes::{pill_at, PILL_H, PILL_W, WORD};
+use super::pill_sizes::{pill_at, PILL_H, PILL_W};
 use crate::corner_column::{open_in_place::bar_rect, placement::takes_point};
 use crate::move_mode::{panel_window, PressDrag, Release};
 use crate::native::card_layers::CardHit;
@@ -13,7 +13,6 @@ use crate::native::{inside, takes_clicks};
 use crate::pill_probes::render_check::draw;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2_core_foundation::CGPoint;
-use objc2_foundation::NSString;
 use objc2_quartz_core::CALayer;
 
 const STATES: [&str; 9] = ["idle", "timer", "held", "listening", "thinking", "speaking", "stopped", "blocked", "error"];
@@ -31,13 +30,12 @@ impl Rig {
         Rig { layers: PillLayers::new(&top), root }
     }
 
-    /// Draws the pill for `ctrl`: its pixels and the word its layer carries.
-    fn show(&mut self, ctrl: &mut Controller, p: &Palette) -> (Vec<u8>, Option<String>) {
+    /// Draws the pill for `ctrl`: its pixels, and whether its logo layer carries a picture.
+    fn show(&mut self, ctrl: &mut Controller, p: &Palette) -> (Vec<u8>, bool) {
         autoreleasepool(|_| {
             self.layers.render(ctrl, p, (0.0, 0.0, PILL_W, PILL_H), 0.0);
             let (buf, _, _) = draw(&self.root, PILL_W, PILL_H).expect("a bitmap");
-            let word = self.layers.view().word.string().and_then(|s| s.downcast::<NSString>().ok()).map(|s| s.to_string());
-            (buf, word)
+            (buf, unsafe { self.layers.view().logo.contents() }.is_some())
         })
     }
 
@@ -78,16 +76,18 @@ fn sources() -> [(&'static str, &'static str); 6] {
 }
 
 #[test]
-fn the_pill_is_the_same_size_with_the_same_word_in_every_state() {
+fn the_pill_is_the_same_size_with_the_same_logo_in_every_state() {
     let mut rig = Rig::new();
     let mut boxes = Vec::new();
     for state in STATES {
         let mut c = in_state(state);
-        let (buf, word) = rig.show(&mut c, &DARK);
-        assert_eq!(rig.size(), (75.0, 30.0), "{state}: 75 by 30");
-        assert_eq!(word.as_deref(), Some(WORD), "{state}: the word is Leko");
-        let b = painted_box(&buf, 150);
-        assert_eq!((b.2 - b.0, b.3 - b.1), (150, 60), "{state}: the painted shape is 75 by 30 points");
+        let (buf, logo) = rig.show(&mut c, &DARK);
+        assert_eq!(rig.size(), (55.0, 55.0), "{state}: 55 by 55");
+        assert!(logo, "{state}: the logo is on it");
+        // Only listening through the shortcut fills the box, and the logo changes over with it.
+        assert_eq!(rig.layers.view().shows_light_logo(), !matches!(state, "held" | "listening"), "{state}: the logo that shows on the fill");
+        let b = painted_box(&buf, 110);
+        assert_eq!((b.2 - b.0, b.3 - b.1), (110, 110), "{state}: the painted shape is 55 by 55 points");
         boxes.push(b);
     }
     assert!(boxes.windows(2).all(|w| w[0] == w[1]), "every state paints the same box");
@@ -96,20 +96,20 @@ fn the_pill_is_the_same_size_with_the_same_word_in_every_state() {
     for (name, text) in sources() {
         for needle in old { assert!(!text.contains(needle), "{name} still has {needle}"); }
     }
-    println!("the pill is the same size with the same word in every state: ok");
+    println!("the pill is the same size with the same logo in every state: ok");
 }
 
 #[test]
 fn the_pointer_over_the_pill_changes_nothing_and_sends_no_word() {
     let mut rig = Rig::new();
     let mut c = Controller::new(false);
-    let (before, word) = rig.show(&mut c, &DARK);
+    let (before, logo) = rig.show(&mut c, &DARK);
     let size = rig.size();
     // The pointer rests on the pill for a second: the controller has nothing to hear, and the
     // picture and the size stay exactly as they were.
     for t in [100.0, 400.0, 1000.0] { c.advance(t); }
-    let (after, word_after) = rig.show(&mut c, &DARK);
-    assert_eq!((rig.size(), word_after), (size, word), "no growth, same word");
+    let (after, logo_after) = rig.show(&mut c, &DARK);
+    assert_eq!((rig.size(), logo_after), (size, logo), "no growth, same logo");
     assert_eq!(before, after, "no color change");
     assert!(c.take_posts().is_empty(), "no word is sent");
     // The cursor stays the plain arrow: over the pill nothing is hit, and only hit parts of the
@@ -181,10 +181,10 @@ fn a_click_on_the_pill_opens_the_bar_and_never_listens() {
 fn a_click_just_outside_the_pill_goes_to_what_is_under_it() {
     let slot = pill_at(500.0, 400.0);
     assert_eq!(panel_window(slot), slot, "the resting window covers only the pill");
-    assert_eq!((slot.2, slot.3), (75.0, 30.0));
+    assert_eq!((slot.2, slot.3), (55.0, 55.0));
     let takes = |p: (f64, f64)| takes_clicks(inside(slot, p), false, false, takes_point(slot, None, p));
-    for inside_pt in [(500.0, 400.0), (537.0, 415.0), (574.0, 429.0)] { assert!(takes(inside_pt), "{inside_pt:?} is on the pill"); }
-    for outside in [(499.0, 412.0), (575.0, 412.0), (530.0, 399.0), (530.0, 430.0), (440.0, 412.0), (530.0, 500.0)] {
+    for inside_pt in [(500.0, 400.0), (527.0, 427.0), (554.0, 454.0)] { assert!(takes(inside_pt), "{inside_pt:?} is on the pill"); }
+    for outside in [(499.0, 412.0), (555.0, 412.0), (530.0, 399.0), (530.0, 455.0), (440.0, 412.0), (530.0, 500.0)] {
         assert!(!takes(outside), "{outside:?} passes through");
     }
     println!("a click just outside the pill goes to what is under it: ok");

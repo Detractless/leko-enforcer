@@ -5,9 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ROOT, msg, render, replay, sleep, startPill, state, waitFor } from '../pill-probe.mjs';
 
-const SAME = [75, 30];
+const SAME = [55, 55];
 
-test('every pill state is the same 75x30 pill saying Leko, with the same timing as before', () => {
+test('every pill state is the same 55x55 box carrying the 45 pt logo, with the same timing as before', () => {
   const out = replay([
     { t: 0, op: 'msg', msg: state('idle') },
     { t: 10, op: 'mouse', x: 5, y: 5 },
@@ -31,8 +31,8 @@ test('every pill state is the same 75x30 pill saying Leko, with the same timing 
   ]);
   const at = (i) => out[i];
   for (const [i, r] of out.entries()) {
-    assert.deepEqual([r.size, r.word], [SAME, 'Leko'], `step ${i} (${r.state}): the same size and the same word`);
-    for (const old of ['bars', 'bar_heights', 'dash', 'label', 'hovered']) assert.equal(old in r, false, `step ${i}: no ${old} any more`);
+    assert.deepEqual([r.size, r.logo], [SAME, 45], `step ${i} (${r.state}): the same size and the same logo`);
+    for (const old of ['bars', 'bar_heights', 'dash', 'label', 'hovered', 'word'])assert.equal(old in r, false, `step ${i}: no ${old} any more`);
   }
   assert.equal(at(0).next_wake, null, 'idle books no wake');
   assert.deepEqual(at(1).posts.concat(at(2).posts), [], 'the pointer sends no word');
@@ -79,8 +79,8 @@ test('light and dark palettes are pure gray and follow the settings file', async
   for (const hex of ['0x11', '0xFF', '0xD6', '0xB4', '0x74', '0x44']) assert.ok(source.includes(`hex(${hex})`), `dark uses ${hex}`);
   assert.doesNotMatch(source, /rgb\(|Color::from|srgb/i, 'no colored constructors');
 
-  // Everything is gray: the pill (fill, edge and word), the chat column and the message bar, which
-  // follow the theme: pill fill and word, column fill and bar line.
+  // Everything is gray: the pill (fill, edge and logo), the chat column and the message bar, which
+  // follow the theme: pill fill and logo, column fill and bar line.
   const expect = {
     dark: { column: '#1B1B1B', line: '#444444', fill: '#111111', ink: '#F2F2F2' },
     light: { column: '#E8E8E8', line: '#B0B0B0', fill: '#F0F0F0', ink: '#141414' },
@@ -91,7 +91,7 @@ test('light and dark palettes are pure gray and follow the settings file', async
     for (const r of out) {
       assert.ok(r.render.painted > 0, `${theme} ${r.state} draws something`);
       assert.equal(r.render.non_gray, 0, `${theme} ${r.state}: every pixel has r = g = b, the pill included`);
-      if (!r.card) assert.ok(has(r, want.fill) || has(r, want.ink), `${theme} ${r.state}: the pill wears the bar's fill (or the word's color when solid)`);
+      if (!r.card) assert.ok(has(r, want.fill) || has(r, want.ink), `${theme} ${r.state}: the pill wears the bar's fill (or the ink color when solid)`);
       assert.equal(r.render.column_non_gray === undefined, !r.card, `${theme} ${r.state}: the column report is there exactly when the column shows`);
       if (r.card) assert.equal(r.render.column_non_gray, 0, `${theme} ${r.state}: every column pixel has r = g = b`);
     }

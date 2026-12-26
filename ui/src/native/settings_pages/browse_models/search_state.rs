@@ -3,6 +3,7 @@
 //! starts; every start gets a run number and only the newest run may change the page, so an old
 //! answer never replaces a newer one. Plain state with no drawing and no network.
 
+use super::search_box::one_line;
 use crate::native::settings_pages::add_model::form::local_forms::parse_repo;
 use crate::native::settings_pages::one_model::info_lines::date_text;
 use serde_json::Value;
@@ -55,6 +56,11 @@ pub struct Browse {
     pub text: String,
     pub phase: Phase,
     pub hits: Vec<Hit>,
+    /// A real text box is open over the field (it draws the words and the hint), and it has the cursor.
+    pub boxed: bool,
+    pub lit: bool,
+    /// The words the box held at the last look, so a change in the box is told from a change by the page.
+    pub shown: String,
     /// When (ms) the box last changed, whether a search is waiting for the pause, the run the page waits on and what it asked.
     typed_at: f64,
     dirty: bool,
@@ -73,6 +79,27 @@ impl Browse {
         let room = MAX_TEXT.saturating_sub(self.text.chars().count());
         self.text.extend(text.chars().filter(|c| !c.is_control()).take(room));
         self.changed(now);
+    }
+
+    /// The text box now holds `text` (already one line of at most 200 characters): the page takes
+    /// it whole, and a search waits for the pause when it changed.
+    pub fn set_words(&mut self, text: &str, now: f64) {
+        if self.text != text { self.text = text.to_string(); self.changed(now); }
+    }
+
+    /// Called when the box may have changed or the page changed the words itself. What the box
+    /// holds is cut to one line first. A change in the box goes to the page; a change by the page
+    /// goes back as `Some(words)` for the box to show. A box that held too much is given its cut words too.
+    pub fn reconcile(&mut self, in_box: &str, now: f64) -> Option<String> {
+        let words = one_line(in_box);
+        if words != self.shown {
+            self.shown = words.clone();
+            self.set_words(&words, now);
+        } else if self.text != self.shown {
+            self.shown = self.text.clone();
+            return Some(self.text.clone());
+        }
+        (words != in_box).then_some(words)
     }
 
     pub fn backspace(&mut self, now: f64) { if self.text.pop().is_some() { self.changed(now); } }
@@ -170,6 +197,21 @@ mod tests {
         c.type_text(&format!("a\u{7}\n{}", "b".repeat(500)), 0.0);
         assert_eq!(c.text.chars().count(), 200);
         assert!(!c.text.chars().any(char::is_control));
+        // Words that arrive whole from the text box wait for the same pause, and the same words start nothing.
+        let mut d = Browse::open(0.0);
+        d.due(0.0);
+        d.set_words("qw", 10_000.0);
+        assert_eq!((d.due(10_100.0), d.due(10_400.0)), (None, Some(Query::Search("qw".into()))));
+        d.set_words("qw", 11_000.0);
+        assert_eq!(d.due(12_000.0), None, "unchanged words ask for nothing");
+        // The box and the page keep one set of words: a change in the box goes to the page, a change by the page goes back.
+        let mut e = Browse::open(0.0);
+        assert_eq!(e.reconcile("ab", 100.0), None);
+        assert_eq!(e.text, "ab");
+        assert_eq!(e.reconcile("ab\nsecond", 200.0), Some("ab".to_string()), "the page keeps its words and the box is given them cut to one line");
+        e.text.clear();
+        assert_eq!(e.reconcile("ab", 300.0), Some(String::new()), "the page emptied the words: the box is told");
+        assert_eq!(e.reconcile("", 400.0), None);
     }
 
     #[test]

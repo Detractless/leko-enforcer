@@ -150,29 +150,6 @@ impl Controller {
         }
     }
 
-    /// A key on the Browse page: letters go into the box, Backspace takes one out, Return with no
-    /// lit row searches now. Arrows, Space on a lit row and Esc go on as they do on every page.
-    pub fn browse_key(&mut self, code: u16, letter: Option<char>, now: f64) -> Option<bool> {
-        const BACKSPACE: u16 = 51;
-        const RETURN: u16 = 36;
-        let lists = &mut self.thread.menu.lists;
-        if code == BACKSPACE { lists.browse.backspace(now); return Some(true); }
-        if code == RETURN && matches!(self.thread.menu.hot, Hot::None | Hot::Row(0)) { lists.browse.search_now(now); return Some(true); }
-        if let Some(c) = letter.filter(|c| !c.is_control() && !matches!(code, 36 | 48 | 53 | 76 | 123..=126) && (*c as u32) < 0xF700) {
-            lists.browse.type_text(&c.to_string(), now);
-            return Some(true);
-        }
-        self.page_key(code, now)
-    }
-
-    /// Pasted text goes into the Browse box; false when that page is not the one shown.
-    pub fn browse_paste(&mut self, text: &str, now: f64) -> bool {
-        let lists = &mut self.thread.menu.lists;
-        if lists.page != Page::Browse || lists.open != Open::Menu { return false; }
-        lists.browse.type_text(text, now);
-        true
-    }
-
     /// A tap on a Browse row or on a button of a model's page that Browse leads to.
     pub fn browse_tap(&mut self, action: Action, now: f64) {
         let lists = &mut self.thread.menu.lists;
@@ -279,6 +256,52 @@ mod tests {
         assert_eq!(c.browse_key(53, None, 2.0), None, "Esc is left to the page to step back");
         c.thread.menu.hot = Hot::None;
         assert_eq!(c.browse_key(36, None, 3.0), Some(true), "Return with no lit row searches now");
+    }
+
+    #[test]
+    fn return_escape_and_the_down_arrow_from_the_box_do_what_they_did() {
+        let mut c = models_page(mixed());
+        c.thread.menu.lists.open_browse(0.0);
+        c.thread.menu.lists.browse.boxed = true;
+        c.thread.menu.lists.browse.phase = Phase::Ready;
+        let hit = |n: &str| Hit { repo: format!("a/{n}"), name: n.into(), maker: "A".into(), author: "A".into(), size: "about 5.7 GB".into(), too_big: false, no_room: false, parts: false, gated: false, tested: false, since: String::new() };
+        c.thread.menu.lists.browse.hits = vec![hit("One"), hit("Two")];
+        c.thread.menu.lists.browse.set_words("qw", 1.0);
+        // Return from the box searches now, with no pause and no line break in the box.
+        assert_eq!(c.browse_key(36, None, 2.0), Some(true));
+        assert_eq!(c.thread.menu.lists.browse.phase, Phase::Loading);
+        assert_eq!(c.thread.menu.lists.browse.due(2.0), Some(Query::Search("qw".into())));
+        // Esc is left to the page to step back; the down arrow moves into the list.
+        assert_eq!(c.browse_key(53, None, 3.0), None);
+        c.thread.menu.lists.browse.phase = Phase::Ready;
+        assert_eq!((c.browse_key(125, None, 4.0), c.thread.menu.hot), (Some(true), Hot::Row(0)));
+        assert_eq!((c.browse_key(125, None, 5.0), c.thread.menu.hot), (Some(true), Hot::Row(1)));
+        // Letters, Backspace, side arrows, Space and the command keys (select all, copy, cut, paste) are the box's own.
+        c.thread.menu.hot = Hot::None;
+        for code in [0u16, 51, 123, 124, 49, 0, 8, 7, 9] {
+            assert_eq!(c.browse_key(code, Some('a'), 6.0), Some(false), "key {code}");
+        }
+        assert_eq!(c.thread.menu.lists.browse.text, "qw", "the page types nothing itself while the box is open");
+    }
+
+    #[test]
+    fn a_pasted_name_or_link_still_adds_by_exact_name() {
+        let mut c = models_page(mixed());
+        c.thread.menu.lists.open_browse(0.0);
+        c.thread.menu.lists.browse.boxed = true;
+        // A link pasted into the box, with the line break a copy often brings, asks for that one model.
+        assert_eq!(c.browse_words("https://huggingface.co/a/B-GGUF\n", 1.0).as_deref(), Some("https://huggingface.co/a/B-GGUF"), "the box is given the link without its line break");
+        assert_eq!(c.thread.menu.lists.browse.query(), Query::Exact("a/B-GGUF".into()));
+        assert!(!c.browse_paste("x", 2.0), "the box pastes by itself, the page adds nothing twice");
+        // A whole page of text is cut to one line of at most 200 characters before it is searched.
+        let kept = c.browse_words(&format!("{}\nmore\n{}", "word ".repeat(1000), "x".repeat(5000)), 3.0).unwrap();
+        assert!(kept.chars().count() <= 200 && !kept.contains('\n'));
+        assert_eq!(c.thread.menu.lists.browse.text, kept);
+        // With no box open a paste goes in the same way.
+        c.thread.menu.lists.browse.boxed = false;
+        c.thread.menu.lists.browse.text.clear();
+        assert!(c.browse_paste("https://huggingface.co/a/B-GGUF\nsecond", 4.0));
+        assert_eq!(c.thread.menu.lists.browse.query(), Query::Exact("a/B-GGUF".into()));
     }
 
     #[test]

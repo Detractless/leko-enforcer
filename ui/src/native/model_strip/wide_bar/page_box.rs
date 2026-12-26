@@ -37,6 +37,12 @@ impl CardLayers {
     /// A card-local x as an x of the bar's own rows (0 is the bar's left edge).
     pub fn bar_x(&self, cx: f64) -> f64 { cx - SIDE + self.page.0 }
 
+    /// The bar's top-left corner as a window point (top-left origin), so a part placed in the bar's
+    /// own coordinates, like the Browse search box, can be placed in the window.
+    pub fn bar_origin(&self) -> (f64, f64) {
+        (self.card_x + SIDE - self.page.0, self.card_y + self.card_h - self.footer_h + self.chips_h)
+    }
+
     /// True when a window-local point is on the message bar: its strip, an open list or page and
     /// the typing line. A point of the extra room beside a narrow bar is not.
     pub fn on_bar(&self, x: f64, y: f64) -> bool {

@@ -4,7 +4,7 @@
 //! The rows sit in a clipped room at most 8 rows tall and move inside it as the page scrolls; the
 //! title does not move. The parts are built when the page opens and dropped when it shuts.
 
-use super::browse_rows::{field_text, quiet};
+use super::browse_rows::{field_border, field_text, quiet};
 use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_layers::DIM_OPACITY;
 use crate::native::model_strip::strip_lists::StripLists;
@@ -116,8 +116,7 @@ impl BrowseLayers {
                     bg.setLineWidth(if action == Action::Field { 1.0 } else { 0.0 });
                     let room = r.2 - 2.0 * BUTTON_PAD;
                     let (mut labels, mut arrow, mut marks) = (Vec::new(), None, Vec::new());
-                    let mid = (r.3 - 18.0) / 2.0;
-                    match action {
+                    let mid = (r.3 - 18.0) / 2.0;                    match action {
                         Action::Field => {
                             // A magnifier at the left: a ring and a short tail.
                             let ring = round_stroke(&group, 1.2);
@@ -181,7 +180,7 @@ impl BrowseLayers {
             item.group.setOpacity(((full - y) / r.3.max(1.0)).clamp(0.0, 1.0) as f32 * if dim { DIM_OPACITY } else { 1.0 });
             let lit = shown && menu.hot == Hot::Row(item.number) && item.action != Action::Field;
             item.bg.setFillColor(Some(&cg(if lit { lit_backing(Part::MessageBar, p) } else { backing(Part::MessageBar, p) })));
-            item.bg.setStrokeColor(Some(&cg(p.close_border)));
+            item.bg.setStrokeColor(Some(&cg(if item.action == Action::Field { field_border(lists.browse.lit, p) } else { p.close_border })));
             let typed = item.action == Action::Field && !lists.browse.text.is_empty();
             for (i, label) in item.labels.iter().enumerate() {
                 let muted = (item.action == Action::Field && !typed) || (matches!(item.action, Action::Hit(_)) && i > 0);

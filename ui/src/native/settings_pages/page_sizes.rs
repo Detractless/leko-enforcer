@@ -2,7 +2,8 @@
 //! all worked out from the one row list in `page_rows`. Every point is in bar coordinates: the
 //! bar's top-left corner is 0, 0. The title sits in the top 32 pt, and the page has no typing line.
 
-use super::page_rows::{PageRow, ROWS};
+use super::browse_models::search_box::FIELD_H;
+use super::page_rows::{Action, PageRow, ROWS};
 use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::{name_width, Rect, StripHit, BAR_W, CLOSED_H, ICON_GAP, LIST_PAD, NAME_PT, ROWS_X, ROW_H, STRIP_H, TITLE_X};
 
@@ -39,7 +40,7 @@ pub const PILL_PT: f64 = 12.0;
 
 fn height_of(r: &PageRow) -> f64 {
     match r {
-        PageRow::Item(_) => ROW_H, PageRow::Tall(_) => TALL_H, PageRow::Text(_) => TEXT_H, PageRow::Facts(_) => CELLS_H, PageRow::Line => LINE_H, PageRow::Quiet(_) => QUIET_H,
+        PageRow::Item(Action::Field) => FIELD_H, PageRow::Item(_) => ROW_H, PageRow::Tall(_) => TALL_H, PageRow::Text(_) => TEXT_H, PageRow::Facts(_) => CELLS_H, PageRow::Line => LINE_H, PageRow::Quiet(_) => QUIET_H,
         PageRow::Button(_) | PageRow::Body(_) | PageRow::Fit(_) | PageRow::Foot => 0.0,
     }
 }
@@ -264,9 +265,9 @@ mod tests {
         use PageRow::{Body, Button, Fit, Foot, Quiet, Tall, Text};
         // A fixed room of 230 pt: the box above it and the last line below it stay, the models scroll.
         let browse: Vec<PageRow> = [vec![Item(Action::Field), Body(230)], (0..9).map(|i| Tall(Action::Hit(i))).collect(), vec![Foot, Line, Quiet(1)]].concat();
-        assert_eq!(body_of(&browse), (STRIP_H + LIST_PAD + ROW_H, 230.0));
+        assert_eq!(body_of(&browse), (STRIP_H + LIST_PAD + FIELD_H, 230.0), "the box is 36 points high");
         assert_eq!(max_offset(&browse), 9.0 * TALL_H - 230.0);
-        assert_eq!(page_h_of(&browse), STRIP_H + LIST_PAD + ROW_H + 230.0 + LINE_H + QUIET_H + FOOT);
+        assert_eq!(page_h_of(&browse), STRIP_H + LIST_PAD + FIELD_H + 230.0 + LINE_H + QUIET_H + FOOT);
         let few = [&browse[..3], &browse[10..]].concat();
         assert_eq!((page_h_of(&few), max_offset(&few)), (page_h_of(&browse), 0.0), "a short list keeps the page's height");
         // The box takes taps wherever the models are scrolled to; a model scrolled out of the room takes none.

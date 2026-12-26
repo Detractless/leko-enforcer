@@ -52,6 +52,7 @@ pub struct App {
     card: CardLayers,
     grow: Grower,
     typer: super::footer::type_field::TypeField,
+    browse_box: super::footer::type_field::TypeField,
     ctrl: Controller,
     palette: &'static Palette,
     anchor: String,
@@ -230,7 +231,7 @@ impl App {
                 self.bar_press(hit, lp, p, now);
                 match hit {
                     CardHit::Model => self.ctrl.model_toggle(),
-                    CardHit::Row(i) => self.ctrl.menu_row(i, now),
+                    CardHit::Row(i) => swallow = self.row_click(i, now),
                     CardHit::Query => self.ctrl.card.toggle_query(),
                     CardHit::Footer(x, y) => swallow = self.footer_click(x, y, now),
                     CardHit::Card => self.ctrl.close_menu(),
@@ -327,7 +328,7 @@ pub fn run() {
         move_mode::Hotkeys::register(on_hotkey).map_err(|e| eprintln!("[leko-pill] hotkeys unavailable: {e}")).ok()
     };
     let app = App {
-        mtm, panel, pill, card, grow, typer: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
+        mtm, panel, pill, card, grow, typer: Default::default(), browse_box: Default::default(), ctrl: Controller::new(config.quiet), palette: palette(&config.theme),
         anchor: config.anchor.clone(), position_path, slot, win, screens, visible, primary_h, card_win: None,
         debug: std::env::var("LEKO_PILL_DEBUG").as_deref() == Ok("1"), pointer: None, scale: 0.0, ignoring: true,
         press: Default::default(), wake: None, wake_gen: 0, ticks: Default::default(), _monitors: monitors, outside: None, _hotkeys: hotkeys,

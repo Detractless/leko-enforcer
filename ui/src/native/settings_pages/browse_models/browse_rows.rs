@@ -46,8 +46,12 @@ pub fn quiet(b: &Browse, _i: usize) -> String {
     }.to_string()
 }
 
-/// What the box shows: the words and a mark where the next letter goes, or the hint when empty.
-pub fn field_text(b: &Browse) -> String { if b.text.is_empty() { PLACEHOLDER.to_string() } else { format!("{}|", b.text) } }
+/// What the field paints itself: nothing while the real text box is open (it draws the words, the
+/// hint and the blinking cursor), else the words, or the hint when empty. No bar mark is ever painted.
+pub fn field_text(b: &Browse) -> String { if b.boxed { String::new() } else if b.text.is_empty() { PLACEHOLDER.to_string() } else { b.text.clone() } }
+
+/// The field's border: lit (the ink) while the box has the cursor, quiet otherwise.
+pub fn field_border(lit: bool, p: &crate::native::palette::Palette) -> crate::native::palette::Gray { if lit { p.ink } else { p.close_border } }
 
 impl StripLists {
     /// "Hugging Face" on the Add model page opens Browse: an empty box and the popular list asked for.
@@ -133,6 +137,29 @@ mod tests {
         b.text = "https://huggingface.co/a/B-GGUF".into();
         assert_eq!(b.query(), Query::Exact("a/B-GGUF".into()));
         assert_eq!(field_text(&Browse::default()), PLACEHOLDER);
-        assert_eq!(field_text(&b), "https://huggingface.co/a/B-GGUF|");
+        assert_eq!(field_text(&b), "https://huggingface.co/a/B-GGUF");
+    }
+
+    #[test]
+    fn the_field_paints_no_bar_character_and_lights_when_it_has_the_cursor() {
+        use crate::native::palette::{DARK, LIGHT};
+        use crate::native::settings_pages::page_sizes::row_rect_of;
+        let mut b = Browse::open(0.0);
+        // Not yet a real box: the hint shows when empty, the words when typed, and never a bar mark.
+        assert_eq!(field_text(&b), PLACEHOLDER);
+        b.type_text("qwen", 0.0);
+        assert_eq!(field_text(&b), "qwen");
+        // With the box open it draws all of that itself: the field paints nothing, so no bar mark and no second hint.
+        b.boxed = true;
+        assert_eq!(field_text(&b), "");
+        b.text.clear();
+        assert_eq!(field_text(&b), "", "an emptied box shows its own hint, not a painted one");
+        assert!(![PLACEHOLDER, "qwen"].iter().any(|t| t.contains('|')));
+        // The field is 36 points high and its border is lit only while the box has the cursor.
+        assert_eq!(row_rect_of(&rows(&b), 0).map(|r| r.3), Some(36.0));
+        for p in [&DARK, &LIGHT] {
+            assert!(field_border(true, p) != field_border(false, p), "the lit border differs from the quiet one");
+            assert!(field_border(false, p) == p.close_border && field_border(true, p) == p.ink);
+        }
     }
 }

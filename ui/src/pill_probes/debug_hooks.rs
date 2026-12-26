@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::native::thread::corner_menu::Hot;
+use objc2::sel;
 
 impl App {
     pub(super) fn on_debug(&mut self, cmd: &str, v: &Value) {
@@ -42,6 +43,14 @@ impl App {
             // The footer's keys (arrows, Enter, Escape by key code) and a typed answer, without a real keyboard.
             "footer_key" => { out["used"] = json!(self.footer_code(num("code") as u16, v.get("shift").and_then(Value::as_bool).unwrap_or(false), v.get("letter").and_then(Value::as_str).and_then(|s| s.chars().next())).unwrap_or(false)); self.refresh(); }
             "footer_text" => { self.typer.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); }
+            // The Browse search box: put words in it as a paste would, or run one Edit-menu command on it.
+            "browse_text" => { self.browse_box.set_text(v.get("text").and_then(Value::as_str).unwrap_or("")); self.browse_mirror(); self.refresh(); }
+            "browse_edit" => {
+                let action = match v.get("what").and_then(Value::as_str) { Some("select_all") => Some(sel!(selectAll:)), Some("copy") => Some(sel!(copy:)), Some("cut") => Some(sel!(cut:)), Some("paste") => Some(sel!(paste:)), _ => None };
+                if let Some(action) = action { self.browse_box.edit(action); }
+                self.browse_mirror();
+                self.refresh();
+            }
             "trace" => { out["trace"] = json!(self.card.take_trace()); }
             // The redraws of the list moves since the last ask, and whether the screen tick runs now.
             "frames" => { out["frames"] = json!(self.ticks.log.as_mut().map(std::mem::take)); out["tick_on"] = json!(self.ticks.on); }
@@ -65,7 +74,11 @@ impl App {
         let menu = &self.ctrl.thread.menu;
         let rows: Vec<Value> = menu.rows().iter().map(|(label, dim)| json!({ "label": label, "dim": dim })).collect();
         let hot = match menu.hot { Hot::None => "none".to_string(), Hot::Row(i) => format!("row{i}") };
-        json!({ "debug": "snapshot", "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
+        // The Browse search box: open, holding the cursor, the cursor blinking (focus in the key window with nothing selected), its words and what the page holds.
+        let win = &self.panel.window;
+        let browse = json!({ "open": self.browse_box.is_open(), "focused": self.browse_box.is_focused(win), "blinks": self.browse_box.caret_blinks(win), "text": self.browse_box.text(),
+            "page_text": menu.lists.browse.text, "lit": menu.lists.browse.lit, "boxed": menu.lists.browse.boxed });
+        json!({ "debug": "snapshot", "browse_box": browse, "typer_focused": self.typer.is_focused(win), "win": self.win, "visible": self.visible_for(self.slot), "slot": self.slot,
             "capsule": self.slot, "card": self.card_win, "side": side, "ignores_mouse": self.ignoring, "hand": panel::hand_shown(),
             "state": self.ctrl.visual_state(), "width": w, "height": h,
             "root_flipped": self.panel.root.isGeometryFlipped(), "scroll": self.card.scroll, "content_h": self.card.content_h,

@@ -37,6 +37,9 @@ pub struct TypeField {
     watch: Option<Retained<AnyObject>>,
     /// Set while the box is put away for the settings look: whether it had key focus then.
     away: Option<bool>,
+    /// True for a one-line box (the Browse search): the cell is the room, the line is centered in
+    /// it, long text scrolls sideways instead of wrapping and no Mac focus ring is drawn. Set before `open`.
+    pub one_line: bool,
 }
 
 /// The palette's gray as an AppKit color, so the input uses only palette colors.
@@ -49,6 +52,23 @@ fn dark_ink(ink: Gray) -> bool { ink.level > 0.5 }
 
 /// AppKit's line and paragraph separators read as plain new lines.
 fn plain_lines(text: &str) -> String { text.replace(['\u{2028}', '\u{2029}', '\r'], "\n") }
+
+/// One line that scrolls sideways: no wrapping, a text view that grows to the right, no Mac focus ring.
+fn one_line_look(scroll: &AnyObject, field: &AnyObject, size: NSSize) {
+    unsafe {
+        let _: () = msg_send![field, setHorizontallyResizable: Bool::YES];
+        let _: () = msg_send![field, setVerticallyResizable: Bool::NO];
+        let _: () = msg_send![field, setAutoresizingMask: 0usize];
+        let _: () = msg_send![field, setMinSize: size];
+        let _: () = msg_send![field, setMaxSize: NSSize::new(1.0e7, size.height)];
+        for view in [scroll, field] { let _: () = msg_send![view, setFocusRingType: 1usize]; }
+        let container: Option<Retained<AnyObject>> = msg_send![field, textContainer];
+        if let Some(c) = container {
+            let _: () = msg_send![&*c, setWidthTracksTextView: Bool::NO];
+            let _: () = msg_send![&*c, setContainerSize: NSSize::new(1.0e7, 1.0e7)];
+        }
+    }
+}
 
 impl TypeField {
     pub fn is_open(&self) -> bool { self.field.is_some() }
@@ -97,6 +117,7 @@ impl TypeField {
                 let _: () = msg_send![&*c, setWidthTracksTextView: Bool::YES];
                 let _: () = msg_send![&*c, setLineFragmentPadding: 2.0f64];
             }
+            if self.one_line { one_line_look(&scroll, &field, frame.size); }
             let _: () = msg_send![&*scroll, setDocumentView: &*field];
             let _: () = msg_send![&*view, addSubview: &*scroll];
             // No queue: AppKit calls this right inside the edit, before anything is drawn.
@@ -138,7 +159,7 @@ impl TypeField {
 
     /// The box's frame: its typed lines tall, centered in its row, in window y-up points.
     fn frame_for(&self, win_h: f64, cell: (f64, f64, f64, f64)) -> NSRect {
-        let (x, top, w, h) = field_frame(cell, self.line_h);
+        let (x, top, w, h) = if self.one_line { (cell.0, cell.1 + ((cell.3 - self.line_h) / 2.0).max(0.0), cell.2, self.line_h.min(cell.3)) } else { field_frame(cell, self.line_h) };
         NSRect::new(NSPoint::new(x, win_h - (top + h)), NSSize::new(w.max(1.0), h))
     }
 
@@ -275,6 +296,19 @@ impl TypeField {
         let Some(field) = &self.field else { return };
         let value = NSString::from_str(text);
         unsafe { let _: () = msg_send![&**field, setString: &*value]; }
+    }
+
+    /// Runs one Edit-menu command (`selectAll:`, `copy:`, `cut:`, `paste:`) on the open box.
+    pub fn edit(&self, action: objc2::runtime::Sel) {
+        let Some(field) = &self.field else { return };
+        unsafe { let _: *mut AnyObject = msg_send![&**field, performSelector: action, withObject: None::<&AnyObject>]; }
+    }
+
+    /// True when a cursor blinks in the box: focus in a key window, shown, and nothing selected.
+    pub fn caret_blinks(&self, window: &NSPanel) -> bool {
+        let (Some(scroll), Some(field), true) = (&self.scroll, &self.field, self.is_focused(window)) else { return false };
+        let (hidden, range): (Bool, NSRange) = unsafe { (msg_send![&**scroll, isHiddenOrHasHiddenAncestor], msg_send![&**field, selectedRange]) };
+        window.isKeyWindow() && !hidden.as_bool() && range.length == 0
     }
 
     /// Removes and frees the box. Safe to call when it is not open.

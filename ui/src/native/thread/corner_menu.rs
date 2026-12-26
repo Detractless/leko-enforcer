@@ -339,6 +339,6 @@ mod tests {
         let mut m = CornerMenu::default();
         assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"]);
         m.muted = true;
-        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"], "the names stay; the grey word shows On or Muted");
+        assert_eq!(m.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"], "the names stay; the grey word shows On or Off");
     }
 }

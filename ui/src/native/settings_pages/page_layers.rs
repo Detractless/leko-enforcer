@@ -1,5 +1,5 @@
 //! Draws the Settings page with Core Animation layers: the bold title, the "Voice" row with
-//! its grey "On" or "Muted" at the right (no switch), a line and the red "Exit" row with its icon. The parts are built when the page
+//! its grey "On" or "Off" at the right (no switch), a line and the red "Exit" row with its icon. The parts are built when the page
 //! opens and dropped when it shuts, so the resting bar holds none of them. Every color is neutral
 //! gray except the "Exit" word and its icon.
 
@@ -32,9 +32,9 @@ pub fn sure_word(p: &Palette) -> Gray { Gray { level: if p.ink.level > 0.5 { 0.0
 /// The room of the words "Time style" before the choice is written at the row's right end.
 const TIME_LABEL_W: f64 = 90.0;
 
-/// The grey words at the right of a row: the voice's "On" or "Muted", or the time style's choice.
+/// The grey words at the right of a row: the voice's "On" or "Off", or the time style's choice.
 pub fn voice_or_style(action: Action, menu: &CornerMenu) -> &'static str {
-    if action == Action::Mute { if menu.muted { "Muted" } else { "On" } } else { menu.time_style.label() }
+    if action == Action::Mute { if menu.muted { "Off" } else { "On" } } else { menu.time_style.label() }
 }
 
 struct Item {
@@ -45,7 +45,7 @@ struct Item {
     icon: Option<Retained<CAShapeLayer>>,
     /// The arrow at the right end of the "Models" row.
     arrow: Option<Retained<CAShapeLayer>>,
-    /// The choice at the right end of the "Time style" row, or "On" / "Muted" on the "Voice" row.
+    /// The choice at the right end of the "Time style" row, or "On" / "Off" on the "Voice" row.
     value: Option<Retained<CATextLayer>>,
 }
 

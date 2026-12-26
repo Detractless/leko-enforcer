@@ -4,7 +4,7 @@
 
 use crate::{headset, ms, wait_until, warmer, BOTH_ON};
 use leko_voice::bluetooth_output::warm_window::Timing;
-use leko_voice::conversation::pill_actions::{show_muted_reply, silence, Silence};
+use leko_voice::conversation::pill_actions::{muted_reply_now, reading_ms, show_muted_reply, silence, Silence, THINK_MIN_MS};
 use leko_voice::conversation::Conversation;
 use leko_voice::ui_bridge::TurnRunner;
 use serde_json::Value;
@@ -34,10 +34,11 @@ fn a_muted_reply_shows_its_text_plays_nothing_and_lets_the_wake_tone_go() {
 
     let mut events = Vec::new();
     let replied = Instant::now();
-    show_muted_reply("It is ten past three.", &mut |e| events.push(e), &w);
+    muted_reply_now("It is ten past three.", &mut |e| events.push(e), &w);
     assert_eq!(kinds(&events), ["reply_card:", "state:idle"], "the text, then idle, and no speaking message");
     assert_eq!(events[0]["text"], "It is ten past three.");
-    assert!(replied.elapsed() < ms(500), "the muted reply waits for nothing");
+    assert_eq!(events[0]["duration_ms"], 1250, "five words at four a second, so they come one at a time");
+    assert!(replied.elapsed() < ms(500), "the card itself waits for nothing");
 
     assert!(wait_until(ms(3000), || tone.alive() == 0 && w.tone_threads() == 0), "the tone is let go after the short time");
     assert!(replied.elapsed() >= ms(130), "the tone went after {:?}, sooner than the usual window", replied.elapsed());
@@ -47,7 +48,7 @@ fn a_muted_reply_shows_its_text_plays_nothing_and_lets_the_wake_tone_go() {
     w.press();
     assert!(wait_until(ms(2000), || tone.alive() == 1));
     let mut empty = Vec::new();
-    show_muted_reply("  ", &mut |e| empty.push(e), &w);
+    muted_reply_now("  ", &mut |e| empty.push(e), &w);
     assert_eq!(kinds(&empty), ["state:idle"]);
     assert!(wait_until(ms(3000), || tone.alive() == 0 && w.tone_threads() == 0));
 
@@ -66,6 +67,40 @@ fn a_muted_reply_shows_its_text_plays_nothing_and_lets_the_wake_tone_go() {
     let cut = words.find("conv.set_muted(").and_then(|p| words[p..].find("speech_cancel.store(true").map(|q| p + q)).expect("the mute step cuts the speech");
     assert!(words[cut..].find("live().settle()").is_some_and(|p| p < 120), "a mute click settles the tone");
     println!("a muted reply shows its text, plays nothing and lets the wake tone go: ok");
+}
+
+/// With the voice off "Thinking" stays up for its least time before the card, a stop in that
+/// time drops the reply, and a long reply never takes more than six seconds to appear.
+#[test]
+fn a_voice_off_reply_keeps_thinking_up_first_and_a_stop_drops_it() {
+    use std::sync::{Arc, Mutex};
+    assert_eq!((reading_ms("One"), reading_ms("one two three four"), reading_ms(&"word ".repeat(80))), (250, 1000, 6000));
+    let run = |turn_ms: u128| {
+        let seen: Arc<Mutex<Vec<(Instant, Value)>>> = Arc::default();
+        let mut cancel = Arc::new(AtomicBool::new(false));
+        let into = Arc::clone(&seen);
+        show_muted_reply(turn_ms, "It is ten past three.".to_string(), &mut cancel, move |e| into.lock().unwrap().push((Instant::now(), e)));
+        (seen, cancel, Instant::now())
+    };
+    // A turn that answered at once: nothing for the least time, then the card and idle.
+    let (seen, _cancel, began) = run(0);
+    std::thread::sleep(ms(THINK_MIN_MS - 250));
+    assert!(seen.lock().unwrap().is_empty(), "Thinking is still up");
+    assert!(wait_until(ms(3000), || seen.lock().unwrap().len() == 2), "the card and idle come");
+    let got = seen.lock().unwrap().clone();
+    let waited = got[0].0.duration_since(began);
+    println!("the card came {} ms after the reply was ready", waited.as_millis());
+    assert!(waited >= ms(THINK_MIN_MS - 20), "{waited:?}");
+    assert_eq!(kinds(&got.iter().map(|g| g.1.clone()).collect::<Vec<_>>()), ["reply_card:", "state:idle"]);
+    // A turn that already took longer than the least time is not held back.
+    let (seen, _cancel, began) = run(u128::from(THINK_MIN_MS) + 500);
+    assert!(wait_until(ms(3000), || seen.lock().unwrap().len() == 2));
+    assert!(seen.lock().unwrap()[0].0.duration_since(began) < ms(300), "a slow turn adds no wait");
+    // A stop while Thinking is up: the reply never comes.
+    let (seen, cancel, _) = run(0);
+    cancel.store(true, Ordering::SeqCst);
+    std::thread::sleep(ms(THINK_MIN_MS + 300));
+    assert!(seen.lock().unwrap().is_empty(), "a stopped reply is dropped");
 }
 
 /// "a hush followed by a press keeps one wake tone and a tap leaves none"

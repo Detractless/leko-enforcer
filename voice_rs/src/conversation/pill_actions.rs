@@ -1,6 +1,7 @@
 //! What the pill actions that end or silence a turn do, and what a muted reply sends back.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -65,13 +66,45 @@ pub fn end_without_reply(reason: &str, turn_ms: u128, busy: bool, emit: &mut dyn
     }
 }
 
-/// A reply while the voice is muted: the card text, then idle. No speaking message, no speech,
-/// no audio process; the wake tone is let go in the usual short time.
-pub fn show_muted_reply(text: &str, emit: &mut dyn FnMut(Value), warmer: &Warmer) {
+/// The least time "Thinking" stays up before a reply with the voice off.
+pub const THINK_MIN_MS: u64 = 700;
+
+/// How long the words of an unspoken reply take to appear: about four words a second, six
+/// seconds at most.
+pub fn reading_ms(text: &str) -> u64 {
+    (text.split_whitespace().count() as u64 * 250).min(6000)
+}
+
+/// A reply while the voice is off, shown the way a spoken one is: "Thinking" stays up for its
+/// least time (`turn_ms` is how long the turn has run), then the card comes. The wait runs on its
+/// own thread and a stop or a new turn drops it. A turn with nothing to say is answered at once.
+pub fn show_muted_reply(turn_ms: u128, text: String, speech_cancel: &mut Arc<AtomicBool>, mut emit: impl FnMut(Value) + Send + 'static) {
+    let live = crate::bluetooth_output::live();
+    if text.trim().is_empty() {
+        return muted_reply_now(&text, &mut emit, live);
+    }
+    speech_cancel.store(true, Ordering::SeqCst);
+    let cancel = Arc::new(AtomicBool::new(false));
+    *speech_cancel = Arc::clone(&cancel);
+    let wait = THINK_MIN_MS.saturating_sub(u64::try_from(turn_ms).unwrap_or(u64::MAX));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(wait));
+        if !cancel.load(Ordering::SeqCst) {
+            muted_reply_now(&text, &mut emit, live);
+        }
+    });
+}
+
+/// The card of a reply while the voice is off, then idle. The card carries its reading time, so
+/// the words still come one at a time. No speaking message, no speech, no audio process; the wake
+/// tone is let go in the usual short time.
+pub fn muted_reply_now(text: &str, emit: &mut dyn FnMut(Value), warmer: &Warmer) {
     if text.trim().is_empty() {
         silent_reply(emit);
     } else {
-        emit(event_reply_card(text));
+        let mut card = event_reply_card(text);
+        card["duration_ms"] = Value::from(reading_ms(text));
+        emit(card);
         emit(event_state("idle", None));
     }
     warmer.settle();

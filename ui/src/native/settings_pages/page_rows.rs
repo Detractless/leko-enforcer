@@ -163,7 +163,7 @@ mod tests {
         let mut c = open_page();
         assert_eq!((Action::Mute.label(), voice_or_style(Action::Mute, &c.thread.menu)), ("Voice", "On"), "a name and a grey word, not a switch");
         c.menu_row(0, 10.0);
-        assert_eq!((voice_or_style(Action::Mute, &c.thread.menu), c.take_posts()), ("Muted", vec!["mute_on".to_string()]));
+        assert_eq!((voice_or_style(Action::Mute, &c.thread.menu), c.take_posts()), ("Off", vec!["mute_on".to_string()]));
         // Return on the lit row flips it back; the page stays open either way.
         c.thread.menu.hot = crate::native::thread::corner_menu::Hot::Row(0);
         assert_eq!(c.page_key(36, 11.0), Some(true));

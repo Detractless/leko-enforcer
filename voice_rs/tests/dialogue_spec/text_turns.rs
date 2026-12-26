@@ -8,7 +8,7 @@ use leko_voice::bluetooth_output::device_lookup::{DeviceLookup, Snapshot};
 use leko_voice::bluetooth_output::wake_tone::ToneOutput;
 use leko_voice::bluetooth_output::warm_window::Timing;
 use leko_voice::bluetooth_output::{Switches, Warmer};
-use leko_voice::conversation::pill_actions::show_muted_reply;
+use leko_voice::conversation::pill_actions::muted_reply_now;
 use leko_voice::conversation::{footer_of, Conversation};
 use leko_voice::ui_bridge::event_reply_card;
 use serde_json::{json, Value};
@@ -144,7 +144,7 @@ fn every_reply_card_carries_the_open_questions_options() {
 
     // A muted reply is a reply card too, with the same footer.
     let mut cards: Vec<Value> = Vec::new();
-    show_muted_reply("What target should I use?", &mut |event| cards.push(event), &quiet_warmer());
+    muted_reply_now("What target should I use?", &mut |event| cards.push(event), &quiet_warmer());
     let muted = cards.iter().find(|c| c["type"] == "reply_card").expect("a reply card");
     assert_eq!(muted["footer"]["node"], "ask_target_kind");
     assert_eq!(footer_ids(&muted["footer"]), kinds);

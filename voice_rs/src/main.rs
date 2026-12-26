@@ -281,7 +281,7 @@ fn run_ui_loop() {
                             }
                             let text = speech.unwrap_or_default();
                             if conv.muted() {
-                                show_muted_reply(&text, &mut |e| emit_event(&sink, &e), leko_voice::bluetooth_output::live());
+                                show_muted_reply(ms, text, &mut speech_cancel, { let sink = Arc::clone(&sink); move |e| emit_event(&sink, &e) });
                             } else {
                                 spawn_speech(&tts, &sink, &mut speech_cancel, text);
                             }

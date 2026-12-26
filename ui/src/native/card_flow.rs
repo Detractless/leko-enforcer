@@ -313,7 +313,7 @@ impl CardFlow {
         if !self.active { return; }
         self.speaking = false;
         self.speech_done = true;
-        self.finish_streaming(now);
+        if self.hold_spoken || self.stream_at.is_none() { self.finish_streaming(now); } // an unspoken reply with a reading time keeps its pace
         self.arm_idle(now);
     }
 

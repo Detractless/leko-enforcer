@@ -51,6 +51,33 @@ fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
     println!("the pill stops animating when speech ends and the card stays open: ok");
 }
 
+/// With the voice off the card carries a reading time and idle comes right behind it: the words
+/// still come one at a time over that time. A card with no reading time finishes at once.
+#[test]
+fn an_unspoken_reply_with_a_reading_time_keeps_its_word_by_word_pace() {
+    let text = "You have two rules and both are on right now.";
+    let mut c = Controller::new(false);
+    c.handle_message(&json!({"type": "state", "state": "thinking", "query": "What rules do I have?"}), 1000.0);
+    assert!(c.card.thinking, "Thinking shows first");
+    c.handle_message(&json!({"type": "reply_card", "text": text, "duration_ms": 2500}), 1700.0);
+    c.handle_message(&json!({"state": "idle"}), 1701.0);
+    let total = c.card.tokens.len();
+    let mut seen = Vec::new();
+    for at in [2000.0, 2700.0, 3400.0, 4300.0] {
+        c.advance(at);
+        seen.push(c.card.idx);
+    }
+    println!("words shown at 0.3, 1.0, 1.7 and 2.6 s: {seen:?} of {total}");
+    assert!(seen[0] > 0 && seen[0] < seen[1] && seen[1] < seen[2] && seen[2] < total, "the words come in steps: {seen:?} of {total}");
+    assert!(seen[3] == total && c.card.text_done && c.visual_state() == "idle", "all the words are up after the reading time");
+
+    let mut plain = Controller::new(false);
+    plain.handle_message(&json!({"type": "reply_card", "text": text}), 1700.0);
+    plain.handle_message(&json!({"state": "idle"}), 1701.0);
+    plain.advance(2000.0);
+    assert!(plain.card.text_done, "a card with no reading time is not slowed");
+}
+
 #[test]
 fn the_native_pill_flashes_the_same_for_blocked_and_enforced() {
     let shown = |state: &str| {

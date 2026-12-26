@@ -920,6 +920,13 @@ left_none = "You have no time or session limits."
 # Limit rules are saved and every one of them is off.
 left_all_off = "Your time and session limits are off."
 unreadable = "I couldn't read your usage."
+# A running browser has no connected Leko extension, so no site time is being recorded in it.
+site_not_recorded = "Site time is not being recorded in {browsers}. Turn on the Leko extension there."
+# The same fact as the one note line on the usage card, short enough for one line there.
+site_card_note = "Site time is not recorded in {browsers}."
+site_card_note_many = "Site time is not recorded in {n} browsers."
+# A past day with browser time and no site at all.
+site_day_not_recorded = "No site time was recorded {period}."
 card_empty = "No usage yet today."
 card_none = "No usage {period}."
 limit_minutes = "{used}/{max}m"

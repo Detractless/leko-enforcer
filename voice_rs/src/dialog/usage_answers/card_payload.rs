@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use super::day_totals::{totals, Row, Totals};
 use super::left_answer::{limits, Limit};
 use super::period_words::{self, Period};
+use super::spent_top_answers::site_lines;
 use crate::dialog::spec;
 
 const ROWS: usize = 5;
@@ -89,7 +90,8 @@ pub fn build(rules_path: &Path, now: &ProofNow, period: Period) -> Value {
     let today = period_words::today(now);
     let all = totals(rules_path, &dates);
     let state = if all.unreadable { "unreadable" } else { "ok" };
-    let note = if state == "ok" { String::new() } else { spec::say("usage.unreadable", &[]) };
+    // A card that is fine carries the one site-recording note, when one is due; an unreadable one says so.
+    let note = if state == "ok" { site_lines::card_note(rules_path, now, dates.contains(&today)).unwrap_or_default() } else { spec::say("usage.unreadable", &[]) };
     let held = limits(rules_path, now).unwrap_or_default();
     let days: Vec<Value> = if dates.len() < 2 || all.unreadable { Vec::new() } else { dates.iter().map(|date| day(rules_path, *date, today)).collect() };
     let n = dates.len().to_string();

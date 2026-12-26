@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::NaiveDate;
+use leko_core::enforcement::browser_guard::fold_to_browser;
 use leko_core::services::usage_days::{days_dir, DayFile, DayStore};
 
 /// One app or site with its time and opens over the period.
@@ -30,7 +31,12 @@ pub struct Totals {
     pub apps: Vec<Row>,
     /// Sites, most time first.
     pub sites: Vec<Row>,
+    /// The dates with 10 minutes or more in browsers and no site at all: no site time was recorded.
+    pub unrecorded: Vec<NaiveDate>,
 }
+
+/// Browser time of this much with no site means the site time was not recorded.
+const UNRECORDED_BROWSER_SECONDS: u64 = 600;
 
 /// One day: no file is an empty day; a file that does not read or parse is None.
 fn read_day(store: &DayStore, date: NaiveDate) -> Option<DayFile> {
@@ -75,6 +81,10 @@ pub fn totals(rules_path: &Path, dates: &[NaiveDate]) -> Totals {
         let mac = day.mac_total();
         out.mac += mac;
         out.per_day.push(mac);
+        let browser: u64 = day.apps.iter().filter(|(id, _)| fold_to_browser(id).is_some()).map(|(_, app)| app.seconds).sum();
+        if browser >= UNRECORDED_BROWSER_SECONDS && day.sites.is_empty() {
+            out.unrecorded.push(*date);
+        }
         for (id, app) in day.apps {
             let name = shown_name(&id, &app.name);
             let row = apps.entry(id).or_insert_with(|| Row { name: name.clone(), seconds: 0, opens: 0 });

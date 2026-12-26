@@ -158,6 +158,15 @@ impl GuardStatus {
     pub fn is_current(&self, now_ms: i64) -> bool {
         now_ms.saturating_sub(self.written_at_ms) <= STATUS_STALE_MS && self.written_at_ms <= now_ms + STATUS_STALE_MS
     }
+
+    /// The running browsers with no connected Leko extension (Unprotected or Closing). Empty
+    /// when the status is not current: an old status makes no claim.
+    pub fn without_extension(&self, now_ms: i64) -> Vec<&BrowserStatusEntry> {
+        if !self.is_current(now_ms) {
+            return Vec::new();
+        }
+        self.browsers.iter().filter(|entry| matches!(entry.protection, BrowserProtection::Unprotected | BrowserProtection::Closing)).collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]

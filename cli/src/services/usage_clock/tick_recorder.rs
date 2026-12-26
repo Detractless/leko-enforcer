@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use leko_core::clock::Moment;
-use leko_core::enforcement::browser_guard::fold_to_browser;
+use leko_core::enforcement::browser_guard::{fold_to_browser, read_json, status_path, GuardStatus};
 use leko_core::services::usage_days::{days_dir, DayStore, DayTick};
 use leko_core::services::{load_usage_state, UsageStateFile};
 
@@ -147,11 +147,34 @@ impl UsageClock {
         stated_time: bool,
         err: &mut dyn Write,
     ) {
+        let support = self.usage_path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let status = read_json::<GuardStatus>(&status_path(&support)).ok();
+        self.record_with(moment, activity, locked, stated_time, status.as_ref(), fetch_domain, err);
+    }
+
+    /// `record` with the guard status and the daemon's site answer given. A front browser that
+    /// the current status lists with no connected extension gets no site: the daemon's last page
+    /// is old news then, and the daemon is not even asked.
+    #[allow(clippy::too_many_arguments)]
+    fn record_with(
+        &mut self,
+        moment: &Moment,
+        activity: &mut Option<ForegroundActivity>,
+        locked: bool,
+        stated_time: bool,
+        status: Option<&GuardStatus>,
+        fetch: impl FnOnce() -> Option<String>,
+        err: &mut dyn Write,
+    ) {
         self.cap = cap_for(self.interval_ms, stated_time);
         let seconds = self.credit.credit(moment.utc, locked, self.cap);
         let bundle = activity.as_ref().and_then(|found| found.bundle_id.clone());
         let browser = bundle.as_deref().is_some_and(|id| fold_to_browser(id).is_some());
-        let domain = if browser && !locked { fetch_domain() } else { None };
+        let off = bundle.as_deref().and_then(fold_to_browser).is_some_and(|front| {
+            let now_ms = moment.utc.timestamp_millis();
+            status.is_some_and(|s| s.without_extension(now_ms).iter().any(|e| fold_to_browser(&e.bundle_id) == Some(front)))
+        });
+        let domain = if browser && !locked && !off { fetch() } else { None };
         if let (Some(found), Some(name)) = (activity.as_mut(), domain.as_ref()) {
             found.site.get_or_insert_with(|| name.clone());
         }
@@ -254,6 +277,7 @@ impl UsageClock {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use leko_core::enforcement::browser_guard::{BrowserProtection, BrowserStatusEntry};
 
     fn at(seconds: i64) -> DateTime<Utc> {
         Utc.timestamp_opt(1_800_000_000 + seconds, 0).unwrap()
@@ -269,6 +293,44 @@ mod tests {
         assert_eq!(tracker.seen(None, at(6)), (false, true));
         assert_eq!(tracker.seen(Some("a.com"), at(13)), (true, true), "back after 7 s is a new open");
         assert_eq!(tracker.seen(Some("b.com"), at(14)), (true, true));
+    }
+
+    fn vivaldi_status(protection: BrowserProtection, written_at_ms: i64) -> GuardStatus {
+        let entry = BrowserStatusEntry {
+            bundle_id: "com.vivaldi.Vivaldi".to_string(),
+            name: "Vivaldi".to_string(),
+            pid: 1,
+            protection,
+            heartbeat_age_ms: None,
+            closing_in_s: None,
+        };
+        GuardStatus { written_at_ms, armed: true, browsers: vec![entry] }
+    }
+
+    /// Two ticks with Vivaldi in front and the daemon still naming a last page.
+    fn two_ticks(status: Option<&GuardStatus>) -> (usize, usize) {
+        let folder = std::env::temp_dir().join(format!("leko-tick-recorder-{}-{}", std::process::id(), status.map_or(0, |s| s.written_at_ms)));
+        let mut clock = UsageClock::new(&folder.join("usage-state.json"), 1000);
+        let mut err = Vec::new();
+        for step in 0..2 {
+            let moment = Moment { utc: at(step), zone: chrono_tz::UTC };
+            let mut activity = Some(ForegroundActivity { bundle_id: Some("com.vivaldi.Vivaldi".to_string()), site: None, visible_apps: Vec::new() });
+            clock.record_with(&moment, &mut activity, false, false, status, || Some("netflix.com".to_string()), &mut err);
+        }
+        let (_, day) = clock.days.current().expect("a day was credited");
+        (day.apps.len(), day.sites.len())
+    }
+
+    #[test]
+    fn a_browser_without_the_extension_gets_no_site_time() {
+        let now_ms = at(1).timestamp_millis();
+        let off = vivaldi_status(BrowserProtection::Unprotected, now_ms - 2_000);
+        assert_eq!(two_ticks(Some(&off)), (1, 0), "no site while the extension is off");
+        let old = vivaldi_status(BrowserProtection::Unprotected, now_ms - 60_000);
+        assert_eq!(two_ticks(Some(&old)), (1, 1), "an old status makes no claim");
+        let on = vivaldi_status(BrowserProtection::Protected, now_ms - 1_000);
+        assert_eq!(two_ticks(Some(&on)), (1, 1), "a connected browser keeps its site time");
+        assert_eq!(two_ticks(None), (1, 1), "no status keeps today's behaviour");
     }
 
     #[test]

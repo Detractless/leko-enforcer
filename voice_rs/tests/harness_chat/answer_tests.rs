@@ -151,3 +151,25 @@ fn only_the_allowed_fields_are_sent() {
         }
     }
 }
+
+#[test]
+fn the_look_up_result_tells_the_model_that_site_time_is_not_recorded() {
+    let _lock = serial();
+    let mut chat = ChatLab::new();
+    chat.day("2026-12-10", &[("com.vivaldi.Vivaldi", "Vivaldi", 3600)], &[]);
+    // The enforcer's status, 2 seconds old: Vivaldi runs with no connected extension.
+    let written_at_ms = crate::scripted_thread::start_now().moment.utc.timestamp_millis() - 2_000;
+    let browser = json!({"bundle_id": "com.vivaldi.Vivaldi", "name": "Vivaldi", "pid": 7, "protection": "unprotected", "heartbeat_age_ms": null, "closing_in_s": null});
+    let status = json!({"written_at_ms": written_at_ms, "armed": true, "browsers": [browser]});
+    std::fs::write(chat.lab.thread.rules.with_file_name("browser-guard-status.json"), status.to_string()).unwrap();
+    let ask = json!([{"tool": "see_usage", "of": "netflix.com", "period": "today"}]);
+    chat.next(&[reply("", ask), reply("Site time is not recorded in Vivaldi.", json!([]))]);
+    chat.say("how long was I on netflix today");
+    assert_eq!(given(&chat), "Site time is not being recorded in Vivaldi. Turn on the Leko extension there.", "not an empty record");
+    // With the status gone the result is the plain empty one.
+    std::fs::remove_file(chat.lab.thread.rules.with_file_name("browser-guard-status.json")).unwrap();
+    let ask = json!([{"tool": "see_usage", "of": "netflix.com", "period": "today"}]);
+    chat.next(&[reply("", ask), reply("Nothing.", json!([]))]);
+    chat.say("how long was I on netflix today");
+    assert_eq!(chat.request(4)["results"][0]["result"], "I don't have any usage for netflix.com today.");
+}

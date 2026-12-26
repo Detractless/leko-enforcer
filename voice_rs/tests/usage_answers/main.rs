@@ -4,6 +4,7 @@
 
 mod fixtures;
 mod full_list_tests;
+mod site_recording_tests;
 
 use fixtures::{plain_rule, separate_limit, session_limit, time_limit, week_of_use, Thread};
 use serde_json::Value;

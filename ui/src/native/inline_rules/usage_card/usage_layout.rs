@@ -51,8 +51,30 @@ pub fn body(m: Measure, u: &Usage) -> Scene {
         for held in &u.limits { y += limit(m, &mut out, y, held); }
         y -= 10.0;
     }
+    if !u.note.is_empty() { y += note(m, &mut out, y, &u.note); }
     out.h = y + PAD_B;
     out
+}
+
+/// The smallest size the note shrinks to when its words are too wide for one line.
+const NOTE_MIN_PT: f64 = 9.0;
+
+/// The size the note is drawn at: the small size, shrunk by half points until its one line fits `w`.
+fn note_pt(m: Measure, text: &str, w: f64) -> f64 {
+    let mut pt = SMALL_PT;
+    while pt > NOTE_MIN_PT && m(text, pt, 1.0e4).0 > w { pt -= 0.5; }
+    pt
+}
+
+/// The note under the card's last section: one muted line that never wraps and never runs out of
+/// the card. The height it adds is one small line and the gap above it, whatever size it is drawn at.
+fn note(m: Measure, out: &mut Scene, y: f64, text: &str) -> f64 {
+    let (w, line) = (CARD_W - PAD_L - PAD_R, m("0", SMALL_PT, 1.0e4).1);
+    let y = y + GAP;
+    let pt = note_pt(m, text, w);
+    let (_, th) = m(text, pt, 1.0e4);
+    out.text((PAD_L, y + (line - th) / 2.0, w, th), text, pt, Paint::Muted, 1.0, false, false);
+    GAP + line
 }
 
 #[cfg(test)]
@@ -244,6 +266,33 @@ mod tests {
         assert!(boxes(&none, "usage-dot").is_empty() && !none.pieces.iter().any(|p| matches!(p, Piece::Slice { .. })), "no use at all draws no ring");
         let broken = body(&fake, &parse(&unreadable()).unwrap());
         assert!(broken.pieces.iter().all(|p| matches!(p, Piece::Text { .. } | Piece::Box { name: "usage-switch" | "usage-switch-on", .. })), "an unreadable card draws only the switch");
+    }
+
+    /// A site-recording note is one line that fits, and adds one line of height to the card.
+    #[test]
+    fn the_note_is_one_line_that_fits_and_adds_one_line_of_height() {
+        let plain = card("week", "apps");
+        let base = body(&fake, &plain).h;
+        let line = fake("0", SMALL_PT, 1.0e4).1;
+        let width = CARD_W - PAD_L - PAD_R;
+        for words in ["Site time is not recorded in Vivaldi.", "Site time is not recorded in Vivaldi and Chrome and Firefox."] {
+            let noted = Usage { note: words.to_string(), ..plain.clone() };
+            let scene = body(&fake, &noted);
+            assert_eq!(scene.h, base + GAP + line, "one line and its gap, no more: {words}");
+            let found: Vec<&Piece> = scene.pieces.iter().filter(|p| matches!(p, Piece::Text { text, .. } if text == words)).collect();
+            assert_eq!(found.len(), 1, "the note is drawn once");
+            let Piece::Text { r, pt, wrap, .. } = found[0] else { unreachable!() };
+            let (natural, height) = fake(words, *pt, 1.0e4);
+            assert!(!*wrap && natural <= width && r.2 == width && r.0 >= PAD_L && r.0 + r.2 <= CARD_W - PAD_R, "{words} fits inside the padding at {pt} pt");
+            assert!(*pt <= SMALL_PT && *pt >= NOTE_MIN_PT && height <= line, "it only shrinks, never below {NOTE_MIN_PT} pt");
+            // Every pick of the card keeps the same added height.
+            for (sites, day) in [(true, None), (false, Some(2)), (true, Some(6))] {
+                assert_eq!(body(&fake, &Usage { sites, day, ..noted.clone() }).h, base + GAP + line, "sites {sites}, day {day:?}");
+            }
+        }
+        let long = card("week", "apps");
+        assert_eq!(body(&fake, &Usage { note: String::new(), ..long }).h, base, "no note adds nothing");
+        assert_eq!(body(&fake, &parse(&unreadable()).unwrap()).h, body(&fake, &Usage { note: "x".into(), ..parse(&unreadable()).unwrap() }).h, "an unreadable card keeps its own note and adds none");
     }
 
     /// AC-011: an archived usage turn is a chart icon and the period text.

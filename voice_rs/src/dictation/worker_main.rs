@@ -37,6 +37,39 @@ pub fn is_silent(samples: &[f32]) -> bool {
     samples.iter().all(|s| s.abs() <= SILENCE_LEVEL)
 }
 
+/// The macOS class for work the user is waiting on. Its threads run ahead of builds and other
+/// normal work, so a busy Mac does not hold the words back.
+#[cfg(target_os = "macos")]
+const USER_WAITING: u32 = 0x21;
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+    fn qos_class_self() -> u32;
+}
+
+/// Puts the calling thread in the class for work the user is waiting on. False when the OS
+/// refused or has no such class; the thread then keeps the class it had.
+pub fn run_ahead_of_other_work() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // Safety: the call takes two plain numbers and changes only the calling thread.
+        unsafe { pthread_set_qos_class_self_np(USER_WAITING, 0) == 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// The threads that do the decoding. macOS starts a new thread in the normal class whatever the
+/// class of the thread that started it (measured), so each one asks for the top class itself.
+fn decode_pool(threads: usize) -> rayon::ThreadPoolBuilder {
+    rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).start_handler(|_| {
+        run_ahead_of_other_work();
+    })
+}
+
 struct Settings {
     model_dir: PathBuf,
     threads: usize,
@@ -105,8 +138,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut out = stdout.lock();
     let t0 = Instant::now();
     let loaded = parse_settings(args).and_then(|s| {
-        // Set before the first parallel call; the worker is still single threaded here.
-        std::env::set_var("RAYON_NUM_THREADS", s.threads.max(1).to_string());
+        // Built before the first parallel call, so loading and decoding both run on these threads.
+        // A pool that cannot be built is no reason to refuse a dictation: the default one still decodes.
+        run_ahead_of_other_work();
+        let _ = decode_pool(s.threads).build_global();
         open_model(&s)
     });
     let model = match loaded {
@@ -135,5 +170,24 @@ pub fn run(args: &[String]) -> ExitCode {
         if !say(&mut out, &reply) {
             return ExitCode::from(1);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// Without the pool's start step every decode thread sits in the normal class, level with a
+    /// build, and a busy Mac holds the words back for seconds.
+    #[test]
+    fn every_decode_thread_runs_in_the_class_for_work_the_user_waits_on() {
+        let pool = decode_pool(3).build().unwrap();
+        assert_eq!(pool.current_num_threads(), 3);
+        // Safety: the call takes nothing and reads the class of the calling thread.
+        assert_eq!(pool.broadcast(|_| unsafe { qos_class_self() }), [USER_WAITING; 3]);
+        assert_eq!(decode_pool(0).build().unwrap().current_num_threads(), 1, "no threads asked for still means one");
+
+        let own = std::thread::spawn(|| (run_ahead_of_other_work(), unsafe { qos_class_self() })).join().unwrap();
+        assert_eq!(own, (true, USER_WAITING), "the worker's own thread takes the class too");
     }
 }

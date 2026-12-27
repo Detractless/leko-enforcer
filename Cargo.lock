@@ -1332,6 +1332,7 @@ dependencies = [
  "leko-pill",
  "leko-platform-macos",
  "msi-kroko-stt",
+ "rayon",
  "regex",
  "serde",
  "serde_json",

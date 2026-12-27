@@ -113,9 +113,11 @@ fn a_stuck_decode_times_out_and_a_cancel_returns_quickly() {
     println!("cancel returned in {:?}; the stuck decode timed out after {took:?}: {err}", asked.elapsed());
 }
 
+/// The folder with the real model, found the way the app and the parity test find it:
+/// `LEKO_KROKO_MODEL_DIR` when set, else the app's own models folder. It is only read here.
 fn real_model_dir() -> PathBuf {
-    let dir = std::env::var_os("LEKO_KROKO_MODEL_DIR").map(PathBuf::from).expect("set LEKO_KROKO_MODEL_DIR");
-    assert!(dir.join(MODEL).is_file(), "no {MODEL} in {}", dir.display());
+    let dir = KrokoSttWorker::default().kroko_model_dir;
+    assert!(dir.join(MODEL).is_file(), "no {MODEL} in {} (set LEKO_KROKO_MODEL_DIR)", dir.display());
     dir
 }
 

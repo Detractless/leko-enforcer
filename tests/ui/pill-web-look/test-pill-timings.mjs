@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtProgram } from '../built-program.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+const PILL = builtProgram('leko-pill', 'LEKO_PILL_BIN');
 const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
 
 /** Replays controller ops on a virtual clock; returns the report after each op. */

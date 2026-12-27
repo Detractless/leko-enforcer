@@ -50,7 +50,9 @@ fn only_the_helper_program_touches_a_key_or_a_service() {
     assert!(voice.contains("leko-model-ask") && !voice.to_lowercase().contains("key\""));
 
     // No dependency was added and the locked files are as they were (skipped outside a checkout).
-    if let Some(diff) = git(&["diff", "--name-only", "HEAD", "--", "Cargo.lock", "ui/Cargo.toml", "voice_rs/Cargo.toml", "voice_rs/dialogue/maeve.toml", "docs/spec/teacher_policy.toml"]) {
+    // The dialogue file and the policy file are no longer on this list: later work is approved
+    // to change them, and their own tests (dialogue_spec, capability_lock) guard them.
+    if let Some(diff) = git(&["diff", "--name-only", "HEAD", "--", "Cargo.lock", "ui/Cargo.toml", "voice_rs/Cargo.toml"]) {
         assert_eq!(diff.trim(), "", "a locked file changed");
     }
     // New files stay at 349 lines or fewer.

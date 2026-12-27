@@ -21,7 +21,7 @@ globalThis.chrome = {
   alarms: { create() {}, onAlarm: { addListener() {} } },
 };
 
-await import(`../src/browser-extension/background.js?test=${Date.now()}`);
+await import(`../../data/collector/browser/background.js?test=${Date.now()}`);
 
 function send(message) {
   return new Promise((resolve) => {

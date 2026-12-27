@@ -116,8 +116,15 @@ fn older_files_load_unchanged() {
         {"id": "gemini", "name": "Gemini", "group": "tool", "state": "connect"},
         {"id": "codex", "name": "Codex", "group": "tool", "state": "connect"},
     ]);
+    // Instant also carries the size of its made-up folder; the rest of the list is the built-in one.
+    let built_in = |cfg: &Value| {
+        let mut list = cfg["modelList"].clone();
+        assert!(list[0]["bytes"].as_u64().is_some_and(|b| b > 0), "Instant carries its folder size");
+        list[0].as_object_mut().unwrap().remove("bytes");
+        list
+    };
     let cfg = world.disk();
-    assert_eq!(cfg["modelList"], expected, "no added file: the list is the built-in one");
+    assert_eq!(built_in(&cfg), expected, "no added file: the list is the built-in one");
     assert_eq!((cfg["theme"].as_str(), cfg["hiddenModels"].clone(), cfg["custom"]["keep"].as_i64()), (Some("dark"), json!(["gemini"]), Some(1)));
     assert_eq!(load(&world.config), "claude");
     assert!(!root.join("added-models.json").exists(), "reading the list never creates the file");
@@ -126,7 +133,7 @@ fn older_files_load_unchanged() {
     let broken = "{\"version\":1,\"models\":[";
     std::fs::write(root.join("added-models.json"), broken).unwrap();
     refresh_with(&world.config, &instant, &only(&["claude"]));
-    assert_eq!(world.disk()["modelList"], expected);
+    assert_eq!(built_in(&world.disk()), expected);
     assert_eq!(std::fs::read_to_string(root.join("added-models.json")).unwrap(), broken);
 
     // An entry with fields this version does not know is still listed.

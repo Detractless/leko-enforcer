@@ -115,9 +115,9 @@ fn shape_limits_protected_paths_and_fixed_flags_hold() {
         assert!(text.lines().count() < 350, "{} exceeds the line cap", full.display());
         assert!(!text.contains('\u{2014}'), "{} contains an em dash", full.display());
         let parent = full.parent().unwrap();
-        // 2026-12-17 test repair: test roots and 3 already-over src folders are exempt (the rest stay at 8).
-        let known_over = ["core/tests", "cli/tests", "core/src/models", "core/src/services", "cli/src/services"];
-        assert!(known_over.iter().any(|name| parent == root.join(name)) || parent.read_dir().unwrap().count() <= 8);
+        // 8 code files a folder, as in check_structure.py (a sub-folder is no code file; test roots are exempt).
+        let code_files = parent.read_dir().unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rs")).count();
+        assert!(["core/tests", "cli/tests"].iter().any(|name| parent == root.join(name)) || code_files <= 8, "{} has {code_files} code files", parent.display());
     }
 
     assert_eq!(protected_digest(root), PROTECTED_DIGEST);

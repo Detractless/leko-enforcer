@@ -1,0 +1,8 @@
+{
+  "name": "leko-enforcer",
+  "private": true,
+  "description": "Only names the project's one check. The programs are Rust; see Cargo.toml.",
+  "scripts": {
+    "test": "node bin/named-check.mjs"
+  }
+}

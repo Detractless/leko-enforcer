@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/collector-worker/worker.js";
+import worker from "../../data/collector/worker/worker.js";
 
 const origin = "chrome-extension://test-extension-id";
 const capture = {

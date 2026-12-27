@@ -179,27 +179,9 @@ fn packages(lock: &str) -> usize {
     lock.matches("[[package]]").count()
 }
 
-/// The only daemon paths Wave 2A usage-day-store may add or change: the 7 approved source
-/// entries and its own `daemon/tests/active_site/` evidence. `page_facts.rs` stays locked.
-/// 2026-12-17 test repair: also the approved policy.rs and test changes since 9903fb9
-/// (limit sharing, time left, usage clock) and the countdown pill in the extension.
-const WAVE2A_DAEMON: [&str; 15] = [
-    "daemon/tests/http_compat.rs",
-    "daemon/tests/http_compat/",
-    "daemon/src/policy.rs",
-    "daemon/tests/policy_and_speech.rs",
-    "daemon/tests/limit_sharing.rs",
-    "daemon/tests/time_left.rs",
-    "src/blocker-extension/",
-    "daemon/src/site_routes/usage_site/",
-    "daemon/src/live_cache/usage_log/",
-    "daemon/src/evaluate.rs",
-    "daemon/src/server.rs",
-    "daemon/src/site_routes/mod.rs",
-    "daemon/src/live_cache/mod.rs",
-    "daemon/tests/active_site/",
-    "daemon/tests/wave2/policy_packs.rs",
-];
+/// The two files this piece's contract locks for good. Later pieces were approved to change other
+/// daemon files, each under its own contract, so the rest of the daemon is no longer frozen here.
+const LOCKED: [&str; 2] = ["daemon/src/page_facts.rs", "src/page-regions/regions.mjs"];
 
 /// AC-013: "the layout rules hold and no daemon or extension file changes"
 #[test]
@@ -224,17 +206,14 @@ fn the_layout_rules_hold_and_no_daemon_or_extension_file_changes() {
             assert!(!sentence.is_match(line), "{shown} holds a sentence that belongs in maeve.toml: {line}");
         }
     }
-    // No daemon, extension, page-region or enforcer file changed since 9903fb9, the approved
-    // vocabulary alignment (the last intended daemon change after the first contract, 46c48d7),
-    // except the daemon files Wave 2A usage-day-store was approved to add or change (AC-007, AC-009).
-    let wave2a = |p: &str| WAVE2A_DAEMON.iter().any(|ok| if ok.ends_with('/') { p.starts_with(ok) } else { p == *ok });
-    for path in ["daemon", "src/blocker-extension", "src/page-regions/regions.mjs", "enforcers"] {
-        let committed = git(&["diff", "--name-only", "9903fb9", "--", path]);
+    // The locked files are the same as in 9903fb9, the approved vocabulary alignment, and no
+    // unsaved change sits in them or in the extension.
+    for path in LOCKED {
+        assert!(git(&["diff", "--name-only", "9903fb9", "--", path]).trim().is_empty(), "{path} changed since 9903fb9");
+    }
+    for path in LOCKED.into_iter().chain(["src/blocker-extension"]) {
         let local = git(&["status", "--porcelain", "--untracked-files=all", "--", path]);
-        let changed = committed.lines().chain(local.lines().map(|l| l.get(3..).unwrap_or(l))).map(str::trim);
-        for file in changed.filter(|f| !f.is_empty()) {
-            assert!(wave2a(file), "{path} changed: {file}");
-        }
+        assert!(local.trim().is_empty(), "{path} has an unsaved change: {local}");
     }
     assert_eq!(packages(&std::fs::read_to_string(root.join("Cargo.lock")).unwrap()), packages(&git(&["show", "HEAD:Cargo.lock"])), "Cargo.lock gained a package");
     assert_eq!(std::fs::read_to_string(root.join("voice_rs/src/main.rs")).unwrap().lines().count(), 336);

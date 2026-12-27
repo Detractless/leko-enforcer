@@ -68,13 +68,11 @@ pub fn no_real_model_or_real_folder() {
 /// AC-015: the size, folder, dash, deleted file, lock file, protected path and cited test rules.
 pub fn size_folder_dash_and_protected_path_rules() {
     let root = root();
-    let files = changed_code();
-    for needed in [
-        "model_strip/local_pick/bar_rows.rs", "model_strip/local_pick/picked_added.rs", "model_choice/picked_model.rs", "src/workers.rs",
+    let named = [
+        "model_strip/local_pick/bar_rows.rs", "model_strip/local_pick/picked_added.rs", "model_choice/picked_model.rs", "voice_rs/src/workers.rs",
         "tests/local_model_pick/main.rs", "cli/src/daily_driver/pill_config.rs", "pill_probes/page_scenes.rs", "model_strip/strip_shown_tests.rs",
-    ] {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    ];
+    let files = super::piece_files(&named, changed_code());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -83,10 +81,7 @@ pub fn size_folder_dash_and_protected_path_rules() {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     super::pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
@@ -105,13 +100,8 @@ pub fn size_folder_dash_and_protected_path_rules() {
     let mut checked = 0;
     for line in text.lines().filter_map(|l| l.trim().strip_prefix("- evidence: ")) {
         let (file, name) = line.split_once(" \"").unwrap_or_else(|| panic!("odd evidence line {line}"));
-        let needle = format!("fn {}(", name.trim_end_matches('"'));
-        let path = root.join(file);
-        let mut sources = vec![fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} is gone"))];
-        if file.ends_with("/main.rs") && file.contains("/tests/") {
-            sources.extend(files_under(path.parent().unwrap().strip_prefix(&root).unwrap().to_str().unwrap()).into_iter().map(|p| fs::read_to_string(p).unwrap()));
-        }
-        assert!(sources.iter().any(|s| s.contains(&needle)), "local-model-pick: {file} no longer has the test {line}");
+        let needle = format!("fn {}(", super::current_name(file, name.trim_end_matches('"')));
+        assert!(super::cited_test_exists(file, &needle), "local-model-pick: {file} no longer has the test {line}");
         checked += 1;
     }
     assert_eq!(checked, 15, "the contract names 15 tests");

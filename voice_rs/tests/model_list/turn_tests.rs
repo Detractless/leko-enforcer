@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use leko_voice::model_choice::model_list::{none_ready, spoken_gate, NEEDS_MODEL};
+use leko_voice::model_choice::model_list::{needs_model, none_ready, spoken_gate};
 use leko_voice::replies::handle_voice_turn_cancellable;
 use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::{json, Value};
@@ -113,12 +113,12 @@ pub fn a_turn_that_needs_an_on_device_model_gets_one_plain_reply_when_none_is_re
     let mut lab = lab_with_list("claude", Some(list("missing", "ready")));
     lab.raw_out("");
     lab.exit_code(1);
-    assert_eq!(say(&mut lab, UNSUPPORTED), NEEDS_MODEL);
-    assert_eq!(NEEDS_MODEL, "That needs a local model. Open Models to get one.");
-    assert!(!NEEDS_MODEL.contains("on this Mac"), "one name for one thing: the list says Local");
+    assert_eq!(say(&mut lab, UNSUPPORTED), needs_model());
+    assert_eq!(needs_model(), "That needs a local model. Open Models to get one.");
+    assert!(!needs_model().contains("on this Mac"), "one name for one thing: the list says Local");
     // Instant picked with nothing behind it gets the same reply.
     let mut bare = lab_with_list("instant", Some(list("missing", "connect")));
-    assert_eq!(say(&mut bare, UNSUPPORTED), NEEDS_MODEL);
+    assert_eq!(say(&mut bare, UNSUPPORTED), needs_model());
     // With the on-device model ready the failing tool still hands over to Instant as before.
     let mut ready = lab_with_list("claude", Some(list("ready", "ready")));
     ready.raw_out("");

@@ -77,13 +77,11 @@ pub fn no_outside_address_or_real_folder() {
 /// AC-029: the size, folder, dash, deleted file, lock file, protected path and cited test rules.
 pub fn size_folder_dash_and_protected_path_rules() {
     let root = root();
-    let files = changed_code();
-    for needed in [
+    let named = [
         "core/src/model_catalog/mod.rs", "daemon/src/model_fetch/main.rs", "voice_rs/src/model_choice/downloads/mod.rs",
         "settings_pages/add_model/add_rows.rs", "settings_pages/model_rows.rs", "pill_probes/page_scenes.rs", "tests/model_bar_guard/main.rs",
-    ] {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    ];
+    let files = super::piece_files(&named, changed_code());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -92,10 +90,7 @@ pub fn size_folder_dash_and_protected_path_rules() {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     super::pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
@@ -124,13 +119,7 @@ fn cited_tests_exist() {
             let name = name.trim_end_matches('"');
             // The two named swaps: a swapped test is cited by its new name.
             let name = super::current_name(file, name);
-            let needle = format!("fn {name}(");
-            let path = root.join(file);
-            let mut sources: Vec<String> = fs::read_to_string(&path).into_iter().collect();
-            if file.ends_with("/main.rs") && file.contains("/tests/") {
-                sources.extend(fs::read_dir(path.parent().unwrap()).unwrap().flatten().filter(|e| is_code(&e.path())).map(|e| fs::read_to_string(e.path()).unwrap()));
-            }
-            if !sources.iter().any(|s| s.contains(&needle)) {
+            if !super::cited_test_exists(file, &format!("fn {name}(")) {
                 missing.push(format!("{contract}: {file} has no test {name}"));
             }
             checked += 1;

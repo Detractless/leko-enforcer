@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanSourceUrl, validateCapture } from "../src/collector-worker/records.js";
+import { cleanSourceUrl, validateCapture } from "../../data/collector/worker/records.js";
 
 const capture = {
   captureId: "123e4567-e89b-42d3-a456-426614174000",

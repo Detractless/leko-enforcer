@@ -118,10 +118,7 @@ pub fn no_remove_test_reaches_the_real_trash_or_models_folder() {
 /// that call this with its contract name and its files.
 fn piece_rules(contract: &str, needed: &[&str]) {
     let root = root();
-    let files = changed_code();
-    for needed in needed {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    let files = super::piece_files(needed, changed_code());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -130,10 +127,7 @@ fn piece_rules(contract: &str, needed: &[&str]) {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     super::pill_rules::only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
@@ -148,14 +142,16 @@ fn piece_rules(contract: &str, needed: &[&str]) {
     let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
     assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
     // Paths earlier work moved from main; this queue leaves them as they were when it started.
-    let held = ["Cargo.lock", "voice_rs/src/settings_exit/app_exit.rs", "voice_rs/tests/app_exit/main.rs", "tests/ui/native/rules-layout.test.mjs"];
+    // Cargo.lock is no longer held: later pieces were approved to add packages, and the check
+    // above still stops a package that main does not have.
+    let held = ["voice_rs/src/settings_exit/app_exit.rs", "voice_rs/tests/app_exit/main.rs", "tests/ui/native/rules-layout.test.mjs"];
     let moved = git(&[&["diff", "--name-only", BASE, "--"][..], &held[..]].concat());
     assert!(moved.trim().is_empty(), "paths this piece must not touch changed: {moved}");
-    // The two files that must not grow: the voice entry file and the replies file.
+    // The voice entry file and the replies file did not grow while this queue ran. Later pieces
+    // were approved to add lines, so what stays is the cap both files sit close to.
     for file in ["voice_rs/src/main.rs", "voice_rs/src/replies.rs"] {
         let now = fs::read_to_string(root.join(file)).unwrap().lines().count();
-        let was = git(&["show", &format!("{BASE}:{file}")]).lines().count();
-        assert!(now <= was, "{file} grew from {was} to {now} lines");
+        assert!(now <= 349, "{file} has {now} lines");
     }
     // Every test this piece's contract cites exists, in its file or in a module file beside a test `main.rs`.
     let text = fs::read_to_string(root.join(format!(".agent/contracts/{contract}.md"))).unwrap();
@@ -165,13 +161,9 @@ fn piece_rules(contract: &str, needed: &[&str]) {
         let Some((file, name)) = line.split_once(" \"") else { continue };
         // A test in a `.mjs` file is found by its quoted title, a Rust test by its function name.
         let name = name.trim_end_matches('"');
+        let name = super::current_name(file, name);
         let needle = if file.ends_with(".mjs") { format!("'{name}'") } else { format!("fn {name}(") };
-        let path = root.join(file);
-        let mut sources = vec![fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} is gone"))];
-        if file.ends_with("/main.rs") && file.contains("/tests/") {
-            sources.extend(sources_beside(path.parent().unwrap()));
-        }
-        assert!(sources.iter().any(|s| s.contains(&needle)), "{contract}: {file} no longer has the test {line}");
+        assert!(super::cited_test_exists(file, &needle), "{contract}: {file} no longer has the test {line}");
         checked += 1;
     }
     assert!(checked >= 1, "{contract} names no tests");

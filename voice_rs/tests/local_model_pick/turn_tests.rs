@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use leko_voice::model_choice::model_list::NEEDS_MODEL;
+use leko_voice::model_choice::model_list::needs_model;
 use leko_voice::model_choice::picked_model::wanted;
 use leko_voice::replies::handle_voice_turn_cancellable;
 use leko_voice::workers::{SttBackend, TtsBackend};
@@ -58,7 +58,7 @@ pub fn a_turn_that_needs_an_on_device_model_uses_the_first_one_that_is_ready() {
     // The picked listed model answers, on its own folder.
     let (mut lab, world) = setup("qwen-4");
     let said = say(&mut lab, &world, UNSUPPORTED);
-    assert_ne!(said, NEEDS_MODEL);
+    assert_ne!(said, needs_model());
     assert_eq!(wanted(), Some(world.folder("qwen-4")));
     drop(world);
     // Instant picked and ready: Instant answers on the default folder.
@@ -76,11 +76,11 @@ pub fn a_turn_that_needs_an_on_device_model_uses_the_first_one_that_is_ready() {
     world.set_state("instant", "missing");
     std::fs::remove_dir_all(world.root.path().join("instant")).unwrap();
     let said = say(&mut lab2, &world, UNSUPPORTED);
-    assert_ne!(said, NEEDS_MODEL);
+    assert_ne!(said, needs_model());
     assert_eq!(wanted(), Some(world.folder("qwen-4")));
     // Nothing ready: the one plain reply.
     world.remove("qwen-4");
-    assert_eq!(say(&mut lab2, &world, UNSUPPORTED), NEEDS_MODEL);
+    assert_eq!(say(&mut lab2, &world, UNSUPPORTED), needs_model());
 }
 
 pub fn the_fallback_line_and_the_decision_log_name_the_model_that_answered() {

@@ -5,9 +5,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtProgram } from '../built-program.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-export const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+export const PILL = builtProgram('leko-pill', 'LEKO_PILL_BIN');
 
 /** The newest change time under `dir`, with the file it belongs to. */
 function newestIn(dir, best = { at: 0, path: '' }) {

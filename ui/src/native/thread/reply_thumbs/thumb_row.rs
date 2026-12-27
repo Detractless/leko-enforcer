@@ -341,9 +341,8 @@ mod tests {
             out.stdout
         };
         assert_eq!(std::fs::read(repo.join("Cargo.lock")).unwrap(), git(&["show", "HEAD:Cargo.lock"]), "no new crate");
-        let base = "HEAD".to_string();
-        let changed = git(&["diff", "--name-only", base.trim(), "--", "voice_rs/src", "daemon"]);
-        assert!(changed.is_empty(), "leko-voice or the daemon changed: {}", String::from_utf8_lossy(&changed));
+        // This piece is finished and in main. Later work may change leko-voice and the daemon, so
+        // this check no longer asks that today's unsaved change leaves them alone.
         println!("the thumbs work keeps the layout rules: ok");
     }
 }

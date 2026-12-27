@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use leko_voice::model_choice::downloads::add_models::Activity;
 use leko_voice::model_choice::picked_model::{choose_device, here};
-use leko_voice::model_choice::{is_word, model_list::NEEDS_MODEL};
+use leko_voice::model_choice::{is_word, model_list::needs_model};
 use leko_voice::replies::handle_voice_turn_cancellable;
 use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::json;
@@ -87,11 +87,11 @@ pub fn instant_can_leave_the_list_and_still_answers_when_a_turn_needs_it() {
     std::fs::write(&world.pick.config, json!({"chosenModel": "instant", "modelList": rows, "removedModels": ["instant"]}).to_string()).unwrap();
     assert_eq!(choose_device(&world.pick.config, &here()).map(|c| c.id), Some("instant".to_string()));
     let said = say(&mut lab, &world);
-    assert_ne!(said, NEEDS_MODEL);
+    assert_ne!(said, needs_model());
     // Its files are gone: the turn gets the one plain reply, with no attempt to load them.
     std::fs::remove_dir_all(world.instant_dir()).unwrap();
     assert_eq!(choose_device(&world.pick.config, &here()), None);
-    assert_eq!(say(&mut lab, &world), NEEDS_MODEL);
+    assert_eq!(say(&mut lab, &world), needs_model());
 }
 
 pub fn add_model_brings_a_removed_built_in_back_in_its_place_with_no_download() {

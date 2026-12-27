@@ -1,0 +1,17 @@
+{
+  "exclude": [
+    { "path": "src/blocker-extension", "reason": "protected path in CLAUDE.md: the browser extension is never edited" },
+    { "path": "src/page-regions/regions.mjs", "reason": "protected path in CLAUDE.md: the page regions file is never edited" },
+    { "path": "glide/src/msi", "reason": "protected path in CLAUDE.md: the MSI kernels are never edited" },
+    { "path": "glide/src/msi/tests/q8_gates/self_contained.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/prompt.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/types.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/tokenizer.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/model_store.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/pass_k/prompts.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/pass_k/stages.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "glide/src/bin/glide_cpu_bench/manifest.rs", "reason": "protected GLiDE model file in CLAUDE.md" },
+    { "path": "ui/Cargo.toml", "reason": "protected path in CLAUDE.md: the pill's package file is never edited" },
+    { "path": "daemon/src/page_facts.rs", "reason": "protected path in CLAUDE.md: the page facts file is never edited" }
+  ]
+}

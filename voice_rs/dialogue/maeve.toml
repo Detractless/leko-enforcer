@@ -828,6 +828,8 @@ app_not_one = "I can't tell which app {name} is on this Mac."
 press_refused = "I could not press that button, so nothing changed."
 # A picked model asked to press the last step of a seal or a delete: that step is the user's own.
 press_yours = "Only you can confirm that. Tap the button or say yes."
+# was: model_choice/model_list.rs:178. A turn needs the on-device model while no model is ready.
+needs_model = "That needs a local model. Open Models to get one."
 # was: new. The scan found no apps at all; only "Type app name…" is offered.
 no_apps_found = "I couldn't find any apps on this Mac. Type the app name and I'll try it."
 # NEW site list replies (no old code yet).

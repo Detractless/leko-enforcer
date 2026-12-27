@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { msg, replay, state as st } from '../native/pill-probe.mjs';
+import { builtProgram } from '../built-program.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+const PILL = builtProgram('leko-pill', 'LEKO_PILL_BIN');
 const src = (file) => readFileSync(resolve(ROOT, 'ui/src', file), 'utf8');
 const gray = (name, rest) => new RegExp(`${name}: ${rest},`);
 function headless(events, extraArgs = []) {

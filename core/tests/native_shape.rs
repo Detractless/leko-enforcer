@@ -50,14 +50,13 @@ fn new_files_stay_under_350_lines_and_directories_under_8_entries() {
         assert!(text.lines().count() < 350, "{} exceeds the line cap", full.display());
         assert!(!text.contains('\u{2014}'), "{} contains an em dash", full.display());
         let parent = full.parent().unwrap();
-        // 2026-12-17 test repair: the two test roots are exempt like in check_structure.py;
-        // three src folders were already over 8 and are named here (all others stay at 8).
-        let exempt = ["core/tests", "cli/tests", "core/src/models", "core/src/services", "cli/src/services"];
-        if exempt.iter().any(|name| parent == workspace.join(name)) {
+        // The cap is 8 code files a folder, as in check_structure.py: a sub-folder is not a code
+        // file, and the two test roots are exempt there too.
+        if ["core/tests", "cli/tests"].iter().any(|name| parent == workspace.join(name)) {
             continue;
         }
-        let entries = fs::read_dir(parent).unwrap().count();
-        assert!(entries <= 8, "{} has {} immediate entries", parent.display(), entries);
+        let code_files = fs::read_dir(parent).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rs")).count();
+        assert!(code_files <= 8, "{} has {} code files", parent.display(), code_files);
     }
 }
 

@@ -258,7 +258,7 @@ pub fn decide(
                 _ => {
                     // The router is the on-device model: with none ready the user is told where to get one.
                     if device.is_none() {
-                        return Ok(Decided::Done { predicted: "inspect_state".to_string(), speech: Some(super::model_list::NEEDS_MODEL.to_string()) });
+                        return Ok(Decided::Done { predicted: "inspect_state".to_string(), speech: Some(super::model_list::needs_model()) });
                     }
                     // "no pass, no seal" refuses them; the router would hear ", no" as words taken back.
                     let (kept, refused) = crate::dialog::rule_form::shortcut::without_refusals(text);

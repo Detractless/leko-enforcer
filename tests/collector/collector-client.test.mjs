@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deleteSubmittedCapture, submitCapture } from "../src/browser-extension/collector-client.js";
+import { deleteSubmittedCapture, submitCapture } from "../../data/collector/browser/collector-client.js";
 
 const endpoint = "https://collector.example.workers.dev/v1/captures";
 const capture = {

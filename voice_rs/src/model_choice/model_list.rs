@@ -175,7 +175,9 @@ pub fn device_missing(path: &Path, dir: &Path) -> bool {
 }
 
 /// The one plain reply for a turn that needs the on-device model while none is ready.
-pub const NEEDS_MODEL: &str = "That needs a local model. Open Models to get one.";
+pub fn needs_model() -> String {
+    crate::dialog::spec::say("errors.needs_model", &[])
+}
 
 /// For a spoken message: the one `models_needed` event when no model is ready, else None.
 pub fn spoken_gate(path: &Path) -> Option<Value> {

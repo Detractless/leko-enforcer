@@ -6,7 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const isTest = (name) => name.endsWith('.mjs') && name !== 'run-ui-tests.mjs' && name !== 'pill-probe.mjs';
+const isTest = (name) => name.endsWith('.mjs') && !['run-ui-tests.mjs', 'pill-probe.mjs', 'built-program.mjs'].includes(name);
 // A link to another test file is skipped, so no suite runs twice.
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).filter((entry) => !entry.isSymbolicLink()).flatMap((entry) => (
   entry.isDirectory() ? walk(join(dir, entry.name)) : isTest(entry.name) ? [join(dir, entry.name)] : []

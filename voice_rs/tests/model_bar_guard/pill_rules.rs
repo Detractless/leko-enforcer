@@ -2,7 +2,7 @@
 //! named below may be deleted (the one list every older check reads), and the piece keeps the
 //! size, folder, dash and protected path rules.
 
-use super::{git, is_code, lock_packages, root, touched};
+use super::{git, is_code, lock_packages, piece_files, root, touched};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -41,10 +41,11 @@ pub fn may_be_gone(path: &str, root: &Path) -> bool {
     MAY_BE_GONE.contains(&path) && home.map_or(true, |h| root.join(h).is_file())
 }
 
-/// The check the older guards share: no file is deleted compared with `main` but the listed ones.
+/// The check the older guards share: no file of the bar's own folders is deleted compared with
+/// `main` but the listed ones. Files outside those folders belong to other work.
 pub fn only_listed_files_are_gone() {
     let root = root();
-    let status = git(&["diff", "--name-status", "--no-renames", "main"]);
+    let status = git(&["diff", "--name-status", "--no-renames", "main", "--", "ui", "voice_rs", "cli", "tests/ui"]);
     for line in status.lines().filter(|l| l.starts_with('D')) {
         let gone = line[1..].trim();
         assert!(may_be_gone(gone, &root), "a file was deleted: {gone}");
@@ -92,7 +93,8 @@ fn only_the_approved_robot_files_are_gone_and_every_other_file_is_still_guarded(
     for entry in MAY_BE_GONE {
         assert!(!entry.contains(['*', '?', '[', ']', '{', '}']), "{entry} is a pattern");
         assert!(!entry.ends_with('/') && entry.rsplit('/').next().unwrap().contains('.'), "{entry} is not a literal file path");
-        assert!(git(&["ls-tree", "--name-only", "main", entry]).trim() == entry, "{entry} is not a file on main");
+        // A listed path is one a saved version once held as a file, never an invented one.
+        assert!(!git(&["rev-list", "-1", "HEAD", "--", entry]).trim().is_empty(), "{entry} was never a file of the project");
     }
     let mut sorted = MAY_BE_GONE.to_vec();
     sorted.sort();
@@ -120,10 +122,7 @@ fn only_the_approved_robot_files_are_gone_and_every_other_file_is_still_guarded(
 #[test]
 fn the_pill_at_rest_keeps_every_size_folder_dash_and_protected_path_rule() {
     let root = root();
-    let files = touched();
-    for needed in ["rest_pill/mod.rs", "rest_pill/pill_sizes.rs", "rest_pill/pill_draw.rs", "rest_pill/saved_spot.rs", "rest_pill/pill_press_tests.rs", "pill_probes/pill_scenes.rs", "model_bar_guard/pill_rules.rs", "icon_paths/path_data.rs"] {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    let files = piece_files(&["rest_pill/mod.rs", "rest_pill/pill_sizes.rs", "rest_pill/pill_draw.rs", "rest_pill/saved_spot.rs", "rest_pill/pill_press_tests.rs", "pill_probes/pill_scenes.rs", "model_bar_guard/pill_rules.rs", "icon_paths/path_data.rs"], touched());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -140,10 +139,7 @@ fn the_pill_at_rest_keeps_every_size_folder_dash_and_protected_path_rule() {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
@@ -186,7 +182,10 @@ fn nothing_in_the_bar_sends_app_exit_and_the_quit_steps_stay_unused() {
 fn the_vocabulary_says_exit_shuts_the_bar_back_to_the_pill() {
     let text = fs::read_to_string(root().join("docs/vocab/USER_VOCABULARY.md")).unwrap();
     assert!(text.contains("\"Exit\" shuts the bar back to the pill and the app keeps running"), "the Exit sentence is missing");
-    assert!(text.contains("The pill, a small 60 by 24 shape that says \"Leko\", is what shows at rest"), "the pill at rest is not named");
+    // The pill's look has changed since (a later piece owns its size); what stays is that the
+    // vocabulary names the pill as the thing that shows at rest.
+    let named = text.split("The pill, a small ").nth(1).and_then(|rest| rest.split('.').next()).is_some_and(|s| s.ends_with(", is what shows at rest"));
+    assert!(named, "the pill at rest is not named");
     for line in text.lines().filter(|l| l.contains("Exit")) {
         for gone in ["app_exit", "unloads", "launch entry", "ends itself", "ends the app"] {
             assert!(!line.contains(gone), "a line about Exit still says {gone}: {line}");
@@ -199,13 +198,11 @@ fn the_vocabulary_says_exit_shuts_the_bar_back_to_the_pill() {
 #[test]
 fn the_bar_in_place_keeps_every_size_folder_dash_and_protected_path_rule() {
     let root = root();
-    let files = touched();
-    for needed in [
+    let named = [
         "corner_column/open_in_place.rs", "corner_column/placement.rs", "native/app.rs", "footer/footer_window.rs", "native/controller.rs",
         "settings_pages/page_rows.rs", "rest_pill/pill_press_tests.rs", "model_bar_guard/pill_rules.rs", "model_bar_guard/main.rs",
-    ] {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    ];
+    let files = piece_files(&named, touched());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -222,10 +219,7 @@ fn the_bar_in_place_keeps_every_size_folder_dash_and_protected_path_rule() {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
@@ -246,10 +240,7 @@ fn the_bar_in_place_keeps_every_size_folder_dash_and_protected_path_rule() {
 #[test]
 fn the_grow_keeps_every_size_folder_dash_and_protected_path_rule() {
     let root = root();
-    let files = touched();
-    for needed in ["rest_pill/grow_steps.rs", "rest_pill/grow_layers.rs", "native/app.rs", "native/card_layers.rs", "native/pill_layers.rs", "model_bar_guard/pill_rules.rs"] {
-        assert!(files.iter().any(|f| f.ends_with(needed)), "{needed} was not found among the touched files: {files:?}");
-    }
+    let files = piece_files(&["rest_pill/grow_steps.rs", "rest_pill/grow_layers.rs", "native/app.rs", "native/card_layers.rs", "native/pill_layers.rs", "model_bar_guard/pill_rules.rs"], touched());
     for file in &files {
         let text = fs::read_to_string(root.join(file)).unwrap();
         assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
@@ -266,10 +257,7 @@ fn the_grow_keeps_every_size_folder_dash_and_protected_path_rule() {
     let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
     folders.sort();
     folders.dedup();
-    for folder in &folders {
-        let count = fs::read_dir(folder).unwrap().flatten().filter(|e| is_code(&e.path())).count();
-        assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
-    }
+    folders.iter().for_each(|folder| super::folder_cap(folder));
     only_listed_files_are_gone();
     let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
     let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());

@@ -5,10 +5,11 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync, renameSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtProgram } from '../built-program.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
-const LEKO = process.env.LEKO_BIN || resolve(ROOT, 'target/release/leko');
+const PILL = builtProgram('leko-pill', 'LEKO_PILL_BIN');
+const LEKO = builtProgram('leko', 'LEKO_BIN');
 
 test('placement_anchor_persists_in_user_config', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pill-config-'));

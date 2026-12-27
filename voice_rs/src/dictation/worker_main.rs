@@ -138,6 +138,9 @@ pub fn run(args: &[String]) -> ExitCode {
     let mut out = stdout.lock();
     let t0 = Instant::now();
     let loaded = parse_settings(args).and_then(|s| {
+        // Set before the first parallel call; the worker is still single threaded here. The model
+        // reads it too: with it set, the model starts no second pool of its own.
+        std::env::set_var("RAYON_NUM_THREADS", s.threads.max(1).to_string());
         // Built before the first parallel call, so loading and decoding both run on these threads.
         // A pool that cannot be built is no reason to refuse a dictation: the default one still decodes.
         run_ahead_of_other_work();

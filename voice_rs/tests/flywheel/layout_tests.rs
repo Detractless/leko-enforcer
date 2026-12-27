@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// 2026-12-26: moved to the commit that removed voice isolation (the alkove packages left the lock).
-const BASE: &str = "67deed8f356028ee9e74c8d001cd4ba4ea508ecc";
+// 2026-12-27: moved to the commit that gave the speech worker its own decode threads (rayon, a
+// package the lock already held, became a direct dependency of the voice program).
+const BASE: &str = "bd3cf55a24b4ba57fd5cd81802c3c24b3a051a8e";
 const CAP: usize = 349;
 
 fn root() -> PathBuf {

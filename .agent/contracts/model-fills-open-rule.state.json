@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-27",
   "opened": "2026-12-27",
-  "authorizedBy": "build both parts, install, restart the app, join into main and save online when the tests pass"
+  "authorizedBy": "build both parts, install, restart the app, join into main and save online when the tests pass",
+  "done": "2026-12-27",
+  "archive": "archived"
 }

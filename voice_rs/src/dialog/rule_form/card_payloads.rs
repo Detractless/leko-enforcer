@@ -121,7 +121,7 @@ fn say(key: &str, slots: &[(&str, &str)]) -> String {
 /// The target the draft holds as a setup line with its icon; None while it holds none.
 fn target_line(draft: &RuleDraft) -> Option<(&'static str, String)> {
     if let Some(device) = draft.device {
-        return Some(("edit", say("settle_set_device", &[("value", device.display_name())])));
+        return Some(("edit", spec::say("card.settle_set_device", &[("value", device.display_name())])));
     }
     let apps: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
     let topic = |id: &String| {
@@ -144,18 +144,18 @@ fn target_line(draft: &RuleDraft) -> Option<(&'static str, String)> {
 fn schedule_line(draft: &RuleDraft) -> Option<String> {
     if draft.pomodoro {
         let (work, rest, cycles) = draft.pomodoro_cycle.unwrap_or((25, 5, 4));
-        return Some(say("settle_set_pomodoro", &[("work", &work.to_string()), ("break", &rest.to_string()), ("cycles", &cycles.to_string())]));
+        return Some(spec::say("card.settle_set_pomodoro", &[("work", &work.to_string()), ("break", &rest.to_string()), ("cycles", &cycles.to_string())]));
     }
     if let Some((days, window)) = &draft.routine {
         // A whole hour reads "9 AM", so the days fit on the line too.
         let hour = |minute: u32| payload::clock(minute).replace(":00 ", " ");
         let hours = format!("{} to {}", hour(window.start_minute), hour(window.end_minute));
-        let full = say("settle_set_hours", &[("days", &day_names(days)), ("hours", &hours)]);
-        return Some(if full.chars().count() <= LINE_CHARS { full } else { say("settle_set_hours_short", &[("hours", &hours)]) });
+        let full = spec::say("card.settle_set_hours", &[("days", &day_names(days)), ("hours", &hours)]);
+        return Some(if full.chars().count() <= LINE_CHARS { full } else { spec::say("card.settle_set_hours_short", &[("hours", &hours)]) });
     }
     match &draft.usage {
         Some(UsageLimit::TimeLimit { minutes, period, .. }) => {
-            return Some(say("settle_set_limit", &[("value", &say_minutes(*minutes)), ("period", &spec::say(per_key(period), &[]))]));
+            return Some(spec::say("card.settle_set_limit", &[("value", &say_minutes(*minutes)), ("period", &spec::say(per_key(period), &[]))]));
         }
         Some(UsageLimit::SessionLimit { max_sessions, period }) => {
             let key = if *max_sessions == 1 { "settle_set_sessions_one" } else { "settle_set_sessions" };
@@ -167,16 +167,16 @@ fn schedule_line(draft: &RuleDraft) -> Option<String> {
         return Some(say("settle_set_always_on", &[]));
     }
     if let Some(minutes) = draft.minutes {
-        return Some(say("settle_set_length", &[("value", &say_minutes(minutes))]));
+        return Some(spec::say("card.settle_set_length", &[("value", &say_minutes(minutes))]));
     }
     let end = draft.until?.with_timezone(&chrono::Local).format(time_style::pattern()).to_string();
-    Some(say("settle_set_until", &[("value", &end)]))
+    Some(spec::say("card.settle_set_until", &[("value", &end)]))
 }
 
 /// The penalty the user chose, else shared or separate once that was answered.
 fn penalty_or_sharing_line(draft: &RuleDraft) -> Option<String> {
     if let Some(penalty) = draft.penalty {
-        return Some(say("settle_set_penalty", &[("value", penalty.display_name().trim_end_matches(" Penalty"))]));
+        return Some(spec::say("card.settle_set_penalty", &[("value", penalty.display_name().trim_end_matches(" Penalty"))]));
     }
     match &draft.usage {
         Some(UsageLimit::TimeLimit { sharing, .. }) if draft.sharing_asked => {
@@ -204,7 +204,7 @@ fn setup_settle(draft: &RuleDraft, node: &str, rules_path: &Path) -> Value {
             Some("target") => target_line(draft),
             Some("schedule") => schedule_line(draft).map(edit),
             Some("penalty") => penalty_or_sharing_line(draft).map(edit),
-            _ => Some(edit(say("settle_set_name", &[("value", &review_name(draft, rules_path))]))),
+            _ => Some(edit(spec::say("card.settle_set_name", &[("value", &review_name(draft, rules_path))]))),
         },
         "pick_app" | "pick_site" if draft.allow_only => fixed(&format!("settle_at_{node}_allow")),
         _ => fixed(&format!("settle_at_{node}")),

@@ -95,7 +95,7 @@ test('a hold on the bar shades it left to right and opens the menu, and letting 
       await press(p);
       await sleep(1000);
       const held = await snapshot(pill);
-      assert.deepEqual([held.menu.open, held.menu.shade, held.menu.rows.map((r) => r.label)], [true, 0, ['Mute voice', 'Time style', 'Models', 'Exit']], `a hold on ${name} opens the menu`);
+      assert.deepEqual([held.menu.open, held.menu.shade, held.menu.rows.map((r) => r.label)], [true, 0, ['Voice', 'Time style', 'Models', 'Exit']], `a hold on ${name} opens the menu`);
       await debug(pill, { debug: 'mouse', kind: 'up', ...p });
       await sleep(100);
       assert.equal((await look()).menu.open, true, `${name}: letting go after the shade leaves the menu open`);
@@ -123,7 +123,7 @@ test('a full hold opens the menu inside the card with its four rows and the pill
       const closed = await reply(pill, SHORT, QUERY);
       const s = await openMenu(pill, corner(closed).barPt);
       assert.equal(s.menu.open, true, `${where}: a full hold on the bar opens the menu`);
-      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Mute voice', 'Time style', 'Models', 'Exit'], 'exactly four rows');
+      assert.deepEqual(s.menu.rows.map((r) => r.label), ['Voice', 'Time style', 'Models', 'Exit'], 'exactly four rows');
       assert.ok(s.card[3] >= 120, `the card is at least 120 pt tall with the menu open (${s.card[3]})`);
       assert.ok(same(s.capsule, closed.capsule), `${where}: the pill capsule stays at ${closed.capsule}, now ${s.capsule}`);
       assert.equal(s.anchor.capsule, null, `${where}: the pill is not drawn while the bar is open`);
@@ -260,9 +260,9 @@ test('outside click and Esc close only the menu and leave the thread alone', { t
     await open();
     await click(pill, base.card && { x: base.card[0] + 30, y: base.card[1] + 20 }); // thread body, above the bar
     await onlyMenuClosed('a click on the card outside the menu');
-    await open();
+    await click(pill, c.modelPt); await sleep(400); // Only the small model list is watched; Settings stays open on a click elsewhere.
     const heard = await debug(pill, { debug: 'outside' });
-    assert.equal(heard.heard, true, 'the outside watcher listens while the menu is open');
+    assert.equal(heard.heard, true, 'the outside watcher listens while the small model list is open');
     await onlyMenuClosed('a click in another app');
     await open();
     await debug(pill, { debug: 'key', name: 'cancel' });
@@ -297,12 +297,12 @@ test('mute voice silences the reply at once and the row keeps its name and flips
   assert.equal(clicked.card.speaking, false, 'the voice is silent at the click');
   assert.equal(clicked.state, 'idle', 'the pill stops looking like it speaks');
   assert.equal(clicked.card.active, true, 'the card stays');
-  assert.deepEqual([clicked.thread.rows[0].label, clicked.thread.muted, clicked.thread.list], ['Mute voice', true, 'Menu'], 'the state flips at once and the menu stays open');
+  assert.deepEqual([clicked.thread.rows[0].label, clicked.thread.muted, clicked.thread.list], ['Voice', true, 'Menu'], 'the state flips at once and the menu stays open');
   assert.ok(soon.card.body.split(' ').length > partial.card.body.split(' ').length || soon.card.body.includes('ten'), 'the text keeps appearing');
   assert.equal(later.card.body.trim(), 'one two three four five six seven eight nine ten', 'and finishes within 290 ms of the click');
   assert.equal(later.thread.muted, true);
   assert.deepEqual(again.posts, ['mute_off'], 'clicking again posts mute_off');
-  assert.equal(again.thread.rows[0].label, 'Mute voice', 'and the label flips back');
+  assert.equal(again.thread.rows[0].label, 'Voice', 'and the label flips back');
   // The live pill: the click writes the action to the voice, the setting file decides at start.
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
@@ -315,7 +315,7 @@ test('mute voice silences the reply at once and the row keeps its name and flips
     await click(pill, corner(await openMenu(pill, c.barPt), 'settings').rowPt(0));
     const after = await snapshot(pill);
     assert.deepEqual(actionsFrom(pill, sent), ['mute_on'], 'mute_on reaches the voice with the click');
-    assert.ok(after.card && after.menu.rows[0].label === 'Mute voice' && after.menu.muted, 'the card stays and the row shows the on state');
+    assert.ok(after.card && after.menu.rows[0].label === 'Voice' && after.menu.muted, 'the card stays and the row shows the on state');
     assert.notEqual(after.state, 'speaking', 'the pill is no longer speaking');
   }, { muteVoice: false });
   await withDebugPill(async (pill) => {
@@ -331,7 +331,7 @@ test('the Exit row shuts the bar to the pill, sends no app_exit, and a row past 
   const start = [msg(0, state('speaking', { duration_ms: 3000 })), msg(10, { type: 'reply_card', text: 'An answer.', query: QUERY, duration_ms: 3000 }), { t: 500, op: 'menu' }];
   const past = replay([...start, { t: 510, op: 'menu_row', row: 4 }]).at(-1);
   assert.equal(past.card.active, true, 'a row past the four rows leaves the card open');
-  assert.deepEqual(past.thread.rows.map((r) => r.label), ['Mute voice', 'Time style', 'Models', 'Exit'], 'the four rows');
+  assert.deepEqual(past.thread.rows.map((r) => r.label), ['Voice', 'Time style', 'Models', 'Exit'], 'the four rows');
   assert.ok(!past.posts.some((a) => a === 'app_exit' || a === 'thread_end' || a.startsWith('move_')), 'and it exits nothing and starts no move');
   const shut = replay([...start, { t: 510, op: 'menu_row', row: 3 }]).at(-1);
   assert.equal(shut.card.active, false, 'the Exit row closes the card');

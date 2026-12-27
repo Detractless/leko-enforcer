@@ -158,7 +158,7 @@ test('the resting pill stays quiet with terms on screen and no timer is added', 
   await withDebugPill(async (pill) => {
     await place(pill, 'bottom');
     // A text-only reply: after a spoken one the pill keeps its speaking look, so it is not resting.
-    pill.send({ type: 'state', state: 'thinking', query: 'Rules?' }); pill.send({ type: 'reply_card', text: RICH, query: 'Rules?' });
+    pill.send({ type: 'state', state: 'thinking', query: 'Rules?' }); pill.send({ type: 'reply_card', text: RICH, query: 'Rules?', duration_ms: 60 });
     await sleep(1200); pill.send({ type: 'state', state: 'idle' }); await sleep(600);
     let t = await hints(pill);
     const settled = async (what) => {

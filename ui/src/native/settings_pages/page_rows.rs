@@ -136,6 +136,24 @@ mod tests {
         assert!(!sizes.contains("DONE_W") && !sizes.contains("fn done_rect"), "no Done area is left");
     }
 
+    /// The words about this page that are typed by hand outside the app's code follow its row names.
+    #[test]
+    fn every_settings_row_name_is_in_the_vocabulary_and_in_the_on_screen_tests() {
+        let places = [
+            ("docs/vocab/USER_VOCABULARY.md", include_str!("../../../../docs/vocab/USER_VOCABULARY.md"), '"'),
+            ("docs/vocab/leko-ladder.json", include_str!("../../../../docs/vocab/leko-ladder.json"), '"'),
+            ("tests/ui/native/cards/pill-native-corner-menu.test.mjs", include_str!("../../../../tests/ui/native/cards/pill-native-corner-menu.test.mjs"), '\''),
+            ("tests/ui/native/pill-probe.mjs", include_str!("../../../../tests/ui/native/pill-probe.mjs"), ' '),
+        ];
+        for (path, text, quote) in places {
+            for (name, _) in labels() {
+                let quoted = if quote == ' ' { name.to_string() } else { format!("{quote}{name}{quote}") };
+                assert!(text.contains(&quoted), "{path} does not name the Settings row {quoted}");
+            }
+            assert!(!text.contains("Mute voice"), "{path} still uses the old row name");
+        }
+    }
+
     #[test]
     fn the_settings_page_has_a_models_row_with_an_arrow_and_is_183_points_tall() {
         use crate::native::settings_pages::page_sizes::{page_extra, page_h, row_rect};

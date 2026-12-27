@@ -97,7 +97,8 @@ test('long cards wrap to the card width and scroll inside the screen', () => {
 });
 
 // Live pixel checks on the real window: what the user sees, not what the layout says.
-const TABLE = 'Here is the plan.\n\n| Day | Plan |\n| --- | --- |\n| Mon | Gym |\n| Tue | Rest |';
+// A plain reply: no fixed part of the app sends a table, so none is drawn on screen here.
+const PLAN = 'Here is the plan. Start with the first task, keep the second for after lunch, and leave the rest for tomorrow.';
 const gray = (lo, hi) => (p) => p[3] > 250 && p[0] === p[1] && p[0] >= lo && p[0] <= hi;
 const count = (s, r, keep) => centroid(s, r, keep).n;
 
@@ -106,16 +107,6 @@ async function openCard(pill, text, query) {
   pill.send(card(text, { query, duration_ms: 200 }));
   await sleep(1200);
   return snapshot(pill);
-}
-
-/** Rows (card-local points) drawn as long #44 table lines, merged into one value per line. */
-function tableLines(s) {
-  const c = s.card; const out = [];
-  // Stop above the 76 pt message bar: its top and bottom edges are gray rules too.
-  for (let y = c[1]; y < c[1] + c[3] - 76; y += 0.5) {
-    if (count(s, [c[0], y, c[2], 0.5], gray(0x40, 0x48)) > 200 && !out.some((v) => y - c[1] - v <= 1.5)) out.push(y - c[1]);
-  }
-  return out;
 }
 
 /** The bar as drawn, `h` tall at the foot of column `c` without its unseen 12 pt sides. */
@@ -128,7 +119,7 @@ test('the thread is a clear column in the bottom right corner, read top to botto
   await withDebugPill(async (pill) => {
     for (const where of ['bottom', 'top']) {
       const slot = await place(pill, where);
-      const s = await openCard(pill, TABLE, 'What is my plan this week?');
+      const s = await openCard(pill, PLAN, 'What is my plan this week?');
       const [c, v] = [s.card, s.visible];
       assert.deepEqual(s.slot, slot, 'the pill stays where it was saved');
       assert.ok(inside(c, v), `column ${c} stays inside the screen ${v}`);
@@ -152,14 +143,7 @@ test('the thread is a clear column in the bottom right corner, read top to botto
       assert.ok(user.y < bot.y, `user bubble (${user.y}) sits above Maeve (${bot.y})`);
       assert.ok(user.x > bot.x, 'user bubble is on the right, Maeve on the left');
 
-      const rows = tableLines(s);
-      assert.equal(rows.length, 2, `a line under the header and between rows, none after the last (${rows})`);
-      const band = (top) => [c[0] + 20, c[1] + top, c[2] - 40, 12];
-      const header = band(rows[0] - 13);
-      const firstRow = band(rows[0] + 1);
-      assert.equal(count(s, header, gray(0xD0, 0xFF)), 0, 'the band above the first line holds no body ink');
-      assert.ok(count(s, header, gray(0x80, 0x9C)) > 15, 'it holds the muted header text');
-      assert.ok(count(s, firstRow, gray(0xD0, 0xFF)) > 15, 'the band below it holds row text');
+      assert.ok(count(s, [c[0], c[1], c[2], c[3] - 76], gray(0xD0, 0xFF)) > 15, 'the chat text above the bar is drawn in the body ink');
 
       const inColumn = await debug(pill, { debug: 'mouse', kind: 'moved', x: c[0] + 5, y: mid(c).y });
       assert.equal(inColumn.through, false, 'the gaps of the column take the mouse too');

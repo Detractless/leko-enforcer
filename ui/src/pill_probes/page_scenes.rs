@@ -62,7 +62,7 @@ fn the_settings_page_is_gray_except_the_red_exit_row_in_dark_and_light() {
             let (buf, pw, _) = autoreleasepool(|_| draw(&scene.root, win[2].as_f64().unwrap(), win[3].as_f64().unwrap())).expect("a bitmap");
             let exit = row_rect(3);
             let exit_rect = (bx + exit.0, by + exit.1, exit.2, exit.3);
-            // Everything above the Exit row (title, Mute voice, switch, line) and below it is gray.
+            // Everything above the Exit row (title, Voice, Time style, Models, line) and below it is gray.
             let (above, below) = ((bx, by, bw, exit.1), (bx, by + exit.1 + exit.3, bw, bh - exit.1 - exit.3));
             for (name, r) in [("above", above), ("below", below)] {
                 assert_eq!(tinted_in(&buf, pw, SCALE, r), 0, "{theme} {hot:?}: {name} the Exit row is neutral gray");

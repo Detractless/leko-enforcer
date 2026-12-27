@@ -24,7 +24,7 @@ async function lightRow(pill, want, most) {
 /** Opens Settings with a full hold on the bar, then the Models page with a tap on the "Models" row. */
 async function openModels(pill, rest, count) {
   const settings = await openMenu(pill, corner(rest).barPt);
-  assert.equal(settings.menu.rows.length, 4, 'Settings has Mute voice, Time style, Models and Exit');
+  assert.equal(settings.menu.rows.length, 4, 'Settings has Voice, Time style, Models and Exit');
   await click(pill, corner(settings, 'settings').rowPt(2));
   await sleep(400);
   const page = await snapshot(pill);
@@ -53,11 +53,16 @@ test('a tap on the Models row opens the Models page, its title and Esc step back
     const esc = await snapshot(pill);
     assert.deepEqual([esc.menu.open, esc.menu.rows.length, !!esc.card], [true, 4, true], 'Esc steps back to Settings');
     assert.ok(!actionsFrom(pill, sent).includes('thread_end'), 'Esc on the page does not end the chat');
-    // A click in another app shuts both pages, and the next open starts on Settings, not on Models.
+    // A click in another app leaves the pages open. Esc shuts both, and the next open starts on Settings, not on Models.
     await click(pill, corner(esc, 'settings').rowPt(2));
     await sleep(400);
-    await debug(pill, { debug: 'outside' });
+    const outside = await debug(pill, { debug: 'outside' });
     await sleep(300);
+    assert.deepEqual([outside.heard, (await snapshot(pill)).menu.open], [false, true], 'a click in another app is not heard and the page stays open');
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(400);
+    await debug(pill, { debug: 'key', name: 'cancel' });
+    await sleep(400);
     assert.equal((await snapshot(pill)).menu.open, false, 'both pages are shut');
     const again = await openMenu(pill, corner(await snapshot(pill)).barPt);
     assert.equal(again.menu.rows.length, 4, 'the next open is Settings');

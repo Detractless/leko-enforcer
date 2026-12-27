@@ -56,9 +56,10 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     assert.equal(rest.next_wake, null, 'no timer before any card');
     const open = await reply(pill, answer(1), 'Question?');
     assert.equal(open.outside_monitor, false, 'an open card with no list open has no outside watcher');
-    await openMenu(pill, corner(open).barPt);
+    await click(pill, corner(open).modelPt);
+    await sleep(400);
     const menu = await snapshot(pill);
-    assert.deepEqual([menu.menu.open, menu.outside_monitor], [true, true], 'the watcher is there while the menu is open');
+    assert.deepEqual([menu.menu.open, menu.outside_monitor], [true, true], 'the watcher is there while the small model list is open');
     await debug(pill, { debug: 'key', name: 'cancel' });
     await sleep(200);
     const menuClosed = await snapshot(pill);
@@ -71,7 +72,8 @@ test('a closed thread leaves no timer behind and the resting pill stays quiet', 
     assert.equal(closed.next_wake, null, 'no timer is left to run');
     // The glide and the menu leave nothing running either. An outside click only folds the menu.
     await reply(pill, answer(2), 'Again?');
-    await openMenu(pill, corner(await snapshot(pill)).barPt);
+    await click(pill, corner(await snapshot(pill)).modelPt);
+    await sleep(400);
     await debug(pill, { debug: 'outside' });
     await sleep(200);
     const folded = await snapshot(pill);

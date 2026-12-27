@@ -1,13 +1,31 @@
 // Shared runner for the native pill tests: finds the pill binary, runs its probe modes,
 // starts a live pill on a scratch support folder and reads its memory footprint.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const PILL = process.env.LEKO_PILL_BIN || resolve(ROOT, 'target/release/leko-pill');
+
+/** The newest change time under `dir`, with the file it belongs to. */
+function newestIn(dir, best = { at: 0, path: '' }) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) newestIn(path, best);
+    else if (statSync(path).mtimeMs > best.at) Object.assign(best, { at: statSync(path).mtimeMs, path });
+  }
+  return best;
+}
+
+// A pill built before the last change to its code shows an old look. Refuse to test it.
+if (existsSync(PILL)) {
+  const newest = newestIn(resolve(ROOT, 'ui/src'));
+  if (statSync(PILL).mtimeMs < newest.at) {
+    throw new Error(`${PILL} is older than ${newest.path}. Build it again first: CARGO_TARGET_DIR=target/ladder cargo build --locked -p leko-pill`);
+  }
+}
 
 export const scratch = () => mkdtempSync(join(tmpdir(), 'leko-pill-native-'));
 
@@ -200,7 +218,7 @@ export async function reply(pill, text, query, { duration_ms = 200, settle = 900
 
 /** Geometry of the message bar's top strip and its open list, in global points from a snapshot.
  *  The closed bar is 76 pt (32 strip + 44 typing line) at x 12..360; `rows` is how many list rows are open,
- *  or 'settings' for the Settings page: one 183 pt bar with a title row, Mute voice, Time style, Models, a line, Exit and no typing line.
+ *  or 'settings' for the Settings page: one 183 pt bar with a title row, Voice, Time style, Models, a line, Exit and no typing line.
  *  A number `n` of rows (one more row for `n > 1`) is the model list; `{ models: n }` is the Models page with n models: a line
  *  after the first, then a line and the "Add model" row, which is row n (at most 8 rows show at once). */
 export function corner(s, rows = 0) {
@@ -210,7 +228,7 @@ export function corner(s, rows = 0) {
   const one = rows && typeof rows === 'object' ? rows.one : '';
   const page = one ? s.menu.top_h + 44 : rows === 'settings' ? 183 : models ? 46 + Math.min(models + 1, 8) * 32 + 18 : 0;
   const grow = rows === 'settings' ? 107 : models || one ? page - 76 : rows ? rows * 32 + 9 : 0;
-  // Settings: Mute voice (0) at 36, Time style (1) at 68, Models (2) at 100, a 9 pt line, Exit (3) at 141. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
+  // Settings: Voice (0) at 36, Time style (1) at 68, Models (2) at 100, a 9 pt line, Exit (3) at 141. Models page: rows 32 pt apart, a line after row 0 and one before "Add model".
   const rowTop = (i) => (models ? 36 + 32 * i + (i > 0 ? 9 : 0) + (i >= models ? 9 : 0) : [36, 68, 100, 141][i] ?? 141 + 41 * (i - 3));
   const top = cy + ch - 76 - grow;
   const cap = { x: cx + 12, y: top, w: 348, h: 32 };
@@ -218,7 +236,7 @@ export function corner(s, rows = 0) {
     // `barPt` is an empty spot of the top row: on the closed bar a hold there opens the settings look and a
     // right-click opens nothing; on a page a click there does nothing and a hold shuts every page. `backPt` is
     // the back arrow: a click steps back one page (from Settings it shuts the page). Row 0 is
-    // Mute voice, row 1 is Time style, row 2 is Models and row 3 is Exit (the line before Exit is no row).
+    // Voice, row 1 is Time style, row 2 is Models and row 3 is Exit (the line before Exit is no row).
     cap, modelPt: { x: cap.x + 45, y: top + 16 }, backPt: { x: cap.x + 12, y: top + 16 }, barPt: { x: cap.x + 250, y: top + 16 },
     rowPt: (i) => ({ x: cap.x + 174, y: top + rowTop(i) + 16 }),
     rowRect: (i) => [cap.x + 5, top + rowTop(i), 338, 32],

@@ -43,7 +43,7 @@ test('swift_pill_builds_without_new_rust_dependencies', () => {
   for (const source of sources) {
     const path = resolve(ROOT, 'ui', source);
     assert.ok(existsSync(path), source);
-    assert.ok(readFileSync(path, 'utf8').split('\n').length < 350, source);
+    assert.ok(readFileSync(path, 'utf8').trimEnd().split('\n').length < 350, source);
   }
 });
 

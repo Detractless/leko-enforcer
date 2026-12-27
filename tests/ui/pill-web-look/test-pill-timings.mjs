@@ -161,9 +161,9 @@ test('spoken_pill_rests_when_speech_ends_and_card_stays_open', () => {
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
     at(30_000), at(30_600), at(30_900),
   ]);
-  assert.deepEqual([out[2].size, out[2].word, out[2].card.active], [[60, 24], 'Leko', true], 'the pill rests after speech while the card stays');
+  assert.deepEqual([out[2].size, out[2].eye, out[2].card.active], [[55, 55], 26, true], 'the pill rests after speech while the card stays');
   assert.equal(out[3].card.active, true, 'and the card is still open after 30 s');
-  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [true, false, [60, 24]], 'it does not fade by itself: the pill is idle and the card stays');
+  assert.deepEqual([out[4].card.active, out[4].card.fading, out[4].size], [true, false, [55, 55]], 'it does not fade by itself: the pill is idle and the card stays');
   assert.deepEqual([out[5].card.visible, out[5].next_wake], [true, null], 'the card stays until the user closes it and nothing is scheduled');
 });
 
@@ -172,7 +172,7 @@ test('spoken_pill_shrinks_when_reply_card_is_closed_manually', () => {
     card(0, 'Hello there.'), msg(10, { state: 'speaking' }), msg(500, { state: 'idle' }),
     { t: 600, op: 'close' }, at(950),
   ]);
-  assert.deepEqual([out[3].card.fading, out[3].size, out[3].state], [true, [60, 24], 'idle']);
+  assert.deepEqual([out[3].card.fading, out[3].size, out[3].state], [true, [55, 55], 'idle']);
   assert.ok(!out[3].posts.includes('stop'), 'closing after the speech stops nothing');
   assert.equal(out[4].card.visible, false);
 });

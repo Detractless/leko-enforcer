@@ -39,7 +39,7 @@ test('block speech audio levels leave the pill as it was', () => {
     msg(1040, { type: 'audio_level', level: 0 }),
     { t: 1400, op: 'query' },
   ]);
-  assert.deepEqual([out[3].size, out[5].size], [[60, 24], [60, 24]], 'the pill keeps its size while speaking');
+  assert.deepEqual([out[3].size, out[5].size], [[55, 55], [55, 55]], 'the pill keeps its size while speaking');
   assert.equal('bar_heights' in out[3], false, 'the pill draws no bars');
   assert.equal(out[5].state, 'speaking');
 });

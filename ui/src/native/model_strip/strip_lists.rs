@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(c.thread.menu.rows().iter().map(|r| r.0).collect::<Vec<_>>(), ["Voice", "Time style", "Models", "Exit"]);
         c.menu_row(0, 10.0);
         assert_eq!(c.take_posts(), ["mute_on"]);
-        assert!(c.thread.menu.muted, "the switch shows its state");
+        assert!(c.thread.menu.muted, "the Voice row shows its state");
         assert_eq!(c.thread.menu.lists.open, Open::Menu, "a tap on the row leaves the menu open");
         c.menu_row(0, 11.0);
         assert_eq!(c.take_posts(), ["mute_off"]);

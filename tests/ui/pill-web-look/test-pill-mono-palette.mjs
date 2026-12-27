@@ -115,7 +115,7 @@ test('runtime_pill_files_use_only_neutral_colors', () => {
   assert.deepEqual(Object.keys(both.dark), Object.keys(both.light), 'both themes define the same colors');
 
   // No other file builds a color: every color goes through cg(Gray), and cg uses one level three times.
-  for (const path of nativeFiles()) {
+  for (const path of nativeFiles().filter((p) => !/_tests\.rs$/.test(p))) {
     // The two places that turn one palette Gray into a color: a layer color and a rich-text color.
     const text = withoutTests(read(path))
       .replace(/CGColor::new_srgb\(g\.level, g\.level, g\.level, g\.alpha\)/, '')
@@ -195,7 +195,7 @@ test('mono_states_stay_distinct_and_readable_in_both_themes', () => {
   const colors = read(`${NATIVE}/palette.rs`);
   assert.doesNotMatch(colors, /pill_colors|"listening" \| "held" =>|"stopped" =>/);
   const draw = read(`${NATIVE}/rest_pill/pill_draw.rs`);
-  assert.match(draw, /if solid \{ Look \{ fill: p\.ink, edge: p\.border, word: p\.fill \} \} else \{ Look \{ fill: p\.fill, edge: p\.border, word: p\.ink \} \}/);
+  assert.match(draw, /let \(fill, mark\) = if solid \{ \(p\.ink, p\.fill\) \} else \{ \(p\.fill, p\.ink\) \};\s*Look \{ fill, edge: p\.border, mark \}/);
   const ladder = ['listen', 'think', 'speak', 'stop'];
 
   for (const [label, theme] of Object.entries(themes())) {

@@ -237,7 +237,7 @@ impl Controller {
         self.post(next.word());
     }
 
-    /// "Mute voice": the switch flips, one word goes out and the page stays open.
+    /// "Voice": the row flips between "On" and "Off", one word goes out and the page stays open.
     fn mute_tap(&mut self, now: f64) {
         self.thread.menu.muted = !self.thread.menu.muted;
         let muted = self.thread.menu.muted;

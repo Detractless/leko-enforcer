@@ -169,7 +169,7 @@ fn apply_bar(ctrl: &mut Controller, v: &Value) {
     if let Some(kind) = v.get("browse").and_then(Value::as_str) { crate::native::settings_pages::browse_models::browse_rows::scene(&mut ctrl.thread.menu.lists, kind); if let Some(dy) = v.get("page_scroll").and_then(Value::as_f64) { ctrl.thread.menu.lists.scroll_by(dy); } }
     // "form", "form_filled", "armed" and "add_empty" draw the add forms, "Sure?" and the short Add model page.
     super::add_form_scenes::apply(&mut ctrl.thread.menu.lists, v);
-    // "muted": true draws the Settings page with its switch on.
+    // "muted": true draws the Settings page with the grey word "Off" on its "Voice" row.
     if let Some(muted) = v.get("muted").and_then(Value::as_bool) { ctrl.thread.menu.muted = muted; }
     // "list_ms": [0, 64] draws the list as it stands 64 ms into opening or folding.
     for at in v.get("list_ms").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64) { ctrl.thread.menu.step(at); }

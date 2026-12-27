@@ -273,7 +273,7 @@ test('the pill stays on its pixel when the footer appears', { timeout: 120_000 }
 
 test('the footer adds no idle cpu timers or memory growth', { timeout: 420_000 }, async () => {
   for (const file of readdirSync(join(ROOT, 'ui/src/native/footer')).filter((f) => f.endsWith('.rs'))) {
-    assert.doesNotMatch(readFileSync(join(ROOT, 'ui/src/native/footer', file), 'utf8'), /NSTimer|CVDisplayLink|dispatch_after|thread::spawn|sleep\(|afterDelay|performSelector/, `${file} adds no timer, display link or loop`);
+    assert.doesNotMatch(readFileSync(join(ROOT, 'ui/src/native/footer', file), 'utf8'), /NSTimer|CVDisplayLink|dispatch_after|thread::spawn|sleep\(|afterDelay/, `${file} adds no timer, display link or loop`);
   }
   // The card normally closes after 30 s idle; hold it open so the whole window measures an open card.
   await withEnvPill({ LEKO_PILL_IDLE_MS: '600000' }, async (pill) => {

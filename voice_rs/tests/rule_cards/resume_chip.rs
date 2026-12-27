@@ -22,13 +22,13 @@ fn at_schedule() -> (Thread, Arc<ScriptedClock>) {
 /// AC-008: "A TERM answer offers Continue and reopens the same card."
 #[test]
 fn term_answer_offers_continue_and_reopens_the_same_card() {
-    // A setup is open: the definition comes with a primary Continue rule setup chip.
+    // A setup is open: the definition comes with a plain Continue rule setup chip, not a filled one.
     let (mut t, _) = at_schedule();
     let reply = t.say("What is a pass?");
     assert!(!reply.is_empty());
     assert_eq!(t.node(), "resume_setup");
     assert_eq!(t.labels(), ["Continue rule setup"]);
-    assert_eq!(t.footer()["options"][0]["primary"], true);
+    assert!(t.footer()["options"][0].get("primary").is_none(), "{}", t.footer());
     assert!(t.pick(&line("resume_setup", "continue_setup")).is_some());
     assert_eq!(t.node(), "ask_schedule", "the same step is open again");
     assert_eq!(t.payload().unwrap()["rule_form"]["stage"], "step");
@@ -41,6 +41,7 @@ fn term_answer_offers_continue_and_reopens_the_same_card() {
     e.say("What is a seal?");
     assert_eq!(e.node(), "resume_edit");
     assert_eq!(e.labels(), ["Continue editing News"]);
+    assert!(e.footer()["options"][0].get("primary").is_none(), "{}", e.footer());
     assert!(e.pick(&line("resume_edit", "continue_edit")).is_some());
     assert_eq!(e.node(), "edit_card");
     assert_eq!(e.payload().unwrap()["rule_form"]["staged"], 1, "the staged change is still there");

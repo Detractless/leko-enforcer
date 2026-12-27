@@ -66,6 +66,33 @@ pub fn delete_settle(name: &str) -> Value {
     settle("trash", &spec::say("card.settle_delete", &[("name", name)]))
 }
 
+/// The most rules the delete confirmation lists by name; the rest are a count, so the card
+/// stays short.
+pub const DELETE_LINES: usize = 4;
+
+/// The delete confirmation of several rules, each a `(name, target, schedule)`. `node` is the
+/// question the card's Cancel and Delete answer.
+pub fn delete_many(node: &str, rules: &[(String, String, String)]) -> Value {
+    let listed: Vec<Value> = rules
+        .iter()
+        .take(DELETE_LINES)
+        .map(|(name, target, schedule)| json!({ "name": name, "target": target, "schedule": schedule }))
+        .collect();
+    json!({
+        "delete_confirm": { "node": node, "rules": listed, "more": rules.len().saturating_sub(DELETE_LINES) },
+        "settle": settle("trash", &counted("card.settle_delete_many", rules.len())),
+    })
+}
+
+/// The seal confirmation: the rule, its target and the seal in words. `node` is the question the
+/// card's Cancel and Seal answer.
+pub fn seal_confirm(node: &str, name: &str, target: &str, seal: &str) -> Value {
+    json!({
+        "seal_confirm": { "node": node, "name": name, "target": target, "seal": seal },
+        "settle": settle("check", &spec::say("card.settle_seal", &[("name", name)])),
+    })
+}
+
 /// The settle summary of a rule card that is not being edited.
 pub fn rule_settle(name: &str) -> Value {
     settle("check", &spec::say("card.settle_rule", &[("name", name)]))

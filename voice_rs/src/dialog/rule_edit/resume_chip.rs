@@ -1,5 +1,5 @@
 //! The Continue chip after a vocabulary question. "What is a pass?" in the middle of a rule setup
-//! or an edit is answered with the definition, and a primary chip brings the same step or the same
+//! or an edit is answered with the definition, and a plain chip brings the same step or the same
 //! edit card back, staged changes included. With nothing open there is no chip.
 
 use super::staged_edits;

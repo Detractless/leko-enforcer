@@ -50,10 +50,17 @@ fn yes_to_a_first_rule_asks_for_the_target_kind_not_a_site() {
     let _lock = serial();
     let mut none = Thread::open();
     assert_eq!(none.say("Do I have any rules?"), NO_RULES);
-    assert_eq!(labels(&none), ["Yes", "No"]);
+    assert!(labels(&none).is_empty(), "an offer is answered in words, so it has no buttons");
     assert_eq!(none.say("Yes"), "What target should I use?");
     assert_eq!(labels(&none), KIND_OPTIONS);
     assert!(none.saved().is_empty(), "asking saves nothing");
+
+    // "No thanks" ends the offer: nothing is asked next and nothing is saved.
+    let mut declined = Thread::open();
+    assert_eq!(declined.say("Do I have any rules?"), NO_RULES);
+    declined.say("No thanks");
+    assert_eq!(declined.open_node(), None, "no question is left open");
+    assert!(declined.saved().is_empty());
 
     // A rule that is saved but off still counts as a rule, so no first rule is offered.
     let mut off = Thread::with(vec![site_rule("a", "Block YouTube", &["youtube.com"], false)]);

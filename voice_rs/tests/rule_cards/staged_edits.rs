@@ -88,6 +88,71 @@ fn staged_changes_save_once_with_one_undo_step() {
     assert_eq!(status["locked"], true, "{status}");
 }
 
+/// Deleting several rules and sealing one ask with a card. Its two buttons are the question's own
+/// yes and no, so the card can answer it, and a typed "yes" still works.
+#[test]
+fn delete_several_and_seal_questions_carry_a_card_whose_buttons_answer_them() {
+    let mut t = Thread::with(three());
+    let reply = t.say("Delete all rules");
+    assert!(reply.starts_with("Delete every rule without a seal? News") && reply.ends_with("Social will be open again right away."), "{reply}");
+    let card = t.payload().unwrap();
+    let confirm = &card["delete_confirm"];
+    assert_eq!((confirm["node"].as_str(), confirm["more"].as_u64()), (Some("confirm_delete_all"), Some(0)));
+    let rows = confirm["rules"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|r| r["name"].as_str().unwrap()).collect::<Vec<_>>(), ["News", "Video", "Social"]);
+    assert!(rows.iter().all(|r| r["target"].is_string() && r["schedule"].is_string()), "{confirm}");
+    assert_eq!(card["settle"]["text"], "Asked to confirm deleting 3 rules.");
+    assert_eq!(t.options(), ["yes", "no"], "the card's two buttons are the question's answers");
+    pick(&mut t, "confirm_delete_all", "no");
+    assert_eq!(t.saved(), three(), "Cancel deletes nothing");
+    t.say("Delete all rules");
+    pick(&mut t, "confirm_delete_all", "yes");
+    assert!(t.saved().is_empty(), "Delete removes all three");
+
+    // Six rules: four lines and a count, and the question gives the count instead of six names.
+    let six: Vec<Rule> = (1..=6).map(|n| site_rule(&format!("rule-00{n}"), &format!("Rule {n}"), &[format!("site{n}.com").as_str()], Seal::NoSeal)).collect();
+    let mut many = Thread::with(six);
+    assert_eq!(many.say("Delete all rules"), "Delete every rule without a seal? These 6 rules will be open again right away.");
+    let confirm = many.payload().unwrap()["delete_confirm"].clone();
+    assert_eq!((confirm["rules"].as_array().unwrap().len(), confirm["more"].as_u64()), (4, Some(2)));
+    assert_eq!(many.payload().unwrap()["settle"]["text"], "Asked to confirm deleting 6 rules.");
+    many.say("yes");
+    assert!(many.saved().is_empty(), "a typed yes still deletes all six");
+
+    // A few picked rules: the same card, answering its own question.
+    let mut few = Thread::with(three());
+    few.say("What rules do I have?");
+    assert_eq!(few.say("Delete the first two"), "Delete News and Video?");
+    assert_eq!(few.payload().unwrap()["delete_confirm"]["node"], "confirm_delete_picked");
+    pick(&mut few, "confirm_delete_picked", "yes");
+    assert_eq!(few.saved(), three()[2..]);
+
+    // Sealing a rule with no end time: the countdown card.
+    let mut s = Thread::with(three());
+    s.say("Seal the News rule");
+    assert_eq!(s.node(), "confirm_seal_countdown");
+    let seal = s.payload().unwrap()["seal_confirm"].clone();
+    assert_eq!((seal["node"].as_str(), seal["name"].as_str(), seal["seal"].as_str()), (Some("confirm_seal_countdown"), Some("News"), Some("10 minute countdown")));
+    assert!(seal["target"].as_str().is_some_and(|words| !words.is_empty()), "{seal}");
+    assert_eq!(s.payload().unwrap()["settle"]["text"], "Asked to confirm sealing News.");
+    pick(&mut s, "confirm_seal_countdown", "no");
+    assert_eq!(s.saved(), three(), "Cancel seals nothing");
+    s.say("Seal the News rule");
+    pick(&mut s, "confirm_seal_countdown", "yes");
+    assert!(matches!(s.saved()[0].seal, Seal::CountdownSeal { .. }), "{:?}", s.saved()[0].seal);
+
+    // A rule with an end time is sealed until then.
+    let mut u = Thread::open();
+    u.say("Block reddit for 1 hour");
+    u.say("Seal it");
+    assert_eq!(u.node(), "confirm_seal_until");
+    let seal = u.payload().unwrap()["seal_confirm"].clone();
+    assert_eq!(seal["node"], "confirm_seal_until");
+    assert!(seal["seal"].as_str().unwrap().starts_with("Until "), "{seal}");
+    pick(&mut u, "confirm_seal_until", "yes");
+    assert!(matches!(u.saved()[0].seal, Seal::ActiveScheduleSeal { .. }), "{:?}", u.saved()[0].seal);
+}
+
 /// AC-007: "The undo chips restore the last edit or delete exactly."
 #[test]
 fn undo_chips_restore_the_last_edit_or_delete_exactly() {

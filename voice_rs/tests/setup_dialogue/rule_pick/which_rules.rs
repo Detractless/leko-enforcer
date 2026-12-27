@@ -46,7 +46,11 @@ fn one_rule_or_none_gets_a_sentence_that_fits() {
     assert_eq!(one.say("Block YouTube"), "Block YouTube is now off.");
 
     let mut all = Thread::with(vec![crate::youtube(Seal::NoSeal)]);
-    assert_eq!(all.say("Delete all rules."), "Delete every rule without a seal: Block YouTube?", "all keeps its own question with one rule");
+    assert_eq!(
+        all.say("Delete all rules."),
+        "Delete every rule without a seal? Block YouTube will be open again right away.",
+        "all keeps its own question with one rule"
+    );
 
     let mut none = Thread::open();
     assert_eq!(none.say("Turn off all my rules"), "You have no rules yet.");

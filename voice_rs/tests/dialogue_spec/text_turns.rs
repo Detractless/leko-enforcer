@@ -127,9 +127,8 @@ fn every_reply_card_carries_the_open_questions_options() {
     let card = event_reply_card("You have no rules yet, want me to make one?");
     assert_eq!(card["type"], "reply_card");
     assert_eq!(card["footer"]["node"], "offer_first_rule");
-    let yes_no = [("yes", "Yes", "select"), ("no", "No", "select")];
-    let expected: Vec<(String, String, String)> = yes_no.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
-    assert_eq!(footer_ids(&card["footer"]), expected);
+    // An offer is answered in the user's own words, so its card has no buttons.
+    assert!(footer_ids(&card["footer"]).is_empty(), "{}", card["footer"]);
 
     // The next question swaps the options.
     let mut thread = at_kind_question();

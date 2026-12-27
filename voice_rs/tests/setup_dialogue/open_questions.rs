@@ -186,7 +186,11 @@ fn delete_all_rules_asks_once_and_keeps_sealed_rules() {
     let sealed = crate::site_rule("rd", "Block Reddit", &["reddit.com"], crate::COUNTDOWN);
     let mut thread = Thread::with(vec![crate::youtube(leko_core::models::Seal::NoSeal), sealed]);
     let reply = thread.say("Delete all rules");
-    assert!(reply.starts_with("Delete every rule without a seal: Block YouTube?"), "{reply}");
+    // Two sentences at most: the question, then the rule the seal keeps. The card names what goes.
+    assert_eq!(reply, "Delete every rule without a seal? The seal blocks deleting Block Reddit.");
+    let card = thread.ctx.dialog.frame.payload.clone().expect("the delete card");
+    assert_eq!(card["delete_confirm"]["rules"][0]["name"], "Block YouTube");
+    assert_eq!(card["delete_confirm"]["rules"].as_array().unwrap().len(), 1, "the sealed rule is not listed");
     assert_eq!(thread.saved().len(), 2, "asking deletes nothing");
     thread.say("yes");
     let left: Vec<String> = thread.saved().iter().map(|r| r.id.clone()).collect();

@@ -72,18 +72,19 @@ pub fn ask_seal(frame: &mut DialogueFrame, text: &str, sites: &[String], snap: &
         return spec::say("seal.already_sealed", &[("name", &view.name)]);
     }
     let target = rule_targets(view, snap);
-    let (seal, question) = match view.ends_at.filter(|end| *end > now.moment.utc) {
-        Some(end) => (
-            Seal::ActiveScheduleSeal { buffer_minutes: 0 },
-            ask(frame, "confirm_seal_until", &[("target", &target), ("time", &clock_time(end, now))]),
-        ),
+    let time = view.ends_at.filter(|end| *end > now.moment.utc).map(|end| clock_time(end, now));
+    let (seal, node, row) = match &time {
+        Some(time) => (Seal::ActiveScheduleSeal { buffer_minutes: 0 }, "confirm_seal_until", spec::say("card.seal_until_row", &[("time", time)])),
         None => (
             Seal::CountdownSeal { wait_seconds: COUNTDOWN_SECONDS, unseal_requested_at: None },
-            ask(frame, "confirm_seal_countdown", &[("target", &target)]),
+            "confirm_seal_countdown",
+            spec::say("card.seal_countdown_row", &[]),
         ),
     };
     frame.pending_question = Some(PendingQuestion::Seal { rule_id: view.id.clone(), seal });
-    question
+    // The card shows the rule and the seal, and holds the Cancel and Seal buttons.
+    frame.payload = Some(card_payloads::seal_confirm(node, &view.name, &payload::target_words(&view.rule.target), &row));
+    ask(frame, node, &[("target", &target), ("time", time.as_deref().unwrap_or(""))])
 }
 
 /// Start a seal choice bound to the rule that was just saved.
@@ -200,8 +201,20 @@ pub fn ask_delete_all(frame: &mut DialogueFrame, snap: &LiveSetupSnapshot, only:
     let names: Vec<String> = open.iter().map(|view| view.name.clone()).collect();
     frame.pending_question = Some(PendingQuestion::DeleteAll { rule_ids: open.iter().map(|view| view.id.clone()).collect() });
     let node = if only.is_some() { "confirm_delete_picked" } else { "confirm_delete_all" };
-    let question = ask(frame, node, &[("names", &super::joined(&names))]);
+    // The card lists the rules and holds the Cancel and Delete buttons.
+    let rows: Vec<(String, String, String)> =
+        open.iter().map(|view| (view.name.clone(), payload::target_words(&view.rule.target), payload::schedule_words(&view.rule))).collect();
+    frame.payload = Some(card_payloads::delete_many(node, &rows));
+    // Five rules or more: "delete every rule" gives their count, so the question stays short.
+    let said = if only.is_none() && names.len() > card_payloads::DELETE_LINES {
+        spec::say("rules.these_rules", &[("n", &names.len().to_string())])
+    } else {
+        super::joined(&names)
+    };
+    let question = ask(frame, node, &[("names", &said)]);
     match kept {
+        // A reply is two sentences at most: with a sealed rule kept, the card names what goes.
+        Some(kept) if only.is_none() => format!("{} {kept}", spec::say("rules.delete_all_short", &[])),
         Some(kept) => format!("{question} {kept}"),
         None => question,
     }

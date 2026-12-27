@@ -24,6 +24,9 @@ const NODES: [&str; 27] = [
     "ask_pass_kind",
 ];
 
+/// The offers. Each is answered in the user's own words ("yes", "no thanks"), so it has no options.
+const OFFERS: [&str; 5] = ["offer_first_rule", "offer_rule", "focus_turn_on", "focus_rule", "urge_offer_site"];
+
 /// Every quoted name that follows `marker` in the Rust code of `src`.
 fn names_after(marker: &str) -> BTreeSet<String> {
     let mut files = Vec::new();
@@ -71,7 +74,7 @@ fn the_default_file_holds_every_reply_and_every_open_question() {
             continue;
         }
         assert!(!node.say.trim().is_empty(), "{id} says nothing");
-        assert!(!node.options.is_empty(), "{id} has no options");
+        assert_eq!(node.options.is_empty(), OFFERS.contains(&id.as_str()), "{id}: only an offer has no options");
         for option in &node.options {
             assert!(!option.id.is_empty() && !option.label.is_empty(), "{id}: an option lacks an id or label");
             assert!(["select", "type", "upload"].contains(&option.mode.as_str()), "{id}.{}: mode {}", option.id, option.mode);

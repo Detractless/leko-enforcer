@@ -233,6 +233,10 @@ not_made = "I couldn't make that block, so nothing was saved."
 created_site = "Created a rule blocking {site}."
 # was: dialog/actions/confirm_steps.rs:20 NOTHING_TO_DELETE
 nothing_to_delete = "There's no rule to delete right now."
+# was: new. Stands for the names in node confirm_delete_all when five rules or more would go.
+these_rules = "These {n} rules"
+# was: new. The delete every rule question when a sealed rule is kept: the card names what goes.
+delete_all_short = "Delete every rule without a seal?"
 # was: dialog/actions/confirm_steps.rs:81 (the question itself is node confirm_delete)
 delete_opened = "{Target} will be open again right away."
 # was: seal_gate/gated_change.rs:69, custom_rules/pack_change.rs:67, 169
@@ -989,11 +993,9 @@ hears = ["no", "nope", "no thanks", "cancel", "cancel that", "never mind", "forg
 # =====================================================================
 
 # was: dialog/actions/setup_answers.rs:15 NO_RULES
+# An offer is answered in the user's own words ("yes", "no thanks"), so it has no buttons.
 [node.offer_first_rule]
 say = "You have no rules yet, want me to make one?"
-option_set = "yes_no"
-yes_next = "ask_target_kind"
-no_next = "end"
 
 # was: dialog/rule_draft.rs:133
 [node.confirm_rule]
@@ -1005,9 +1007,6 @@ no_next = "end"
 # was: dialog/actions/turn_off.rs:89
 [node.offer_rule]
 say = "You have no {sites} rule on. Did you want to block {sites}?"
-option_set = "yes_no"
-yes_next = "ask_schedule"
-no_next = "end"
 
 # was: dialog/actions/turn_steps.rs:87
 [node.clash]
@@ -1057,8 +1056,9 @@ yes_next = "end"
 no_next = "end"
 
 # "Delete all rules" (new in the dialog bugfix pass). Rules with a seal on them are left out.
+# {names} is the rule names, or the words of rules.these_rules for five rules or more.
 [node.confirm_delete_all]
-say = "Delete every rule without a seal: {names}?"
+say = "Delete every rule without a seal? {names} will be open again right away."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"
@@ -1073,23 +1073,14 @@ no_next = "end"
 # was: dialog/term_help/focus_offer.rs:43
 [node.focus_turn_on]
 say = "{name} is off. Want me to turn it on for an hour so you can focus?"
-option_set = "yes_no"
-yes_next = "end"
-no_next = "end"
 
 # was: replies.rs:32 REPLY_FOCUS_HELP (the default {sites} = YouTube and Reddit), dialog/term_help/focus_offer.rs:59
 [node.focus_rule]
 say = "Want me to block {sites} for an hour so you can focus?"
-option_set = "yes_no"
-yes_next = "end"
-no_next = "end"
 
 # was: dialog/term_help/focus_offer.rs:67
 [node.urge_offer_site]
 say = "Nothing blocks {site} right now. Want me to block it for an hour?"
-option_set = "yes_no"
-yes_next = "end"
-no_next = "end"
 
 
 # =====================================================================
@@ -1799,6 +1790,12 @@ settle_apps_one = "Showed 1 app."
 settle_sites_one = "Showed 1 website."
 settle_edit = "Opened {name} for editing."
 settle_delete = "Asked to confirm deleting {name}."
+settle_delete_many = "Asked to confirm deleting {n} rules."
+settle_delete_many_one = "Asked to confirm deleting 1 rule."
+settle_seal = "Asked to confirm sealing {name}."
+# The Seal row of the seal confirmation card.
+seal_until_row = "Until {time}"
+seal_countdown_row = "10 minute countdown"
 settle_setup = "Setting up a new rule."
 settle_setup_target = "Chose what to limit."
 settle_setup_type = "Picked the rule type."
@@ -1980,7 +1977,6 @@ label = "Continue rule setup"
 mode = "select"
 next = "end"
 hears = ["continue rule setup", "continue"]
-primary = true
 
 [node.resume_edit]
 say = "Want to pick up the edit where you left off?"
@@ -1991,7 +1987,6 @@ label = "Continue editing"
 mode = "select"
 next = "end"
 hears = ["continue editing", "continue"]
-primary = true
 
 # The chips of the usage card: the list it shows. The days it covers come from the question.
 [node.usage_card]

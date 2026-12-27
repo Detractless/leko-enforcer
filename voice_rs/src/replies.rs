@@ -292,7 +292,7 @@ pub fn run_turn(req: &TurnRequest, cancel: &AtomicBool, tx: &mpsc::Sender<TurnSi
     req.stt.finish_turn();
     let query = normalize_written_text(&initial);
     if cancel.load(Ordering::Relaxed) { return TurnResult::Cancelled; }
-    eprintln!("[leko-voice] transcript words={} speech_ms={speech_ms}", query.split_whitespace().count());
+    eprintln!("[leko-voice] transcript at={} words={} speech_ms={speech_ms} stt_ms={}", crate::dictation::log_clock(), query.split_whitespace().count(), stt_at.elapsed().as_millis());
     if query.trim().is_empty() { return TurnResult::Ignored; }
     if req.fill {
         if speech_ms < FILL_FILLER_MS && crate::spoken_to_written::is_lone_filler(&query) {

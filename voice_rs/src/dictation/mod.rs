@@ -3,7 +3,8 @@
 //! `msi-kroko-stt` crate) loaded between turns, with `idle_gate` killing it after an idle timeout
 //! (`idle_settings`). A failed worker falls back to a one-turn child; `kroko_model_file` finds
 //! and vets the `.krokom` model. Before any of that, `speech_ms` tells whether a recording holds
-//! speech at all: room noise and lone clicks never reach Kroko.
+//! speech at all: room noise and lone clicks never reach Kroko. `log_clock` and `decode_line`
+//! put the clock time and the decode times in the log, so a slow turn shows where the time went.
 
 pub mod idle_gate;
 pub mod idle_settings;
@@ -62,9 +63,41 @@ pub fn has_speech(raw: &[f32]) -> bool {
     speech_ms(raw) >= MIN_SPEECH_MS
 }
 
+/// The local clock time for a log line, to the millisecond (`14:03:07.412`), so a line can be set
+/// beside the line before it and beside what the user saw.
+pub fn log_clock() -> String {
+    clock_text(chrono::Local::now().time())
+}
+
+fn clock_text(time: chrono::NaiveTime) -> String {
+    time.format("%H:%M:%S%.3f").to_string()
+}
+
+/// The log line for one decode. `wall_ms` is the whole wait as the voice program saw it and
+/// `worker_ms` is the model's own time: a gap between the two is time spent waiting for a core.
+/// It holds times only, never the words.
+pub fn decode_line(wall_ms: u128, reply: &serde_json::Value) -> String {
+    let worker_ms = reply.get("decode_ms").and_then(serde_json::Value::as_u64).map_or("?".to_string(), |ms| ms.to_string());
+    format!("[stt] decode at={} wall_ms={wall_ms} worker_ms={worker_ms}", log_clock())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without the clock time and both decode times a slow dictation leaves no trace of where
+    /// the time went.
+    #[test]
+    fn a_decode_line_holds_the_clock_time_and_both_times_but_never_the_words() {
+        let early = chrono::NaiveTime::from_hms_milli_opt(3, 7, 9, 41).unwrap();
+        assert_eq!(clock_text(early), "03:07:09.041");
+        assert_eq!(log_clock().len(), 12, "hours, minutes, seconds and milliseconds");
+
+        let line = decode_line(5344, &serde_json::json!({"text": "made up words", "decode_ms": 212}));
+        assert!(line.starts_with("[stt] decode at=") && line.ends_with(" wall_ms=5344 worker_ms=212"), "{line}");
+        assert!(!line.contains("made"), "the words stay out of the log: {line}");
+        assert!(decode_line(7, &serde_json::json!({"text": ""})).ends_with(" wall_ms=7 worker_ms=?"), "a reply with no time still logs");
+    }
 
     fn tone(amp: f32, samples: usize) -> Vec<f32> {
         (0..samples).map(|n| amp * (n as f32 * 0.35).sin()).collect()

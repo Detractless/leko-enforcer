@@ -217,7 +217,7 @@ fn run_ui_loop() {
                     leko_voice::bluetooth_output::live().release();
                     let pcm = mic.take().map(|c| c.stop()).unwrap_or_default();
                     let peak = pcm.iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
-                    eprintln!("[leko-voice] ptt_end samples={} peak={peak:.4}", pcm.len());
+                    eprintln!("[leko-voice] ptt_end at={} samples={} peak={peak:.4}", leko_voice::dictation::log_clock(), pcm.len());
                     if pcm.len() < 2400 {
                         eprintln!("[leko-voice] short tap ({} samples < 2400); ignoring", pcm.len());
                         leko_voice::bluetooth_output::live().settle();

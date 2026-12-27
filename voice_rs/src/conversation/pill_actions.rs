@@ -37,7 +37,7 @@ pub fn silence(kind: Silence, conv: &mut Conversation, runner: &mut TurnRunner, 
 /// never delays the capture or the cue and the first words are not clipped into a short tap.
 /// `warm` runs last and gets the open mic. Returns the mic, or none when it failed to open.
 pub fn open_hold<M>(open_mic: impl FnOnce() -> Result<M, String>, emit: &mut dyn FnMut(Value), warm: impl FnOnce(Option<&M>)) -> Option<M> {
-    let start = Instant::now();
+    let (start, at) = (Instant::now(), crate::dictation::log_clock());
     let mic = match open_mic() {
         Ok(m) => {
             emit(event_state("listening", None));
@@ -53,7 +53,7 @@ pub fn open_hold<M>(open_mic: impl FnOnce() -> Result<M, String>, emit: &mut dyn
     };
     let mic_ms = start.elapsed().as_millis();
     warm(mic.as_ref());
-    eprintln!("[leko-voice] ptt_start mic_ms={mic_ms} warm_ms={}", start.elapsed().as_millis() - mic_ms);
+    eprintln!("[leko-voice] ptt_start at={at} mic_ms={mic_ms} warm_ms={}", start.elapsed().as_millis() - mic_ms);
     mic
 }
 

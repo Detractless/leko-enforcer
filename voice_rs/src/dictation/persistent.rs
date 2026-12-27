@@ -118,7 +118,9 @@ fn spawn_worker(cmd: &Path, model_dir: &Path, cancel: Option<&AtomicBool>) -> Re
         }
     });
     let worker = WorkerChild { child, stdin, lines: rx };
+    let started = Instant::now();
     let ready = wait_json(&worker.lines, READY_TIMEOUT, "model start", cancel)?;
+    eprintln!("[stt] worker started at={} start_ms={}", crate::dictation::log_clock(), started.elapsed().as_millis());
     if ready.get("ready") != Some(&Value::Bool(true)) {
         let why = ready.get("error").and_then(Value::as_str).unwrap_or("bad ready line");
         return Err(WorkerError::NotReady(why.to_string()));
@@ -137,7 +139,9 @@ impl WorkerChild {
             .write_all(&buf)
             .and_then(|_| self.stdin.flush())
             .map_err(|e| WorkerError::Failed(format!("write request: {e}")))?;
+        let sent = Instant::now();
         let reply = wait_json(&self.lines, DECODE_TIMEOUT, "decode", cancel)?;
+        eprintln!("{}", crate::dictation::decode_line(sent.elapsed().as_millis(), &reply));
         match reply.get("text").and_then(Value::as_str) {
             Some(text) => Ok(text.trim().to_string()),
             None => Err(WorkerError::Failed(format!("bad reply: {reply}"))),

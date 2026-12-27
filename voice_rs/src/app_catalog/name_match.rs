@@ -158,7 +158,11 @@ pub fn in_sentence(text: &str, apps: &[InstalledApp]) -> Vec<InstalledApp> {
             continue;
         }
         let by_alias = aliases.pairs().any(|(said_as, target)| says(&said, said_as) && is_app_named(target, &name, &file));
-        if says(&said, &name) || by_alias {
+        // A one-word name heard as two or three words ("sketch pad" for Sketchpad). Only the
+        // exact joined name counts, and only for names of 5 letters or more.
+        let joined = compact(&name);
+        let split = joined.chars().count() >= 5 && (2..=3).any(|n| words.windows(n).any(|run| run.concat() == joined));
+        if says(&said, &name) || by_alias || split {
             add(app);
         }
     }

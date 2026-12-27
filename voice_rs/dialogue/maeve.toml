@@ -158,6 +158,8 @@ cancel = [
 done = "Done."
 # Said instead of "Done." when a change turn did nothing (new in the dialog bugfix pass).
 unclear_change = "I'm not sure what to change. Do you want to add a rule, change one or remove one?"
+# Said when the whole answer is a refusal such as "no pass, no seal": nothing is added.
+refused_extra = "Okay. A rule has no seal and no pass unless you add one."
 # was: replies.rs:223 (fallback after an inspect turn found nothing)
 all_clear = "I couldn't find an answer to that. Try asking about your rules or your usage."
 # was: dialog/actions/mod.rs:22 TIMED_OUT
@@ -819,6 +821,9 @@ ask_anything = "I didn't catch a site or a length. Try YouTube for two hours."
 unknown_app = "I don't know {name}. Which app did you mean?"
 # was: new. The typed app name matched nothing above the 0.8 floor; the list is shown again.
 app_not_found = "I can't find an app called {name} on this Mac. Which app did you mean?"
+# A picked model named an app for the rule being made that fits no installed app, or two; the
+# open question is asked again after this line.
+app_not_one = "I can't tell which app {name} is on this Mac."
 # was: new. The scan found no apps at all; only "Type app name…" is offered.
 no_apps_found = "I couldn't find any apps on this Mac. Type the app name and I'll try it."
 # NEW site list replies (no old code yet).

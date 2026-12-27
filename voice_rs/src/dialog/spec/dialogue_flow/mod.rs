@@ -22,6 +22,7 @@ use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::block_step::{is_no, plain};
+use crate::dialog::rule_form::shortcut;
 use crate::dialog::spec;
 
 /// The nodes this flow answers itself.
@@ -101,7 +102,17 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         return Some(crate::dialog::actions::confirm_steps::answer_seal_selection(frame, question, input));
     }
     let node_id = frame.open.clone().filter(|id| is_guided(id))?;
+    // "no pass, no seal" refuses them: the words leave the sentence, so no step below takes
+    // "pass" or "seal" for a command. A name, a pass kind and a term are read as they were said.
+    let (kept, refused) = shortcut::without_refusals(input.text);
+    let cleaned = shortcut::with_text(input, &kept);
+    let input = if matches!(node_id.as_str(), "ask_rule_name" | "ask_pass_kind" | "ask_term") { input } else { &cleaned };
     let said = plain(input.text);
+    if refused && said.is_empty() {
+        // Only a refusal: nothing is added, and the open question or card still waits.
+        frame.next_open = Some(node_id);
+        return Some(spec::say("general.refused_extra", &[]));
+    }
     if is_question(&said) && !matches!(node_id.as_str(), "ask_term" | "ask_rule_name") {
         frame.next_open = Some(node_id);
         return None;

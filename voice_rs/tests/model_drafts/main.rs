@@ -15,4 +15,5 @@ mod scripted_thread;
 mod lab;
 
 mod draft_tests;
+mod open_rule_tests;
 mod question_tests;

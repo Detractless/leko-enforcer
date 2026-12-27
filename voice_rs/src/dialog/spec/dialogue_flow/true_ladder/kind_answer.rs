@@ -3,10 +3,11 @@
 
 use leko_core::models::DeviceAction;
 
-use super::ladder::choose;
+use super::ladder::{choose, rest_after};
 use super::{ask, draft_of, miss, target_answer};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
+use crate::dialog::rule_form::shortcut;
 use crate::dialog::spec;
 use crate::dialog::spoken_length::{parse_length, Length};
 
@@ -59,6 +60,15 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
         return Some(super::guided_finish::next(frame, draft, input));
     }
     frame.draft = Some(draft);
+    // An app named next to the choice word ("use my sketch pad application") is picked at once.
+    // Only the words besides the choice are read, so a choice word is never taken for a name.
+    if matches!(next, "ask_app_kind" | "pick_app") {
+        let rest = rest_after(input.text, &rung);
+        let named = shortcut::with_text(input, &rest);
+        if !rest.is_empty() && target_answer::named_pick("ask_app_kind", &named).is_some() {
+            return target_answer::answer(frame, "pick_app", &named);
+        }
+    }
     if next == "pick_app" && input.apps.apps().is_empty() {
         // No apps were found: say so, and the footer offers only "Type app name…".
         frame.next_open = Some(next.to_string());

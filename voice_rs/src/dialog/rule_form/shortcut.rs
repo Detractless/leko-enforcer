@@ -1,8 +1,10 @@
 //! Reads the extra words of a one-turn command: "call it NAME", a leading "Minimize" and routine
 //! hours such as "weekdays 9 to 5". What is left is the sentence the target and length readers see.
+//! A refusal ("no pass, no seal") is one more extra: it is taken out and stores nothing.
 
 use leko_core::models::Penalty;
 
+use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::rule_draft::NameChoice;
 
 /// What the shortcut words add to a command.
@@ -28,9 +30,39 @@ fn split_name(text: &str) -> (String, Option<NameChoice>) {
     };
     let before = text[..at].trim().trim_end_matches(',').trim().to_string();
     let named = text[at + len..].trim();
-    let typed = crate::dialog::spec::dialogue_flow::guided_finish::clean_typed_name(named);
-    let name = if typed.is_empty() { NameChoice::Default } else { NameChoice::Typed(typed) };
-    (before, Some(name))
+    (before, Some(crate::dialog::spec::dialogue_flow::guided_finish::name_choice(named)))
+}
+
+/// A refusal of a seal or a pass: "no pass", "without a seal", "don't seal it", "no pass or seal".
+const REFUSAL: &str = concat!(
+    r"(?i)\b(?:(?:with|and|but|i)\s+)?",
+    r"(?:no|without(?:\s+an?|\s+any)?|(?:don['\u{2019}]?t|do\s+not)(?:\s+(?:want|need|add|use))?(?:\s+an?|\s+any)?)",
+    r"\s+(?:pass(?:es)?|seals?)\b",
+    r"(?:\s+(?:or|and|nor)\s+(?:(?:no|an?|any)\s+)?(?:pass(?:es)?|seals?)\b)?",
+    r"(?:\s+(?:it|this|that|them)\b)?",
+);
+
+/// `text` without its refusals, and whether one was said. A new rule has no seal and no pass
+/// until one is added, so a refusal stores nothing; the words leave the sentence so that no
+/// reader takes "pass" or "seal" for a command. A sentence that is only a refusal comes back empty.
+pub fn without_refusals(text: &str) -> (String, bool) {
+    static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let Some(re) = RE.get_or_init(|| regex::Regex::new(REFUSAL).ok()).as_ref().filter(|re| re.is_match(text)) else {
+        return (text.to_string(), false);
+    };
+    let cut = re.replace_all(text, " ");
+    // A cut leaves empty clauses and joining words with nothing to join.
+    let clauses: Vec<String> = cut
+        .split(',')
+        .map(|clause| clause.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|clause| !matches!(clause.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase().as_str(), "" | "and" | "or" | "but"))
+        .collect();
+    (clauses.join(", "), true)
+}
+
+/// The same turn with other words.
+pub fn with_text<'b>(input: &'b TurnIn<'_>, text: &'b str) -> TurnIn<'b> {
+    TurnIn { text, rules_path: input.rules_path, apps: input.apps, now: input.now.clone() }
 }
 
 /// Splits the shortcut words off a one-turn command.

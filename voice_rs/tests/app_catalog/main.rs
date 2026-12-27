@@ -216,6 +216,22 @@ fn everyday_words_only_match_an_app_with_the_word_app_or_inside_the_app_question
     println!("everyday words only match an app with the word app or inside the app question: ok");
 }
 
+/// model-fills-open-rule AC-002: "a one word app name said as two words is found in a sentence"
+#[test]
+fn a_one_word_app_name_said_as_two_words_is_found_in_a_sentence() {
+    let apps = apps_named(&["Sketchpad", "Onit", "Maps", "Slack"]);
+    let hits = |text: &str| names(&in_sentence(text, &apps));
+    for sentence in ["sketch pad", "use my sketch pad application", "okay so I just want sketch pad for this one, all the time"] {
+        assert_eq!(hits(sentence), ["Sketchpad"], "{sentence}");
+    }
+    assert_eq!(hits("stop sketch pad and Slack"), ["Sketchpad", "Slack"]);
+    // A name shorter than five letters is never put together from two words.
+    for sentence in ["turn on it for an hour", "look at the ma ps", "sketch the pad", "a pad to sketch on"] {
+        assert!(hits(sentence).is_empty(), "{sentence}: {:?}", hits(sentence));
+    }
+    println!("a one word app name said as two words is found in a sentence: ok");
+}
+
 /// AC-016: "no apps a scan still running and an unreadable folder each give a usable list"
 #[test]
 fn no_apps_a_scan_still_running_and_an_unreadable_folder_each_give_a_usable_list() {

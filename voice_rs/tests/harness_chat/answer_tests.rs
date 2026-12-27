@@ -135,8 +135,10 @@ fn only_the_allowed_fields_are_sent() {
     chat.next(&[reply("", json!([{"tool": "explain_word", "word": "pass"}])), reply("A short break.", json!([]))]);
     chat.say("what is a pass");
     let first = chat.request(1);
-    assert_eq!(keys(&first), BTreeSet::from(["message", "talk", "rules", "time", "weekday"]));
-    assert_eq!(keys(&chat.request(2)), BTreeSet::from(["message", "talk", "rules", "time", "weekday", "results"]));
+    assert_eq!(keys(&first), BTreeSet::from(["message", "talk", "rules", "time", "weekday", "apps"]));
+    assert_eq!(keys(&chat.request(2)), BTreeSet::from(["message", "talk", "rules", "time", "weekday", "apps", "results"]));
+    // The installed apps go by name only, so a model can name one the way this Mac does.
+    assert_eq!(first["apps"], json!(["Quokka Mail", "Zebra Notes"]));
     assert_eq!((first["time"].as_str(), first["weekday"].as_str()), (Some("14:42"), Some("Thursday")));
     let sent = first["rules"].as_array().unwrap();
     assert_eq!(sent.len(), 40, "at most 40 rules");
@@ -146,7 +148,7 @@ fn only_the_allowed_fields_are_sent() {
     assert_eq!((sent[0]["id"].as_str(), sent[0]["name"].as_str(), sent[0]["on"].as_bool()), (Some("yt"), Some("Block YouTube"), Some(true)));
     for ask in [1, 2] {
         let prompt = chat.prompt(ask);
-        for private in ["Zebra", "Quokka", "com.example", "rules.json", "/Users/", chat.lab.dir().to_str().unwrap()] {
+        for private in ["com.example", "rules.json", "/Users/", chat.lab.dir().to_str().unwrap()] {
             assert!(!prompt.contains(private), "ask {ask} holds {private:?}");
         }
     }

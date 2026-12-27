@@ -113,8 +113,10 @@ fn draft(calls: &[&Call], frame: &mut DialogueFrame, input: &TurnIn) -> String {
     let snap = input.snap();
     let Some(first) = calls.first() else { return String::new() };
     match first {
-        Call::AddRule { sites, apps, when } => {
+        Call::AddRule { sites, apps, when, name, penalty } => {
             let mut draft = new_draft(sites, apps, when, input);
+            draft.name = name.clone();
+            draft.penalty = penalty.filter(|_| !draft.apps.is_empty());
             draft.asked_by_model = true;
             if draft.is_complete() {
                 return review_step::open(frame, draft);

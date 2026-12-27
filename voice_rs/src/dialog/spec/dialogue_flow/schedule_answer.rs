@@ -10,7 +10,8 @@ use super::{ask, draft_of};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
-use crate::dialog::slots::{read_span, Span};
+use crate::dialog::rule_form::shortcut;
+use crate::dialog::slots::{denies_always, read_span, says_always, Span};
 use crate::dialog::spec;
 
 /// What the user chose.
@@ -105,10 +106,14 @@ fn typed(node: &str, input: &TurnIn) -> Fill {
         ),
         "ask_pomodoro" => value_parse::pomodoro(input.text)
             .map_or(Fill::Retry("errors.ask_pomodoro_again"), |(work, rest, cycles)| Fill::Pomodoro(work, rest, cycles)),
-        "ask_schedule" | "ask_time_kind" | "ask_one_time_length" => match read_span(input.text, &input.now.moment) {
-            Span::Absent => Fill::Nothing,
-            Span::Unclear => Fill::Unclear,
-            span => Fill::Span(span),
+        // Here a length was asked for, so one word ("forever") is enough for always on.
+        "ask_schedule" | "ask_time_kind" | "ask_one_time_length" if says_always(input.text) => Fill::Span(Span::AlwaysOn),
+        "ask_schedule" | "ask_time_kind" | "ask_one_time_length" => match (read_span(input.text, &input.now.moment), value_parse::routine(input.text)) {
+            // Days with hours ("every weekday 9 to 5") are a routine at the two kind questions.
+            (_, Some((days, window))) if node != "ask_one_time_length" => Fill::Routine(days, window),
+            (Span::Absent, _) => Fill::Nothing,
+            (Span::Unclear, _) => Fill::Unclear,
+            (span, _) => Fill::Span(span),
         },
         _ => Fill::Nothing,
     }
@@ -131,13 +136,24 @@ fn store(draft: &mut RuleDraft, fill: Fill) {
 /// The answer to a schedule question, or None when the sentence is something else.
 pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Option<String> {
     let node = spec::node(node_id)?;
+    // A name said with the schedule ("weekdays 9 to 5, call it Work") is read off first and kept.
+    let extras = shortcut::read(input.text);
+    let unnamed = shortcut::with_text(input, &extras.rest);
+    let (input, name) = if extras.name.is_some() && extras.penalty.is_none() { (&unnamed, extras.name) } else { (input, None) };
     let fill = match choose(&node, node_id, input.text, 4) {
+        // "not always" names the rung only to refuse it.
+        Some(rung) if rung == "always_on_schedule" && denies_always(input.text) => Fill::Nothing,
         Some(rung) => of_rung(&rung),
         None => typed(node_id, input),
     };
     let fill = if matches!(fill, Fill::Nothing) { typed(node_id, input) } else { fill };
     match fill {
-        Fill::Step(next) => return Some(ask(frame, next, &[])),
+        Fill::Step(next) => {
+            if let (Some(draft), true) = (frame.draft.as_mut(), name.is_some()) {
+                draft.name = name;
+            }
+            return Some(ask(frame, next, &[]));
+        }
         Fill::Unclear => {
             frame.next_open = Some(node_id.to_string());
             return Some(spec::say("errors.ask_length_again", &[]));
@@ -152,6 +168,9 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
     }
     let mut draft = draft_of(frame);
     store(&mut draft, fill);
+    if name.is_some() {
+        draft.name = name;
+    }
     frame.open = None;
     if !draft.has_target() {
         frame.draft = Some(draft);

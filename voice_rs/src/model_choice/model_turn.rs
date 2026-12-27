@@ -105,6 +105,10 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     if matches!(crate::dialog::rule_edit::description_edit::read(text, None, &[]), Some(crate::dialog::rule_edit::description_edit::Ask::Set(_) | crate::dialog::rule_edit::description_edit::Ask::Clear)) {
         return false;
     }
+    // A new rule being made: a full sentence goes to a cloud model with the rule so far.
+    if !on_this_mac && crate::dialog::model_calls::draft_merge::open_rule(frame).is_some() {
+        return crate::dialog::model_calls::draft_merge::hears(frame, text);
+    }
     if let Some(draft) = frame.draft.as_ref().filter(|draft| !draft.is_applied()) {
         const ASKED: &str = "ask_schedule";
         let own = on_this_mac && draft.asked_by_model && frame.open.as_deref() == Some(ASKED);
@@ -235,7 +239,13 @@ pub fn decide(
                     if device.is_none() {
                         return Ok(Decided::Done { predicted: "inspect_state".to_string(), speech: Some(super::model_list::NEEDS_MODEL.to_string()) });
                     }
-                    (text.to_string(), ctx.dialog.route_in(scorer, text, None)?)
+                    // "no pass, no seal" refuses them; the router would hear ", no" as words taken back.
+                    let (kept, refused) = crate::dialog::rule_form::shortcut::without_refusals(text);
+                    if refused && kept.is_empty() {
+                        return Ok(Decided::Done { predicted: "change_state".to_string(), speech: with_lead(lead.as_deref(), Some(spec::say("general.refused_extra", &[]))) });
+                    }
+                    let out = ctx.dialog.route_in(scorer, &kept, None)?;
+                    (kept, out)
                 }
             };
             if let Some(again) = ctx.dialog.route_again(scorer, &out, &active, before)? {

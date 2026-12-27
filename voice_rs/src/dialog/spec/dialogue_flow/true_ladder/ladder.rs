@@ -85,6 +85,16 @@ pub fn rung_under(text: &str, under: &str, max_layer: u64) -> Option<&'static st
     best.map(|(_, _, id)| id)
 }
 
+/// The words of `text` without the longest phrase that names `rung`: what an answer says besides
+/// its choice ("use my sketch pad application" leaves "use my sketch pad"). Empty when no phrase
+/// of the rung is said.
+pub fn rest_after(text: &str, rung: &str) -> String {
+    let said = words(text);
+    let phrase = ladder().rungs.iter().filter(|r| r.id == rung).flat_map(|r| r.phrases.iter()).filter(|p| contains_run(&said, p)).max_by_key(|p| p.len());
+    let at = phrase.and_then(|p| said.windows(p.len()).position(|heard| heard == p.as_slice()).map(|at| (at, p.len())));
+    at.map_or_else(String::new, |(at, len)| [&said[..at], &said[at + len..]].concat().join(" "))
+}
+
 /// What `text` answers for the open question: a rung id from the ladder, else the id of a plain
 /// option of the node that the words name.
 pub fn choose(node: &Node, node_id: &str, text: &str, max_layer: u64) -> Option<String> {

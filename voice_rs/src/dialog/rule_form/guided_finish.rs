@@ -78,6 +78,23 @@ pub fn clean_typed_name(text: &str) -> String {
     name.trim_matches(edge).chars().take(MAX_NAME).collect::<String>().trim().to_string()
 }
 
+/// Words that ask for the default name, and the small words that may stand around them.
+const WANTS_DEFAULT: &[&str] = &["default", "anything", "whatever"];
+const DEFAULT_FILLER: &[&str] = &["something", "the", "a", "any", "name", "one", "just", "is", "fine", "use", "it"];
+
+/// The name a typed or spoken answer gives. No name, or words that only ask for the default
+/// ("something default", "whatever"), is the default name and never a rule called that.
+pub fn name_choice(text: &str) -> NameChoice {
+    let typed = clean_typed_name(text);
+    let lower = typed.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let asks_default = words.iter().any(|w| WANTS_DEFAULT.contains(w)) && words.iter().all(|w| WANTS_DEFAULT.contains(w) || DEFAULT_FILLER.contains(w));
+    if typed.is_empty() || asks_default {
+        return NameChoice::Default;
+    }
+    NameChoice::Typed(typed)
+}
+
 /// The answer to the penalty or name question.
 pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Option<String> {
     let node = spec::node(node_id)?;
@@ -116,10 +133,10 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
         }
         draft.name = Some(match rung.as_deref() {
             Some("use_default_name") => NameChoice::Default,
-            _ => match clean_typed_name(input.text) {
-                // No name in the answer, or the default's own words ("rule 001"), is the default.
-                typed if typed.is_empty() || typed.eq_ignore_ascii_case(&default_name(&preview_id(input.rules_path))) => NameChoice::Default,
-                typed => NameChoice::Typed(typed),
+            _ => match name_choice(input.text) {
+                // The default's own words ("rule 001") are the default too.
+                NameChoice::Typed(typed) if typed.eq_ignore_ascii_case(&default_name(&preview_id(input.rules_path))) => NameChoice::Default,
+                choice => choice,
             },
         });
     }

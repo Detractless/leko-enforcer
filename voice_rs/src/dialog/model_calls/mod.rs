@@ -7,6 +7,7 @@
 //! the user says yes.
 
 pub mod draft_calls;
+pub mod draft_merge;
 pub mod show_asked;
 pub mod show_run;
 pub mod shown_card;

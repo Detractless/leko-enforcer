@@ -28,7 +28,8 @@ use super::model_reply::{Call, When};
 use super::rule_lines::{routine_words, runs};
 use super::talk_memory::{adds_days, day_range, days_in, doubts, late_clocks, names_time, only_question, plain_length, wants_on, words_of};
 
-fn app_named(name: &str, apps: &[InstalledApp]) -> Option<InstalledApp> {
+/// The one installed app a name fits; None when it fits none or more than one.
+pub fn app_named(name: &str, apps: &[InstalledApp]) -> Option<InstalledApp> {
     match find(name, apps) {
         Found::One(app) if !app.bundle_id.is_empty() => Some(app.clone()),
         _ => None,
@@ -57,7 +58,8 @@ pub fn whole(when: &When, view: &RuleView, now: &ProofNow) -> Option<When> {
 /// Checks the calls against the real setup before any of them runs: every rule is there, every app
 /// name fits one installed app, a part of a schedule fits what the rule has, and a new rule or a
 /// delete is the only change. With a rules file that cannot be read the change itself reports that.
-pub fn check(calls: &[Call], snap: &LiveSetupSnapshot, now: &ProofNow) -> Result<(), String> {
+/// With `open_rule` the app names are left to the rule being made, which asks its question again.
+pub fn check(calls: &[Call], snap: &LiveSetupSnapshot, now: &ProofNow, open_rule: bool) -> Result<(), String> {
     let changes = calls.iter().filter(|call| !call.reads()).count();
     for call in calls {
         if changes > 1 && matches!(call, Call::AddRule { .. } | Call::Delete { .. }) {
@@ -72,7 +74,7 @@ pub fn check(calls: &[Call], snap: &LiveSetupSnapshot, now: &ProofNow) -> Result
             }
         }
         if let Call::AddRule { apps, .. } = call {
-            if apps.iter().any(|name| app_named(name, &snap.apps).is_none()) {
+            if !open_rule && apps.iter().any(|name| app_named(name, &snap.apps).is_none()) {
                 return Err("an app name does not fit one installed app".to_string());
             }
         }
@@ -212,7 +214,7 @@ pub fn no_schedule(calls: &[Call], message: &str) -> Option<String> {
 /// out. None when the rule may be made.
 pub fn ask_when(calls: &[Call], message: &str, talk: &[Value], snap: &LiveSetupSnapshot) -> Option<RuleDraft> {
     let (sites, apps, part) = calls.iter().find_map(|call| match call {
-        Call::AddRule { sites, apps, when } => Some((sites, apps, matches!(when, When::Part { .. }))),
+        Call::AddRule { sites, apps, when, .. } => Some((sites, apps, matches!(when, When::Part { .. }))),
         _ => None,
     })?;
     let told = talk.iter().rev().take(2).filter_map(|line| line["text"].as_str()).chain([message]).any(names_time);
@@ -305,7 +307,7 @@ pub fn run(call: &Call, frame: &mut DialogueFrame, input: &TurnIn) -> String {
         Call::SeeAll { period } => return look_up(Look::All, *period, &words_of(input.text), path, now),
         Call::ExplainWord { word } => return terms::named(word).map_or_else(|| explain::unknown(word), explain::explain),
         Call::Show(shown) => return crate::dialog::model_calls::show_run::run(shown, frame, input),
-        Call::AddRule { sites, apps, when } => return add_rule(frame, sites, apps, when, input),
+        Call::AddRule { sites, apps, when, .. } => return add_rule(frame, sites, apps, when, input),
         Call::Delete { rule_id } => return delete(frame, rule_id, input),
         Call::SetSites { rule_id, sites, remove: true } if takes_all(rule_id, sites, &input.snap()) => return delete(frame, rule_id, input),
         Call::SetSites { rule_id, sites, remove } => edit(frame, rule_id, &Edit::Sites { sites: sites.clone(), remove: *remove }, input),

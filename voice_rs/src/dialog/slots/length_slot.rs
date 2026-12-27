@@ -20,8 +20,33 @@ pub enum Span {
 
 const ALWAYS: &[&str] = &[
     "until i turn it off", "until you turn it off", "until i turn them off", "until i say so", "until i stop it",
-    "until further notice", "always on", "no end",
+    "until further notice", "always on", "no end", "all the time", "around the clock", "24 7",
 ];
+/// One word that means always on. Heard only where a length was asked for: in a free sentence
+/// "I always open it" is not a length.
+const ALWAYS_WORDS: &[&str] = &["always", "forever", "permanently", "indefinitely"];
+
+/// True when one of `phrases` stands in `text` as whole words: right after a "not" when `denied`,
+/// and not after one otherwise.
+fn says_one_of(text: &str, phrases: &[&str], denied: bool) -> bool {
+    let plain: String = text.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    phrases.iter().any(|phrase| {
+        let run: Vec<&str> = phrase.split(' ').collect();
+        // "isn't" and "don't" leave a lone "t" before the phrase.
+        words.windows(run.len()).enumerate().any(|(at, heard)| heard == run.as_slice() && (at > 0 && matches!(words[at - 1], "not" | "t" | "never")) == denied)
+    })
+}
+
+/// True when the answer to a length question says always on, also by one word ("forever").
+pub fn says_always(text: &str) -> bool {
+    says_one_of(text, ALWAYS, false) || says_one_of(text, ALWAYS_WORDS, false)
+}
+
+/// True when the answer names always on only to refuse it ("not always", "not all the time").
+pub fn denies_always(text: &str) -> bool {
+    !says_always(text) && (says_one_of(text, ALWAYS, true) || says_one_of(text, ALWAYS_WORDS, true))
+}
 
 /// The next local `hour:minute` after `now`. With no am or pm the nearer of the two is used.
 fn next_clock(now: &Moment, hour: u32, minute: u32, half: Option<&str>) -> Option<DateTime<Utc>> {
@@ -49,7 +74,7 @@ fn next_clock(now: &Moment, hour: u32, minute: u32, half: Option<&str>) -> Optio
 /// Reads the length in `text` at `now`.
 pub fn read_span(text: &str, now: &Moment) -> Span {
     let lower = text.to_lowercase();
-    if ALWAYS.iter().any(|p| lower.contains(p)) {
+    if says_one_of(text, ALWAYS, false) {
         return Span::AlwaysOn;
     }
     if lower.contains("until") {

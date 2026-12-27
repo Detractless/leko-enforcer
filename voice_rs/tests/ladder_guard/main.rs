@@ -3,6 +3,7 @@
 
 mod guided_flows;
 mod renamed_names;
+mod spoken_answers;
 mod value_flows;
 
 use std::collections::{BTreeMap, BTreeSet};

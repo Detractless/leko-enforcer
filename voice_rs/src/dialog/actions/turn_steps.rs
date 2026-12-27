@@ -10,12 +10,10 @@ use leko_core::domain::ProofNow;
 
 use super::{apply_rule, confirm_steps, setup_answers, turn_off, undo_step, DialogueFrame, PendingQuestion};
 use crate::dialog::block_step::{is_no, is_yes, only_a_length, plain, VAGUE};
-use crate::dialog::{applied_edit, block_sites::named_sites, rule_draft::{RuleDraft, Said}, rule_edit, rule_form::shortcut, setup::rule_view::unlock_step};
+use crate::dialog::{applied_edit, block_sites::named_sites, rule_draft::{RuleDraft, Said}, rule_edit, rule_form::shortcut, setup::rule_view::unlock_step, term_help::focus_offer};
 use crate::dialog::setup::{snapshot, AppCatalog, LiveSetupSnapshot};
 use crate::dialog::slots::{read_aim, read_span, Span};
-use crate::dialog::spec::{self, dialogue_flow};
-use crate::dialog::spec::dialogue_flow::ask;
-use crate::dialog::term_help::focus_offer;
+use crate::dialog::spec::{self, dialogue_flow::{self, ask}};
 
 const DELEGATE: &[&str] = &[
     "start unlock", "start unseal", "start the unlock", "start an unlock", "start pomodoro", "start a pomodoro",
@@ -261,6 +259,11 @@ fn new_block(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
 }
 
 fn change(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let (kept, refused) = shortcut::without_refusals(input.text);
+    let input = &shortcut::with_text(input, &kept);
+    if refused && kept.is_empty() {
+        return Some(spec::say("general.refused_extra", &[]));
+    }
     let sites = named_sites(input.text);
     let words = input.words();
     let has = |w: &str| words.iter().any(|x| x == w);

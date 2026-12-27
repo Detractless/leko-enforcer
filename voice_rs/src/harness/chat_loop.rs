@@ -9,11 +9,12 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::chat_prompt::{build, build_again, build_on_this_mac, Ask};
-use super::model_reply::{read, read_on_this_mac, Call, Said};
+use super::model_reply::{read, read_for_open_rule, read_on_this_mac, Call, Said};
 use super::talk_memory::plain_length;
 use super::{rule_lines, tool_run};
 use crate::dialog::actions::apply_rule::ask_missing;
 use crate::dialog::actions::turn_steps::TurnIn;
+use crate::dialog::model_calls::draft_merge;
 use crate::model_choice::model_actions::says_signed_out;
 use crate::teacher::cli_call::{invoke, Outcome, Role};
 use crate::teacher::reply_json::model_text;
@@ -48,8 +49,9 @@ enum Unusable {
     Refused { text: String, why: String },
 }
 
-/// Asks once and reads the reply.
-fn ask(turn: &Turn, prompt: &str) -> Result<(Said, String), Unusable> {
+/// Asks once and reads the reply. With `open_rule` a new rule is being made, so one `add_rule` may
+/// hold only parts of it.
+fn ask(turn: &Turn, prompt: &str, open_rule: bool) -> Result<(Said, String), Unusable> {
     let failed = |signed_out: bool| Unusable::End(Talked::Back { why: "failed", signed_out });
     let (code, stdout, stderr, file) = match invoke(turn.settings, turn.cli, Role::Live, prompt, turn.cancelled) {
         Outcome::Cancelled => return Err(Unusable::End(Talked::Cancelled)),
@@ -69,7 +71,11 @@ fn ask(turn: &Turn, prompt: &str) -> Result<(Said, String), Unusable> {
     if !text.contains('{') && says_signed_out(&text) {
         return Err(failed(true));
     }
-    let got = if turn.on_this_mac { read_on_this_mac(&text, plain_length(turn.input.text).is_some()) } else { read(&text) };
+    let got = match (turn.on_this_mac, open_rule) {
+        (true, _) => read_on_this_mac(&text, plain_length(turn.input.text).is_some()),
+        (false, true) => read_for_open_rule(&text),
+        (false, false) => read(&text),
+    };
     match got {
         Ok(said) => Ok((said, text)),
         Err(why) => Err(Unusable::Refused { text, why }),
@@ -80,14 +86,14 @@ fn ask(turn: &Turn, prompt: &str) -> Result<(Said, String), Unusable> {
 /// what the message says, and it may not make a change the user only asks about. With `strict` a call
 /// that would change nothing, a rule the user did not name, a rule turned the wrong way, or a new
 /// rule without the schedule the user gave is refused as well.
-fn checked(turn: &Turn, prompt: &str, talk: &[Value], strict: bool) -> Result<Said, Unusable> {
-    let (mut said, text) = ask(turn, prompt)?;
+fn checked(turn: &Turn, prompt: &str, talk: &[Value], strict: bool, open_rule: bool) -> Result<Said, Unusable> {
+    let (mut said, text) = ask(turn, prompt, open_rule)?;
     let (snap, now, message) = (turn.input.snap(), &turn.input.now, turn.input.text);
     if turn.on_this_mac {
         tool_run::mend(&mut said.calls, message, &snap, now);
     }
     let calls = &said.calls;
-    let mut wrong = tool_run::check(calls, &snap, now).err().or_else(|| crate::dialog::rule_edit::describe_call::unasked(calls, message));
+    let mut wrong = tool_run::check(calls, &snap, now, open_rule).err().or_else(|| crate::dialog::rule_edit::describe_call::unasked(calls, message));
     if turn.on_this_mac {
         wrong = wrong.or_else(|| tool_run::only_asked(calls, message));
     }
@@ -106,13 +112,13 @@ fn checked(turn: &Turn, prompt: &str, talk: &[Value], strict: bool) -> Result<Sa
 
 /// The usable reply and how many asks it took. A model on this Mac that sent a call the app does not
 /// do hears why and may try once more; small models get most of these right the second time.
-fn usable(turn: &Turn, prompt: &str, talk: &[Value]) -> Result<(Said, u32), Talked> {
+fn usable(turn: &Turn, prompt: &str, talk: &[Value], open_rule: bool) -> Result<(Said, u32), Talked> {
     let mut asks = 1;
-    let mut got = checked(turn, prompt, talk, turn.on_this_mac);
+    let mut got = checked(turn, prompt, talk, turn.on_this_mac, open_rule);
     if let (true, Err(Unusable::Refused { text, why })) = (turn.on_this_mac, &got) {
         if let Some(again) = build_again(prompt, text, why) {
             asks = 2;
-            got = checked(turn, &again, talk, false);
+            got = checked(turn, &again, talk, false, false);
         }
     }
     match got {
@@ -127,18 +133,41 @@ fn usable(turn: &Turn, prompt: &str, talk: &[Value]) -> Result<(Said, u32), Talk
 
 /// Runs the look-ups and asks once more with what they gave. The app's own lines are the answer
 /// when the second ask does not work.
-fn look_up(ctx: &mut TurnContext, turn: &Turn, calls: &[Call], talk: &[Value], rules: &[Value]) -> Result<String, Talked> {
+fn look_up(ctx: &mut TurnContext, turn: &Turn, calls: &[Call], first: &Ask) -> Result<String, Talked> {
     let lines: Vec<String> = calls.iter().map(|call| tool_run::run(call, &mut ctx.dialog.frame, turn.input)).collect();
     if turn.on_this_mac {
         return Ok(lines.join(" "));
     }
     let results: Vec<Value> = calls.iter().zip(&lines).map(|(call, line)| json!({"tool": call.tool(), "result": line})).collect();
-    let prompt = build(&Ask { message: turn.input.text, talk, rules, now: &turn.input.now, results: Some(&results) });
-    match ask(turn, &prompt) {
+    let prompt = build(&Ask { results: Some(&results), ..*first });
+    match ask(turn, &prompt, false) {
         Err(Unusable::End(Talked::Cancelled)) => Err(Talked::Cancelled),
         Ok((said, _)) if !said.say.is_empty() && said.calls.is_empty() => Ok(said.say),
         _ => Ok(lines.join(" ")),
     }
+}
+
+/// The reply while a new rule is being made: parts for that rule, a look-up, or words alone. The
+/// form's question waits on in each case. Anything else is not carried out, so the app reads the
+/// message itself.
+fn for_open_rule(ctx: &mut TurnContext, turn: &Turn, said: &Said, asks: u32, node: &str, first: &Ask) -> Talked {
+    let tools: Vec<&'static str> = said.calls.iter().map(Call::tool).collect();
+    let (speech, predicted, asks) = match said.calls.as_slice() {
+        [] => {
+            draft_merge::still_open(&mut ctx.dialog.frame, node);
+            (said.say.clone(), "conversation_or_help", asks)
+        }
+        [call @ Call::AddRule { .. }] => (draft_merge::merge(&mut ctx.dialog.frame, call, turn.input), "change_state", asks),
+        calls if calls.iter().all(|call| call.reads() && !matches!(call, Call::Show(_))) => match look_up(ctx, turn, calls, first) {
+            Ok(speech) => {
+                draft_merge::still_open(&mut ctx.dialog.frame, node);
+                (speech, "inspect_state", 2)
+            }
+            Err(end) => return end,
+        },
+        _ => return Talked::Back { why: "failed", signed_out: false },
+    };
+    Talked::Answered { speech, predicted, asks, tools }
 }
 
 /// Sends the message to the picked model and carries out what it asks for.
@@ -147,12 +176,18 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     let talk = ctx.talk.lines(now);
     let snap = turn.input.snap();
     let rules = rule_lines::lines(&snap, &turn.input.now);
-    let first = Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None };
+    // A cloud model is told the names of the installed apps, and the rule being made when one is.
+    let open = if turn.on_this_mac { None } else { draft_merge::open_rule(&ctx.dialog.frame) };
+    let extra = if turn.on_this_mac { Vec::new() } else { draft_merge::beside(&ctx.dialog.frame, &turn.input.apps.apps()) };
+    let first = Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None, extra: &extra };
     let prompt = if turn.on_this_mac { build_on_this_mac(&first) } else { build(&first) };
-    let (mut said, asks) = match usable(turn, &prompt, &talk) {
+    let (mut said, asks) = match usable(turn, &prompt, &talk, open.is_some()) {
         Ok(got) => got,
         Err(end) => return end,
     };
+    if let Some(node) = open {
+        return for_open_rule(ctx, turn, &said, asks, &node, &first);
+    }
     // The talk moved on: an older rule card is no longer what "it" means, and a draft this model
     // started is either made by this reply or not wanted any more.
     if ctx.dialog.frame.draft.as_ref().is_some_and(|draft| draft.is_applied() || draft.asked_by_model) {
@@ -187,7 +222,7 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     } else if let Some(show) = show {
         (tool_run::run(show, &mut ctx.dialog.frame, turn.input), "inspect_state", asks)
     } else if said.calls.iter().all(Call::reads) {
-        match look_up(ctx, turn, &said.calls, &talk, &rules) {
+        match look_up(ctx, turn, &said.calls, &first) {
             Ok(speech) => (speech, "inspect_state", if turn.on_this_mac { asks } else { 2 }),
             Err(end) => return end,
         }

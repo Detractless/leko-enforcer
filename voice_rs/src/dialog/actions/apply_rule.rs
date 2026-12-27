@@ -181,7 +181,7 @@ fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSched
 }
 
 /// The dialogue key of how `period` is said: "a day", "a week" or "a month".
-fn per_key(period: &leko_core::models::Period) -> &'static str {
+pub(crate) fn per_key(period: &leko_core::models::Period) -> &'static str {
     match period {
         leko_core::models::Period::Daily => "rules.per_daily",
         leko_core::models::Period::Weekly => "rules.per_weekly",
@@ -270,7 +270,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
     let result = result_of(&draft, &targets, &span);
     frame.payload = made.map(|rule| {
         let created = spec::say("outcome.created", &[("name", &rule.name), ("result", &result)]);
-        card_payloads::add_outcome(payload::rule_form(rule, false), "plus", &created)
+        card_payloads::created_card(payload::rule_form(rule, false), &rule.name, &created)
     });
     draft.applied_rule_id = ids.first().cloned();
     frame.last_rule_id = ids.first().cloned();

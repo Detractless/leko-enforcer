@@ -4,13 +4,22 @@
 
 use std::path::Path;
 
+use leko_core::models::{policy_pack, Sharing, UsageLimit};
 use serde_json::{json, Value};
 
 use super::payload;
+use crate::conversation::time_style;
+use crate::dialog::actions::apply_rule::per_key;
 use crate::dialog::candidates::{history_tail, Candidates};
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
 use crate::dialog::setup::{AppCatalog, InstalledApp};
 use crate::dialog::spec;
+use crate::dialog::spoken_length::say_minutes;
+use crate::times_and_lists::day_words::day_names;
+use crate::times_and_lists::target_count::first_and_count;
+
+/// The most characters a setup line has; a longer one is cut and ends in an ellipsis.
+const LINE_CHARS: usize = 34;
 
 /// The order the guided setup asks its steps in.
 const ASKED: [&str; 4] = ["target", "schedule", "penalty", "name"];
@@ -51,9 +60,10 @@ fn counted(key: &str, n: usize) -> String {
     spec::say(if n == 1 { &one } else { key }, &[("n", &n.to_string())])
 }
 
-/// The settle summary of a rules table of `n` rows.
+/// The settle summary of a rules table of `n` rows; no rows has its own line.
 pub fn rules_settle(n: usize) -> Value {
-    settle("list", &counted("card.settle_rules", n))
+    let text = if n == 0 { spec::say("card.settle_rules_none", &[]) } else { counted("card.settle_rules", n) };
+    settle("list", &text)
 }
 
 /// The settle summary of an edit card.
@@ -89,13 +99,121 @@ pub fn delete_many(node: &str, rules: &[(String, String, String)]) -> Value {
 pub fn seal_confirm(node: &str, name: &str, target: &str, seal: &str) -> Value {
     json!({
         "seal_confirm": { "node": node, "name": name, "target": target, "seal": seal },
-        "settle": settle("check", &spec::say("card.settle_seal", &[("name", name)])),
+        "settle": settle("edit", &spec::say("card.settle_seal", &[("name", name)])),
     })
 }
 
 /// The settle summary of a rule card that is not being edited.
 pub fn rule_settle(name: &str) -> Value {
     settle("check", &spec::say("card.settle_rule", &[("name", name)]))
+}
+
+/// The card of a rule that was just saved: its form, the outcome text and the "Created" summary.
+pub fn created_card(form: Value, name: &str, outcome: &str) -> Value {
+    add_outcome(with_settle(form, "check", &spec::say("card.settle_created", &[("name", name)])), "plus", outcome)
+}
+
+/// The `card.<key>` line, filled from `slots`.
+fn say(key: &str, slots: &[(&str, &str)]) -> String {
+    spec::say(&format!("card.{key}"), slots)
+}
+
+/// The target the draft holds as a setup line with its icon; None while it holds none.
+fn target_line(draft: &RuleDraft) -> Option<(&'static str, String)> {
+    if let Some(device) = draft.device {
+        return Some(("edit", say("settle_set_device", &[("value", device.display_name())])));
+    }
+    let apps: Vec<String> = draft.apps.iter().map(|app| app.name.clone()).collect();
+    let topic = |id: &String| {
+        let said = policy_pack(id).map_or(id.as_str(), |pack| pack.spoken);
+        said.chars().take(1).flat_map(char::to_uppercase).chain(said.chars().skip(1)).collect::<String>()
+    };
+    let packs: Vec<String> = draft.packs.iter().map(topic).collect();
+    let kinds = [("settle_set_apps", &apps), ("settle_set_sites", &draft.sites), ("settle_set_topic", &packs), ("settle_set_custom", &draft.topics)];
+    let held: Vec<_> = kinds.iter().filter(|(_, names)| !names.is_empty()).collect();
+    let (key, names) = match held.as_slice() {
+        [] => return None,
+        [(key, names)] => (*key, (*names).clone()),
+        _ => ("settle_set_target", held.iter().flat_map(|(_, names)| names.iter().cloned()).collect()),
+    };
+    let icon = if matches!(key, "settle_set_apps" | "settle_set_sites") { "apps" } else { "edit" };
+    Some((icon, say(key, &[("value", &first_and_count(&names))])))
+}
+
+/// The schedule the draft holds as a setup line; None while it holds none.
+fn schedule_line(draft: &RuleDraft) -> Option<String> {
+    if draft.pomodoro {
+        let (work, rest, cycles) = draft.pomodoro_cycle.unwrap_or((25, 5, 4));
+        return Some(say("settle_set_pomodoro", &[("work", &work.to_string()), ("break", &rest.to_string()), ("cycles", &cycles.to_string())]));
+    }
+    if let Some((days, window)) = &draft.routine {
+        // A whole hour reads "9 AM", so the days fit on the line too.
+        let hour = |minute: u32| payload::clock(minute).replace(":00 ", " ");
+        let hours = format!("{} to {}", hour(window.start_minute), hour(window.end_minute));
+        let full = say("settle_set_hours", &[("days", &day_names(days)), ("hours", &hours)]);
+        return Some(if full.chars().count() <= LINE_CHARS { full } else { say("settle_set_hours_short", &[("hours", &hours)]) });
+    }
+    match &draft.usage {
+        Some(UsageLimit::TimeLimit { minutes, period, .. }) => {
+            return Some(say("settle_set_limit", &[("value", &say_minutes(*minutes)), ("period", &spec::say(per_key(period), &[]))]));
+        }
+        Some(UsageLimit::SessionLimit { max_sessions, period }) => {
+            let key = if *max_sessions == 1 { "settle_set_sessions_one" } else { "settle_set_sessions" };
+            return Some(say(key, &[("n", &max_sessions.to_string()), ("period", &spec::say(per_key(period), &[]))]));
+        }
+        None => {}
+    }
+    if draft.always_on {
+        return Some(say("settle_set_always_on", &[]));
+    }
+    if let Some(minutes) = draft.minutes {
+        return Some(say("settle_set_length", &[("value", &say_minutes(minutes))]));
+    }
+    let end = draft.until?.with_timezone(&chrono::Local).format(time_style::pattern()).to_string();
+    Some(say("settle_set_until", &[("value", &end)]))
+}
+
+/// The penalty the user chose, else shared or separate once that was answered.
+fn penalty_or_sharing_line(draft: &RuleDraft) -> Option<String> {
+    if let Some(penalty) = draft.penalty {
+        return Some(say("settle_set_penalty", &[("value", penalty.display_name().trim_end_matches(" Penalty"))]));
+    }
+    match &draft.usage {
+        Some(UsageLimit::TimeLimit { sharing, .. }) if draft.sharing_asked => {
+            Some(say(if *sharing == Sharing::Separate { "settle_set_separate" } else { "settle_set_shared" }, &[]))
+        }
+        _ => None,
+    }
+}
+
+/// The settle summary of the card that asks `node`: what the message before it set, read from the
+/// question and the draft. A question with no line of its own gets the general setup line.
+fn setup_settle(draft: &RuleDraft, node: &str, rules_path: &Path) -> Value {
+    let edit = |text: String| ("edit", text);
+    let fixed = |key: &str| spec::current().texts.contains_key(&format!("card.{key}")).then(|| edit(say(key, &[])));
+    let line = match node {
+        "ask_target_kind" => fixed(if draft.returning { "settle_reopened_target" } else { "settle_started" }),
+        "ask_schedule" if draft.returning => fixed("settle_reopened_schedule"),
+        "ask_penalty" if draft.returning => fixed("settle_reopened_penalty"),
+        "ask_rule_name" if draft.returning => fixed("settle_reopened_name"),
+        "ask_schedule" => target_line(draft),
+        "ask_time_kind" if draft.device.is_some() => target_line(draft),
+        "ask_penalty" | "ask_limit_sharing" => schedule_line(draft).map(edit),
+        "ask_rule_name" => penalty_or_sharing_line(draft).or_else(|| schedule_line(draft)).map(edit),
+        "review_rule" => match draft.reopened {
+            Some("target") => target_line(draft),
+            Some("schedule") => schedule_line(draft).map(edit),
+            Some("penalty") => penalty_or_sharing_line(draft).map(edit),
+            _ => Some(edit(say("settle_set_name", &[("value", &review_name(draft, rules_path))]))),
+        },
+        "pick_app" | "pick_site" if draft.allow_only => fixed(&format!("settle_at_{node}_allow")),
+        _ => fixed(&format!("settle_at_{node}")),
+    };
+    let (icon, mut text) = line.unwrap_or_else(|| edit(say("settle_setup", &[])));
+    if text.chars().count() > LINE_CHARS {
+        text = text.chars().take(LINE_CHARS - 1).chain(['\u{2026}']).collect();
+    }
+    settle(icon, &text)
 }
 
 /// The stable id of an installed app: two apps with one name in different folders differ.
@@ -137,8 +255,8 @@ pub fn draft_card(draft: &RuleDraft, node: &str, rules_path: &Path) -> Option<Va
         .collect();
     form.insert("stage".to_string(), Value::from(if review { "review" } else { "step" }));
     form.insert("done".to_string(), Value::Array(done));
-    let key = payload::node_label_key(node).unwrap_or("card.settle_setup");
-    Some(with_settle(card, "edit", &spec::say(key, &[])))
+    card["settle"] = setup_settle(draft, node, rules_path);
+    Some(card)
 }
 
 /// The apps picker: every installed app, running ones first, each with a stable id.
@@ -187,24 +305,16 @@ fn site_items(tabs: &Candidates) -> Vec<Value> {
 /// The target picker of `node` (`pick_app` or `pick_site`) with what the draft already holds as
 /// `chosen`. None for any other node.
 pub fn target_picker(node: &str, draft: &RuleDraft, tabs: &Candidates, apps: &AppCatalog) -> Option<Value> {
-    let (kind, items, chosen, icon, text) = match node {
-        "pick_app" => {
-            let items = app_items(apps);
-            let text = counted("card.settle_apps", items.len());
-            ("apps", items, draft.apps.iter().map(app_id).collect::<Vec<_>>(), "apps", text)
-        }
-        "pick_site" => {
-            let items = site_items(tabs);
-            let text = counted("card.settle_sites", items.len());
-            ("sites", items, draft.sites.clone(), "apps", text)
-        }
+    let (kind, items, chosen) = match node {
+        "pick_app" => ("apps", app_items(apps), draft.apps.iter().map(app_id).collect::<Vec<_>>()),
+        "pick_site" => ("sites", site_items(tabs), draft.sites.clone()),
         _ => return None,
     };
-    Some(json!({ "target_picker": { "kind": kind, "items": items, "chosen": chosen }, "settle": settle(icon, &text) }))
+    Some(json!({ "target_picker": { "kind": kind, "items": items, "chosen": chosen } }))
 }
 
 /// The payload of a guided question: the form, plus the picker while a target is being picked.
-/// The picker's summary is the one the card settles into.
+/// The card settles into the form's summary, which says the kind of rule the user chose.
 pub fn step_payload(draft: &RuleDraft, node: &str, rules_path: &Path, tabs: &Candidates, apps: &AppCatalog) -> Option<Value> {
     let mut card = draft_card(draft, node, rules_path);
     if let Some(picker) = target_picker(node, draft, tabs, apps) {

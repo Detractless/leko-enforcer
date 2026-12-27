@@ -203,11 +203,13 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
         Ok(got) => got,
         Err(end) => return end,
     };
+    // A card or question an earlier reply of a cloud model made, which the user has not answered.
+    let own_card = !turn.on_this_mac && crate::dialog::model_calls::draft_calls::is_answer(&ctx.dialog.frame, turn.input.text).is_some();
     // A press is checked against the buttons that are shown; the app then runs it as it runs a tap.
     match press_check::read(ctx, &said.calls) {
         Some(Ok(words)) => return Talked::Pressed { words, asks },
         Some(Err(speech)) => {
-            if waiting.is_some() {
+            if waiting.is_some() || own_card {
                 wait_on(ctx, open.as_deref());
             }
             return Talked::Answered { speech, predicted: "conversation_or_help", asks, tools: vec!["press"] };
@@ -217,12 +219,13 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     if let Some(node) = open {
         return for_open_rule(ctx, turn, &said, asks, Some(&node), &first);
     }
+    // Words or a look-up while a card of a saved rule, a confirm or the model's own draft waits: it
+    // waits on, unsaved. Only a change in the reply takes the place of a draft.
+    let words = said.calls.iter().all(|call| call.reads() && !matches!(call, Call::Show(_)));
+    if (waiting.is_some() || own_card) && words && crate::dialog::model_calls::show_asked::read(turn.input.text).is_none() {
+        return for_open_rule(ctx, turn, &said, asks, None, &first);
+    }
     if waiting.is_some() {
-        // Words or a look-up while a card of a saved rule or a confirm waits: it waits on.
-        let words = said.calls.iter().all(|call| call.reads() && !matches!(call, Call::Show(_)));
-        if words && crate::dialog::model_calls::show_asked::read(turn.input.text).is_none() {
-            return for_open_rule(ctx, turn, &said, asks, None, &first);
-        }
         // A change or a card takes its place: a seal or a delete that waited is dropped, never done.
         if ctx.dialog.frame.pending_question.is_some() {
             ctx.dialog.frame.cancel_waiting();
@@ -235,7 +238,8 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     }
     // A question or an edit card an earlier reply made is dropped: this message was not its answer.
     let frame = &mut ctx.dialog.frame;
-    if frame.model_asked || frame.edit.as_ref().is_some_and(|mode| mode.by_model) {
+    let on_off = matches!(frame.pending_question, Some(crate::dialog::actions::PendingQuestion::TurnRules { .. }));
+    if frame.model_asked || on_off || frame.edit.as_ref().is_some_and(|mode| mode.by_model) {
         crate::dialog::model_calls::draft_calls::drop_waiting(frame);
     }
     // Small models make a rule out of a complaint; one with no time from the user is asked about. The

@@ -28,7 +28,9 @@ pub fn drop_waiting(frame: &mut DialogueFrame) {
 /// draft is dropped). None when no such draft waits.
 pub fn is_answer(frame: &DialogueFrame, text: &str) -> Option<bool> {
     let open = frame.open.as_deref().unwrap_or_default();
-    let node = if frame.model_asked && frame.pending_question.is_some() {
+    // Only a model's change opens the on/off question, so it is the model's for as long as it
+    // waits, also after a turn the app answered itself because the model failed.
+    let node = if matches!(frame.pending_question, Some(PendingQuestion::TurnRules { .. })) {
         "confirm_turn"
     } else if frame.edit.as_ref().is_some_and(|mode| mode.by_model) {
         "edit_card"
@@ -41,6 +43,14 @@ pub fn is_answer(frame: &DialogueFrame, text: &str) -> Option<bool> {
     let chips = spec::node(node).is_some_and(|node| spec::only_an_option(&node, text));
     let own = ["save", "save changes", "cancel", "cancel edit"].contains(&said.as_str());
     Some(chips || own || is_yes(&said) || is_no(&said) || explicit_cancel(text))
+}
+
+/// At the end of a turn that opened nothing else: a model's on/off question that still waits is
+/// shown again with its buttons, so no later yes answers a question that is not on screen.
+pub fn show_waiting(frame: &mut DialogueFrame) {
+    if frame.next_open.is_none() && matches!(frame.pending_question, Some(PendingQuestion::TurnRules { .. })) {
+        frame.next_open = Some("confirm_turn".to_string());
+    }
 }
 
 /// The thing a call is about: a rule id, or the sites of a rule not made yet.

@@ -111,6 +111,7 @@ pub fn handle_text_turn(
     let res = res?;
     ctx.dialog.note_turn(&normalize_written_text(initial_transcript), res.speech.as_deref());
     ctx.talk.note(&normalize_written_text(initial_transcript), res.speech.as_deref(), ctx.clock.instant());
+    crate::dialog::model_calls::draft_calls::show_waiting(&mut ctx.dialog.frame);
     let asked = ctx.dialog.frame.next_open.take();
     if res.speech.is_some() {
         crate::dialog::candidates::settle(&mut ctx.dialog.frame, asked, rules_path, &ctx.apps);

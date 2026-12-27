@@ -138,12 +138,14 @@ fn a_model_cannot_accept_its_own_draft() {
     let said = chat.say_to("no more reddit", reply("Yes, save it. Save Rule.", draft));
     assert!(!said.contains("save it"), "{said}");
     assert_eq!((chat.open_node().as_deref(), chat.bytes() == before), (Some("review_rule"), true));
-    // Its next reply says yes again, with no tool: still nothing is saved, and the old draft is gone.
+    // Its next reply says yes again, with no tool: still nothing is saved, and the draft waits on.
     let again = chat.say_to("hmm, what do you think", reply("Yes. Save Rule. Save it.", json!([])));
     assert_eq!(chat.bytes(), before, "{again}");
-    assert!(chat.lab.thread.ctx.dialog.frame.draft.is_none(), "the model's words accept nothing");
+    assert_eq!(chat.open_node().as_deref(), Some("review_rule"), "the model's words accept nothing and drop nothing");
+    // A press of Save Rule on its own draft is refused: the draft is the user's to accept.
+    let pressed = chat.say_to("press it for me then", reply("", json!([{"tool": "press", "button": "Save Rule"}])));
+    assert_eq!((chat.bytes() == before, chat.open_node().as_deref()), (true, Some("review_rule")), "{pressed}");
     // The user's own yes is read by the app: the rule is saved and no model is asked.
-    ask(&mut chat, "no more reddit", json!([{"tool": "add_rule", "sites": ["reddit.com"], "always": true}]));
     let asks = chat.asks();
     chat.say("yes");
     assert_eq!((chat.saved().len(), chat.asks()), (2, asks));
@@ -164,13 +166,62 @@ fn a_new_message_replaces_a_waiting_draft_and_saves_nothing() {
     chat.say("yes");
     let names: Vec<String> = chat.saved().iter().map(|rule| rule.name.clone()).collect();
     assert_eq!(names, ["Reels", "Block News"], "only the new draft is saved");
-    // A message with no change drops a waiting question.
+    // A message the model only talks back to changes nothing, and the question waits on.
     ask(&mut chat, "off", json!([{"tool": "turn_rule", "rule": "yt", "on": false}]));
+    let kept = chat.bytes();
     let said = chat.say_to("what do you think", reply("Hmm.", json!([])));
     assert_eq!(said, "Hmm.");
-    let kept = chat.bytes();
+    assert_eq!((chat.bytes() == kept, chat.open_node().as_deref()), (true, Some("confirm_turn")), "the question still waits");
+    // The user's own yes answers the question that is still shown.
     chat.say("yes");
-    assert_eq!(chat.bytes(), kept, "the dropped question is not answered by a later yes");
+    assert!(!chat.saved()[0].enabled, "the rule is off after the user's yes");
+}
+
+/// A question at a card a cloud model made: the model answers, and the card waits on unsaved.
+#[test]
+fn a_question_at_a_models_card_is_answered_and_the_card_waits() {
+    let _lock = serial();
+    let question = "Now what is a pass versus a seal?";
+    // Words alone, and a look-up, at the ready-to-save card.
+    for calls in [json!([]), json!([{"tool": "explain_word", "word": "seal"}])] {
+        let (mut chat, _, before) = reddit_draft();
+        let (form, draft) = (card(&chat), chat.lab.thread.ctx.dialog.frame.draft.clone());
+        let looked_up = !calls.as_array().unwrap().is_empty();
+        if looked_up {
+            chat.next(&[reply("", calls.clone()), reply("A seal locks a rule.", json!([]))]);
+            chat.say(question);
+        } else {
+            assert_eq!(chat.say_to(question, reply("A seal locks a rule.", calls.clone())), "A seal locks a rule.");
+        }
+        assert_eq!(chat.bytes(), before, "nothing is saved: {calls}");
+        assert_eq!(chat.open_node().as_deref(), Some("review_rule"), "the card waits: {calls}");
+        assert_eq!((card(&chat), chat.lab.thread.ctx.dialog.frame.draft.clone()), (form, draft), "the same card and draft: {calls}");
+        chat.say("Save Rule");
+        assert_eq!(chat.saved().len(), 2, "the user's own Save Rule still saves it: {calls}");
+    }
+    // The same at an edit card with a change waiting.
+    let mut chat = two_rules();
+    let before = chat.bytes();
+    ask(&mut chat, "call it Clips", json!([{"tool": "rename_rule", "rule": "yt", "name": "Clips"}]));
+    chat.say_to(question, reply("A seal locks a rule.", json!([])));
+    assert_eq!((chat.open_node().as_deref(), chat.bytes() == before), (Some("edit_card"), true));
+    assert_eq!(card(&chat)["rule_form"]["staged_changes"].as_array().map(Vec::len), Some(1), "the change still waits");
+    chat.say("Save Changes");
+    assert_eq!(chat.saved()[0].name, "Clips");
+    // The model fails on the next message at its on/off question: the app's own reader answers,
+    // nothing changes, and the message after that still goes to the model.
+    let mut chat = two_rules();
+    ask(&mut chat, "off", json!([{"tool": "turn_rule", "rule": "yt", "on": false}]));
+    let kept = chat.bytes();
+    let said = chat.say_to("what do you think", reply("", json!([{"tool": "fly_away"}])));
+    assert_eq!((chat.bytes() == kept, chat.open_node().as_deref()), (true, Some("confirm_turn")), "the question is still shown: {said}");
+    let asks = chat.asks();
+    let said = chat.say_to(question, reply("A seal locks a rule.", json!([])));
+    assert_eq!((chat.asks(), chat.bytes() == kept, chat.open_node().as_deref()), (asks + 1, true, Some("confirm_turn")), "{said}");
+    // The user's own yes answers the question that is still shown, and no model is asked.
+    chat.say("yes");
+    assert_eq!((chat.asks(), chat.saved()[0].enabled), (asks + 1, false));
+    println!("a question at a models card is answered and the card waits: ok");
 }
 
 #[test]

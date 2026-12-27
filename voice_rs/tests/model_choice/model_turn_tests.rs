@@ -257,6 +257,9 @@ fn a_picked_turn_leaves_every_teacher_file_as_it_was() {
         assert_eq!(teacher_files(&lab), before, "after {text:?}");
     }
     assert_eq!(lab.calls(), 5, "the tool ran for every picked turn");
+    // The on/off question of the first reply still waits: the user's no ends it, and no tool is asked.
+    say(&mut lab, "no");
+    assert_eq!((lab.calls(), teacher_files(&lab) == before), (5, true), "the app reads the user's answer itself");
     std::fs::remove_file(lab.rec.join("code")).unwrap();
     lab.reply(&json!({"kind": "answer", "text": "It's {local_time}.", "confidence": 0.9}));
     config_with(&lab, "instant");

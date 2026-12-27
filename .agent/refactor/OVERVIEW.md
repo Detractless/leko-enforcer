@@ -1,15 +1,16 @@
 # Project overview
 
-1061 code files, 144975 lines.
+976 code files, 130535 lines.
 
 ## Folders
 
 | folder | code files here | lines (with sub-folders) |
 |---|---|---|
-| . | 0 | 144975 |
+| . | 0 | 130535 |
 | audio/ | 0 | 194 |
 |   src/ | 2 | 138 |
 |   tests/ | 1 | 56 |
+| bin/ | 1 | 106 |
 | cli/ | 0 | 11370 |
 |   src/ | 4 | 6340 |
 |     browser_guard/ | 7 | 1035 |
@@ -28,7 +29,7 @@
 |     vocabulary_settings/ | 1 | 65 |
 |     vocabulary_usage_loop/ | 1 | 133 |
 |     website_rules/ | 8 | 1630 |
-| core/ | 0 | 10227 |
+| core/ | 0 | 10226 |
 |   src/ | 3 | 6996 |
 |     domain/ | 6 | 2845 |
 |       enforcement_bridge/ | 2 | 1183 |
@@ -44,11 +45,11 @@
 |       usage_days/ | 4 | 276 |
 |     store/ | 8 | 1049 |
 |       spec_lock/ | 4 | 352 |
-|   tests/ | 13 | 3231 |
+|   tests/ | 13 | 3230 |
 |     proof_checks/ | 8 | 664 |
 |     usage_days/ | 1 | 188 |
-| daemon/ | 0 | 10749 |
-|   src/ | 8 | 5798 |
+| daemon/ | 0 | 10488 |
+|   src/ | 7 | 5537 |
 |     custom_rules/ | 2 | 336 |
 |     live_cache/ | 3 | 439 |
 |       usage_log/ | 2 | 30 |
@@ -83,20 +84,11 @@
 | enforcers/ | 0 | 55 |
 |   browser/ | 0 | 55 |
 |     src/ | 1 | 55 |
-| glide/ | 0 | 18344 |
-|   src/ | 8 | 13857 |
-|     bin/ | 1 | 1600 |
-|       glide_cpu_bench/ | 7 | 1426 |
-|     msi/ | 4 | 8923 |
-|       gemm_blocked/ | 4 | 574 |
-|       gemm_q8/ | 7 | 1003 |
-|       metal/ | 5 | 1005 |
-|       q8_cpu/ | 8 | 2223 |
-|         wi_gptq/ | 3 | 735 |
-|       speed_ops/ | 5 | 842 |
-|       tests/ | 8 | 2460 |
-|         q8_gates/ | 6 | 955 |
-|     pass_k/ | 6 | 857 |
+| glide/ | 0 | 8085 |
+|   src/ | 4 | 3598 |
+|     bin/ | 1 | 1530 |
+|       glide_cpu_bench/ | 6 | 1356 |
+|     pass_k/ | 4 | 346 |
 |     v3_asset/ | 2 | 128 |
 |     website_speed/ | 3 | 751 |
 |       custom_rules/ | 1 | 104 |
@@ -117,37 +109,32 @@
 |       bin/ | 1 | 5 |
 |       browser_host/ | 4 | 519 |
 |     tests/ | 2 | 315 |
-| src/ | 0 | 2762 |
-|   blocker-extension/ | 5 | 2376 |
-|     adapters/ | 1 | 83 |
-|     countdown/ | 2 | 373 |
-|     ui/ | 4 | 865 |
-|   page-regions/ | 2 | 386 |
-| tests/ | 5 | 8309 |
-|   audio/ | 5 | 328 |
-|   collector/ | 5 | 375 |
+| src/ | 0 | 36 |
+|   page-regions/ | 1 | 36 |
+| tests/ | 2 | 7047 |
+|   collector/ | 4 | 276 |
 |   js/ | 8 | 1169 |
 |     support/ | 1 | 116 |
+|   project-check/ | 1 | 166 |
 |   python/ | 1 | 227 |
 |     cli/ | 5 | 227 |
-|   ui/ | 1 | 5165 |
-|     native/ | 8 | 4089 |
+|   ui/ | 2 | 5193 |
+|     native/ | 8 | 4090 |
 |       cards/ | 8 | 1530 |
 |       flow/ | 5 | 631 |
 |       input/ | 5 | 839 |
 |       model_pages/ | 2 | 225 |
-|     pill-web-input/ | 2 | 230 |
-|     pill-web-look/ | 4 | 811 |
-|   voice/ | 8 | 966 |
+|     pill-web-input/ | 2 | 232 |
+|     pill-web-look/ | 4 | 813 |
 | tools/ | 0 | 859 |
 |   contract-runtime/ | 1 | 48 |
 |   glide-export/ | 3 | 811 |
 |     tests/ | 1 | 79 |
-| ui/ | 0 | 28214 |
-|   src/ | 7 | 28214 |
+| ui/ | 0 | 28212 |
+|   src/ | 7 | 28212 |
 |     corner_column/ | 4 | 585 |
 |     daily_driver/ | 3 | 440 |
-|     native/ | 8 | 24334 |
+|     native/ | 8 | 24332 |
 |       controller/ | 4 | 689 |
 |       footer/ | 8 | 1973 |
 |         app_discovery/ | 2 | 325 |
@@ -175,14 +162,14 @@
 |         one_model/ | 8 | 1879 |
 |         typing_tests/ | 1 | 104 |
 |       term_hints/ | 4 | 529 |
-|       thread/ | 7 | 2758 |
+|       thread/ | 7 | 2756 |
 |         column_parts/ | 3 | 630 |
-|         reply_thumbs/ | 4 | 921 |
+|         reply_thumbs/ | 4 | 919 |
 |     pill_probes/ | 8 | 1529 |
 |       local_pick/ | 1 | 21 |
 |       scroll_bar_facts/ | 2 | 150 |
-| voice_rs/ | 0 | 51386 |
-|   src/ | 8 | 25411 |
+| voice_rs/ | 0 | 51351 |
+|   src/ | 8 | 25413 |
 |     app_catalog/ | 8 | 842 |
 |     bluetooth_output/ | 5 | 678 |
 |     browser_guard_voice/ | 3 | 111 |
@@ -210,7 +197,7 @@
 |     dictation/ | 6 | 897 |
 |     harness/ | 7 | 1502 |
 |       model_reply/ | 2 | 302 |
-|     model_choice/ | 8 | 2416 |
+|     model_choice/ | 8 | 2418 |
 |       add_model/ | 5 | 312 |
 |       downloads/ | 4 | 445 |
 |       local_runner/ | 2 | 124 |
@@ -224,8 +211,8 @@
 |       live_state/ | 4 | 276 |
 |     times_and_lists/ | 4 | 152 |
 |     voice_resample/ | 3 | 148 |
-|   tests/ | 8 | 25975 |
-|     added_models/ | 6 | 1017 |
+|   tests/ | 8 | 25938 |
+|     added_models/ | 6 | 1026 |
 |     app_catalog/ | 4 | 463 |
 |     app_exit/ | 1 | 105 |
 |     bluetooth_output/ | 6 | 1106 |
@@ -237,11 +224,11 @@
 |     flywheel/ | 7 | 734 |
 |     form_questions/ | 4 | 281 |
 |     harness_chat/ | 8 | 957 |
-|     kroko_harvest/ | 3 | 342 |
+|     kroko_harvest/ | 3 | 344 |
 |     ladder_guard/ | 5 | 1048 |
 |     live_teacher/ | 8 | 1029 |
 |     local_model_pick/ | 5 | 483 |
-|     model_bar_guard/ | 5 | 1035 |
+|     model_bar_guard/ | 5 | 1008 |
 |     model_choice/ | 4 | 465 |
 |     model_drafts/ | 7 | 1283 |
 |     model_fetch_run/ | 2 | 340 |
@@ -261,7 +248,7 @@
 |       apps/ | 1 | 66 |
 |       rule_pick/ | 6 | 488 |
 |       slots/ | 2 | 167 |
-|     site_candidates/ | 4 | 686 |
+|     site_candidates/ | 4 | 665 |
 |     teacher_reply_check/ | 1 | 51 |
 |     term_help/ | 6 | 814 |
 |     turn_cancellation/ | 1 | 102 |
@@ -272,20 +259,21 @@
 
 ## 10 biggest files
 
-- src/page-regions/regions.mjs: 350 lines
 - cli/tests/guardrails.rs: 349 lines
 - glide/tests/guardrails.rs: 349 lines
 - tests/ui/native/cards/pill-native-corner-menu.test.mjs: 349 lines
 - ui/src/native/app.rs: 349 lines
 - ui/src/native/card_flow.rs: 349 lines
 - ui/src/native/model_strip/strip_layers.rs: 349 lines
-- ui/src/native/thread/reply_thumbs/thumb_row.rs: 349 lines
 - voice_rs/src/dialog/actions/turn_steps.rs: 349 lines
 - voice_rs/tests/added_models/turn_tests.rs: 349 lines
+- voice_rs/tests/ladder_guard/main.rs: 349 lines
+- cli/tests/website_rules/custom_rules_cli.rs: 348 lines
 
 ## Entry points
 
 - audio/tests/aec_frames.rs: test file
+- bin/named-check.mjs: runs as a script (#!)
 - cli/src/main.rs: named main
 - cli/tests/arguments.rs: test file
 - cli/tests/daily_agent_commands.rs: test file
@@ -375,20 +363,6 @@
 - daemon/tests/wave2/verdict_cache.rs: test file
 - daemon/tests/worker_lifecycle.rs: test file
 - glide/src/bin/glide_cpu_bench/main.rs: named main
-- glide/src/msi/tests/attention_parity.rs: test file
-- glide/src/msi/tests/blocked_gemm_parity.rs: test file
-- glide/src/msi/tests/gemm_parity.rs: test file
-- glide/src/msi/tests/metal_archive.rs: test file
-- glide/src/msi/tests/metal_gemm.rs: test file
-- glide/src/msi/tests/mod.rs: test file
-- glide/src/msi/tests/ops_simd_parity.rs: test file
-- glide/src/msi/tests/q8_gates/kernel_exactness.rs: test file
-- glide/src/msi/tests/q8_gates/mod.rs: test file
-- glide/src/msi/tests/q8_gates/q8_file_checks.rs: test file
-- glide/src/msi/tests/q8_gates/quant_math.rs: test file
-- glide/src/msi/tests/q8_gates/self_contained.rs: test file
-- glide/src/msi/tests/q8_gates/workspace_reuse.rs: test file
-- glide/src/msi/tests/recorded_speed_reports.rs: test file
 - glide/tests/benchmark_smoke.rs: test file
 - glide/tests/cli_runner.rs: test file
 - glide/tests/guardrails.rs: test file
@@ -417,12 +391,6 @@
 - platform/macos/tests/bundle_facts.rs: test file
 - platform/macos/tests/native_host.rs: test file
 - tests/__init__.py: test file
-- tests/audio/audio-echo-bridge.test.mjs: test file
-- tests/audio/rnnoise-onset.test.mjs: test file
-- tests/audio/silero-onset.test.mjs: test file
-- tests/audio/ten-onset.test.mjs: test file
-- tests/audio/webrtc-onset.test.mjs: test file
-- tests/collector/clean_summaries.test.mjs: test file
 - tests/collector/collection-background.test.mjs: test file
 - tests/collector/collector-client.test.mjs: test file
 - tests/collector/collector-record.test.mjs: test file
@@ -437,14 +405,14 @@
 - tests/js/support/fake-dom-recorder.mjs: test file
 - tests/js/website-rules-sync.test.mjs: test file
 - tests/mock-element.mjs: test file
-- tests/onset-detector-scripts.mjs: test file
-- tests/python-runner.mjs: test file
+- tests/project-check/named-check.test.mjs: test file
 - tests/python/__init__.py: test file
 - tests/python/cli/__init__.py: test file
 - tests/python/cli/test_addon_runner.py: test file
 - tests/python/cli/test_device_cli_preview.py: test file
 - tests/python/cli/test_enforcement_loop.py: test file
 - tests/python/cli/test_native_passes.py: test file
+- tests/ui/built-program.mjs: test file
 - tests/ui/native/cards/pill-native-add-form.test.mjs: test file
 - tests/ui/native/cards/pill-native-add-model.test.mjs: test file
 - tests/ui/native/cards/pill-native-browse-scroll.test.mjs: test file
@@ -480,15 +448,6 @@
 - tests/ui/pill-web-look/test-pill-states.mjs: test file
 - tests/ui/pill-web-look/test-pill-timings.mjs: test file
 - tests/ui/run-ui-tests.mjs: test file
-- tests/voice-script-fixtures.mjs: test file
-- tests/voice/barge_in_and_cancel.test.mjs: test file
-- tests/voice/instance_echo.test.mjs: test file
-- tests/voice/preroll_buffer.test.mjs: test file
-- tests/voice/push-to-talk-flow.test.mjs: test file
-- tests/voice/serialized_turns.test.mjs: test file
-- tests/voice/speech_cadence.test.mjs: test file
-- tests/voice/speech_verbalizer.test.mjs: test file
-- tests/voice/zero_model_turn.test.mjs: test file
 - tools/contract-runtime/check_structure.py: runs as a script (#!)
 - tools/glide-export/compare_variants.py: runs as a script (#!)
 - tools/glide-export/export_glide.py: runs as a script (#!)
@@ -707,18 +666,18 @@
 ## 5 files imported by the most others
 
 - tests/ui/native/pill-probe.mjs: 29
-- tests/python-runner.mjs: 12
+- tests/ui/built-program.mjs: 6
 - tests/ui/native/rule-card-probe.mjs: 4
 - tests/js/support/fake-dom-recorder.mjs: 3
-- tests/voice-script-fixtures.mjs: 3
+- data/collector/browser/collector-client.js: 2
 
 ## 5 files that import the most others
 
-- tests/js/countdown-pill.test.mjs: 3
 - tests/ui/native/term-clicks.test.mjs: 3
 - data/collector/browser/background.js: 2
 - data/collector/worker/worker.js: 2
-- tests/collector/clean_summaries.test.mjs: 2
+- tests/project-check/named-check.test.mjs: 2
+- tests/ui/native/cards/pill-native-term-hints.test.mjs: 2
 
 ## Import rings
 

@@ -69,7 +69,8 @@ pub struct RuleDraft {
     pub usage: Option<UsageLimit>,
     /// The penalty an app rule gets; None means Force Close.
     pub penalty: Option<Penalty>,
-    /// The name the user chose; None means the suggested name.
+    /// The name the user chose; None (a rule saved without the name question) means the name
+    /// made from its target.
     pub name: Option<NameChoice>,
     /// Pomodoro work minutes, break minutes and cycles; None means 25, 5 and 4.
     pub pomodoro_cycle: Option<(u32, u32, u32)>,
@@ -87,8 +88,6 @@ pub struct RuleDraft {
 /// How the user chose to name a new rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameChoice {
-    /// The name made from the target.
-    Suggested,
     /// "Rule NNN" with the number of the saved id.
     Default,
     /// A name the user typed or spoke.

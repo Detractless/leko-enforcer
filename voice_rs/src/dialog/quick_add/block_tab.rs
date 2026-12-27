@@ -1,5 +1,5 @@
 //! "Block this tab for an hour": one website rule for the front tab's site, saved in one turn with
-//! the same schedule, suggested name and default penalty as any block. With no length the draft
+//! the same schedule, name from its site and default penalty as any block. With no length the draft
 //! is held and the schedule question opens. A second ask while the rule runs saves nothing.
 
 use leko_core::models::{Target, TimeBasedSchedule};

@@ -38,13 +38,13 @@ pub fn walk(thread: &mut Thread, steps: &[(&str, &str)]) {
 }
 
 /// Guided setup asks for the penalty (apps) and the rule name, then stops at the review stage. This
-/// answers them with Force Close and the suggested name and saves from the review, so a rule that
+/// answers them with Force Close and the default name and saves from the review, so a rule that
 /// is ready lands on `rule_applied`.
 pub fn settle(thread: &mut Thread, mut reply: String) -> String {
     for _ in 0..3 {
         match thread.open_node().as_deref() {
             Some("ask_penalty") => reply = thread.say("force close"),
-            Some("ask_rule_name") => reply = thread.say("use suggested name"),
+            Some("ask_rule_name") => reply = thread.say("use default name"),
             Some("review_rule") => reply = thread.say("save rule"),
             _ => break,
         }

@@ -41,6 +41,9 @@ pub(crate) fn finish_pick(frame: &mut DialogueFrame, draft: RuleDraft, input: &T
 /// Opens `node` and returns its words.
 pub fn ask(frame: &mut DialogueFrame, node: &str, slots: &[(&str, &str)]) -> String {
     frame.next_open = Some(node.to_string());
+    if node == "ask_rule_name" {
+        frame.offered_name = slots.iter().find(|(slot, _)| *slot == "default").map(|(_, name)| name.to_string());
+    }
     spec::node_say(node, slots)
 }
 

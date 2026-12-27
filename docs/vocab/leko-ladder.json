@@ -50,7 +50,6 @@
     {"id": "force_close_penalty", "layer": 2, "parent": "penalty", "display_name": "Force Close Penalty", "rust": "Penalty::ForceClosePenalty", "aliases": ["force close", "close", "close it", "quit"]},
     {"id": "force_minimize_penalty", "layer": 2, "parent": "penalty", "display_name": "Force Minimize Penalty", "rust": "Penalty::ForceMinimize", "aliases": ["force minimize", "minimize", "minimise", "minimize it", "hide"]},
     {"id": "rule_name", "layer": 1, "parent": "technology_management_rule", "display_name": "Rule Name", "rust": null, "aliases": ["name", "rule names"]},
-    {"id": "use_suggested_name", "layer": 2, "parent": "rule_name", "display_name": "Use Suggested Name", "rust": null, "aliases": ["suggested", "the suggested name", "suggested name", "use that", "that one"]},
     {"id": "use_default_name", "layer": 2, "parent": "rule_name", "display_name": "Use Default Name", "rust": null, "aliases": ["default", "the default name", "default name", "numbered", "rule number"]},
     {"id": "no_pass", "layer": 2, "parent": "pass", "display_name": "No Pass", "rust": "Pass::NoPass", "aliases": []},
     {"id": "earn_pass", "layer": 2, "parent": "pass", "display_name": "Earn Pass", "rust": "Pass::EarnPass", "aliases": ["earned pass"]},

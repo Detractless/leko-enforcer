@@ -46,7 +46,7 @@ fn the_frame_expires_fifty_seconds_after_the_last_reply() {
     kept.clock.advance(40);
     kept.say("for an hour");
     kept.clock.advance(40);
-    kept.say("use suggested name");
+    kept.say("use default name");
     kept.clock.advance(1);
     assert!(kept.say("save rule").starts_with("Blocked YouTube for 1 hour"), "the draft lived 120 seconds over four replies");
 

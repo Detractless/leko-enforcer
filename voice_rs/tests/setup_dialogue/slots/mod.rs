@@ -96,7 +96,7 @@ fn spoken_lengths_become_one_time_schedules() {
     assert_eq!(absent.say("Block YouTube"), spec::node_say("ask_schedule", &[("target", "YouTube")]));
     assert!(absent.saved().is_empty());
     absent.say("until I turn it off");
-    absent.say("use suggested name");
+    absent.say("use default name");
     let reply = absent.say("save rule");
     assert_eq!(reply,"Blocked YouTube until you turn it off.");
     assert_eq!(absent.saved()[0].schedule.time_based, TimeBasedSchedule::AlwaysOnSchedule);

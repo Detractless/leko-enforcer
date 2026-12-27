@@ -48,7 +48,7 @@ fn picking_a_tab_candidate_moves_on_to_the_schedule() {
     let mut busy = at_site_question();
     assert_eq!(busy.pick(Some("pick_site"), "Most-used tab: reddit.com").as_deref(), Some("What schedule should I use for reddit.com?"));
     busy.say("two hours");
-    busy.say("use suggested name");
+    busy.say("use default name");
     busy.say("save rule");
     let saved = busy.saved();
     assert_eq!(saved.len(), 1);
@@ -75,7 +75,7 @@ fn an_uploaded_list_fills_the_target_and_moves_to_the_schedule() {
         assert!(!bubble.to_lowercase().contains(word), "{bubble}");
     }
     thread.say("two hours");
-    thread.say("use suggested name");
+    thread.say("use default name");
     thread.say("save rule");
     let saved = thread.saved();
     assert_eq!(saved.len(), 1);
@@ -175,8 +175,8 @@ fn typed_app_pack_and_duration_answers_resolve_like_spoken_ones() {
     let by_voice = spoken.say("two hours");
     let by_type = typed.pick(Some("ask_schedule"), "two hours").unwrap();
     assert_eq!(by_voice, by_type);
-    spoken.say("use suggested name");
-    typed.say("use suggested name");
+    spoken.say("use default name");
+    typed.say("use default name");
     assert!(spoken.saved().is_empty() && typed.saved().is_empty(), "nothing saves before the save step");
     spoken.say("save rule");
     typed.say("save rule");

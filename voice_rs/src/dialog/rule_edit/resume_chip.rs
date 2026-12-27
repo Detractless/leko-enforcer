@@ -3,7 +3,7 @@
 //! edit card back, staged changes included. With nothing open there is no chip.
 
 use super::staged_edits;
-use crate::dialog::actions::apply_rule::{default_name, draft_targets, opened_targets, suggested_name};
+use crate::dialog::actions::apply_rule::{default_name, draft_targets, opened_targets};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
@@ -54,10 +54,7 @@ fn reask(frame: &mut DialogueFrame, node: &str, draft: &RuleDraft, input: &TurnI
     match node {
         "ask_penalty" => ask(frame, node, &[("target", &opened_targets(draft))]),
         "ask_schedule" | "review_rule" => ask(frame, node, &[("target", &draft_targets(draft))]),
-        "ask_rule_name" => {
-            let (suggested, default) = (suggested_name(draft), default_name(&preview_id(input.rules_path)));
-            ask(frame, node, &[("suggested", &suggested), ("default", &default)])
-        }
+        "ask_rule_name" => ask(frame, node, &[("default", &default_name(&preview_id(input.rules_path)))]),
         _ => ask(frame, node, &[]),
     }
 }

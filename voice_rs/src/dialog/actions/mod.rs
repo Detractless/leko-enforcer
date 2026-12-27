@@ -110,6 +110,8 @@ pub struct DialogueFrame {
     /// What this turn's pick of saved rules was based on, for the decision log: `named`, `all`,
     /// `list_shown`, `just_changed`, or `asked` when nothing fit and the rules were shown.
     pub pick_basis: Option<&'static str>,
+    /// The numbered name the name question last offered, for its one button ("Use Rule 014").
+    pub offered_name: Option<String>,
 }
 
 /// Interactive edit mode of one rule.

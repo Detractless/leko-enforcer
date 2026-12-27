@@ -29,7 +29,8 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
 }
 
 /// Names the chips that carry a rule's name: the yes of the delete question reads "Delete NAME" and
-/// is the primary chip, and Continue editing names the rule. The pick still says what it did.
+/// is the primary chip, Continue editing names the rule and the name question's button shows the
+/// numbered name. The pick still says what it did.
 pub fn tune(footer: &mut Value, frame: &DialogueFrame) {
     let node = footer["node"].as_str().unwrap_or("").to_string();
     let held = frame.payload.as_ref();
@@ -49,6 +50,12 @@ pub fn tune(footer: &mut Value, frame: &DialogueFrame) {
             ("resume_edit", Some("continue_edit"), _, Some(name)) => {
                 option["says"] = option["label"].clone();
                 option["label"] = Value::from(spec::say("card.continue_edit_chip", &[("name", name)]));
+            }
+            // No `says`: the button's own words name the default, which is choosing it.
+            ("ask_rule_name", Some("use_default_name"), _, _) => {
+                if let Some(default) = &frame.offered_name {
+                    option["label"] = Value::from(spec::say("card.use_default_chip", &[("default", default)]));
+                }
             }
             _ => {}
         }

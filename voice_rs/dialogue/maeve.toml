@@ -1640,16 +1640,10 @@ next = "ask_rule_name"
 hears = ["force minimize", "minimize", "minimise", "hide"]
 
 # was: new. The explicit name step before the rule is saved.
-# {suggested} is the target-derived name, {default} is the Rule NNN name.
+# {default} is the Rule NNN name. Any other answer is the name itself, so the one button is the
+# default; the card shows it as card.use_default_chip.
 [node.ask_rule_name]
-say = "What should I call this rule? I can use {suggested} or {default}, or you can say a name."
-
-[[node.ask_rule_name.option]]
-id = "use_suggested_name"
-label = "Use Suggested Name"
-mode = "select"
-next = "apply"
-hears = ["suggested name", "use the suggestion", "suggested"]
+say = "What should I call this rule? Say or type a name, or use {default}."
 
 [[node.ask_rule_name.option]]
 id = "use_default_name"
@@ -1657,12 +1651,6 @@ label = "Use Default Name"
 mode = "select"
 next = "apply"
 hears = ["default name", "use the default", "default"]
-
-[[node.ask_rule_name.option]]
-id = "type_rule_name"
-label = "Type a name…"
-mode = "type"
-next = "apply"
 
 # was: new (replaces the plain "Blocked {targets} {span}." from dialog/actions/apply_rule.rs:107).
 # {result} is one of the rules.result_* sentences.
@@ -1853,6 +1841,8 @@ no_targets_found = "I could not find any of those. Pick again or type a name."
 resume_gone = "That timed out, so nothing is open now. Say block to start again."
 delete_chip = "Delete {name}"
 continue_edit_chip = "Continue editing {name}"
+# The one button of the name question: it shows the numbered name it gives.
+use_default_chip = "Use {default}"
 
 # was: new. Quick add of the front tab's site; {domain} is the site, {name} a rule name.
 [quick_add]

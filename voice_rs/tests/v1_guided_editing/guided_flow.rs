@@ -22,14 +22,14 @@ fn thread() -> Thread {
 }
 
 /// Walks `steps` from a Reddit rule to the name question, checks nothing is saved yet, then takes the
-/// suggested name and returns the one saved rule.
+/// default name and returns the one saved rule.
 fn reddit_rule(steps: &[&str]) -> Rule {
     let mut t = thread();
     t.walk(&["make a rule", "websites", "reddit"]);
     t.walk(steps);
     assert_eq!(node(&t), "ask_rule_name", "{steps:?}");
     assert!(t.saved().is_empty(), "nothing is saved before the name: {steps:?}");
-    t.say("use suggested name");
+    t.say("use default name");
     assert!(t.saved().is_empty(), "the review step still holds the rule: {steps:?}");
     t.say("save rule");
     let rules = t.saved();
@@ -71,7 +71,7 @@ fn every_target_and_schedule_suboption_is_reachable() {
     let mut t = thread();
     t.walk(&["make a rule", "whole device"]);
     assert_eq!(options(&t), ["lock_screen", "log_off", "restart", "shut_down"]);
-    t.walk(&["log off", "always on", "use suggested name", "save rule"]);
+    t.walk(&["log off", "always on", "use default name", "save rule"]);
     assert!(matches!(t.saved()[0].target, Target::WholeDevice { .. }));
 
     // Schedules: Time-Based and Usage-Based, then every kind under them.
@@ -110,7 +110,7 @@ fn every_target_and_schedule_suboption_is_reachable() {
     // The saved sentence says the period the user chose.
     let mut t = thread();
     t.walk(&["make a rule", "websites", "reddit", "usage limit", "session limit", "monthly", "3 sessions"]);
-    t.say("use suggested name");
+    t.say("use default name");
     assert!(t.say("save rule").contains("sessions a month"));
     println!("every_target_and_schedule_suboption_is_reachable: ok");
 }
@@ -126,9 +126,18 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     assert!(t.saved().is_empty());
     let ask = t.say("force minimize");
     assert_eq!(node(&t), "ask_rule_name");
-    assert_eq!(options(&t), ["use_suggested_name", "use_default_name", "type_rule_name"]);
+    assert_eq!(options(&t), ["use_default_name"], "one button: any other answer is the name");
     assert!(t.saved().is_empty(), "no rule is saved before its name is chosen");
-    assert!(ask.contains("Xcode") && ask.contains("Rule 001"), "the question offers both names: {ask}");
+    assert_eq!(ask, "What should I call this rule? Say or type a name, or use Rule 001.", "only the numbered name is offered");
+    let footer = leko_voice::conversation::footer_of(&t.ctx);
+    assert_eq!(footer["options"][0]["label"], "Use Rule 001", "the button shows the name it gives");
+    // The button, by its click and by its own words, saves the numbered name.
+    t.pick(r#"{"action":"footer_pick","node":"ask_rule_name","id":"use_default_name"}"#).expect("the pick runs");
+    t.say("save rule");
+    assert_eq!(t.saved()[0].name, "Rule 001");
+    let mut t = thread();
+    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "Use Rule 001", "save rule"]);
+    assert_eq!(t.saved()[0].name, "Rule 001");
 
     // The default name is core's next rule number, even when the file already has a rule.
     let mut t = thread();
@@ -140,9 +149,9 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     assert_eq!((rules[1].id.as_str(), rules[1].name.as_str()), ("rule-002", "Rule 002"));
     assert_eq!(rules[1].penalty, Some(Penalty::ForceMinimize));
 
-    // The suggested name, and a typed name.
+    // A typed name. The name made from the target is no longer a choice: those words are a name.
     let mut t = thread();
-    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "use suggested name", "save rule"]);
+    t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "Xcode", "save rule"]);
     assert_eq!((t.saved()[0].name.as_str(), t.saved()[0].penalty), ("Xcode", Some(Penalty::ForceClosePenalty)));
     let mut t = thread();
     t.walk(&["make a rule", "apps", "xcode", "always on", "force close", "call it Deep Work", "save rule"]);
@@ -169,7 +178,7 @@ fn penalty_seal_pass_and_explicit_name_are_offered() {
     t.say("typing pass");
     assert!(matches!(t.saved()[0].pass, Pass::EarnPass { requirement: PassRequirement::TypingPass, .. }));
     let mut t = thread();
-    t.walk(&["make a rule", "websites", "reddit", "always on", "use suggested name", "save rule", "add seal"]);
+    t.walk(&["make a rule", "websites", "reddit", "always on", "use default name", "save rule", "add seal"]);
     assert_eq!(node(&t), "rule_applied");
     assert_eq!(t.saved()[0].seal, Seal::NoSeal);
     t.say("10 minute countdown");

@@ -66,7 +66,7 @@ fn block_this_tab_for_an_hour_saves_one_rule_in_one_turn() {
     let saved = thread.saved();
     assert_eq!(saved.len(), 1, "one rule in one turn");
     assert_eq!(sites_of(&saved[0]), ["youtube.com"], "www and the path are dropped");
-    assert_eq!(saved[0].name, "YouTube", "the suggested name");
+    assert_eq!(saved[0].name, "YouTube", "a rule saved without the name question is named after its site");
     assert_eq!(saved[0].penalty, Some(Penalty::default()), "the default penalty");
     let wanted = schedule_for(Span::Minutes(60), &start_now()).unwrap();
     assert_eq!(saved[0].schedule.time_based, wanted, "the schedule ask_schedule builds for an hour");
@@ -107,7 +107,7 @@ fn block_this_tab_without_a_length_asks_for_the_schedule() {
     let mut thread = Thread::open();
     thread.say("Block this tab");
     let asked = thread.pick(Some("ask_schedule"), "2 hours").expect("the schedule question is open");
-    assert_eq!(asked, spec::node_say("ask_rule_name", &[("suggested", "YouTube"), ("default", "Rule 001")]));
+    assert_eq!(asked, spec::node_say("ask_rule_name", &[("default", "Rule 001")]));
 }
 
 #[test]

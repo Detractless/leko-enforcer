@@ -233,7 +233,7 @@ fn historical_turns_on_q8() {
         }
         if case.id == "multi_slot" {
             assert_eq!(thread.saved().len(), 1, "new rule must await review");
-            for answer in ["Use suggested name", "Save Rule"] {
+            for answer in ["Use default name", "Save Rule"] {
                 handle_text_turn(scorer.as_ref(), &Silent, &mut thread.ctx, answer, &thread.rules, empty, empty, None).unwrap();
             }
             let saved = thread.saved();

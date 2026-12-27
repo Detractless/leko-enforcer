@@ -172,17 +172,30 @@ pub fn add_pass_saves_an_earn_pass_and_a_sealed_rule_refuses_it() {
     println!("add pass saves an earn pass and a sealed rule refuses it: ok");
 }
 
-/// The AC-018 check; its test is in guided_flows.rs.
+/// The AC-018 check; its test is in guided_flows.rs. A rule saved in one turn is never asked for a
+/// name, so it takes its target's. A guided rule takes the name chosen at the name question, and
+/// the numbered default there says nothing of the target.
 pub fn a_new_rule_is_named_after_its_target_with_no_block_word() {
     let _lock = serial();
+    for (said, name) in [
+        ("Block YouTube for an hour", "YouTube"),
+        ("Block example.org for an hour", "example.org"),
+        ("Block YouTube and Reddit for an hour", "YouTube and Reddit"),
+    ] {
+        let mut thread = Thread::open();
+        thread.say(said);
+        let rule = last_rule(&thread);
+        assert_eq!(rule.name, name, "{said}");
+        assert!(!rule.name.to_lowercase().contains("block"), "{}", rule.name);
+        assert_eq!(rule.penalty, Some(Penalty::ForceClosePenalty), "{said}");
+    }
     let pack = POLICY_PACKS.iter().find(|p| p.kind == PackKind::Block).unwrap().display_name();
+    // A pack rule has no name question either: it keeps its pack's name.
     let cases: Vec<(Vec<&str>, &str)> = vec![
-        (vec!["websites", "specific websites", "YouTube", "one hour"], "YouTube"),
-        (vec!["websites", "specific websites", "example.org", "one hour"], "example.org"),
-        (vec!["websites", "specific websites", "YouTube and Reddit", "one hour"], "YouTube and Reddit"),
-        (vec!["apps", "specific apps", "Steam", "one hour"], "Steam"),
+        (vec!["websites", "specific websites", "YouTube", "one hour"], "Rule 001"),
+        (vec!["apps", "specific apps", "Steam", "one hour"], "Rule 001"),
         (vec!["websites", "topic-detected websites", pack, "one hour"], pack),
-        (vec!["whole device", "shut down", "always on schedule"], "Shut Down"),
+        (vec!["whole device", "shut down", "always on schedule"], "Rule 001"),
     ];
     for (steps, name) in cases {
         let mut thread = at_target();

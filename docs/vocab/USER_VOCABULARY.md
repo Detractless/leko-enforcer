@@ -104,7 +104,6 @@ Every question Maeve asks and every label the pill shows walks this ladder one r
 | 1 | Pass | none |
 | 1 | Seal | none |
 | 1 | Rule Name | none |
-| 2 | Use Suggested Name | none |
 | 2 | Use Default Name | none |
 | 2 | Apps | none |
 | 2 | Websites | none |

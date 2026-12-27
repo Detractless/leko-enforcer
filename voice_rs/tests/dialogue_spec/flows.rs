@@ -172,12 +172,12 @@ fn through_schedule(kind: &str, name: &str, length: &str) -> (Thread, String, St
     assert_eq!(thread.open_node().as_deref(), Some("ask_schedule"), "{asked}");
     let mut applied = thread.say(length);
     // Guided setup asks for the penalty (apps) and the rule name before it saves; Force Close and the
-    // suggested name keep these checks as they were.
+    // default name keep these checks as they were.
     if thread.open_node().as_deref() == Some("ask_penalty") {
         thread.say("force close");
     }
     if thread.open_node().as_deref() == Some("ask_rule_name") {
-        applied = thread.say("use suggested name");
+        applied = thread.say("use default name");
     }
     // The review stage holds the rule until Save Rule.
     if thread.open_node().as_deref() == Some("review_rule") {
@@ -213,8 +213,8 @@ fn the_schedule_question_applies_the_rule_for_every_target_kind() {
     tapped.say("websites");
     tapped.say("specific websites");
     tapped.say("Reddit");
-    assert_eq!(tapped.pick(Some("ask_schedule"), "2 hours").expect("open"), spec::node_say("ask_rule_name", &[("suggested", "Reddit"), ("default", "Rule 001")]));
-    tapped.pick(Some("ask_rule_name"), "Use suggested name").expect("open");
+    assert_eq!(tapped.pick(Some("ask_schedule"), "2 hours").expect("open"), spec::node_say("ask_rule_name", &[("default", "Rule 001")]));
+    tapped.pick(Some("ask_rule_name"), "Use Rule 001").expect("open");
     let reply = tapped.pick(Some("review_rule"), "Save Rule").expect("open");
     assert!(reply.starts_with("Blocked Reddit"), "{reply}");
     assert_eq!(end_seconds(&tapped), 7200);

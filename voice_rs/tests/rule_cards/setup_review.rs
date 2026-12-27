@@ -18,7 +18,7 @@ fn to_review(t: &mut Thread) -> Vec<String> {
             "ask_schedule" => "time based",
             "ask_schedule_kind" | "ask_time_kind" => "always on",
             "ask_penalty" => "force close",
-            "ask_rule_name" => "use suggested name",
+            "ask_rule_name" => "use default name",
             "review_rule" => break,
             other => panic!("unexpected question {other}: {:?}", t.payload()),
         };

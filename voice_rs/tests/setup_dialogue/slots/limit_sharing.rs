@@ -29,7 +29,7 @@ fn to_amount(sites: &str) -> (Thread, String) {
 }
 
 fn save(t: &mut Thread) -> Rule {
-    t.say("use suggested name");
+    t.say("use default name");
     t.say("save rule");
     let rules = t.saved();
     assert_eq!(rules.len(), 1);

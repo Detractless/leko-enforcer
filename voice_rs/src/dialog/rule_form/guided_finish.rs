@@ -6,7 +6,7 @@ use std::path::Path;
 use leko_core::models::{Penalty, Sharing, UsageLimit};
 use leko_core::store::rules_migration::{padded_id, read_next_rule_number};
 
-use crate::dialog::actions::apply_rule::{default_name, opened_targets, suggested_name};
+use crate::dialog::actions::apply_rule::{default_name, opened_targets};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
@@ -57,9 +57,9 @@ pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> Stri
         return ask(frame, "ask_penalty", &[("target", &target)]);
     }
     if draft.name.is_none() {
-        let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(input.rules_path)));
+        let default = default_name(&preview_id(input.rules_path));
         frame.draft = Some(draft);
-        return ask(frame, "ask_rule_name", &[("suggested", &suggested), ("default", &default)]);
+        return ask(frame, "ask_rule_name", &[("default", &default)]);
     }
     crate::dialog::rule_form::review_step::open(frame, draft)
 }
@@ -110,17 +110,15 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
         // "type a name" asks for the name itself; it is not the name.
         let wants_to_type = ["a name", "type a name", "type name", "my own name", "custom name", "another name"];
         if rung.is_none() && wants_to_type.contains(&clean_typed_name(input.text).to_lowercase().as_str()) {
-            let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(input.rules_path)));
+            let default = default_name(&preview_id(input.rules_path));
             frame.draft = Some(draft);
-            return Some(ask(frame, node_id, &[("suggested", &suggested), ("default", &default)]));
+            return Some(ask(frame, node_id, &[("default", &default)]));
         }
         draft.name = Some(match rung.as_deref() {
-            Some("use_suggested_name") => NameChoice::Suggested,
             Some("use_default_name") => NameChoice::Default,
             _ => match clean_typed_name(input.text) {
-                typed if typed.is_empty() => NameChoice::Suggested,
-                // Saying the default's own words ("rule 001") is choosing the default.
-                typed if typed.eq_ignore_ascii_case(&default_name(&preview_id(input.rules_path))) => NameChoice::Default,
+                // No name in the answer, or the default's own words ("rule 001"), is the default.
+                typed if typed.is_empty() || typed.eq_ignore_ascii_case(&default_name(&preview_id(input.rules_path))) => NameChoice::Default,
                 typed => NameChoice::Typed(typed),
             },
         });

@@ -52,11 +52,18 @@ fn the_mute_choice_is_saved_atomically_and_a_bad_config_file_is_never_overwritte
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pill-config.json");
     let files = || std::fs::read_dir(dir.path()).unwrap().count();
+    // `from_config` starts the wording loader, which creates and renews its file. It gets a file
+    // of its own here, never the real one in the user's Application Support folder.
+    let words = tempfile::tempdir().unwrap();
+    let wording = words.path().join("maeve-dialogue.toml");
+    std::env::set_var("LEKO_DIALOGUE_FILE", &wording);
+    assert_eq!(leko_voice::dialog::spec::live_path(), wording);
 
     // Missing: voice on, reported, and nothing is created by a mute click.
     let loaded = mute_setting::load(&path);
     assert_eq!((loaded.muted, loaded.state), (false, ConfigState::Missing));
     let mut conv = Conversation::from_config(&path);
+    assert!(wording.is_file(), "the loader wrote its file in the test folder");
     assert_eq!(conv.set_muted(true, &path), Saved::Skipped(ConfigState::Missing));
     assert!(conv.muted(), "the flag changes in memory even when nothing is saved");
     assert_eq!(files(), 0, "a missing config is not created");
@@ -101,6 +108,38 @@ fn the_mute_choice_is_saved_atomically_and_a_bad_config_file_is_never_overwritte
         last += source[last..].find(step).unwrap_or_else(|| panic!("{step} is missing or out of order")) + step.len();
     }
     println!("the mute choice is saved atomically and a bad config file is never overwritten: ok");
+}
+
+/// Every `.rs` file under `dir`.
+fn rust_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+/// A test that starts the wording loader names its own wording file first. Without that the
+/// loader creates and renews the real file in the user's Application Support folder.
+#[test]
+fn no_test_starts_the_wording_loader_on_the_real_file() {
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut files = Vec::new();
+    rust_files(&tests, &mut files);
+    assert!(files.len() > 100, "only {} test files found", files.len());
+    let starts = ["from_config(", "start_live(", "Conversation::launched("];
+    let on_the_real_file: Vec<String> = files
+        .iter()
+        .filter(|file| {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            starts.iter().any(|start| text.contains(start)) && !text.contains("set_var(\"LEKO_DIALOGUE_FILE\"")
+        })
+        .map(|file| file.strip_prefix(&tests).unwrap_or(file).display().to_string())
+        .collect();
+    assert!(on_the_real_file.is_empty(), "these tests start the wording loader without their own file: {on_the_real_file:?}");
 }
 
 /// "context is kept after a hush and empty after a stop, a tap or a closed thread"

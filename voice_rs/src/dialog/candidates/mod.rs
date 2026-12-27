@@ -66,6 +66,12 @@ pub fn settle(frame: &mut DialogueFrame, asked: Option<String>, rules_path: &Pat
         if let (Some(node), Some(draft)) = (asked.as_deref(), frame.draft.as_ref().filter(|d| !d.is_applied())) {
             frame.payload = crate::dialog::rule_form::card_payloads::step_payload(draft, node, rules_path, &frame.candidates, apps);
         }
+    } else if let Some(question) = asked.as_deref().filter(|node| ["offer_first_rule", "ask_pass_kind"].contains(node)) {
+        // A card shown with one of these questions settles into what was asked, not what it listed.
+        let asked_line = crate::dialog::rule_form::card_payloads::question_settle(question, false);
+        if let (Some(card), Some(settle)) = (frame.payload.as_mut().and_then(|card| card.as_object_mut()), asked_line) {
+            card.insert("settle".to_string(), settle);
+        }
     }
     frame.open = asked;
 }

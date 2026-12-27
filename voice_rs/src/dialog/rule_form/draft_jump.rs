@@ -46,7 +46,6 @@ pub fn run(frame: &mut DialogueFrame, field: &str, rules_path: &Path) -> Option<
         return None;
     }
     draft.returning = true;
-    draft.reopened = ["target", "schedule", "penalty"].into_iter().find(|step| *step == field).or(Some("name"));
     let target = draft_targets(&draft);
     let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(rules_path)));
     frame.draft = Some(draft);

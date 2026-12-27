@@ -181,7 +181,7 @@ fn new_rule(id: String, name: String, target: Target, time_based: TimeBasedSched
 }
 
 /// The dialogue key of how `period` is said: "a day", "a week" or "a month".
-pub(crate) fn per_key(period: &leko_core::models::Period) -> &'static str {
+fn per_key(period: &leko_core::models::Period) -> &'static str {
     match period {
         leko_core::models::Period::Daily => "rules.per_daily",
         leko_core::models::Period::Weekly => "rules.per_weekly",

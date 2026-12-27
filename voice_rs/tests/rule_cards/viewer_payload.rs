@@ -270,7 +270,7 @@ fn every_card_payload_has_a_settle_summary_and_no_dash() {
     a.install(&[("Xcode", "com.apple.dt.Xcode")]);
     a.walk(&["make a rule", "apps", "specific apps"]);
     let (icon, text) = settle_of(&a);
-    assert_eq!((icon.as_str(), text.as_str()), ("edit", "App rule: Specific Apps"), "the picker says the kind the user chose");
+    assert_eq!((icon.as_str(), text.as_str()), ("apps", "Showed 1 app to pick from."), "the picker says what it listed");
     let mut one = Thread::with(vec![sites_rule(1)]);
     one.say("What rules do I have?");
     assert_eq!(settle_of(&one), ("list".into(), "Showed 1 rule.".into()), "one rule is not \"1 rules\"");
@@ -279,6 +279,6 @@ fn every_card_payload_has_a_settle_summary_and_no_dash() {
     let mut w = Thread::open();
     w.walk(&["make a rule", "websites", "specific websites"]);
     let (icon, text) = settle_of(&w);
-    assert_eq!((icon.as_str(), text.as_str()), ("edit", "Website rule: Specific Websites"));
+    assert!(icon == "apps" && text.starts_with("Showed ") && text.ends_with(" websites to pick from."), "{icon} {text}");
     no_dash(&w.payload().unwrap());
 }

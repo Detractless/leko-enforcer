@@ -46,4 +46,12 @@ impl TurnHistory {
             self.turns.pop_front();
         }
     }
+
+    /// Replaces what the last turn shows the user said. A picked list is routed by a fixed phrase
+    /// and shown by the names that were picked.
+    pub fn show_last_user(&mut self, user: &str) {
+        if let Some(turn) = self.turns.back_mut() {
+            turn.user = cut(user);
+        }
+    }
 }

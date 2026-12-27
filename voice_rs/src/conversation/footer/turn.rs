@@ -15,6 +15,7 @@ use super::stale_pick;
 use crate::conversation::rule_footer::rule_action;
 use crate::conversation::{footer_of, Conversation, TurnTag};
 use crate::dialog::candidates::{list_file::file_name, upload_turn};
+use crate::dialog::rule_form::card_payloads::app_id;
 use crate::dialog::spec::dialogue_flow::text_turn;
 use crate::replies::{SilentTts, TurnResult, TurnSignal, VoiceTurnResult};
 use crate::turn_context::TurnContext;
@@ -29,8 +30,20 @@ pub fn bubble_words(ctx: &TurnContext, line: &FooterLine) -> Option<String> {
         FooterLine::Pick { node, id } => spoken_words(&footer_of(ctx), node, id),
         FooterLine::Text { text, .. } => Some(text.clone()),
         FooterLine::File { path, .. } => Some(file_name(path)),
-        FooterLine::Targets { node, ids } => targets_words(ctx, node, ids.len()),
+        FooterLine::Targets { node, ids } => targets_names(ctx, node, ids),
     }
+}
+
+/// The picked targets by name, every one, with a comma between them, only while that picker is
+/// the open question. A listed app shows its name; any other id shows as it was typed.
+fn targets_names(ctx: &TurnContext, node: &str, ids: &[String]) -> Option<String> {
+    targets_words(ctx, node, ids.len())?;
+    let catalog = ctx.apps.apps();
+    let name = |id: &String| match catalog.iter().find(|app| node == "pick_app" && &app_id(app) == id) {
+        Some(app) => app.name.clone(),
+        None => id.trim().to_string(),
+    };
+    Some(ids.iter().map(name).collect::<Vec<_>>().join(", "))
 }
 
 /// True for a raw pill line that only changes the open card in place (a toggle, a staged edit, a
@@ -39,7 +52,8 @@ pub fn quiet_pick(raw: &str) -> bool {
     parse(raw).is_some_and(|line| rule_action::answers_in_place(&line))
 }
 
-/// "Use N Apps" or "Use N Websites", only while that picker is the open question.
+/// "Use N Apps" or "Use N Websites", only while that picker is the open question. This fixed
+/// phrase is what the turn routes, so no app or site name is ever read as a command.
 fn targets_words(ctx: &TurnContext, node: &str, n: usize) -> Option<String> {
     if ctx.dialog.frame.open.as_deref() != Some(node) {
         return None;
@@ -78,12 +92,16 @@ pub fn run_line(
             None => Ok(None),
         },
         FooterLine::Text { text, .. } => text_turn(text, ctx),
-        FooterLine::Targets { ids, .. } => match bubble_words(ctx, line) {
-            Some(words) => {
+        FooterLine::Targets { node: picker, ids } => match (targets_words(ctx, picker, ids.len()), bubble_words(ctx, line)) {
+            (Some(routed), Some(shown)) => {
                 ctx.dialog.frame.targets_in = Some(ids.clone());
-                text_turn(&words, ctx)
+                let res = text_turn(&routed, ctx)?;
+                if res.is_some() {
+                    ctx.dialog.history.show_last_user(&shown);
+                }
+                Ok(res)
             }
-            None => Ok(None),
+            _ => Ok(None),
         },
         FooterLine::File { path, .. } => Ok(upload_turn::run(tts, ctx, line.node(), path, rules_path)),
     }

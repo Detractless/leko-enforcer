@@ -1839,6 +1839,7 @@ settle_shown_sites_one = "Showed 1 website to pick from."
 # was: "Showed {name}." right after saving. A rule opened from the list keeps `settle_rule`.
 settle_created = "Created {name}."
 settle_rule = "Showed {name}."
+# The fixed phrase a picked list is routed by. The user's message shows the picked names instead.
 use_apps = "Use {n} Apps"
 use_sites = "Use {n} Websites"
 no_targets_found = "I could not find any of those. Pick again or type a name."

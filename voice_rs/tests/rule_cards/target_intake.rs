@@ -45,7 +45,7 @@ fn footer_targets_fills_one_to_fifty_targets_in_one_turn() {
     };
     let turns = t.ctx.dialog.history.turns().count();
     t.pick(&targets("pick_app", &[xcode.clone().into(), slack.into()])).expect("the line runs");
-    assert_eq!(last_user(&t), "Use 2 Apps");
+    assert_eq!(last_user(&t), "Xcode, Slack", "the message names every picked app, in the order picked");
     assert_eq!(t.ctx.dialog.history.turns().count(), turns + 1, "one turn");
     assert_eq!(t.ctx.dialog.frame.draft.as_ref().unwrap().apps.len(), 2);
     assert_eq!(t.node(), "ask_schedule", "the draft moved on");
@@ -53,17 +53,35 @@ fn footer_targets_fills_one_to_fifty_targets_in_one_turn() {
     // Websites: a typed name is read like a typed site; an id that is no app is a typed name.
     let mut w = sites_question();
     w.pick(&targets("pick_site", &["youtube.com".into()])).expect("the line runs");
-    assert_eq!(last_user(&w), "Use 1 Websites");
+    assert_eq!(last_user(&w), "youtube.com");
     assert_eq!(w.ctx.dialog.frame.draft.as_ref().unwrap().sites, ["youtube.com"]);
+    let mut two = sites_question();
+    let line = targets("pick_site", &["youtube.com".into(), "example.com".into()]);
+    let bubble = leko_voice::conversation::footer::line::parse(&line).and_then(|line| leko_voice::conversation::footer::turn::bubble_words(&two.ctx, &line));
+    assert_eq!(bubble.as_deref(), Some("youtube.com, example.com"), "the bubble the pill shows");
+    two.pick(&line).expect("the line runs");
+    assert_eq!(last_user(&two), "youtube.com, example.com");
 
     let mut typed = apps_question(&[]);
     typed.pick(&targets("pick_app", &["slack".into()])).expect("the line runs");
     assert_eq!(typed.ctx.dialog.frame.draft.as_ref().unwrap().apps.len(), 1, "an unknown id reads as a typed name");
+    assert_eq!(last_user(&typed), "slack", "a typed name shows as it was typed");
 
-    // Fifty ids fill the draft in one turn.
+    // A name that reads like a command is only shown: the turn still fills the draft.
+    let mut odd = apps_question(&[("Dark Mode", "com.example.darkmode"), ("Thanks", "com.example.thanks")]);
+    let ids: Vec<Value> = odd.ctx.apps.apps().iter().filter(|a| a.name != "Xcode" && a.name != "Slack").map(|a| format!("app:{}", a.path.display()).into()).collect();
+    odd.pick(&targets("pick_app", &ids)).expect("the line runs");
+    assert_eq!(odd.ctx.dialog.frame.draft.as_ref().unwrap().apps.len(), 2, "both apps are in the draft");
+    assert_eq!(odd.node(), "ask_schedule", "no name was read as a command");
+    assert!(last_user(&odd).contains("Dark Mode") && last_user(&odd).contains("Thanks") && last_user(&odd).contains(", "), "{}", last_user(&odd));
+
+    // Fifty ids fill the draft in one turn, and the bubble names all fifty.
     let mut many = sites_question();
     let ids: Vec<Value> = (0..50).map(|n| format!("site{n}.com").into()).collect();
-    many.pick(&targets("pick_site", &ids)).expect("the line runs");
+    let line = targets("pick_site", &ids);
+    let bubble = leko_voice::conversation::footer::line::parse(&line).and_then(|line| leko_voice::conversation::footer::turn::bubble_words(&many.ctx, &line)).unwrap_or_default();
+    assert_eq!(bubble.split(", ").count(), 50, "{bubble}");
+    many.pick(&line).expect("the line runs");
     assert_eq!(many.ctx.dialog.frame.draft.as_ref().unwrap().sites.len(), 50);
 
     // Bad lines change nothing: empty, 51 ids, a non-string id, a node that is not open.

@@ -9,12 +9,12 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::chat_prompt::{build, build_again, build_on_this_mac, Ask};
-use super::model_reply::{read, read_for_open_rule, read_on_this_mac, Call, Said};
+use super::model_reply::{press_check, read, read_for_open_rule, read_on_this_mac, Call, Said};
 use super::talk_memory::plain_length;
 use super::{rule_lines, tool_run};
 use crate::dialog::actions::apply_rule::ask_missing;
 use crate::dialog::actions::turn_steps::TurnIn;
-use crate::dialog::model_calls::draft_merge;
+use crate::dialog::model_calls::{draft_merge, waiting_state};
 use crate::model_choice::model_actions::says_signed_out;
 use crate::teacher::cli_call::{invoke, Outcome, Role};
 use crate::teacher::reply_json::model_text;
@@ -29,6 +29,8 @@ pub struct Turn<'a> {
     /// True for a model that runs on this Mac.
     pub on_this_mac: bool,
     pub cancelled: &'a dyn Fn() -> bool,
+    /// How long each ask of this message waited on the model, in milliseconds, for the turn log.
+    pub waits: &'a std::cell::RefCell<Vec<u64>>,
 }
 
 /// What came of the message.
@@ -38,6 +40,9 @@ pub enum Talked {
     Answered { speech: String, predicted: &'static str, asks: u32, tools: Vec<&'static str> },
     /// Instant must answer: "timeout" or "failed", and whether the tool said it is signed out.
     Back { why: &'static str, signed_out: bool },
+    /// The model pressed a button that is shown: the words a tap on it sends, for the app to run
+    /// as it runs a tap, and how many asks it took.
+    Pressed { words: String, asks: u32 },
     Cancelled,
 }
 
@@ -53,7 +58,10 @@ enum Unusable {
 /// hold only parts of it.
 fn ask(turn: &Turn, prompt: &str, open_rule: bool) -> Result<(Said, String), Unusable> {
     let failed = |signed_out: bool| Unusable::End(Talked::Back { why: "failed", signed_out });
-    let (code, stdout, stderr, file) = match invoke(turn.settings, turn.cli, Role::Live, prompt, turn.cancelled) {
+    let started = std::time::Instant::now();
+    let outcome = invoke(turn.settings, turn.cli, Role::Live, prompt, turn.cancelled);
+    turn.waits.borrow_mut().push(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+    let (code, stdout, stderr, file) = match outcome {
         Outcome::Cancelled => return Err(Unusable::End(Talked::Cancelled)),
         Outcome::Timeout => return Err(Unusable::End(Talked::Back { why: "timeout", signed_out: false })),
         Outcome::SpawnFail(_) => return Err(failed(false)),
@@ -147,20 +155,29 @@ fn look_up(ctx: &mut TurnContext, turn: &Turn, calls: &[Call], first: &Ask) -> R
     }
 }
 
-/// The reply while a new rule is being made: parts for that rule, a look-up, or words alone. The
-/// form's question waits on in each case. Anything else is not carried out, so the app reads the
-/// message itself.
-fn for_open_rule(ctx: &mut TurnContext, turn: &Turn, said: &Said, asks: u32, node: &str, first: &Ask) -> Talked {
+/// After words that were no answer the same question or card waits on: the form's question of a
+/// rule being made (`node`) is asked again, any other card is kept as it is.
+fn wait_on(ctx: &mut TurnContext, node: Option<&str>) {
+    match node {
+        Some(node) => draft_merge::still_open(&mut ctx.dialog.frame, node),
+        None => waiting_state::keep(&mut ctx.dialog.frame),
+    }
+}
+
+/// The reply while a question or card waits: parts for the rule being made (`node` is its
+/// question), a look-up, or words alone. What waits stays open in each case. Anything else is not
+/// carried out, so the app reads the message itself.
+fn for_open_rule(ctx: &mut TurnContext, turn: &Turn, said: &Said, asks: u32, node: Option<&str>, first: &Ask) -> Talked {
     let tools: Vec<&'static str> = said.calls.iter().map(Call::tool).collect();
     let (speech, predicted, asks) = match said.calls.as_slice() {
         [] => {
-            draft_merge::still_open(&mut ctx.dialog.frame, node);
+            wait_on(ctx, node);
             (said.say.clone(), "conversation_or_help", asks)
         }
-        [call @ Call::AddRule { .. }] => (draft_merge::merge(&mut ctx.dialog.frame, call, turn.input), "change_state", asks),
+        [call @ Call::AddRule { .. }] if node.is_some() => (draft_merge::merge(&mut ctx.dialog.frame, call, turn.input), "change_state", asks),
         calls if calls.iter().all(|call| call.reads() && !matches!(call, Call::Show(_))) => match look_up(ctx, turn, calls, first) {
             Ok(speech) => {
-                draft_merge::still_open(&mut ctx.dialog.frame, node);
+                wait_on(ctx, node);
                 (speech, "inspect_state", 2)
             }
             Err(end) => return end,
@@ -177,7 +194,8 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
     let snap = turn.input.snap();
     let rules = rule_lines::lines(&snap, &turn.input.now);
     // A cloud model is told the names of the installed apps, and the rule being made when one is.
-    let open = if turn.on_this_mac { None } else { draft_merge::open_rule(&ctx.dialog.frame) };
+    let waiting = if turn.on_this_mac { None } else { waiting_state::of(&ctx.dialog.frame) };
+    let open = waiting.as_ref().filter(|waiting| waiting.making).map(|waiting| waiting.node.clone());
     let extra = if turn.on_this_mac { Vec::new() } else { draft_merge::beside(&ctx.dialog.frame, &turn.input.apps.apps()) };
     let first = Ask { message: turn.input.text, talk: &talk, rules: &rules, now: &turn.input.now, results: None, extra: &extra };
     let prompt = if turn.on_this_mac { build_on_this_mac(&first) } else { build(&first) };
@@ -185,8 +203,30 @@ pub fn talk(ctx: &mut TurnContext, turn: &Turn) -> Talked {
         Ok(got) => got,
         Err(end) => return end,
     };
+    // A press is checked against the buttons that are shown; the app then runs it as it runs a tap.
+    match press_check::read(ctx, &said.calls) {
+        Some(Ok(words)) => return Talked::Pressed { words, asks },
+        Some(Err(speech)) => {
+            if waiting.is_some() {
+                wait_on(ctx, open.as_deref());
+            }
+            return Talked::Answered { speech, predicted: "conversation_or_help", asks, tools: vec!["press"] };
+        }
+        None => {}
+    }
     if let Some(node) = open {
-        return for_open_rule(ctx, turn, &said, asks, &node, &first);
+        return for_open_rule(ctx, turn, &said, asks, Some(&node), &first);
+    }
+    if waiting.is_some() {
+        // Words or a look-up while a card of a saved rule or a confirm waits: it waits on.
+        let words = said.calls.iter().all(|call| call.reads() && !matches!(call, Call::Show(_)));
+        if words && crate::dialog::model_calls::show_asked::read(turn.input.text).is_none() {
+            return for_open_rule(ctx, turn, &said, asks, None, &first);
+        }
+        // A change or a card takes its place: a seal or a delete that waited is dropped, never done.
+        if ctx.dialog.frame.pending_question.is_some() {
+            ctx.dialog.frame.cancel_waiting();
+        }
     }
     // The talk moved on: an older rule card is no longer what "it" means, and a draft this model
     // started is either made by this reply or not wanted any more.

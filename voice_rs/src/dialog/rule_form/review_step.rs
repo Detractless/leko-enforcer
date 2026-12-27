@@ -14,6 +14,22 @@ use crate::dialog::spec::dialogue_flow::ask;
 
 /// Words that drop the draft.
 const CANCEL: &[&str] = &["cancel", "never mind", "nevermind", "discard"];
+/// The words that act on a review or saved-rule card, and the small words that may stand around
+/// them in a short command ("save it and add a seal", "add a pass please").
+const ACTS: &[&str] = &["save", "seal", "pass", "passes", "cancel", "discard", "nevermind"];
+const AROUND: &[&str] = &[
+    "please", "it", "the", "rule", "this", "that", "and", "add", "a", "an", "yes", "ok", "okay", "go", "ahead", "just", "also", "then",
+    "now", "with", "too", "to", "one", "i", "want", "would", "like", "lets", "let", "s", "me", "give", "put", "on", "for", "can", "you",
+    "could", "we", "my", "id", "d", "need", "have", "get", "use", "both", "thanks", "new",
+];
+
+/// True when `said` is a command for the card and nothing else: one of the acting words with only
+/// small words around it. "I am not sure about the seal" is a sentence, so it acts on nothing.
+pub fn short_command(said: &str) -> bool {
+    let said = said.replace("never mind", "nevermind");
+    let acts = |word: &str| ACTS.contains(&word);
+    said.split(' ').any(acts) && said.split(' ').all(|word| acts(word) || AROUND.contains(&word))
+}
 
 /// Opens the review of a draft whose questions are all answered.
 pub fn open(frame: &mut DialogueFrame, mut draft: RuleDraft) -> String {
@@ -35,7 +51,9 @@ pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<S
     frame.open = None;
     // The user's own "yes" or "no" answers the draft a picked model made.
     let by_model = draft.asked_by_model;
-    if CANCEL.iter().any(|word| says(said, word)) || (by_model && is_no(said)) {
+    // A word of the card acts in a short command only, never from inside a sentence.
+    let short = short_command(said);
+    if (short && CANCEL.iter().any(|word| says(said, word))) || (by_model && is_no(said)) {
         frame.draft = None;
         frame.misses = 0;
         let text = spec::say("outcome.cancelled_setup", &[]);
@@ -43,9 +61,9 @@ pub fn answer(frame: &mut DialogueFrame, said: &str, input: &TurnIn) -> Option<S
         frame.next_open = Some("outcome_cancel".to_string());
         return Some(text);
     }
-    let seal = says(said, "seal");
-    let pass = says(said, "pass");
-    if !(seal || pass || says(said, "save") || (by_model && is_yes(said))) {
+    let seal = short && says(said, "seal");
+    let pass = short && says(said, "pass");
+    if !(seal || pass || (short && says(said, "save")) || (by_model && is_yes(said))) {
         frame.draft = Some(draft.clone());
         if frame.misses >= 1 {
             frame.misses = 0;

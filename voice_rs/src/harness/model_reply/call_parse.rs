@@ -184,6 +184,8 @@ fn allowed(tool: &str, sender: Sender) -> Option<Vec<&'static str>> {
         "rename_rule" => &["rule", "name"],
         "describe_rule" => &["rule", "text"],
         "turn_rule" => &["rule", "on"],
+        // Only a cloud model presses a button of the card that waits.
+        "press" if sender != Sender::OnThisMac => &["button"],
         _ => return None,
     };
     let timed: &[&str] = if matches!(tool, "add_rule" | "set_schedule") { &WHEN_KEYS } else { &[] };
@@ -245,6 +247,8 @@ pub(super) fn call(value: &Value, sender: Sender) -> Result<Call, String> {
         "delete_rule" => Call::Delete { rule_id: rule_of(keys)? },
         "seal_rule" => Call::Seal { rule_id: rule_of(keys)? },
         "ask_pass" => Call::Pass { rule_id: rule_of(keys)? },
+        // Any name is read here, an empty one too: the press check refuses what is not shown.
+        "press" => Call::Press { button: keys.get("button").and_then(Value::as_str).unwrap_or("").trim().chars().take(60).collect() },
         _ => Call::Pomodoro { rule_id: rule_of(keys)? },
     })
 }

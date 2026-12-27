@@ -3,6 +3,7 @@
 //! of range makes the whole reply unusable, so one bad call stops every call.
 
 mod call_parse;
+pub mod press_check;
 
 use leko_core::models::{Penalty, Window};
 use serde_json::Value;
@@ -51,6 +52,8 @@ pub enum Call {
     Seal { rule_id: String },
     Pass { rule_id: String },
     Pomodoro { rule_id: String },
+    /// A press of a button of the card that waits, by the name the button shows.
+    Press { button: String },
 }
 
 impl Call {
@@ -62,7 +65,7 @@ impl Call {
     /// The rule the call is about, if it is about a saved one.
     pub fn rule_id(&self) -> Option<&str> {
         match self {
-            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } => None,
+            Call::SeeUsage { .. } | Call::SeeMost { .. } | Call::SeeAll { .. } | Call::ExplainWord { .. } | Call::AddRule { .. } | Call::Press { .. } => None,
             Call::Show(shown) => shown.rule_id(),
             Call::SetSchedule { rule_id, .. }
             | Call::SetSites { rule_id, .. }
@@ -93,6 +96,7 @@ impl Call {
             Call::Seal { .. } => "seal_rule",
             Call::Pass { .. } => "ask_pass",
             Call::Pomodoro { .. } => "start_pomodoro",
+            Call::Press { .. } => "press",
         }
     }
 }

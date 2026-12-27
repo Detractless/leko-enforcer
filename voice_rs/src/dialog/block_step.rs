@@ -59,6 +59,38 @@ pub fn only_a_length(said: &str) -> bool {
     all_length && said.split(' ').any(|w| unit_minutes(w).is_some() || number(w))
 }
 
+/// Words that may come before a question and ask nothing themselves ("now what is a pass").
+const QUESTION_LEADS: &[&str] =
+    &["now", "so", "okay", "ok", "and", "wait", "but", "hey", "um", "uh", "well", "oh", "hmm", "actually", "sorry", "maeve", "right", "alright", "also", "first"];
+/// Words after "do", "will", "when" and the like that make the sentence a question.
+const ASKED_OF: &[&str] = &["i", "you", "we", "they", "leko"];
+const HELPING: &[&str] = &["do", "does", "did", "will", "would", "should", "can", "could", "is", "are"];
+/// Phrases that ask wherever they stand. Each is whole plain words.
+const ASKS_INSIDE: &[&str] =
+    &["tell me", "difference between", "versus", "i don t understand", "i dont understand", "i do not understand", "what do you mean", "what does"];
+
+/// True when the message asks something instead of answering what waits: a question word after
+/// any lead-in words, "tell me", "explain", a comparison, or a question mark on four or more
+/// words. "How about an hour" and "do it" are still answers. The caller lets a button's own words win.
+pub fn asks(text: &str) -> bool {
+    let said = plain(text);
+    let mut words: Vec<&str> = said.split(' ').collect();
+    while words.len() > 1 && QUESTION_LEADS.contains(&words[0]) {
+        words.remove(0);
+    }
+    let (first, second) = (words[0], words.get(1).copied().unwrap_or(""));
+    let opens = match first {
+        "what" | "whats" | "which" | "why" | "who" | "whos" | "where" | "is" | "are" | "does" => !second.is_empty(),
+        "how" => !matches!(second, "" | "about"),
+        "when" => HELPING.contains(&second),
+        "can" | "could" | "do" | "did" | "will" | "would" | "should" => ASKED_OF.contains(&second),
+        "explain" => true,
+        _ => false,
+    };
+    let padded = format!(" {} ", words.join(" "));
+    opens || ASKS_INSIDE.iter().any(|phrase| padded.contains(&format!(" {phrase} "))) || (text.trim_end().ends_with('?') && words.len() >= 4)
+}
+
 /// Openers shaped like a question, and softer lead ins. Each is whole words.
 const ASKING: &[&str] = &["can you", "could you", "would you", "will you", "can we", "could we", "can i", "could i"];
 const SOFT: &[&str] = &[

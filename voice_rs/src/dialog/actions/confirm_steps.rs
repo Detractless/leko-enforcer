@@ -114,6 +114,16 @@ fn ask_seal_selection(frame: &mut DialogueFrame, rule_id: &str, duration: Option
     spec::say(key, &[])
 }
 
+/// True when `said` holds only the seal choice's own words: a kind, a number and a unit.
+pub fn seal_words_only(said: &str) -> bool {
+    !said.is_empty() && said.split_whitespace().all(|word| {
+        matches!(word, "countdown" | "queued" | "delay" | "seal" | "for" | "a" | "an" | "and" | "half" | "active" | "schedule")
+            || word.parse::<u32>().is_ok()
+            || crate::dialog::spoken_length::small_number(word).is_some()
+            || crate::dialog::spoken_length::unit_minutes(word).is_some()
+    })
+}
+
 pub fn answer_seal_selection(frame: &mut DialogueFrame, question: PendingQuestion, input: &TurnIn) -> String {
     let PendingQuestion::SelectSeal { rule_id, duration } = question else { unreachable!() };
     let snap = input.snap();
@@ -141,13 +151,7 @@ pub fn answer_seal_selection(frame: &mut DialogueFrame, question: PendingQuestio
     if named.windows(2).any(|pair| pair[0] != pair[1]) {
         return ask_seal_selection(frame, &rule_id, None, active);
     }
-    let amount_words_only = said.split_whitespace().all(|word| {
-        matches!(word, "countdown" | "queued" | "delay" | "seal" | "for" | "a" | "an" | "and" | "half")
-            || word.parse::<u32>().is_ok()
-            || crate::dialog::spoken_length::small_number(word).is_some()
-            || crate::dialog::spoken_length::unit_minutes(word).is_some()
-    });
-    if !amount_words_only || input.text.split_whitespace().any(|word| word.starts_with(['-', '−'])) {
+    if !seal_words_only(&said) || input.text.split_whitespace().any(|word| word.starts_with(['-', '−'])) {
         return ask_seal_selection(frame, &rule_id, duration, active);
     }
     let duration = named.first().copied().or(duration);

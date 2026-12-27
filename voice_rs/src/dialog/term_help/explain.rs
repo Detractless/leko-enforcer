@@ -102,6 +102,26 @@ pub fn explain(term: &Term) -> String {
     term.spoken.clone()
 }
 
+/// Words that set two terms side by side.
+const COMPARES: &[&str] = &[" versus ", " vs ", " difference between ", " compared to ", " different from ", " differ from "];
+
+/// The two terms a comparing question names ("what is a seal versus a pass"). None when the
+/// sentence does not compare, or names fewer than two terms.
+pub fn asked_two(plain: &str) -> Option<[&'static Term; 2]> {
+    let padded = format!(" {plain} ");
+    if !COMPARES.iter().any(|shape| padded.contains(shape)) {
+        return None;
+    }
+    let mut named = terms::mentioned(plain).into_iter();
+    Some([named.next()?, named.next()?])
+}
+
+/// Both meanings in two sentences: the first sentence of each term's definition.
+pub fn explain_two(pair: [&Term; 2]) -> String {
+    let first = |term: &Term| term.spoken.split_inclusive(". ").next().unwrap_or_default().trim().to_string();
+    format!("{} {}", first(pair[0]), first(pair[1]))
+}
+
 /// The installed app a "what is X" sentence names; a tie or no match is None.
 pub fn app_named(plain: &str, apps: &[InstalledApp]) -> Option<InstalledApp> {
     let word = subject(plain)?;

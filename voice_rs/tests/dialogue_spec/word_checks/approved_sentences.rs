@@ -77,8 +77,10 @@ pub const APPROVED: &[(&str, &str, &str)] = &[
     ("general.capability_actions", "I can block a site, an app or a policy pack for a set time, seal a block, and check or list your rules.", "I can block apps, websites or the whole device for a set time or on a schedule, seal a rule so it can't be turned off early, list your rules, and show your usage."),
     ("rules.phrase_app", "the {app} app", "the application {app}"), // AC-012
     // Dialog bugfix pass: an app target reads "the application Anki", so "the {target} block" said "the the".
-    ("node.confirm_seal_until", "Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.", "Seal the block on {target} until {time}? You won't be able to turn it off or delete it before then."),
-    ("node.confirm_seal_countdown", "Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait.", "Seal the block on {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."),
+    ("node.confirm_seal_until", "Seal the {target} block until {time}? You won't be able to turn it off or delete it before then.", "Seal the rule for {target} until {time}? You won't be able to turn it off or delete it before then."),
+    ("node.confirm_seal_countdown", "Seal the {target} block with a 10 minute countdown seal? Turning it off would then take a 10 minute wait.", "Seal the rule for {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."),
+    // model-hears-everything AC-018: a thing the user sets up is a rule, never "a block".
+    ("rules.not_made", "I couldn't make that block, so nothing was saved.", "I couldn't make that rule, so nothing was saved."),
     ("node.confirm_delete", "Delete the {target} rule? {Target} will be open again right away.", "Delete the rule for {target}? {Target} will be open again right away."),
 ];
 

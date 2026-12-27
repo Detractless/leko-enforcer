@@ -15,5 +15,8 @@ mod scripted_thread;
 mod lab;
 
 mod draft_tests;
+mod hears_all_tests;
 mod open_rule_tests;
+mod press_tests;
 mod question_tests;
+mod waiting_cards;

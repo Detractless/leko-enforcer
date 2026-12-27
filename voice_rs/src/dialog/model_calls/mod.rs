@@ -12,3 +12,4 @@ pub mod show_asked;
 pub mod show_run;
 pub mod shown_card;
 pub mod waiting_edit;
+pub mod waiting_state;

@@ -6,7 +6,7 @@ use leko_voice::dialog::spec;
 
 use crate::{ends_after, save_rules, site_rule, sites_of, youtube, Thread, COUNTDOWN};
 
-const SEAL_ASK: &str = "Seal the block on YouTube until 3:42 PM? You won't be able to turn it off or delete it before then.";
+const SEAL_ASK: &str = "Seal the rule for YouTube until 3:42 PM? You won't be able to turn it off or delete it before then.";
 
 /// AC-014: "seal that asks first and names what is at stake"
 #[test]
@@ -27,7 +27,7 @@ fn seal_that_asks_first_and_names_what_is_at_stake() {
     let mut always = Thread::with(vec![site_rule("rd", "Block Reddit", &["reddit.com"], Seal::NoSeal)]);
     assert_eq!(
         always.say("Seal Reddit"),
-        "Seal the block on Reddit with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
+        "Seal the rule for Reddit with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
     );
     assert_eq!(always.say("yes"), "Sealed Block Reddit with a 10 minute countdown seal.");
     assert_eq!(always.saved()[0].seal, Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None });

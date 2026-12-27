@@ -1,6 +1,7 @@
 //! Who answers a turn. With Claude, Gemini or Codex picked, a new message goes through the harness:
-//! the model talks in its own words and may ask for the app's tools. Every message while Instant is
-//! picked, and every answer to a question the app is waiting on, goes to Instant as before. A slow
+//! the model talks in its own words and may ask for the app's tools. A cloud model also hears every
+//! sentence while a question or card waits; a tap, a button's own words and a plain yes, no or
+//! cancel stay the app's. Every message while Instant is picked goes to Instant as before. A slow
 //! or failed tool gives the turn to Instant with one short line. No Teacher file is written.
 
 use std::path::Path;
@@ -17,6 +18,7 @@ use super::model_tools::find_tool;
 use super::picked_model::load_id;
 use crate::dialog::actions::setup_answers::pick_answer;
 use crate::dialog::actions::turn_steps::{self, TurnIn};
+use crate::dialog::model_calls::waiting_state;
 use crate::dialog::rule_edit::undo_chips::OUTCOME_NODES;
 use crate::dialog::spec;
 use crate::harness::chat_loop::{talk, Talked, Turn};
@@ -33,6 +35,8 @@ enum Asked {
     Answered(&'static str, String),
     /// The tool did not do its part: the name it is shown by and why ("timeout" or "failed").
     Back(String, &'static str),
+    /// The model pressed a shown button: the words a tap on it sends, which the app now runs.
+    Pressed(String),
 }
 
 /// The step's result: the turn is over (predicted label and speech), or Instant's outcome goes on
@@ -97,6 +101,11 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     if let Some(answered) = crate::dialog::model_calls::draft_calls::is_answer(frame, text) {
         return !answered;
     }
+    // A cloud model hears every message while a question or card waits. The app reads a message
+    // itself only when the whole of it is a tap, a shown button's words or a plain yes, no or cancel.
+    if let Some(waiting) = waiting_state::of(frame).filter(|_| !on_this_mac) {
+        return !waiting_state::reads_itself(ctx, &waiting, text);
+    }
     if frame.pending_question.is_some() || frame.edit.is_some() {
         return false;
     }
@@ -104,10 +113,6 @@ fn for_a_tool(ctx: &TurnContext, text: &str, on_this_mac: bool) -> bool {
     // asked only when the words are still to be written.
     if matches!(crate::dialog::rule_edit::description_edit::read(text, None, &[]), Some(crate::dialog::rule_edit::description_edit::Ask::Set(_) | crate::dialog::rule_edit::description_edit::Ask::Clear)) {
         return false;
-    }
-    // A new rule being made: a full sentence goes to a cloud model with the rule so far.
-    if !on_this_mac && crate::dialog::model_calls::draft_merge::open_rule(frame).is_some() {
-        return crate::dialog::model_calls::draft_merge::hears(frame, text);
     }
     if let Some(draft) = frame.draft.as_ref().filter(|draft| !draft.is_applied()) {
         const ASKED: &str = "ask_schedule";
@@ -158,8 +163,17 @@ fn ask_tool(ctx: &mut TurnContext, before: &TurnIn, pill_config: &Path, cancel: 
     };
     let Some((settings, cli)) = found else { return Ok(Asked::Back(name, "failed")) };
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-    match talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, on_this_mac, cancelled: &cancelled }) {
+    let waits = std::cell::RefCell::new(Vec::new());
+    let talked = talk(ctx, &Turn { input: before, settings: &settings, cli: &cli, on_this_mac, cancelled: &cancelled, waits: &waits });
+    // How long each ask waited, so a slow card can be told from a broken one.
+    log.extra.push(("ask_ms".to_string(), json!(waits.into_inner())));
+    match talked {
         Talked::Cancelled => Err(DecisionError::Runtime("turn cancelled".to_string())),
+        Talked::Pressed { words, asks } => {
+            log.extra.push(("asks".to_string(), json!(asks)));
+            log.extra.push(("tools".to_string(), json!(["press"])));
+            Ok(Asked::Pressed(words))
+        }
         Talked::Back { why, signed_out } => {
             // A signed out tool goes back to connect; a timeout or any other failure leaves it ready.
             if let (true, Some(tool)) = (signed_out, built_in) {
@@ -191,6 +205,13 @@ pub fn decide(
 ) -> Result<Decided, DecisionError> {
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let asked = ask_tool(ctx, before, pill_config, cancel, log)?;
+    // A pressed button runs as its own words, through the very steps a tap on it takes.
+    let pressed = match &asked {
+        Asked::Pressed(words) => Some(words.clone()),
+        _ => None,
+    };
+    let swapped = pressed.as_deref().map(|words| crate::dialog::rule_form::shortcut::with_text(before, words));
+    let (before, text) = (swapped.as_ref().unwrap_or(before), pressed.as_deref().unwrap_or(text));
     let (mut lead, mut engine, by_tool) = (None, "glide".to_string(), !matches!(asked, Asked::NotUsed));
     // The on-device model that answers when no tool does: the picked one, Instant, or the first ready.
     let device = super::picked_model::choose_device(pill_config, &super::picked_model::here());

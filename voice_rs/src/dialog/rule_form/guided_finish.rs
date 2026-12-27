@@ -80,15 +80,35 @@ pub fn clean_typed_name(text: &str) -> String {
 
 /// Words that ask for the default name, and the small words that may stand around them.
 const WANTS_DEFAULT: &[&str] = &["default", "anything", "whatever"];
-const DEFAULT_FILLER: &[&str] = &["something", "the", "a", "any", "name", "one", "just", "is", "fine", "use", "it"];
+const DEFAULT_FILLER: &[&str] = &[
+    "something", "the", "a", "any", "name", "one", "just", "is", "fine", "use", "it", "s", "its", "sounds", "good", "to", "you",
+    "for", "me", "i", "im", "am", "really", "honestly", "that", "ok", "okay", "with", "like", "want", "think", "please", "well", "oh",
+    "um", "uh", "so", "then", "best", "seems", "right",
+];
+/// Answers that leave the name to Leko. Each is whole plain words.
+const YOU_CHOOSE: &[&str] = &[
+    "you pick", "you choose", "you decide", "up to you", "i don t care", "i dont care", "i do not care", "doesn t matter", "doesnt matter",
+    "does not matter", "don t care", "dont care", "no name", "skip", "surprise me", "not sure", "no preference",
+    "works for me",
+];
 
 /// The name a typed or spoken answer gives. No name, or words that only ask for the default
-/// ("something default", "whatever"), is the default name and never a rule called that.
+/// ("something default", "whatever sounds good to you", "you pick"), is the default name and
+/// never a rule called that.
 pub fn name_choice(text: &str) -> NameChoice {
     let typed = clean_typed_name(text);
-    let lower = typed.to_lowercase();
-    let words: Vec<&str> = lower.split_whitespace().collect();
-    let asks_default = words.iter().any(|w| WANTS_DEFAULT.contains(w)) && words.iter().all(|w| WANTS_DEFAULT.contains(w) || DEFAULT_FILLER.contains(w));
+    let mut said = format!(" {} ", crate::dialog::block_step::plain(&typed));
+    let mut left_to_leko = false;
+    for phrase in YOU_CHOOSE {
+        let whole = format!(" {phrase} ");
+        while said.contains(&whole) {
+            said = said.replacen(&whole, " ", 1);
+            left_to_leko = true;
+        }
+    }
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let asks_default = (left_to_leko || words.iter().any(|w| WANTS_DEFAULT.contains(w)))
+        && words.iter().all(|w| WANTS_DEFAULT.contains(w) || DEFAULT_FILLER.contains(w));
     if typed.is_empty() || asks_default {
         return NameChoice::Default;
     }

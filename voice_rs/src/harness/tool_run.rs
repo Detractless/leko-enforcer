@@ -331,6 +331,8 @@ pub fn run(call: &Call, frame: &mut DialogueFrame, input: &TurnIn) -> String {
         Call::Seal { rule_id } => by_id(rule_id, IdChange::Seal, path, now),
         Call::Pass { rule_id } => by_id(rule_id, IdChange::Pass, path, now),
         Call::Pomodoro { rule_id } => by_id(rule_id, IdChange::Pomodoro, path, now),
+        // A press is read before any call runs, so one that gets here was not carried out.
+        Call::Press { .. } => return spec::say("errors.press_refused", &[]),
     };
     frame.last_rule_id = call.rule_id().map(str::to_string);
     reply

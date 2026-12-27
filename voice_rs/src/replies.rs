@@ -196,7 +196,10 @@ fn turn_body(
     }
     let input = TurnIn { text: &active_text, rules_path, apps: &apps, now: ctx.clock.proof_now() };
     // A rewording from the Teacher or a learned entry meets the front readers again, as if typed.
-    let front = (active_text != normalized).then(|| turn_steps::before_route(&mut ctx.dialog.frame, &input)
+    // A question asked at a form question or card: the help below may answer it, and the rule so
+    // far and what waits are put back after it. No change runs, and no rewording is read again.
+    let held = ctx.dialog.frame.asked_here.then(|| ctx.dialog.frame.clone());
+    let front = (active_text != normalized && held.is_none()).then(|| turn_steps::before_route(&mut ctx.dialog.frame, &input)
         .or_else(|| pick_answer(&mut ctx.dialog.frame, &input)).or_else(|| crate::dialog::usage_answers::answer(&mut ctx.dialog.frame, &active_text, rules_path, &input.now))).flatten();
     // Help about Leko itself is answered from the setup; the router still saw the same prompts.
     let help = front.or_else(|| (out.predicted != "follow_up" || term_help::asks_term(&active_text)).then(|| term_help::answer(&mut ctx.dialog.frame, &input)).flatten());
@@ -205,6 +208,8 @@ fn turn_body(
         out.predicted = "change_state".to_string();
     }
     let speech = if help.is_some() { help } else { match out.predicted.as_str() {
+        // The question read like a change: a Leko word in it is explained, and nothing changes.
+        "change_state" if held.is_some() => term_help::meanings(&mut ctx.dialog.frame, &input).or_else(|| Some(spec::say("general.all_clear", &[]))),
         "change_state" => turn_steps::after_route(&mut ctx.dialog.frame, &out.stage0, &input)
             .or_else(|| execute_core_command(&out.predicted, &active_text, rules_path, pill_config_path))
             .or_else(|| Some(turn_steps::unhandled_change(&mut ctx.dialog.frame, &out.sub_label, &active_text))),
@@ -225,6 +230,9 @@ fn turn_body(
         "conversation_or_help" => Some(label_reply(&out.sub_label, &mut ctx.dialog.frame, &input)),
         _ => None,
     } };
+    if let Some(held) = held {
+        crate::dialog::model_calls::waiting_state::put_back(&mut ctx.dialog.frame, held);
+    }
 
     if is_cancelled(cancel) {
         return Err(DecisionError::Runtime("turn cancelled".to_string()));

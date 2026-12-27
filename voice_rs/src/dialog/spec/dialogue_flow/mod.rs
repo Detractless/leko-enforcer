@@ -22,7 +22,8 @@ use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::block_step::{is_no, plain};
-use crate::dialog::rule_form::shortcut;
+use crate::dialog::model_calls::waiting_state;
+use crate::dialog::rule_form::{review_step, shortcut};
 use crate::dialog::spec;
 
 /// The nodes this flow answers itself.
@@ -77,17 +78,21 @@ fn starts_command(said: &str) -> bool {
     said.split_whitespace().next().is_some_and(|word| COMMANDS.contains(&word))
 }
 
-/// True when the sentence asks something ("what is a pass", "can I pick two apps") rather than
-/// answering the open question. "How about an hour" is still an answer.
-pub(crate) fn is_question(said: &str) -> bool {
-    let mut words = said.split(' ');
-    let (first, second) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-    match first {
-        "what" | "which" | "why" | "who" | "where" | "is" | "are" | "does" => !second.is_empty(),
-        "how" => !matches!(second, "" | "about"),
-        "can" | "could" => matches!(second, "i" | "you" | "leko"),
-        _ => false,
-    }
+/// True when the message, as it was said, asks something ("now what is a pass", "can I pick two
+/// apps") rather than answering the open question. "How about an hour" is still an answer.
+pub(crate) fn is_question(text: &str) -> bool {
+    crate::dialog::block_step::asks(text)
+}
+
+/// True when the message is a question for the open node `node_id` and not one of its answers:
+/// a button's own words win, a tap or a typed field is never one, and at the name question only a
+/// question mark, four or more words, or three that ask about a Leko word ("whats a seal") make
+/// it one, so "What Now" can still be a name.
+fn asks_at(frame: &DialogueFrame, node_id: &str, text: &str) -> bool {
+    let option = spec::node(node_id).is_some_and(|node| spec::only_an_option(&node, text));
+    let count = plain(text).split(' ').count();
+    let named = node_id != "ask_rule_name" || text.contains('?') || count >= 4 || (count == 3 && crate::dialog::term_help::asks_term(text));
+    !frame.from_footer && !option && named && node_id != "ask_term" && is_question(text)
 }
 
 /// Before routing: the answer to the open guided node, or None when the sentence is not one.
@@ -97,7 +102,12 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         frame.cancel_waiting();
         return Some(spec::say("general.cancel", &[]));
     }
+    let asked = frame.open.clone().is_some_and(|node| asks_at(frame, &node, input.text));
     if matches!(frame.pending_question, Some(crate::dialog::actions::PendingQuestion::SelectSeal { .. })) {
+        if asked {
+            // A question about the seals picks none of them: the choice waits.
+            return waiting_state::keep_for_question(frame, input);
+        }
         let question = frame.pending_question.take().expect("seal selection");
         return Some(crate::dialog::actions::confirm_steps::answer_seal_selection(frame, question, input));
     }
@@ -113,14 +123,28 @@ pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
         frame.next_open = Some(node_id);
         return Some(spec::say("general.refused_extra", &[]));
     }
-    if is_question(&said) && !matches!(node_id.as_str(), "ask_term" | "ask_rule_name") {
-        frame.next_open = Some(node_id);
-        return None;
+    if asked {
+        // The question or card waits, with what it showed. A Leko word in it is explained and
+        // never read as a command; any other question goes on to the usual help, which may
+        // answer it and change nothing.
+        return waiting_state::keep_for_question(frame, input);
     }
     if node_id == "review_rule" {
-        return crate::dialog::rule_form::review_step::answer(frame, &said, input);
+        return review_step::answer(frame, &said, input);
     }
     if node_id == "rule_applied" {
+        // "Seal" and "pass" act in a short command only, never from inside a sentence.
+        let about = said.split(' ').any(|word| matches!(word, "seal" | "pass" | "passes"));
+        if about && !review_step::short_command(&said) {
+            if starts_command(&said) {
+                // A whole new request ("add a seal to my other rule") goes to the usual routing.
+                return None;
+            }
+            // The card waits and the turn changes nothing, whatever the usual routing reads.
+            frame.asked_here = true;
+            waiting_state::keep(frame);
+            return None;
+        }
         if matches!(said.as_str(), "add seal" | "add a seal") {
             return Some(crate::dialog::actions::confirm_steps::after_setup_seal(frame, input));
         }

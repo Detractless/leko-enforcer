@@ -230,7 +230,7 @@ speaking_label = "Maeve Speaking..."
 # Making, changing and removing rules.
 # =====================================================================
 # was: dialog/actions/apply_rule.rs:20 NOT_MADE
-not_made = "I couldn't make that block, so nothing was saved."
+not_made = "I couldn't make that rule, so nothing was saved."
 # was: seal_gate/mod.rs:153
 created_site = "Created a rule blocking {site}."
 # was: dialog/actions/confirm_steps.rs:20 NOTHING_TO_DELETE
@@ -824,6 +824,10 @@ app_not_found = "I can't find an app called {name} on this Mac. Which app did yo
 # A picked model named an app for the rule being made that fits no installed app, or two; the
 # open question is asked again after this line.
 app_not_one = "I can't tell which app {name} is on this Mac."
+# A picked model asked to press a button that is not shown, or pressed beside another change.
+press_refused = "I could not press that button, so nothing changed."
+# A picked model asked to press the last step of a seal or a delete: that step is the user's own.
+press_yours = "Only you can confirm that. Tap the button or say yes."
 # was: new. The scan found no apps at all; only "Type app name…" is offered.
 no_apps_found = "I couldn't find any apps on this Mac. Type the app name and I'll try it."
 # NEW site list replies (no old code yet).
@@ -1048,14 +1052,14 @@ hears = ["apps and websites", "both"]
 
 # was: dialog/actions/confirm_steps.rs:57
 [node.confirm_seal_until]
-say = "Seal the block on {target} until {time}? You won't be able to turn it off or delete it before then."
+say = "Seal the rule for {target} until {time}? You won't be able to turn it off or delete it before then."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"
 
 # was: dialog/actions/confirm_steps.rs:61 (FLAG 1 settled: 10 minutes on every path)
 [node.confirm_seal_countdown]
-say = "Seal the block on {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
+say = "Seal the rule for {target} with a 10 minute countdown seal? Turning it off would then take a 10 minute wait."
 option_set = "yes_no"
 yes_next = "end"
 no_next = "end"

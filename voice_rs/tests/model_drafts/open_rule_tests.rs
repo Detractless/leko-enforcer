@@ -31,10 +31,12 @@ fn at_target(model: &str) -> ChatLab {
 
 /// The same with Sketchpad picked by the user, so the schedule question waits.
 fn at_schedule() -> ChatLab {
-    let mut chat = at_target("claude");
+    // The app reads the pick itself while Instant is chosen; the cloud model comes in after it.
+    let mut chat = at_target("instant");
     let asks = chat.asks();
     chat.say("the sketchpad app");
     assert_eq!((chat.open_node().as_deref(), chat.asks(), apps(&chat)), (Some("ask_schedule"), asks, vec!["Sketchpad".to_string()]));
+    chat.choose("claude");
     chat
 }
 
@@ -80,29 +82,32 @@ fn asked(chat: &mut ChatLab, text: &str) -> bool {
     chat.asks() > before
 }
 
-/// AC-007: "a full sentence at an open rule goes to the cloud model and short answers do not"
+/// `model-hears-everything` AC-020: "a full sentence at an open rule goes to the cloud model and short answers do not"
 #[test]
 fn a_full_sentence_at_an_open_rule_goes_to_the_cloud_model_and_short_answers_do_not() {
     let _lock = serial();
-    for short in ["", "yes", "no", "save", "cancel", "Apps", "an application", "Whole Device", "the sketchpad app"] {
+    // Nothing, a plain yes, no or cancel, "undo" and a button's own words are the app's to read.
+    for own in ["", "yes", "no", "cancel", "undo", "Apps", "Websites", "Whole Device"] {
         let mut chat = at_target("claude");
-        assert!(!asked(&mut chat, short), "{short:?} is read by the app");
+        assert!(!asked(&mut chat, own), "{own:?} is read by the app");
     }
-    for full in [SKETCHPAD, "please keep me off example.com", "what is a seal exactly?"] {
+    for full in [SKETCHPAD, "please keep me off example.com", "what is a seal exactly?", "the sketchpad app", "save"] {
         let mut chat = at_target("claude");
         assert!(asked(&mut chat, full), "{full:?} goes to the model");
     }
-    // At the name question every word is the user's own name for the rule.
+    // At the name question a sentence goes to the model, and its words alone are not the name.
     let mut chat = at_target("claude");
     chat.say_to(SKETCHPAD, add(json!({"apps": ["Sketchpad"], "always": true, "when_opened": "close"})));
     assert_eq!(chat.open_node().as_deref(), Some("ask_rule_name"));
-    assert!(!asked(&mut chat, "call it my deep focus rule"), "the name is not sent to a model");
-    assert_eq!(chat.open_node().as_deref(), Some("review_rule"));
-    // On the ready-to-save card a sentence with its button word saves; any other goes to the model.
+    assert!(asked(&mut chat, "call it my deep focus rule"), "the name question is the model's to hear");
+    assert_eq!((chat.open_node().as_deref(), draft(&chat).name), (Some("ask_rule_name"), None));
+    chat.say_to("call it my deep focus rule", add(json!({"name": "Deep Focus"})));
+    assert_eq!((chat.open_node().as_deref(), draft(&chat).name), (Some("review_rule"), Some(NameChoice::Typed("Deep Focus".to_string()))));
+    // On the ready-to-save card a sentence goes to the model and saves nothing; the button's words save.
     assert!(asked(&mut chat, "make it one hour instead"));
-    let mut chat = at_target("claude");
-    chat.say_to(ALL_IN_ONE, add(json!({"apps": ["Sketchpad"], "always": true, "name": "Deep Focus", "when_opened": "close"})));
-    assert!(!asked(&mut chat, "okay save the rule now") && chat.saved().len() == 1, "Save is the app's own");
+    assert!(asked(&mut chat, "okay what happens when I save the rule now") && chat.saved().is_empty(), "a sentence saves nothing");
+    assert_eq!(chat.open_node().as_deref(), Some("review_rule"));
+    assert!(!asked(&mut chat, "Save Rule") && chat.saved().len() == 1, "Save Rule is the app's own");
     println!("a full sentence at an open rule goes to the cloud model and short answers do not: ok");
 }
 

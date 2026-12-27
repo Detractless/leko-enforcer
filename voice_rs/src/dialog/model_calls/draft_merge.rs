@@ -9,22 +9,17 @@ use crate::app_catalog::InstalledApp;
 use crate::dialog::actions::apply_rule::{ask_missing, draft_targets, opened_targets};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
-use crate::dialog::block_step::{explicit_cancel, is_no, is_yes, plain};
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
-use crate::dialog::rule_form::{review_step, shortcut};
+use crate::dialog::rule_form::review_step;
 use crate::dialog::spec;
-use crate::dialog::spec::dialogue_flow::{ask, draft_of, guided_finish, is_guided, is_question};
+use crate::dialog::spec::dialogue_flow::{ask, draft_of, guided_finish};
+use super::waiting_state;
 use crate::harness::model_reply::{Call, When};
 use crate::harness::tool_run::{app_named, new_draft};
 
-/// Questions of the guided form a model is never asked at: the name is the user's own words, and
-/// the others belong to a rule that is saved already.
-const NOT_FOR_A_MODEL: [&str; 4] = ["ask_rule_name", "ask_pass_kind", "ask_term", "rule_applied"];
 /// The questions that ask what the rule is for.
 const TARGET_QUESTIONS: [&str; 9] =
     ["ask_target_kind", "ask_app_kind", "ask_website_kind", "ask_device_action", "pick_site", "pick_app", "pick_topic", "speak_custom", "ask_which_app"];
-/// The fewest words of a message that goes to the model; a shorter one is an answer the app reads.
-const FULL_SENTENCE: usize = 4;
 /// The most installed app names sent with one message.
 const MAX_NAMES: usize = 400;
 
@@ -36,23 +31,7 @@ fn so_far(frame: &DialogueFrame) -> Option<&RuleDraft> {
 /// The question that waits while a new rule is being made and is not saved, or None. A draft a
 /// model made whole waits for the user's yes and is not such a rule.
 pub fn open_rule(frame: &DialogueFrame) -> Option<String> {
-    let node = frame.open.as_deref().filter(|node| is_guided(node) && !NOT_FOR_A_MODEL.contains(node))?;
-    let own = !so_far(frame).is_some_and(|draft| draft.asked_by_model);
-    (own && frame.pending_question.is_none() && frame.edit.is_none()).then(|| node.to_string())
-}
-
-/// True when `text` goes to the cloud model while that question waits: a full sentence that is not
-/// one of the question's buttons and not a plain yes, no, save or cancel.
-pub fn hears(frame: &DialogueFrame, text: &str) -> bool {
-    let Some(node) = open_rule(frame) else { return false };
-    let said = plain(text);
-    let button = spec::node(&node).is_some_and(|node| spec::only_an_option(&node, text));
-    // On the ready-to-save card "save", "seal" and "pass" are its own buttons, in any sentence
-    // that is not a question about them.
-    let kept = plain(&shortcut::without_refusals(text).0);
-    let saves = node == "review_rule" && !is_question(&said) && kept.split(' ').any(|word| matches!(word, "save" | "seal" | "pass" | "discard"));
-    let plain_answer = is_yes(&said) || is_no(&said) || explicit_cancel(text) || saves;
-    text.split_whitespace().count() >= FULL_SENTENCE && !button && !plain_answer
+    waiting_state::of(frame).filter(|waiting| waiting.making).map(|waiting| waiting.node)
 }
 
 /// The rule so far in the words of the `add_rule` tool, so the model sees what is still missing.
@@ -83,26 +62,30 @@ fn rule_so_far(draft: &RuleDraft) -> Value {
 }
 
 /// What a cloud model is told beside the message: the names of the installed apps on every ask,
-/// and while a new rule is being made the rule so far and the question that waits with its button
-/// names. Names only: no file path and no app id is in here.
+/// the question or card that waits with its button names, and while a new rule is being made the
+/// rule so far. Names only: no file path and no app id is in here.
 pub fn beside(frame: &DialogueFrame, installed: &[InstalledApp]) -> Vec<(&'static str, Value)> {
     let mut names: Vec<&str> = installed.iter().map(|app| app.name.trim()).filter(|name| !name.is_empty()).collect();
     names.sort_unstable();
     names.dedup();
     names.truncate(MAX_NAMES);
     let mut out = vec![("apps", json!(names))];
-    if let Some(node) = open_rule(frame) {
-        let buttons: Vec<String> = spec::node(&node).map(|node| node.options.into_iter().map(|option| option.label).collect()).unwrap_or_default();
-        out.push(("open_rule", rule_so_far(&so_far(frame).cloned().unwrap_or_default())));
-        out.push(("question", json!({"id": node, "buttons": buttons})));
+    if let Some(waiting) = waiting_state::of(frame) {
+        if waiting.making {
+            out.push(("open_rule", rule_so_far(&so_far(frame).cloned().unwrap_or_default())));
+        }
+        out.push(("question", waiting_state::told(&waiting)));
     }
     out
 }
 
 /// Asks the waiting question again and returns its words.
 fn ask_again(frame: &mut DialogueFrame, node: &str) -> String {
+    let offered = frame.offered_name.clone().unwrap_or_default();
     match (node, so_far(frame).cloned()) {
         ("review_rule", Some(draft)) => review_step::open(frame, draft),
+        // The name question keeps the numbered name it offered.
+        ("ask_rule_name", _) => ask(frame, node, &[("default", &offered)]),
         ("ask_penalty", Some(draft)) => ask(frame, node, &[("target", &opened_targets(&draft))]),
         ("ask_schedule", Some(draft)) => ask(frame, node, &[("target", &draft_targets(&draft))]),
         _ => ask(frame, node, &[]),

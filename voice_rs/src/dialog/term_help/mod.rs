@@ -24,16 +24,35 @@ pub fn catalog_question(text: &str) -> bool {
         && words.iter().any(|word| matches!(*word, "terms" | "else" | "words"))
 }
 
-/// True for a plain question about one Leko word ("What is target?"). It is explained even when
-/// a setup question is open, so a tapped word never counts as the answer to that question.
+/// True for a plain question about one Leko word ("What is target?"), or about two side by side
+/// ("a seal versus a pass"). It is explained even when a setup question is open, so a tapped word
+/// never counts as the answer to that question.
 pub fn asks_term(text: &str) -> bool {
-    matches!(explain::asked(&plain(text)), Some(Asked::Term(_)))
+    let said = plain(text);
+    matches!(explain::asked(&said), Some(Asked::Term(_))) || explain::asked_two(&said).is_some()
+}
+
+/// For a question asked at a form question or a card: the meaning of the Leko word it names, or of
+/// the first two it names. The words are never read as a command there. None when it names none.
+pub fn meanings(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
+    let said = plain(input.text);
+    let mut named = terms::mentioned(&said).into_iter();
+    let first = match explain::asked(&said) {
+        Some(Asked::Term(term)) => return Some(resume_chip::offer(frame, explain::explain(term), input)),
+        _ => named.next()?,
+    };
+    let words = named.next().map_or_else(|| explain::explain(first), |second| explain::explain_two([first, second]));
+    Some(resume_chip::offer(frame, words, input))
 }
 
 /// A reply before routing when the sentence clearly asks about a Leko word, what Maeve can do,
 /// focus help, or is a craving for a site. None leaves the sentence to the router.
 pub fn answer(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String> {
     let said = plain(input.text);
+    // "What is a seal versus a pass" gets both meanings, not one of them and not a command.
+    if let Some(pair) = explain::asked_two(&said) {
+        return Some(resume_chip::offer(frame, explain::explain_two(pair), input));
+    }
     let asked = explain::asked(&said);
     if let Some(Asked::Term(term)) = asked {
         return Some(resume_chip::offer(frame, explain::explain(term), input));

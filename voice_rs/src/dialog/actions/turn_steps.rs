@@ -132,7 +132,7 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
     if timed_out && is_yes(&said) && !frame.is_open() {
         return Some(spec::say("general.timed_out", &[]));
     }
-    if let Some(question) = frame.pending_question.clone().filter(|_| !dialogue_flow::is_question(&said)) {
+    if let Some(question) = frame.pending_question.clone().filter(|_| !dialogue_flow::is_question(input.text)) {
         if is_yes(&said) {
             frame.pending_question = None;
             return Some(answer_yes(frame, question, input));
@@ -145,7 +145,7 @@ pub fn before_route(frame: &mut DialogueFrame, input: &TurnIn) -> Option<String>
             return Some(reply);
         }
     }
-    let draft = frame.draft.clone().filter(|d| !d.is_applied())?;
+    let draft = frame.draft.clone().filter(|d| !d.is_applied() && !dialogue_flow::is_question(input.text))?;
     if is_no(&said) {
         frame.draft = None;
         return Some(spec::say("general.cancel", &[]));

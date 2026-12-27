@@ -27,7 +27,7 @@ fn files(folder: &str) -> Vec<(PathBuf, String)> {
 #[test]
 fn no_harness_file_saves_a_rule_or_calls_the_rule_check_itself() {
     let sources = files("src/harness");
-    assert_eq!(sources.len(), 8, "the seven harness files and the reader of one call");
+    assert_eq!(sources.len(), 9, "the seven harness files, the reader of one call and the press check");
     let banned = [
         "atomic::save", "save_noted", "allow_edit(", "save_pass_state(", "save_usage_state(", "reset_engagement(", "fs::write", "File::create", "OpenOptions",
         "Command::new",
@@ -42,9 +42,10 @@ fn no_harness_file_saves_a_rule_or_calls_the_rule_check_itself() {
             assert!(!lower.contains(name), "{} names {name:?}", path.display());
         }
     }
-    for folder in ["src/harness", "tests/harness_chat"] {
+    // The harness count is its seven files and the two of the folder inside it.
+    for (folder, most) in [("src/harness", 9), ("tests/harness_chat", 8)] {
         let all = files(folder);
-        assert!(all.len() <= 8, "{folder} holds {} files", all.len());
+        assert!(all.len() <= most, "{folder} holds {} files", all.len());
         for (path, text) in &all {
             assert!(text.lines().count() <= 349, "{} is too long", path.display());
             assert!(!text.contains(['\u{2013}', '\u{2014}']), "{} has a long dash", path.display());

@@ -32,5 +32,9 @@ pub fn run(
     if node.is_some() && ctx.dialog.frame.open.as_deref() != node {
         return Ok(None);
     }
-    handle_text_turn(scorer, tts, ctx, text, rules_path, pill_config_path, decision_log_path, cancel).map(Some)
+    // A tap or a typed card field is the user's own pick: the app reads it, no model is asked.
+    ctx.dialog.frame.from_footer = node.is_some();
+    let done = handle_text_turn(scorer, tts, ctx, text, rules_path, pill_config_path, decision_log_path, cancel);
+    ctx.dialog.frame.from_footer = false;
+    done.map(Some)
 }

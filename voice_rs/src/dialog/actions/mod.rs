@@ -112,6 +112,13 @@ pub struct DialogueFrame {
     pub pick_basis: Option<&'static str>,
     /// The numbered name the name question last offered, for its one button ("Use Rule 014").
     pub offered_name: Option<String>,
+    /// True while the turn in progress is a tap or a typed card field: it is never sent to a model.
+    pub from_footer: bool,
+    /// The card of the reply before this turn, so a card that waits on can be shown again.
+    pub shown_card: Option<serde_json::Value>,
+    /// True while the turn in progress asked a question at a waiting form question or card: the
+    /// usual help may answer it, and nothing in the turn changes a rule or what waits.
+    pub asked_here: bool,
 }
 
 /// Interactive edit mode of one rule.
@@ -134,7 +141,8 @@ impl DialogueFrame {
 
     /// A new turn starts: the last reply's payload is gone and a waiting pick becomes due.
     pub fn start_turn(&mut self) {
-        self.payload = None;
+        self.shown_card = self.payload.take();
+        self.asked_here = false;
         self.pick_due = self.pick_asked.take();
         self.pick_basis = None;
     }

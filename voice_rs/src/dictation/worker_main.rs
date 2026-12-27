@@ -45,7 +45,6 @@ const USER_WAITING: u32 = 0x21;
 #[cfg(target_os = "macos")]
 extern "C" {
     fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
-    fn qos_class_self() -> u32;
 }
 
 /// Puts the calling thread in the class for work the user is waiting on. False when the OS
@@ -179,6 +178,10 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    extern "C" {
+        fn qos_class_self() -> u32;
+    }
 
     /// Without the pool's start step every decode thread sits in the normal class, level with a
     /// build, and a busy Mac holds the words back for seconds.

@@ -2,7 +2,7 @@
 // switch, Edit and Delete, the inline search that shares the one composer field, and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { debug, place, sleep, snapshot, state, waitFor, withDebugPill } from './pill-probe.mjs';
+import { centroid, debug, inside, place, sleep, snapshot, state, waitFor, withDebugPill } from './pill-probe.mjs';
 import { hitRect, press, report, showCard, texts, wire } from './rule-card-probe.mjs';
 
 const rows = (videoOn) => [
@@ -142,5 +142,53 @@ test('every_card_action_has_a_chip_and_primary_chips_are_filled', { timeout: 120
     const shot = await snapshot(pill);
     assert.deepEqual(shot.footer.texts, [], 'the card has its own Cancel and Save Rule, so no bottom chip repeats them');
     console.log('every_card_action_has_a_chip_and_primary_chips_are_filled');
+  });
+});
+
+test('delete_several_and_seal_cards_hold_their_two_answers_and_leave_no_button_row', { timeout: 120_000 }, async () => {
+  await withDebugPill(async (pill) => {
+    await place(pill, 'bottom');
+    const yesNo = (node) => ({ node, options: [{ id: 'yes', label: 'Yes', mode: 'select' }, { id: 'no', label: 'No', mode: 'select' }] });
+    const named = (r, word) => r.pieces.filter((p) => p.kind === 'text' && p.text === word).at(-1);
+    const frame = (r) => r.pieces.find((p) => p.kind === 'box' && p.name === 'delete-box')?.rect;
+    /** How many drawn pixels of the word are in colour: the report gives gray only, so red is read off the picture. */
+    const tinted = (shot, r, word) => centroid(shot, named(r, word).rect, (px) => Math.abs(px[0] - px[2]) > 60).n;
+    /** The box is drawn, both buttons sit under it, side by side, and all of it is on the card. */
+    const laidOut = (r, what) => {
+      const [box, no, yes] = [frame(r), hitRect(r, 'Bar(0)'), hitRect(r, 'Bar(1)')];
+      assert.ok(box && no && yes, `${what}: the box and both buttons are drawn: ${texts(r)}`);
+      for (const b of [no, yes]) assert.ok(b[1] >= box[1] + box[3] - 0.5 && inside(b, r.viewport), `${what}: a button under the box, on the card`);
+      assert.ok(inside(box, r.viewport), `${what}: the box is on the card`);
+      assert.ok(no[0] + no[2] <= yes[0] || yes[0] + yes[2] <= no[0], `${what}: the buttons do not overlap`);
+      return box;
+    };
+
+    // Deleting six rules: four lines, a count of the rest, Cancel and a red Delete.
+    const gone = ['Music', 'Games', 'Shopping', 'Chat'].map((name) => ({ name, target: `${name.toLowerCase()}.example`, schedule: 'Always On' }));
+    let r = await showCard(pill, 'Delete every rule without a seal?', { delete_confirm: { node: 'confirm_delete_all', rules: gone, more: 2 }, settle: { icon: 'trash', text: 'Asked to confirm deleting 6 rules.' }, footer: yesNo('confirm_delete_all') }, 'Delete all rules');
+    assert.equal(r.view.kind, 'delete');
+    let box = laidOut(r, 'delete');
+    for (const word of ['Music', 'music.example · Always On', 'Chat', 'and 2 more']) assert.ok(named(r, word) && inside(named(r, word).rect, box), `${word} is inside the box: ${texts(r)}`);
+    assert.ok(named(r, 'and 2 more').rect[1] > named(r, 'Chat').rect[1], 'the count comes under the last rule');
+    let shot = await snapshot(pill);
+    assert.ok(tinted(shot, r, 'Delete') > 0 && tinted(shot, r, 'Cancel') === 0, `Delete is red, Cancel is not (${tinted(shot, r, 'Delete')} and ${tinted(shot, r, 'Cancel')} red pixels)`);
+    assert.deepEqual(shot.footer.texts, [], 'no Yes and No row under the delete card');
+    await press(pill, r, 'Bar(0)');
+    await press(pill, r, 'Bar(1)');
+    assert.deepEqual(picks(pill), ['confirm_delete_all no', 'confirm_delete_all yes']);
+
+    // Sealing one rule: the rule, its target and the seal, with a plain Seal button.
+    r = await showCard(pill, 'Seal News?', { seal_confirm: { node: 'confirm_seal_countdown', name: 'News', target: 'news.example', seal: '10 minute countdown' }, settle: { icon: 'lock', text: 'Asked to confirm sealing News.' }, footer: yesNo('confirm_seal_countdown') }, 'Seal the News rule');
+    assert.equal(r.view.kind, 'delete');
+    box = laidOut(r, 'seal');
+    for (const word of ['News', 'news.example', '10 minute countdown']) assert.ok(named(r, word) && inside(named(r, word).rect, box), `${word} is inside the box: ${texts(r)}`);
+    assert.ok(!texts(r).includes('Delete') && !texts(r).includes('Schedule'), `a seal card deletes nothing: ${texts(r)}`);
+    shot = await snapshot(pill);
+    assert.equal(tinted(shot, r, 'Seal') + tinted(shot, r, 'Cancel'), 0, 'Seal is a plain button, not a red one');
+    assert.deepEqual(shot.footer.texts, [], 'no Yes and No row under the seal card');
+    await press(pill, r, 'Bar(0)');
+    await press(pill, r, 'Bar(1)');
+    assert.deepEqual(picks(pill).slice(2), ['confirm_seal_countdown no', 'confirm_seal_countdown yes']);
+    console.log('delete_several_and_seal_cards_hold_their_two_answers_and_leave_no_button_row');
   });
 });

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use leko_cli::arguments::parse;
 use leko_cli::services::enforcement_loop::enforce_with;
 use leko_cli::services::os_executor::{MockExecutor, ObservedApp, OsExecutor};
+use leko_cli::services::penalty_minimize::QuitWatch;
 use leko_core::models::specs::DeviceAction;
 use leko_core::models::{Penalty, Schedule, Seal, Target, TechnologyManagementRule};
 use leko_core::store::{save, NativeStore};
@@ -67,6 +68,62 @@ impl OsExecutor for NoKill {
     fn shutdown_requested(&self) -> bool {
         false
     }
+}
+
+/// Runs the loop at one tick a second until the executor's `stop_after`; returns the notes.
+fn ticks<E: OsExecutor>(store: &Path, executor: &mut E) -> String {
+    let argv: Vec<String> = ["enforce", store.to_str().unwrap(), "--interval-ms", "1000", "--at", "2026-01-01T12:00:00Z"]
+        .iter()
+        .map(|value| value.to_string())
+        .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let result = enforce_with(&parse(&argv).unwrap(), &mut out, &mut err, executor);
+    assert!(result.is_ok(), "{}", String::from_utf8_lossy(&err));
+    String::from_utf8_lossy(&err).into_owned()
+}
+
+/// Force Close asks a named app to quit; one that is still up 5 seconds later is force quit.
+#[test]
+fn a_named_app_that_ignores_the_quit_is_force_quit_after_five_seconds() {
+    let dir = scratch("force");
+    let store = dir.join("rules.json");
+    save(&store, &NativeStore { version: 1, rules: vec![rule(Penalty::ForceClosePenalty)] }).unwrap();
+    // The app never leaves the list: it hid its window and stayed up, as a menu bar app does.
+    let mut stuck = MockExecutor { apps: vec![running(MUSIC, 4242)], stop_after: Some(7), ..Default::default() };
+    let note = ticks(&store, &mut stuck);
+    assert_eq!(stuck.terminated, vec![MUSIC.to_string(); 5], "five polite asks, one a second");
+    assert_eq!(stuck.force_quit, vec![MUSIC.to_string(); 2], "then it is force quit until it is gone");
+    assert!(note.contains("ignored the quit for 5 seconds"), "{note}");
+
+    // Force Minimize never ends the app, however long it stays up.
+    save(&store, &NativeStore { version: 1, rules: vec![rule(Penalty::ForceMinimize)] }).unwrap();
+    let mut hidden = MockExecutor { apps: vec![running(MUSIC, 4242)], stop_after: Some(9), ..Default::default() };
+    ticks(&store, &mut hidden);
+    assert!(hidden.terminated.is_empty() && hidden.force_quit.is_empty());
+    assert_eq!(hidden.minimized.len(), 9);
+
+    // An allow-only rule names no app to close, so it only ever asks: no helper is killed.
+    let mut only = rule(Penalty::ForceClosePenalty);
+    only.target = Target::AllowOnlyApps { allowed_apps: vec!["com.example.Notes".into()] };
+    save(&store, &NativeStore { version: 1, rules: vec![only] }).unwrap();
+    let mut others = MockExecutor { apps: vec![running(MUSIC, 4242), running("com.example.Notes", 77)], stop_after: Some(9), ..Default::default() };
+    ticks(&store, &mut others);
+    assert_eq!(others.terminated, vec![MUSIC.to_string(); 9]);
+    assert!(others.force_quit.is_empty(), "an allow-only rule force quit {:?}", others.force_quit);
+
+    // The count is per app and per unbroken run of asks.
+    let app = running(MUSIC, 9);
+    let mut watch = QuitWatch::new(1000);
+    for _ in 0..5 {
+        assert!(!watch.overdue(&app) && !watch.overdue(&app), "two rules naming one app count one ask a tick");
+        watch.end_tick();
+    }
+    assert!(watch.overdue(&app), "the grace is over on the sixth tick");
+    assert!(!watch.overdue(&running("com.example.Notes", 9)), "a pid that is another app now starts again");
+    watch.end_tick();
+    watch.end_tick();
+    assert!(!watch.overdue(&app), "after a tick with no ask (it quit, or the rule paused) the next ask is polite");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// AC-003: "Force Minimize never terminates; it hides the blocked app and re-hides it every pass"

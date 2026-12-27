@@ -211,6 +211,7 @@ impl Controller {
             }
             "stop" | "stopped" => { self.local_pressed = false; self.dismiss_card(now); self.flash_stopped(now); }
             "blocked" | "enforced" | "error" => {
+                if next != "error" && self.in_use() { return; }
                 self.local_pressed = false;
                 if next == "error" { self.end_after_error(now); } else { self.dismiss_card(now); self.rule_label = crate::state::rule_flash_text(event); }
                 self.set_state(if next == "enforced" { "blocked" } else { next }, now);

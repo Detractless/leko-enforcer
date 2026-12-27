@@ -15,7 +15,7 @@ use crate::browser_guard::{host_install, wall_clock_ms, GuardConfig, GuardRuntim
 use crate::clock::CliClock;
 use crate::commands::{refused, CommandResult};
 use crate::services::os_executor::{ObservedApp, OsExecutor, SystemExecutor};
-use crate::services::penalty_minimize::{action_for, enforce_app, AppAction};
+use crate::services::penalty_minimize::{action_for, enforce_app, AppAction, QuitWatch, QUIT_GRACE_MS};
 use crate::services::usage_clock::UsageClock;
 use crate::services::usage_tracker::{pass_state_path_for, update_tick, usage_state_path_for, write_pill_state};
 
@@ -98,6 +98,7 @@ fn terminate_apps<E: OsExecutor>(
     dry_run: bool,
     err: &mut dyn Write,
     blocked: &mut Option<(String, String)>,
+    watch: &mut QuitWatch,
 ) -> Result<(), String> {
     for app in executor.running_apps()? {
         if is_protected(&app) {
@@ -110,7 +111,16 @@ fn terminate_apps<E: OsExecutor>(
         }
         if dry_run {
             let _ = writeln!(err, "Dry run: would {} {}.", action.dry_run_verb(), bundle);
-        } else if let Err(problem) = enforce_app(executor, action, &app) {
+            continue;
+        }
+        // Only an app the rule names is ever force quit: an allow-only rule keeps asking, so a
+        // system helper that ignores the quit is never killed.
+        let force = action == AppAction::Close && !allow_only && watch.overdue(&app);
+        let done = if force { executor.force_quit_app(&app) } else { enforce_app(executor, action, &app) };
+        if force {
+            let _ = writeln!(err, "{} ignored the quit for {} seconds; force quitting it.", bundle, QUIT_GRACE_MS / 1000);
+        }
+        if let Err(problem) = done {
             let _ = writeln!(err, "Could not {} {}: {}; will retry.", action.dry_run_verb(), bundle, problem);
         } else {
             *blocked = Some(("app".to_string(), bundle));
@@ -162,6 +172,7 @@ pub fn enforce_with<E: OsExecutor>(
     let mut last_problem: Option<String> = None;
     let mut clock = UsageClock::new(&usage_path, options.interval_ms);
     let mut ticks = 0usize;
+    let mut quit_watch = QuitWatch::new(options.interval_ms);
 
     loop {
         if executor.shutdown_requested() {
@@ -230,11 +241,11 @@ pub fn enforce_with<E: OsExecutor>(
             }
             match &rule.target {
                 Target::SpecificApps { apps } => {
-                    terminate_apps(executor, action_for(rule.penalty), apps, false, options.dry_run, err, &mut blocked)
+                    terminate_apps(executor, action_for(rule.penalty), apps, false, options.dry_run, err, &mut blocked, &mut quit_watch)
                         .map_err(|message| refused(message, 1))?;
                 }
                 Target::AllowOnlyApps { allowed_apps } => {
-                    terminate_apps(executor, action_for(rule.penalty), allowed_apps, true, options.dry_run, err, &mut blocked)
+                    terminate_apps(executor, action_for(rule.penalty), allowed_apps, true, options.dry_run, err, &mut blocked, &mut quit_watch)
                         .map_err(|message| refused(message, 1))?;
                 }
                 // Pages are judged in the browser and the daemon; the browser guard only checks the
@@ -284,6 +295,7 @@ pub fn enforce_with<E: OsExecutor>(
         }
 
         clock.end_tick(&moment, err);
+        quit_watch.end_tick();
         ticks += 1;
         if options.once {
             break;

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use crate::dialog::actions::apply_rule::{default_name, draft_targets, suggested_name};
+use crate::dialog::actions::apply_rule::{default_name, draft_targets, opened_targets, suggested_name};
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::RuleDraft;
 use crate::dialog::spec::dialogue_flow::guided_finish::preview_id;
@@ -46,7 +46,7 @@ pub fn run(frame: &mut DialogueFrame, field: &str, rules_path: &Path) -> Option<
         return None;
     }
     draft.returning = true;
-    let target = draft_targets(&draft);
+    let (target, opened) = (draft_targets(&draft), opened_targets(&draft));
     let (suggested, default) = (suggested_name(&draft), default_name(&preview_id(rules_path)));
     frame.draft = Some(draft);
     frame.misses = 0;
@@ -54,7 +54,7 @@ pub fn run(frame: &mut DialogueFrame, field: &str, rules_path: &Path) -> Option<
     Some(match field {
         "target" => ask(frame, "ask_target_kind", &[]),
         "schedule" => ask(frame, "ask_schedule", &[("target", &target)]),
-        "penalty" => ask(frame, "ask_penalty", &[("target", &target)]),
+        "penalty" => ask(frame, "ask_penalty", &[("target", &opened)]),
         _ => ask(frame, "ask_rule_name", &[("suggested", &suggested), ("default", &default)]),
     })
 }

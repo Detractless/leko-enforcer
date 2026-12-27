@@ -17,6 +17,8 @@ use objc2_foundation::{NSAttributedString, NSDictionary, NSString};
 use objc2_quartz_core::{CALayer, CAShapeLayer};
 use std::ptr::NonNull;
 
+/// The underline is its words' colour at this share of their opacity.
+pub const UNDER_ALPHA: f64 = 0.55;
 /// The underline sits this far under the baseline.
 const UNDER_BASELINE: f64 = 2.0;
 /// Dot width and the widest gap of the dotted line, in points. The gaps stretch a little so

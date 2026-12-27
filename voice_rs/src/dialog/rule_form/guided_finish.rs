@@ -6,7 +6,7 @@ use std::path::Path;
 use leko_core::models::{Penalty, Sharing, UsageLimit};
 use leko_core::store::rules_migration::{padded_id, read_next_rule_number};
 
-use crate::dialog::actions::apply_rule::{default_name, draft_targets, suggested_name};
+use crate::dialog::actions::apply_rule::{default_name, opened_targets, suggested_name};
 use crate::dialog::actions::turn_steps::TurnIn;
 use crate::dialog::actions::DialogueFrame;
 use crate::dialog::rule_draft::{NameChoice, RuleDraft};
@@ -52,7 +52,7 @@ pub fn next(frame: &mut DialogueFrame, draft: RuleDraft, input: &TurnIn) -> Stri
         return ask(frame, "ask_limit_sharing", &[]);
     }
     if !draft.apps.is_empty() && draft.penalty.is_none() {
-        let target = draft_targets(&draft);
+        let target = opened_targets(&draft);
         frame.draft = Some(draft);
         return ask(frame, "ask_penalty", &[("target", &target)]);
     }
@@ -88,7 +88,7 @@ pub fn answer(frame: &mut DialogueFrame, node_id: &str, input: &TurnIn) -> Optio
             Some("force_close_penalty") => Some(Penalty::ForceClosePenalty),
             Some("force_minimize_penalty") => Some(Penalty::ForceMinimize),
             _ => {
-                let target = draft_targets(&draft);
+                let target = opened_targets(&draft);
                 frame.draft = Some(draft);
                 return miss(frame, node_id, &[("target", &target)]);
             }

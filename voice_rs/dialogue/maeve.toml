@@ -274,6 +274,13 @@ per_monthly = "a month"
 # How a target is said inside a sentence.
 # was: dialog/actions/mod.rs:114, dialog/actions/apply_rule.rs:49
 phrase_app = "the application {app}"
+# Two or more apps or websites of a rule being set up are said as a count, when that is shorter
+# than their names. {count} is count_apps or count_sites. In a question: count_chosen. Before
+# "is opened": count_any. After a save: the count alone.
+count_apps = "{n} apps"
+count_sites = "{n} websites"
+count_chosen = "the {count} you chose"
+count_any = "one of the {count}"
 # was: dialog/actions/mod.rs:120
 phrase_custom = "anything about {topic}"
 # was: dialog/block_sites.rs:69

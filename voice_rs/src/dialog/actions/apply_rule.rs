@@ -38,13 +38,53 @@ pub fn schedule_for(span: Span, now: &ProofNow) -> Option<TimeBasedSchedule> {
     Some(TimeBasedSchedule::OneTimeSchedule { start_at: start.to_rfc3339(), end_at: end.to_rfc3339() })
 }
 
-/// What the draft blocks, said the way the user said it.
+/// How a count of apps or websites is worded.
+#[derive(Clone, Copy)]
+enum Counted {
+    /// "the 5 apps you chose", in a question.
+    Chosen,
+    /// "one of the 5 apps", before "is opened".
+    Any,
+    /// "5 apps", in the sentence after a save.
+    Plain,
+}
+
+/// The count of `n` targets whose names read `named`, or None while the names are the shorter
+/// way to say them. One target is always named.
+fn counted(named: &str, n: usize, count_key: &str, form: Counted) -> Option<String> {
+    let count = spec::say(count_key, &[("n", &n.to_string())]);
+    let chosen = spec::say("rules.count_chosen", &[("count", &count)]);
+    if n < 2 || chosen.chars().count() >= named.chars().count() {
+        return None;
+    }
+    Some(match form {
+        Counted::Chosen => chosen,
+        Counted::Any => spec::say("rules.count_any", &[("count", &count)]),
+        Counted::Plain => count,
+    })
+}
+
+/// What the draft blocks, for a question: named the way the user said it, or as a count.
 pub fn draft_targets(draft: &RuleDraft) -> String {
+    targets_as(draft, Counted::Chosen)
+}
+
+/// What the draft blocks, for the question that ends in "is opened".
+pub fn opened_targets(draft: &RuleDraft) -> String {
+    targets_as(draft, Counted::Any)
+}
+
+fn targets_as(draft: &RuleDraft, form: Counted) -> String {
     let mut items = Vec::new();
     if !draft.sites.is_empty() {
-        items.push(say_sites(&draft.sites));
+        let named = say_sites(&draft.sites);
+        items.push(counted(&named, draft.sites.len(), "rules.count_sites", form).unwrap_or(named));
     }
-    items.extend(draft.apps.iter().map(|app| spec::say("rules.phrase_app", &[("app", &app.name)])));
+    let apps: Vec<String> = draft.apps.iter().map(|app| spec::say("rules.phrase_app", &[("app", &app.name)])).collect();
+    match counted(&joined(&apps), apps.len(), "rules.count_apps", form) {
+        Some(count) => items.push(count),
+        None => items.extend(apps),
+    }
     for id in &draft.packs {
         let spoken = policy_pack(id).map_or(id.as_str(), |pack| pack.spoken);
         items.push(spec::say("packs.phrase_pack", &[("pack", spoken)]));
@@ -261,7 +301,7 @@ pub fn apply(frame: &mut DialogueFrame, mut draft: RuleDraft, rules_path: &Path,
         return reply;
     }
     let made = ids.first().and_then(|id| after.rules.iter().find(|rule| &rule.id == id));
-    let targets = draft_targets(&draft);
+    let targets = targets_as(&draft, Counted::Plain);
     let span = match (draft.pomodoro, draft.routine.is_some()) {
         (true, _) => spec::say("rules.span.pomodoro", &[]),
         (_, true) => spec::say("rules.span.routine", &[]),

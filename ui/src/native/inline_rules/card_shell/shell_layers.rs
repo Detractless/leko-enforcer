@@ -9,6 +9,7 @@ use super::shell_layout::{paint, slice_points, Paint, Piece, Scene, Zone, CARD_W
 use crate::native::inline_rules::{Hit, RuleViews};
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, lines, measure, named, rect, rounded_path, set_text, shape, text_layer};
+use crate::native::term_hints::{term_spans::Span, underlines};
 use crate::native::Rect;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -176,6 +177,15 @@ pub(super) fn draw_piece(parent: &CALayer, keep: &mut Vec<Retained<CALayer>>, pi
             layer.setFrame(rect(r.0 + ox, r.1 + oy, r.2 + 2.0, r.3));
             keep.push((&*layer as &CALayer).retain());
             facts.push(((r.0 + ox, r.1 + oy, r.2, r.3), json!({ "kind": "text", "strong": true, "text": text, "pt": pt, "ink": g255(paint(p, *which)) })));
+        }
+        Piece::Dots { r, text, pt, paint: which } => {
+            let (g, frame) = (paint(p, *which), (r.0 + ox, r.1 + oy, r.2, r.3));
+            let all = Span { start: 0, end: text.len(), utf16: (0, text.encode_utf16().count()), term: 0 };
+            let marks = underlines::pieces(text, &[all], &NSFont::systemFontOfSize_weight(*pt, 0.0), frame, false);
+            let layer = underlines::layer(parent, &marks, Gray { level: g.level, alpha: g.alpha * underlines::UNDER_ALPHA }, scale).unwrap_or_else(|| shape(parent));
+            named(&layer, "count-underline");
+            keep.push((&*layer as &CALayer).retain());
+            facts.push((frame, json!({ "kind": "dots", "text": text, "pt": pt, "ink": g255(g) })));
         }
         Piece::Slice { c, radii, turn, paint: which, name } => {
             let layer = shape(parent);

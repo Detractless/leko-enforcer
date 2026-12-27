@@ -1,4 +1,4 @@
-//! The "+N" of a long target list as a tap area, and the card body it opens: every name in a list
+//! The "and N more" of a long target list as a tap area, and the card body it opens: every name in a list
 //! that scrolls at the card's own height, with a row at the top that steps back. Every card that
 //! shows a rule's target uses it. Pure geometry.
 
@@ -12,8 +12,8 @@ pub const NAME_ROW_H: f64 = 28.0;
 pub const HEAD_H: f64 = 36.0;
 /// The space above and below the names, given up on a card too short for it.
 const LIST_GAP: f64 = 8.0;
-/// How much wider the count's heavier digits are than the plain ones that are measured.
-const COUNT_WIDER: f64 = 1.06;
+/// The space between the first name and the count's words.
+const WORD_GAP: f64 = 4.0;
 
 /// Every name a rule acts on, and what they are called together ("websites").
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -45,20 +45,25 @@ pub fn value_h(m: Measure, value: &str, names: &Names, w: f64) -> f64 {
     m(value, BODY_PT, if counted(value, names).is_some() { 1.0e4 } else { w }).1
 }
 
-/// The first name of `value`, then its count as a tap area, on one line that starts at `x` (or
-/// ends at `x + w` when `right`). A long first name is cut, never the count. False, with nothing
+/// The count "+20" as the words the card shows: "and 20 more".
+pub fn more_words(count: &str) -> String { format!("and {} more", count.trim_start_matches('+')) }
+
+/// The first name of `value`, then its count in words as a tap area, on one line that starts at
+/// `x` (or ends at `x + w` when `right`). The count reads like the name beside it, with the dotted
+/// line of words that open more. A long first name is cut, never the count. False, with nothing
 /// drawn, when there is no list to open. Call it before the row under it adds its own area: the
 /// first area under a click wins.
 pub fn count_line(m: Measure, out: &mut Scene, (x, y, w): (f64, f64, f64), value: &str, names: &Names, right: bool) -> bool {
     let Some((head, count)) = counted(value, names) else { return false };
+    let more = more_words(count);
     let th = m(value, BODY_PT, 1.0e4).1;
-    let cw = (m(count, BODY_PT, 1.0e4).0 * COUNT_WIDER).ceil();
-    let hw = m(head, BODY_PT, 1.0e4).0.min(w - cw - 6.0).max(0.0);
-    let x = if right { x + w - cw - 6.0 - hw } else { x };
-    let cx = x + hw + 6.0;
+    let cw = m(&more, BODY_PT, 1.0e4).0.ceil();
+    let hw = m(head, BODY_PT, 1.0e4).0.min(w - cw - WORD_GAP).max(0.0);
+    let x = if right { x + w - cw - WORD_GAP - hw } else { x };
+    let cx = x + hw + WORD_GAP;
     out.text((x, y, hw, th), head, BODY_PT, Paint::Ink, 1.0, false, false);
-    out.pieces.push(Piece::Strong { r: (cx, y, cw, th), text: count.to_string(), pt: BODY_PT, paint: Paint::Ink });
-    out.line((cx, y + th, cw, 1.0), Paint::Ink);
+    out.text((cx, y, cw, th), &more, BODY_PT, Paint::Ink, 1.0, false, false);
+    out.pieces.push(Piece::Dots { r: (cx, y, cw, th), text: more, pt: BODY_PT, paint: Paint::Ink });
     out.hits.push(((cx - 4.0, y - 3.0, cw + 8.0, th + 6.0), Hit::Count));
     true
 }
@@ -166,7 +171,9 @@ mod tests {
         v.from_reply(&rule_card(21));
         let closed = v.scene(&fake, 14.0).unwrap();
         assert!(closed.hits.iter().any(|(_, h)| *h == Hit::Count), "the count is a tap area");
-        assert!(closed.pieces.iter().any(|p| matches!(p, Piece::Strong { text, .. } if text == "+20")), "the card shows the count");
+        assert!(closed.pieces.iter().any(|p| matches!(p, Piece::Text { text, paint: Paint::Ink, .. } if text == "and 20 more")), "the card shows the count in words, as plain as the name");
+        assert!(closed.pieces.iter().any(|p| matches!(p, Piece::Dots { text, .. } if text == "and 20 more")), "a dotted line marks the words that open the list");
+        assert!(!closed.pieces.iter().any(|p| matches!(p, Piece::Strong { text, .. } if text.contains("20"))), "the count is not heavier than the name");
         assert!(!closed.pieces.iter().any(|p| matches!(p, Piece::Text { text, .. } if text == "site5.com")), "the card does not list every name");
         assert_eq!(v.click(Hit::Count), Act::Redraw);
         let open = v.scene(&fake, 14.0).unwrap();
@@ -252,9 +259,10 @@ mod tests {
         for right in [false, true] {
             let mut out = Scene::default();
             assert!(count_line(&fake, &mut out, (100.0, 0.0, 150.0), &long, &list, right));
-            let end = out.pieces.iter().find_map(|p| match p { Piece::Strong { r, text, .. } if text == "+20" => Some(r.0 + r.2), _ => None }).unwrap();
+            let (end, wide) = out.pieces.iter().find_map(|p| match p { Piece::Text { r, text, .. } if text == "and 20 more" => Some((r.0 + r.2, r.2)), _ => None }).unwrap();
             assert!((end - 250.0).abs() < 0.01, "the count ends on the edge: {end}");
-            assert!(out.pieces.iter().all(|p| !matches!(p, Piece::Text { r, .. } if r.0 < 100.0 || r.0 + r.2 > 250.0)));
+            assert!(wide >= fake("and 20 more", BODY_PT, 1.0e4).0, "the count keeps its full width: {wide}");
+            assert!(out.pieces.iter().all(|p| !matches!(p, Piece::Text { r, .. } | Piece::Dots { r, .. } if r.0 < 100.0 || r.0 + r.2 > 250.0)));
         }
     }
 

@@ -102,6 +102,38 @@ fn footer_targets_fills_one_to_fifty_targets_in_one_turn() {
     }
 }
 
+/// Two or more picked apps are said as a count in every later line. One app keeps its name, and
+/// websites keep their names while those are the shorter way to say them.
+#[test]
+fn a_picked_list_is_said_as_a_count_when_that_is_shorter() {
+    let app_ids = |t: &Thread, names: &[&str]| -> Vec<Value> {
+        let catalog = t.ctx.apps.apps();
+        names.iter().map(|name| format!("app:{}", catalog.iter().find(|a| &a.name == name).unwrap().path.display()).into()).collect()
+    };
+    let asked = |t: &mut Thread, line: &str| t.pick(line).expect("the line runs").speech.unwrap_or_default();
+
+    let mut t = apps_question(&[]);
+    let ids = app_ids(&t, &["Xcode", "Slack"]);
+    assert_eq!(asked(&mut t, &targets("pick_app", &ids)), "What schedule should I use for the 2 apps you chose?");
+    let heard: Vec<String> = ["usage limit", "daily", "30 minutes", "force close", "Focus", "save"].iter().map(|said| t.say(said)).collect();
+    let all = heard.join(" | ");
+    for line in ["What should happen when one of the 2 apps is opened?", "Here is the rule for the 2 apps you chose.", "Limited 2 apps to 30 minutes a day."] {
+        assert!(all.contains(line), "{line}: {all}");
+    }
+    assert!(!all.contains("the application"), "no app is named one by one: {all}");
+    assert_eq!(t.saved().len(), 1, "the rule is saved");
+
+    let mut one = apps_question(&[]);
+    let id = app_ids(&one, &["Xcode"]);
+    assert_eq!(asked(&mut one, &targets("pick_app", &id)), "What schedule should I use for the application Xcode?");
+
+    let mut pair = sites_question();
+    assert_eq!(asked(&mut pair, &targets("pick_site", &["youtube.com".into(), "example.com".into()])), "What schedule should I use for YouTube and example.com?");
+    let mut many = sites_question();
+    let sites: Vec<Value> = (0..5).map(|n| format!("site{n}.com").into()).collect();
+    assert_eq!(asked(&mut many, &targets("pick_site", &sites)), "What schedule should I use for the 5 websites you chose?");
+}
+
 /// AC-004: "The target picker lists running apps first and tags the active tab."
 #[test]
 fn target_picker_lists_running_apps_first_and_tags_the_active_tab() {

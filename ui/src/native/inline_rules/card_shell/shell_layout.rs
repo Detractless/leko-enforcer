@@ -113,8 +113,10 @@ pub enum Piece {
     Icon { kind: IconKind, r: R, paint: Paint, opacity: f32 },
     /// Right aligned monospaced digits on one line, for a column of times.
     Mono { r: R, text: String, pt: f64, paint: Paint },
-    /// Semibold words on one line, for the count that opens a list.
+    /// Semibold words on one line, for a rule's name.
     Strong { r: R, text: String, pt: f64, paint: Paint },
+    /// The dotted line under `text`, drawn as a text piece in the same `r`: words that open more.
+    Dots { r: R, text: String, pt: f64, paint: Paint },
     /// A filled ring slice around `c`: `radii` is (hole, outer), `turn` the shares of a full turn.
     Slice { c: (f64, f64), radii: (f64, f64), turn: (f64, f64), paint: Paint, name: &'static str },
 }
@@ -130,6 +132,7 @@ impl Piece {
             Piece::Icon { kind, r, paint, opacity } => Piece::Icon { kind: *kind, r: mv(r), paint: *paint, opacity: *opacity },
             Piece::Mono { r, text, pt, paint } => Piece::Mono { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
             Piece::Strong { r, text, pt, paint } => Piece::Strong { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
+            Piece::Dots { r, text, pt, paint } => Piece::Dots { r: mv(r), text: text.clone(), pt: *pt, paint: *paint },
             Piece::Slice { c, radii, turn, paint, name } => Piece::Slice { c: (c.0 + dx, c.1 + dy), radii: *radii, turn: *turn, paint: *paint, name },
         }
     }

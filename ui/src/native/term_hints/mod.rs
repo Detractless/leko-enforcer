@@ -16,7 +16,7 @@ pub use hints::TermHints;
 #[cfg(target_os = "macos")]
 mod hints {
     use super::term_spans::{find, terms};
-    use super::underlines::{layer, pieces, Piece};
+    use super::underlines::{layer, pieces, Piece, UNDER_ALPHA};
     use crate::native::palette::Gray;
     use crate::native::Rect;
     use objc2::rc::Retained;
@@ -25,8 +25,6 @@ mod hints {
     use objc2_quartz_core::{CALayer, CAShapeLayer};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// The underline is the reply's text colour at this share of its opacity.
-    const UNDER_ALPHA: f64 = 0.55;
     /// The hover area reaches this far under a line, so the dotted line itself counts.
     const UNDER_REACH: f64 = 3.0;
 

@@ -26,7 +26,6 @@ use leko_voice::dialog::term_help::terms;
 use leko_voice::dialog::spec;
 use leko_voice::replies::handle_voice_turn_with_paths;
 use leko_voice::turn_context::TurnContext;
-use leko_voice::workers::{SttBackend, TtsBackend};
 
 pub const START: &str = "2026-12-10T14:42:00Z";
 pub const COUNTDOWN: Seal = Seal::CountdownSeal { wait_seconds: 600, unseal_requested_at: None };
@@ -79,28 +78,9 @@ impl Scorer for KeywordRouter {
     }
 }
 
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> {
-        Ok(String::new())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+use quiet_voices::{NoStt, Said};
 
 /// One open pill thread on a scripted clock with a rules file in a temporary folder.
 pub struct Thread {

@@ -6,15 +6,18 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use leko_glide::scoring::Scorer;
 use leko_glide::{ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult};
 use leko_voice::replies::{handle_voice_turn_cancellable, VoiceTurnResult};
-use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::{json, Value};
 
 use crate::scripted_thread::{config_root, KeywordRouter, Thread};
+
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+use quiet_voices::{NoStt, Said};
 
 /// A sentence the local router gives up on, so the Teacher is asked.
 pub const UNSUPPORTED: &str = "what is the capital of France";
@@ -49,29 +52,6 @@ impl Scorer for ScriptRouter {
     fn score_noul(&self, req: &NoulRequest) -> Result<NoulResult, DecisionError> {
         self.inner.score_noul(req)
     }
-}
-
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> {
-        Ok(String::new())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
 }
 
 pub struct Lab {

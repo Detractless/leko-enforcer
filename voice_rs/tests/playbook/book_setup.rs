@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use leko_core::domain::ProofNow;
 use leko_core::models::Seal;
@@ -12,32 +12,12 @@ use leko_core::{Moment, TechnologyManagementRule};
 use leko_voice::dialog::actions::turn_clock::ScriptedClock;
 use leko_voice::playbook::turn_log::{read_row, Row};
 use leko_voice::replies::{handle_voice_turn_with_paths, VoiceTurnResult};
-use leko_voice::workers::{SttBackend, TtsBackend};
 
 use crate::scripted_thread::{config_root, site_rule, Thread};
 
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> {
-        Ok(String::new())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+use quiet_voices::{NoStt, Said};
 
 pub struct Setup {
     pub thread: Thread,

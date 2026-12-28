@@ -7,12 +7,15 @@ use leko_voice::model_choice::downloads::add_models::Activity;
 use leko_voice::model_choice::picked_model::{choose_device, here};
 use leko_voice::model_choice::{is_word, model_list::needs_model};
 use leko_voice::replies::handle_voice_turn_cancellable;
-use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::json;
 
 use crate::harness::{Lab, UNSUPPORTED};
 use crate::rig::World;
 use crate::scripted_thread::{serial, site_rule, Thread};
+
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+use quiet_voices::{NoStt, Said};
 
 const ALL_TOOLS: &[&str] = &["claude", "gemini", "codex"];
 
@@ -42,23 +45,6 @@ pub fn removing_a_tool_takes_its_row_off_the_list_and_offers_it_under_add_model(
     world.remove("codex");
     assert_eq!(world.list_ids(), ids(&["instant"]));
     assert_eq!(world.disk()["removedModels"], json!(["claude", "gemini", "codex"]));
-}
-
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> { Ok(String::new()) }
-    fn is_loaded(&self) -> bool { false }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<std::sync::Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool { false }
-    fn unload(&self) {}
 }
 
 fn say(lab: &mut Lab, world: &World) -> String {

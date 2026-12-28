@@ -3,13 +3,12 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use leko_core::models::Seal;
 use leko_core::TechnologyManagementRule;
 use leko_voice::dialog::actions::turn_clock::ScriptedClock;
 use leko_voice::replies::handle_voice_turn_cancellable;
-use leko_voice::workers::{SttBackend, TtsBackend};
 use serde_json::{json, Value};
 
 use crate::harness::Lab;
@@ -17,28 +16,9 @@ use crate::scripted_thread::{site_rule, start_now, Thread};
 
 pub const CLAUDE_FAILED: &str = "Claude did not answer, so Instant answered.";
 
-struct NoStt;
-impl SttBackend for NoStt {
-    fn transcribe_primary(&self, _: &[f32]) -> Result<String, String> {
-        Ok(String::new())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
-
-struct Said(Arc<Mutex<Vec<String>>>);
-impl TtsBackend for Said {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+use quiet_voices::{NoStt, Said};
 
 /// The fake tool: ask N is kept in `stdin.N` and answered with `reply.N`.
 fn script(rec: &Path) -> String {

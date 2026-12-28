@@ -103,6 +103,16 @@ fn reference_for(model_dir: Option<&str>) -> &'static str {
     }
 }
 
+/// Bad arguments: usage on stderr, nothing on stdout, exit code 2.
+fn each_prints_usage_and_exits_2(bad: &[&[&str]]) {
+    for args in bad {
+        let out = cpu_bench(args);
+        assert_eq!(out.status.code(), Some(2), "args {args:?}");
+        assert!(out.stdout.is_empty(), "args {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: glide-cpu-bench"), "args {args:?}");
+    }
+}
+
 /// Contract x86-parity-bench-baseline AC-004.
 #[test]
 fn cpu_bench_prints_one_line_per_pass_then_a_summary_for_all_four_shapes() {
@@ -118,12 +128,7 @@ fn cpu_bench_prints_one_line_per_pass_then_a_summary_for_all_four_shapes() {
         &["bench", "--threads", "most"],
         &["bench", "--write-reference"],
     ];
-    for args in bad {
-        let out = cpu_bench(args);
-        assert_eq!(out.status.code(), Some(2), "args {args:?}");
-        assert!(out.stdout.is_empty(), "args {args:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: glide-cpu-bench"), "args {args:?}");
-    }
+    each_prints_usage_and_exits_2(&bad);
     // A missing model folder is a run failure (exit 1), not a crash, and nothing is created.
     let tmp = tempfile::tempdir().expect("tempdir");
     let missing = tmp.path().join("does-not-exist");
@@ -265,12 +270,7 @@ fn cpu_bench_limit_flags_fail_the_run_when_a_score_or_a_time_is_over() {
         &["parity", "--max-ms", "short=100"],
         &["bench", "--max-ms", "short=100", "--max-ms", "short=200"],
     ];
-    for args in bad {
-        let out = cpu_bench(args);
-        assert_eq!(out.status.code(), Some(2), "args {args:?}");
-        assert!(out.stdout.is_empty(), "args {args:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: glide-cpu-bench"), "args {args:?}");
-    }
+    each_prints_usage_and_exits_2(&bad);
     // Good limits are accepted; a missing model folder is then a run failure (exit 1).
     let tmp = tempfile::tempdir().expect("tempdir");
     let missing = tmp.path().join("does-not-exist");

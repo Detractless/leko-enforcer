@@ -7,6 +7,7 @@ use std::process::Command;
 mod download_rules;
 mod list_look_rules;
 mod local_pick_rules;
+mod piece_limits;
 mod pill_rules;
 
 fn root() -> PathBuf {
@@ -24,16 +25,9 @@ fn is_code(path: &Path) -> bool {
 }
 
 /// Every code file changed or added in the crates this work touches, compared with the main
-/// version, plus the files not saved yet. Comparing with main keeps the check alive after the
-/// work is saved.
+/// version, plus the files not saved yet.
 fn touched() -> Vec<String> {
-    let crates = ["ui", "voice_rs", "cli", "tests/ui"];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &crates[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &crates[..]].concat());
-    let mut files: Vec<String> = changed.lines().chain(fresh.lines()).map(str::to_string).filter(|f| is_code(&root().join(f))).collect();
-    files.sort();
-    files.dedup();
-    files
+    piece_limits::changed_code(&["ui", "voice_rs", "cli", "tests/ui"])
 }
 
 /// The files a finished piece's rules run on: the code files it names, found by name in the
@@ -66,71 +60,19 @@ fn lock_packages(lock: &str) -> Vec<String> {
 #[test]
 fn the_model_strip_keeps_every_size_folder_dash_and_protected_path_rule() {
     let root = root();
-    let files = piece_files(&["model_strip/strip_lists.rs"], touched());
-
-    // At most 349 lines a file and no long dash, in every code file this piece adds or changes.
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-
-    // At most 8 code files in every folder they sit in.
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| folder_cap(folder));
-
-    // No file is deleted but the ones the one list in `pill_rules` names.
-    pill_rules::only_listed_files_are_gone();
-
-    // Cargo.lock gains no package.
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-
-    // Two files are the same as in main, and nothing under the protected paths differs.
-    for file in ["ui/Cargo.toml", "ui/src/native/card_flow.rs"] {
+    // Every code file this piece adds or changes keeps the limits, and nothing under the protected paths differs.
+    piece_limits::keeps_the_limits(&piece_files(&["model_strip/strip_lists.rs"], touched()), &[]);
+    // Two files are the same as in main.
+    for file in [piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW] {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), git(&["show", &format!("main:{file}")]), "{file} differs from main");
     }
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
 }
 
 /// AC-016 of `model-choice`: the choice of model keeps the same size, folder, dash and protected path rules.
 #[test]
 fn the_model_choice_keeps_every_size_folder_dash_and_protected_path_rule() {
-    let root = root();
     let files = piece_files(&["model_choice/chosen_model.rs", "model_choice/model_turn.rs", "model_choice/model_tools.rs", "voice_rs/src/replies.rs", "voice_rs/src/main.rs"], touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| folder_cap(folder));
-    pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
 }
 
 /// The named swaps (file, cited name, name that replaces it): "Exit" no longer sends `app_exit`,
@@ -202,29 +144,7 @@ fn the_models_page_keeps_every_size_folder_dash_and_protected_path_rule() {
         "pill_probes/page_scenes.rs", "daily_driver/poll.rs", "model_choice/model_list.rs", "model_choice/model_actions.rs",
         "model_choice/model_setup.rs", "tests/model_list/main.rs", "voice_rs/src/main.rs", "voice_rs/src/replies.rs", "voice_rs/src/ui_bridge.rs",
     ];
-    let files = piece_files(&named, touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| folder_cap(folder));
-    pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    piece_limits::keeps_the_limits(&piece_files(&named, touched()), &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
     // Every test this contract cites exists in its file, or in a module file beside a test `main.rs`.
     let text = fs::read_to_string(root.join(".agent/contracts/models-page.md")).unwrap();
     let mut checked = 0;
@@ -263,30 +183,8 @@ fn the_local_model_pick_keeps_every_size_folder_dash_and_protected_path_rule() {
 /// AC-014 of `settings-rows`: the Settings rows keep the same size, folder, dash and protected path rules.
 #[test]
 fn the_settings_rows_keep_every_size_folder_dash_and_protected_path_rule() {
-    let root = root();
     let files = piece_files(&["settings_pages/page_rows.rs", "settings_pages/page_sizes.rs", "settings_pages/page_layers.rs", "settings_pages/page_stack.rs", "pill_probes/page_scenes.rs", "settings_exit/app_exit.rs", "tests/app_exit/main.rs"], touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| folder_cap(folder));
-    pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! named below may be deleted (the one list every older check reads), and the piece keeps the
 //! size, folder, dash and protected path rules.
 
-use super::{git, is_code, lock_packages, piece_files, root, touched};
+use super::{git, is_code, piece_files, piece_limits, root, touched};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -106,53 +106,29 @@ fn only_the_approved_robot_files_are_gone_and_every_other_file_is_still_guarded(
     assert!(may_be_gone("ui/assets/robot.svg", &root), "a listed path passes");
     assert_eq!(may_be_gone(TERM_PROBE, &root), root.join(TERM_PROBE_HOME).is_file(), "the moved probe passes only while its new home exists");
     assert!(!may_be_gone(TERM_PROBE_HOME, &root), "the new home of the probe is guarded like any other file");
-    // Every older check reads this list and no longer carries a list of its own.
+    // Every older check reads this list, itself or through the shared limits, and no longer
+    // carries a list of its own. The shared limits read it in one place.
     for (name, text, uses) in [
         ("main.rs", include_str!("main.rs"), 4),
         ("download_rules.rs", include_str!("download_rules.rs"), 1),
         ("local_pick_rules.rs", include_str!("local_pick_rules.rs"), 1),
     ] {
-        assert_eq!(text.matches("pill_rules::only_listed_files_are_gone()").count(), uses, "{name} reads the one list");
+        let reads = text.matches("pill_rules::only_listed_files_are_gone()").count() + text.matches("piece_limits::keeps_the_limits(").count();
+        assert_eq!(reads, uses, "{name} reads the one list");
         assert!(!text.contains("starts_with('D')"), "{name} has no list of its own");
     }
+    let limits = include_str!("piece_limits.rs");
+    assert_eq!(limits.matches("pill_rules::only_listed_files_are_gone()").count(), 1, "the shared limits read the one list");
+    assert!(!limits.contains("starts_with('D')"), "the shared limits have no list of their own");
     only_listed_files_are_gone();
     println!("only the approved robot files are gone and every other file is still guarded: ok");
 }
 
 #[test]
 fn the_pill_at_rest_keeps_every_size_folder_dash_and_protected_path_rule() {
-    let root = root();
     let files = piece_files(&["rest_pill/mod.rs", "rest_pill/pill_sizes.rs", "rest_pill/pill_draw.rs", "rest_pill/saved_spot.rs", "rest_pill/pill_press_tests.rs", "pill_probes/pill_scenes.rs", "model_bar_guard/pill_rules.rs", "icon_paths/path_data.rs"], touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let fresh = git(&["ls-files", "--others", "--exclude-standard", "--", "ui", "voice_rs", "cli", "tests/ui"]);
-    for file in fresh.lines().filter(|f| f.ends_with(".rs")) {
-        let name = file.rsplit('/').next().unwrap();
-        assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'), "{file} is not snake_case");
-        for word in ["utils", "helpers", "misc", "common", "shared", "manager", "temp", "new", "old", "final", "copy", "v2"] {
-            assert!(!name.trim_end_matches(".rs").split('_').any(|part| part == word), "{file} has the catch-all word {word}");
-        }
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    piece_limits::fresh_files_are_named_for_their_job();
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
     println!("the pill at rest keeps every size folder dash and protected path rule: ok");
 }
 
@@ -197,79 +173,20 @@ fn the_vocabulary_says_exit_shuts_the_bar_back_to_the_pill() {
 /// AC-017 of `open-in-place`: the same size, folder, dash and protected path rules, one new file.
 #[test]
 fn the_bar_in_place_keeps_every_size_folder_dash_and_protected_path_rule() {
-    let root = root();
     let named = [
         "corner_column/open_in_place.rs", "corner_column/placement.rs", "native/app.rs", "footer/footer_window.rs", "native/controller.rs",
         "settings_pages/page_rows.rs", "rest_pill/pill_press_tests.rs", "model_bar_guard/pill_rules.rs", "model_bar_guard/main.rs",
     ];
-    let files = piece_files(&named, touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let fresh = git(&["ls-files", "--others", "--exclude-standard", "--", "ui", "voice_rs", "cli", "tests/ui"]);
-    for file in fresh.lines().filter(|f| f.ends_with(".rs")) {
-        let name = file.rsplit('/').next().unwrap();
-        assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'), "{file} is not snake_case");
-        for word in ["utils", "helpers", "misc", "common", "shared", "manager", "temp", "new", "old", "final", "copy", "v2"] {
-            assert!(!name.trim_end_matches(".rs").split('_').any(|part| part == word), "{file} has the catch-all word {word}");
-        }
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    piece_limits::fresh_files_are_named_for_their_job();
+    piece_limits::keeps_the_limits(&piece_files(&named, touched()), &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
     println!("the bar in place keeps every size folder dash and protected path rule: ok");
 }
 
 /// AC-012 of `pill-grow`: the same size, folder, dash and protected path rules, two new files.
 #[test]
 fn the_grow_keeps_every_size_folder_dash_and_protected_path_rule() {
-    let root = root();
     let files = piece_files(&["rest_pill/grow_steps.rs", "rest_pill/grow_layers.rs", "native/app.rs", "native/card_layers.rs", "native/pill_layers.rs", "model_bar_guard/pill_rules.rs"], touched());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let fresh = git(&["ls-files", "--others", "--exclude-standard", "--", "ui", "voice_rs", "cli", "tests/ui"]);
-    for file in fresh.lines().filter(|f| f.ends_with(".rs")) {
-        let name = file.rsplit('/').next().unwrap();
-        assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.'), "{file} is not snake_case");
-        for word in ["utils", "helpers", "misc", "common", "shared", "manager", "temp", "new", "old", "final", "copy", "v2"] {
-            assert!(!name.trim_end_matches(".rs").split('_').any(|part| part == word), "{file} has the catch-all word {word}");
-        }
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let added = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
+    piece_limits::fresh_files_are_named_for_their_job();
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
     println!("the grow keeps every size folder dash and protected path rule: ok");
 }

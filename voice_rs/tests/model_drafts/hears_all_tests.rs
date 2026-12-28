@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::lab::{reply, ChatLab, CLAUDE_FAILED};
 use crate::scripted_thread::serial;
-use crate::waiting_cards::{add, at, at_with, heard, press, shown, snapshot, tap, words, ANSWER, QUESTION, STATES};
+use crate::waiting_cards::{add, at, at_with, heard, press, shown, snapshot, tap, words, Helping, ANSWER, QUESTION, STATES};
 
 const TOO_LONG: &str = "Claude took too long, so Instant answered.";
 
@@ -216,15 +216,6 @@ fn the_turn_log_holds_the_wait_of_each_ask_in_milliseconds() {
     own.say("Save Rule");
     assert!(own.last_row().get("ask_ms").is_none_or(|list| list.as_array().is_some_and(Vec::is_empty)));
     println!("the turn log holds the wait of each ask in milliseconds: ok");
-}
-
-/// Puts the helper and the runner back when a test ends.
-struct Helping;
-impl Drop for Helping {
-    fn drop(&mut self) {
-        use_helper(None);
-        use_llama(None);
-    }
 }
 
 /// AC-012: "an on device model and instant are asked exactly as before"

@@ -45,6 +45,17 @@ pub fn say(lab: &mut Lab, text: &str) -> String {
     go(lab, text, None).unwrap().speech.unwrap_or_default()
 }
 
+/// A lab that ran on Instant up to the open "what kind" question and has Claude picked from here on.
+pub fn lab_at_open_question() -> Lab {
+    let mut lab = lab("instant");
+    lab.thread = Thread::open();
+    say(&mut lab, "Do I have any rules?");
+    say(&mut lab, "Yes");
+    assert_eq!(lab.thread.open_node().as_deref(), Some("ask_target_kind"), "a question is waiting");
+    config_with(&lab, "claude");
+    lab
+}
+
 /// A reply that asks the app to turn the rule off.
 pub fn turn_off() -> Value {
     json!({"say": "", "tools": [{"tool": "turn_rule", "rule": "yt", "on": false}]})

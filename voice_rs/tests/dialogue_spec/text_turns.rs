@@ -1,13 +1,6 @@
 //! Tapped options and typed text: one shared text turn, stale picks, and the footer that every
 //! reply card carries.
 
-use std::any::Any;
-use std::sync::Arc;
-
-use leko_voice::bluetooth_output::device_lookup::{DeviceLookup, Snapshot};
-use leko_voice::bluetooth_output::wake_tone::ToneOutput;
-use leko_voice::bluetooth_output::warm_window::Timing;
-use leko_voice::bluetooth_output::{Switches, Warmer};
 use leko_voice::conversation::pill_actions::muted_reply_now;
 use leko_voice::conversation::{footer_of, Conversation};
 use leko_voice::ui_bridge::event_reply_card;
@@ -15,23 +8,9 @@ use serde_json::{json, Value};
 
 use crate::scripted_thread::{serial, Thread};
 
-struct NoDevices;
-impl DeviceLookup for NoDevices {
-    fn snapshot(&self) -> Snapshot {
-        Snapshot::default()
-    }
-}
-
-struct NoTone;
-impl ToneOutput for NoTone {
-    fn open(&self) -> Result<Box<dyn Any>, String> {
-        Err("no tone in this test".to_string())
-    }
-}
-
-fn quiet_warmer() -> Warmer {
-    Warmer::new(Arc::new(NoDevices), Arc::new(NoTone), Switches { mic: false, warm: false }, Timing::LIVE)
-}
+#[path = "../thread_rig/quiet_warmer.rs"]
+mod quiet_warmer;
+use quiet_warmer::quiet_warmer;
 
 fn at_kind_question() -> Thread {
     let mut thread = Thread::open();

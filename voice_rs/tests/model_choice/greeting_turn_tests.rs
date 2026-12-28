@@ -3,8 +3,8 @@
 
 use serde_json::json;
 
-use crate::scripted_thread::{serial, Thread};
-use crate::turn_rig::{config_with, lab, say};
+use crate::scripted_thread::serial;
+use crate::turn_rig::{lab, lab_at_open_question, say};
 
 const MODEL_WORDS: &str = "Hello from the model.";
 const CLAUDE_FAILED: &str = "Claude did not answer, so Instant answered.";
@@ -67,12 +67,7 @@ fn a_failed_model_falls_back_to_the_pre_written_line_with_its_lead() {
 #[test]
 fn an_answer_to_a_waiting_question_is_not_sent_to_the_model() {
     let _lock = serial();
-    let mut lab = lab("instant");
-    lab.thread = Thread::open();
-    say(&mut lab, "Do I have any rules?");
-    say(&mut lab, "Yes");
-    assert_eq!(lab.thread.open_node().as_deref(), Some("ask_target_kind"), "a question is waiting");
-    config_with(&lab, "claude");
+    let mut lab = lab_at_open_question();
     lab.reply(&json!({"say": MODEL_WORDS, "tools": []}));
     let said = say(&mut lab, "ok");
     assert_eq!(lab.calls(), 0, "the model got no request");

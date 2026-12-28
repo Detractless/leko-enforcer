@@ -1,10 +1,6 @@
 //! AC-007 and AC-019 of `pill-thread-and-corner-menu`: the mute choice on disk and the
 //! conversation boundary. Nothing here needs audio, a model or a pill.
 
-use leko_voice::bluetooth_output::device_lookup::{DeviceLookup, Snapshot};
-use leko_voice::bluetooth_output::wake_tone::ToneOutput;
-use leko_voice::bluetooth_output::warm_window::Timing;
-use leko_voice::bluetooth_output::{Switches, Warmer};
 use leko_voice::conversation::mute_setting::{self, ConfigState, Saved};
 use leko_voice::conversation::pill_actions::{silence, Silence};
 use leko_voice::conversation::Conversation;
@@ -12,27 +8,11 @@ use leko_voice::dialog::actions::PendingQuestion;
 use leko_voice::turn_context::TurnContext;
 use leko_voice::ui_bridge::TurnRunner;
 use serde_json::{json, Value};
-use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
-struct NoDevices;
-impl DeviceLookup for NoDevices {
-    fn snapshot(&self) -> Snapshot {
-        Snapshot::default()
-    }
-}
-
-struct NoTone;
-impl ToneOutput for NoTone {
-    fn open(&self) -> Result<Box<dyn Any>, String> {
-        Err("no tone in this test".to_string())
-    }
-}
-
-fn quiet_warmer() -> Warmer {
-    Warmer::new(Arc::new(NoDevices), Arc::new(NoTone), Switches { mic: false, warm: false }, Timing::LIVE)
-}
+#[path = "../thread_rig/quiet_warmer.rs"]
+mod quiet_warmer;
+use quiet_warmer::quiet_warmer;
 
 /// A context that holds a pending "are you sure" for the reply `said`.
 fn asking(said: &str) -> TurnContext {

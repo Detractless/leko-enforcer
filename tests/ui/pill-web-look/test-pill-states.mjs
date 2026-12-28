@@ -253,8 +253,7 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
     { event: 'ptt_start', now_ms: 100 },
     { event: 'force_release', now_ms: 200 },
   ]).filter((_, idx) => idx === 1 || idx === 3);
-  assert.equal(fromThinking.state, 'idle');
-  assert.equal(fromThinking.card_active, true);
+  assert.equal(fromThinking.state, 'idle'); assert.equal(fromThinking.card_active, true);
   assert.equal(forced.state, 'idle');
   const [, settled] = headless([
     { event: 'reply_card', now_ms: 0, text: 'Brief reply' },
@@ -263,7 +262,13 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
     { event: 'escape', now_ms: 5100 },
   ]).slice(2);
   assert.equal(settled.card_active, false);
-  // The reveal, table, close X and sizes of the native card.
+  assertNativeCardSource();
+  const [thinking] = replay([msg(0, st('thinking', { query: 'What is on today?' }))]).slice(-1);
+  assert.equal(thinking.card.active, true); assert.equal(thinking.card.query, 'What is on today?'); assert.match(thinking.card.body, /Thinking/);
+});
+
+// The reveal, table, close X and sizes of the native card.
+function assertNativeCardSource() {
   const flow = src('native/card_flow.rs');
   assert.match(flow, /fn stream_text/);
   assert.match(src('native/reveal/tokens.rs'), /pub fn tokenize/);
@@ -287,12 +292,8 @@ test('reply_card_streams_text_renders_table_and_handles_hover_and_escape', () =>
   assert.match(palette, /close_hover_bg: tint\(0\.0, 0\.10\)/);
   assert.match(palette, /close_hover_ink: hex\(0x0A\)/);
   assert.match(src('native_input.rs'), /fn poll_outside_click/);
-  const [thinking] = replay([msg(0, st('thinking', { query: 'What is on today?' }))]).slice(-1);
-  assert.equal(thinking.card.active, true);
-  assert.equal(thinking.card.query, 'What is on today?');
-  assert.match(thinking.card.body, /Thinking/);
   assert.match(palette, /pub fn think_pulse/);
-});
+}
 
 test('stop_during_thinking_or_speaking_shows_the_stopped_state', () => {
   const fromThinking = headless([{ event: 'ptt_start', now_ms: 0 }, { event: 'ptt_end', now_ms: 300 }, { event: 'thinking', now_ms: 320 }, { event: 'stop', now_ms: 500 }, { event: 'check', now_ms: 2000 }]);

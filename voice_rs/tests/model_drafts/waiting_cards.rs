@@ -5,6 +5,8 @@ use leko_core::models::Seal;
 use leko_voice::conversation::footer::line::parse;
 use leko_voice::conversation::footer::turn::run_line;
 use leko_voice::conversation::footer_of;
+use leko_voice::model_choice::add_model::use_helper;
+use leko_voice::model_choice::local_runner::use_llama;
 use leko_voice::replies::SilentTts;
 use serde_json::{json, Value};
 
@@ -29,6 +31,15 @@ pub const STATES: [(&str, &str); 11] = [
 pub const QUESTION: &str = "Now what is a pass versus a seal?";
 /// What the scripted model answers it with.
 pub const ANSWER: &str = "A pass is a short break from a rule. A seal locks a rule for a while.";
+
+/// Puts the helper and the runner back when a test ends.
+pub struct Helping;
+impl Drop for Helping {
+    fn drop(&mut self) {
+        use_helper(None);
+        use_llama(None);
+    }
+}
 
 /// A reply with words and no tool.
 pub fn words() -> Value {

@@ -2,10 +2,8 @@
 //! (never the real log), a forced front app, and a speaker that only records.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use leko_voice::dialog::candidates::front_app::{self, Forced};
-use leko_voice::workers::TtsBackend;
 
 #[path = "../dialogue_spec/scripted_thread.rs"]
 pub mod scripted_thread;
@@ -69,19 +67,9 @@ pub fn in_front(bundle: Option<&str>) -> Forced {
 }
 
 /// A speaker that remembers what it was asked to say.
-#[derive(Default)]
-pub struct Recorder(pub Arc<Mutex<Vec<String>>>);
-
-impl TtsBackend for Recorder {
-    fn speak(&self, text: &str) -> Result<(), String> {
-        self.0.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn is_loaded(&self) -> bool {
-        false
-    }
-    fn unload(&self) {}
-}
+#[path = "../thread_rig/quiet_voices.rs"]
+mod quiet_voices;
+pub use quiet_voices::Said as Recorder;
 
 /// A thread waiting at "Which website should I block?".
 pub fn at_site_question() -> Thread {

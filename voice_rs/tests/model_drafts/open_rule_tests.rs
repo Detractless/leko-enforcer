@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::lab::{reply, ChatLab, CLAUDE_FAILED};
 use crate::scripted_thread::serial;
+use crate::waiting_cards::Helping;
 
 const SKETCHPAD: &str = "use my sketch pad application";
 const ALL_IN_ONE: &str = "use my sketch pad application all the time, name it Deep Focus and close it";
@@ -213,15 +214,6 @@ fn a_slow_failed_or_unusable_reply_falls_back_to_the_fixed_reader() {
     assert_eq!(slow.say(SKETCHPAD), format!("Claude took too long, so Instant answered. {fixed}"));
     assert_eq!(state(&slow), state(&own));
     println!("a slow failed or unusable reply falls back to the fixed reader: ok");
-}
-
-/// Puts the helper and the runner back when a test ends.
-struct Helping;
-impl Drop for Helping {
-    fn drop(&mut self) {
-        use_helper(None);
-        use_llama(None);
-    }
 }
 
 /// AC-012: "the on device model is asked exactly as before"

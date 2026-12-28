@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::harness::{Lab, UNSUPPORTED};
 use crate::scripted_thread::{serial, Thread};
-use crate::turn_rig::{config_with, go, lab, lab_with, pick, say, turn_off};
+use crate::turn_rig::{config_with, go, lab, lab_at_open_question, lab_with, pick, say, turn_off};
 
 const OFF: &str = "Turn off YouTube.";
 const CLAUDE_LATE: &str = "Claude took too long, so Instant answered.";
@@ -140,12 +140,7 @@ fn instant_starts_no_tool_for_a_turn_it_can_decide() {
 #[test]
 fn an_answer_to_an_open_question_never_starts_the_tool() {
     let _lock = serial();
-    let mut lab = lab("instant");
-    lab.thread = Thread::open();
-    say(&mut lab, "Do I have any rules?");
-    say(&mut lab, "Yes");
-    assert_eq!(lab.thread.open_node().as_deref(), Some("ask_target_kind"), "a question is waiting");
-    config_with(&lab, "claude");
+    let mut lab = lab_at_open_question();
     lab.reply(&turn_off());
     let said = say(&mut lab, "Websites");
     assert_eq!(lab.calls(), 0, "the answer stayed with Instant");

@@ -8,15 +8,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => readFileSync(resolve(ROOT, p), 'utf8');
 
-function loadBackground() {
-  let now = 1_000_000;
-  let nextId = 1;
-  const timers = new Map();
-  const ports = [];
-  const alarms = [];
-  const alarmListeners = [];
+// A fake `chrome` that records every native port, alarm and alarm listener the extension makes.
+function makeFakeChrome(ports, alarms, alarmListeners) {
   const noop = { addListener() {} };
-  const fakeChrome = {
+  return {
     runtime: {
       connectNative(name) {
         const port = {
@@ -40,8 +35,17 @@ function loadBackground() {
     storage: { local: { get() {}, set: async () => {} } },
     declarativeNetRequest: {},
   };
+}
+
+function loadBackground() {
+  let now = 1_000_000;
+  let nextId = 1;
+  const timers = new Map();
+  const ports = [];
+  const alarms = [];
+  const alarmListeners = [];
   const sandbox = {
-    chrome: fakeChrome, console, URL, fetch: async () => ({ ok: false }),
+    chrome: makeFakeChrome(ports, alarms, alarmListeners), console, URL, fetch: async () => ({ ok: false }),
     Date: { now: () => now },
     setTimeout(fn, ms) { const id = nextId++; timers.set(id, { fn, at: now + ms, every: null }); return id; },
     setInterval(fn, ms) { const id = nextId++; timers.set(id, { fn, at: now + ms, every: ms }); return id; },

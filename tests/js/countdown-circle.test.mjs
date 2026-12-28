@@ -30,26 +30,8 @@ function rig(reply, { visible = true, href = 'https://www.netflix.com/browse' } 
   return { env, page, sent, make, hosts, text, asks, run };
 }
 
-test('the circle shows minutes and seconds and empties as time runs out', async () => {
-  assert.equal(formatTime(42), '0:42');
-  assert.equal(formatTime(725), '12:05');
-  assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
-  assert.equal(formatTime(0), '0:00');
-  assert.equal(formatTime(60), '1:00');
-  assert.equal(formatTime(5999), '99:59', '99 min 59 s is the last minute-second reading');
-  assert.equal(formatTime(6000), '1.7h', '100 min becomes hours to one decimal');
-  assert.equal(formatTime(9000), '2.5h');
-  assert.equal(formatTime(7200), '2.0h');
-  assert.equal(formatTime(86400), '24.0h');
-  assert.equal(circle.barShare, undefined, 'the notch has no bar');
-
-  const t = rig(answer(7));
-  const countdown = t.make();
-  countdown.start();
-  await flush();
-  assert.equal(t.text(), '0:07');
-  assert.equal(t.hosts().length, 1);
-  const host = t.hosts()[0];
+// The look of the notch: where the host sits, its style sheet and the three parts inside the pill.
+function assertNotchLook(host) {
   assert.match(host.style.cssText, /position:fixed/);
   assert.match(host.style.cssText, /right:16px;bottom:0/, 'without a drag controller the notch sits on the bottom edge');
   assert.equal(host.getAttribute('data-edge'), 'bottom');
@@ -82,6 +64,29 @@ test('the circle shows minutes and seconds and empties as time runs out', async 
   assert.equal(pill.children[1].getAttribute('aria-hidden'), 'true');
   assert.equal(pill.children[2].textContent, '0:07');
   assert.equal(pill.className, 'pill', 'no colour change under a minute');
+  return pill;
+}
+
+test('the circle shows minutes and seconds and empties as time runs out', async () => {
+  assert.equal(formatTime(42), '0:42');
+  assert.equal(formatTime(725), '12:05');
+  assert.equal(formatTime(5), '0:05', 'seconds keep their leading zero');
+  assert.equal(formatTime(0), '0:00');
+  assert.equal(formatTime(60), '1:00');
+  assert.equal(formatTime(5999), '99:59', '99 min 59 s is the last minute-second reading');
+  assert.equal(formatTime(6000), '1.7h', '100 min becomes hours to one decimal');
+  assert.equal(formatTime(9000), '2.5h');
+  assert.equal(formatTime(7200), '2.0h');
+  assert.equal(formatTime(86400), '24.0h');
+  assert.equal(circle.barShare, undefined, 'the notch has no bar');
+
+  const t = rig(answer(7));
+  const countdown = t.make();
+  countdown.start();
+  await flush();
+  assert.equal(t.text(), '0:07');
+  assert.equal(t.hosts().length, 1);
+  const pill = assertNotchLook(t.hosts()[0]);
   await t.run(3000);
   assert.equal(t.text(), '0:04');
   await t.run(4000);

@@ -67,6 +67,19 @@ test('the cover shows the snail and status text instead of the security message'
   assert.ok(!('content_security_policy' in manifest));
 });
 
+// Puff formulas at lifeU = 0.6 (elapsed 0.75 of 1.25 s, traveled 20).
+function assertPuffFormulas(S) {
+  const p = { active: true, birthScroll: 100, birthElapsed: 0, driftY: -4.0, rot: -10 };
+  const sim3 = { elapsed: 0.75, scroll: 120 };
+  const u = 0.6, dis = (u - 0.45) / 0.55;
+  const f = S.puffFrame(sim3, p);
+  const want = `translate(${(-26.5 - 20 * 0.72 - u * 5).toFixed(2)} ${(10.6 - 4.0 * Math.pow(u, 0.85)).toFixed(2)}) rotate(${(-10 * u).toFixed(1)}) scale(${(0.36 + 1.42 * Math.pow(u, 0.72)).toFixed(3)})`;
+  assert.equal(f.transform, want);
+  assert.ok(Math.abs(f.opacity - 0.86 * (1 - Math.pow(dis, 1.35))) < 1e-12);
+  assert.equal(S.puffFrame({ elapsed: 1.3, scroll: 130 }, p).opacity, 0); // past its life: hidden
+  assert.ok(S.puffFrame({ elapsed: 0.01, scroll: 100 }, p).opacity < 0.2); // fading in
+}
+
 test('the snail moves at a constant pace and the smoke trail follows the spec', () => {
   const env = boot();
   const S = env.snail;
@@ -105,16 +118,7 @@ test('the snail moves at a constant pace and the smoke trail follows the spec', 
   assert.equal(s2.puffs[0].rot, 10);
   assert.equal(s2.puffs[1].driftY, -4.0);
   assert.equal(s2.puffs[1].rot, -10);
-  // Puff formulas at lifeU = 0.6 (elapsed 0.75 of 1.25 s, traveled 20).
-  const p = { active: true, birthScroll: 100, birthElapsed: 0, driftY: -4.0, rot: -10 };
-  const sim3 = { elapsed: 0.75, scroll: 120 };
-  const u = 0.6, dis = (u - 0.45) / 0.55;
-  const f = S.puffFrame(sim3, p);
-  const want = `translate(${(-26.5 - 20 * 0.72 - u * 5).toFixed(2)} ${(10.6 - 4.0 * Math.pow(u, 0.85)).toFixed(2)}) rotate(${(-10 * u).toFixed(1)}) scale(${(0.36 + 1.42 * Math.pow(u, 0.72)).toFixed(3)})`;
-  assert.equal(f.transform, want);
-  assert.ok(Math.abs(f.opacity - 0.86 * (1 - Math.pow(dis, 1.35))) < 1e-12);
-  assert.equal(S.puffFrame({ elapsed: 1.3, scroll: 130 }, p).opacity, 0); // past its life: hidden
-  assert.ok(S.puffFrame({ elapsed: 0.01, scroll: 100 }, p).opacity < 0.2); // fading in
+  assertPuffFormulas(S);
   // Live loop: never more than 5 puff nodes, even after thousands of frames.
   for (let i = 1; i <= 3000; i++) env.frame(i * 16);
   assert.equal(env.all('path').filter((n) => n.attrs.d === EXPECT_PATHS[9]).length, 5);

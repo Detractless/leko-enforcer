@@ -48,10 +48,9 @@ class FakeEl {
   }
 }
 
-export function makeEnv({ reduced = false, fontThrows = false } = {}) {
-  const env = { created: [], classAdds: [], fonts: [], rafCalls: 0, raf: new Map(), timers: [], now: 0, nextId: 1 };
-  const docEl = new FakeEl(env, 'html');
-  const document = {
+// The fake document: a root element, element makers and a font list.
+function makeDocument(env, docEl) {
+  return {
     documentElement: docEl,
     body: null,
     createElement: (t) => new FakeEl(env, t),
@@ -59,6 +58,10 @@ export function makeEnv({ reduced = false, fontThrows = false } = {}) {
     getElementById(id) { let hit = null; docEl.walk((n) => { if (n.id === id) hit = n; }); return hit; },
     fonts: { add: (f) => env.fonts.push(f) },
   };
+}
+
+// The fake window the page scripts run in, with the virtual clock and the manual frame queue.
+function makeSandbox(env, document, { reduced, fontThrows }) {
   class FontFace {
     constructor(name, src) { if (fontThrows) throw new Error('no font'); this.name = name; this.src = src; }
     load() { return Promise.resolve(this); }
@@ -77,36 +80,50 @@ export function makeEnv({ reduced = false, fontThrows = false } = {}) {
   sandbox.window = sandbox;
   sandbox.addEventListener = () => {};
   sandbox.matchMedia = (q) => ({ matches: reduced && q.includes('prefers-reduced-motion') });
-  env.ctx = vm.createContext(sandbox);
+  return sandbox;
+}
+
+// Moves the virtual clock forward by `ms`, running each due timer in time order.
+function advanceClock(env, ms) {
+  const end = env.now + ms;
+  for (;;) {
+    const due = env.timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+    if (!due) break;
+    env.timers = env.timers.filter((t) => t !== due);
+    env.now = due.at;
+    due.fn();
+  }
+  env.now = end;
+}
+
+// A window with a size and a resize event, for pill placement.
+function makeWindow(innerWidth = 1000, innerHeight = 700) {
+  const win = { innerWidth, innerHeight, handlers: {}, addEventListener(t, fn) { (win.handlers[t] = win.handlers[t] || []).push(fn); } };
+  win.resize = (w, h) => { win.innerWidth = w; win.innerHeight = h; (win.handlers.resize || []).forEach((fn) => fn({ type: 'resize' })); };
+  return win;
+}
+
+// A fake chrome.storage.local (callback style) that counts writes and can be made to fail.
+function makeStorage(data = {}) {
+  const s = { data, sets: [], getError: false, setError: false,
+    get(key, done) { if (s.getError) throw new Error('storage denied'); done(key in s.data ? { [key]: s.data[key] } : {}); },
+    set(obj, done) { if (s.setError) throw new Error('storage full'); s.sets.push(obj); Object.assign(s.data, obj); if (done) done(); } };
+  return s;
+}
+
+export function makeEnv({ reduced = false, fontThrows = false } = {}) {
+  const env = { created: [], classAdds: [], fonts: [], rafCalls: 0, raf: new Map(), timers: [], now: 0, nextId: 1 };
+  const docEl = new FakeEl(env, 'html');
+  const document = makeDocument(env, docEl);
+  env.ctx = vm.createContext(makeSandbox(env, document, { reduced, fontThrows }));
   env.document = document;
   env.load = (file) => vm.runInContext(readExt(file), env.ctx, { filename: file });
   env.rafPending = () => env.raf.size;
   env.frame = (ms) => { const cbs = [...env.raf.entries()]; env.raf.clear(); cbs.forEach(([, fn]) => fn(ms)); };
-  env.advance = (ms) => {
-    const end = env.now + ms;
-    for (;;) {
-      const due = env.timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
-      if (!due) break;
-      env.timers = env.timers.filter((t) => t !== due);
-      env.now = due.at;
-      due.fn();
-    }
-    env.now = end;
-  };
+  env.advance = (ms) => advanceClock(env, ms);
   env.captures = []; env.activeElement = null;
-  // A window with a size and a resize event, for pill placement.
-  env.makeWindow = (innerWidth = 1000, innerHeight = 700) => {
-    const win = { innerWidth, innerHeight, handlers: {}, addEventListener(t, fn) { (win.handlers[t] = win.handlers[t] || []).push(fn); } };
-    win.resize = (w, h) => { win.innerWidth = w; win.innerHeight = h; (win.handlers.resize || []).forEach((fn) => fn({ type: 'resize' })); };
-    return win;
-  };
-  // A fake chrome.storage.local (callback style) that counts writes and can be made to fail.
-  env.makeStorage = (data = {}) => {
-    const s = { data, sets: [], getError: false, setError: false,
-      get(key, done) { if (s.getError) throw new Error('storage denied'); done(key in s.data ? { [key]: s.data[key] } : {}); },
-      set(obj, done) { if (s.setError) throw new Error('storage full'); s.sets.push(obj); Object.assign(s.data, obj); if (done) done(); } };
-    return s;
-  };
+  env.makeWindow = makeWindow;
+  env.makeStorage = makeStorage;
   env.all = (tag) => env.created.filter((n) => n.tag === tag);
   env.live = (tag) => { const out = []; docEl.walk((n) => { if (n.tag === tag) out.push(n); });
     if (env.hostEl()) env.hostEl().shadow.walk((n) => { if (n.tag === tag) out.push(n); }); return out; };

@@ -1,5 +1,4 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -8,64 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-const WARM_BUF_BYTES: usize = 1 << 20;
-
-#[cfg(target_os = "macos")]
-extern "C" {
-    fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u8) -> i32;
-}
-
-/// Measure current process physical footprint in bytes (`ri_phys_footprint` on macOS).
-pub fn process_phys_footprint_bytes() -> u64 {
-    #[cfg(target_os = "macos")]
-    {
-        let mut buf = [0u8; 296];
-        if unsafe { proc_pid_rusage(std::process::id() as i32, 4, buf.as_mut_ptr()) } == 0 {
-            if let Ok(bytes) = buf[72..80].try_into() {
-                return u64::from_ne_bytes(bytes);
-            }
-        }
-        0
-    }
-    #[cfg(target_os = "linux")]
-    {
-        std::fs::read_to_string("/proc/self/status")
-            .ok()
-            .and_then(|s| {
-                s.lines().find_map(|l| {
-                    l.strip_prefix("VmRSS:")?
-                        .split_whitespace()
-                        .next()?
-                        .parse::<u64>()
-                        .ok()
-                        .map(|kb| kb * 1024)
-                })
-            })
-            .unwrap_or(0)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        0
-    }
-}
-
-/// Stream a model file sequentially through a 1 MiB buffer on a background thread to warm OS page cache.
-pub fn warm_model_file(path: PathBuf) -> std::thread::JoinHandle<u64> {
-    std::thread::spawn(move || {
-        let Ok(mut file) = File::open(&path) else {
-            return 0;
-        };
-        let mut buf = vec![0u8; WARM_BUF_BYTES];
-        let mut total = 0u64;
-        while let Ok(n) = file.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            total += n as u64;
-        }
-        total
-    })
-}
+/// The process's physical memory, and the background read that warms a model file's page cache.
+pub use leko_glide::{process_phys_footprint_bytes, warm_model_file};
 
 fn now_ms() -> u64 {
     SystemTime::now()

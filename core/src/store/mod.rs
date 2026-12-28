@@ -22,6 +22,18 @@ pub fn default_pill_config_dir() -> PathBuf {
     home.join("Library/Application Support/Leko")
 }
 
+/// The handoff file the daemon writes and voice reads: `LEKO_BLOCK_HANDOFF_PATH`, else
+/// `block-handoff.json` in `~/Library/Application Support/Leko`.
+pub fn default_handoff_path() -> PathBuf {
+    if let Ok(p) = std::env::var("LEKO_BLOCK_HANDOFF_PATH") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join("Library/Application Support/Leko/block-handoff.json")
+}
+
 /// The rules file for a pill config folder: an absolute `store_path` in its
 /// `leko-settings.json`, else `rules.json` in the folder. The CLI, voice and daemon share it.
 pub fn rules_path_in(pill_config_dir: &Path) -> PathBuf {

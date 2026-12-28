@@ -92,15 +92,7 @@ pub fn default_settings_path() -> PathBuf {
     leko_core::store::rules_path_in(&leko_core::store::default_pill_config_dir())
 }
 
-pub fn default_handoff_path() -> PathBuf {
-    if let Ok(p) = std::env::var("LEKO_BLOCK_HANDOFF_PATH") {
-        if !p.trim().is_empty() {
-            return PathBuf::from(p);
-        }
-    }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join("Library/Application Support/Leko/block-handoff.json")
-}
+pub use leko_core::store::default_handoff_path;
 
 /// The rules in a rules file, one by one: a rule of a kind this build does not know, or a broken
 /// one, is skipped instead of failing the whole file. A missing or unreadable file has none.

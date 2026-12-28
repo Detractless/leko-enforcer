@@ -1,5 +1,4 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,25 +9,8 @@ use leko_glide::scoring::Scorer;
 use leko_glide::{ChoiceRequest, ChoiceResult, DecisionError, NoulRequest, NoulResult};
 use serde_json::json;
 
-const WARM_BUF_BYTES: usize = 1 << 20;
-
-/// Stream a model file sequentially through a 1 MiB buffer on a background thread.
-pub fn warm_model_file(path: PathBuf) -> std::thread::JoinHandle<u64> {
-    std::thread::spawn(move || {
-        let Ok(mut file) = File::open(&path) else {
-            return 0;
-        };
-        let mut buf = vec![0u8; WARM_BUF_BYTES];
-        let mut total = 0u64;
-        while let Ok(n) = file.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            total += n as u64;
-        }
-        total
-    })
-}
+/// The background read that warms a model file's page cache.
+pub use leko_glide::warm_model_file;
 
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now()

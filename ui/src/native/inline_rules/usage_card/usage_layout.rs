@@ -100,7 +100,7 @@ mod tests {
 
     fn pills(scene: &Scene) -> Vec<usize> { scene.hits.iter().filter_map(|(_, h)| if let Hit::Pill(i) = h { Some(*i) } else { None }).collect() }
 
-    /// AC-005: the unified container and nothing but grays.
+    /// The unified container and nothing but grays.
     #[test]
     fn usage_card_uses_the_unified_shell_and_grey_only() {
         let scene = compose(30.0, body(&fake, &card("week", "apps")));
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(pills(&body(&fake, &card("today", "apps"))), [0, 1], "Websites and Apps: the days come from the question");
     }
 
-    /// AC-006: a pick sends one line and the answer swaps the card with no new turn.
+    /// A pick sends one line and the answer swaps the card with no new turn.
     #[test]
     fn toggles_switch_in_place_without_a_new_turn() {
         let mut views = RuleViews::default();
@@ -162,7 +162,7 @@ mod tests {
         }
     }
 
-    /// AC-007: the top five rows and the row of the rest, with right aligned monospaced times.
+    /// The top five rows and the row of the rest, with right aligned monospaced times.
     #[test]
     fn today_view_draws_top_five_rows_with_monospaced_times() {
         let scene = body(&fake, &card("today", "apps"));
@@ -189,7 +189,7 @@ mod tests {
         assert!(texts(&sites).contains(&("6h 50m on websites", Paint::Muted)));
     }
 
-    /// AC-008: a bar per day with its date, today's date in ink and a picked day's bar in ink.
+    /// A bar per day with its date, today's date in ink and a picked day's bar in ink.
     #[test]
     fn seven_day_view_draws_seven_bars_with_today_in_ink() {
         let whole = card("week", "apps");
@@ -220,7 +220,7 @@ mod tests {
         assert!(dates.iter().all(|p| matches!(p, Piece::Text { r, .. } if r.0 >= 14.0 && r.0 + r.2 <= 334.0 + 0.01)), "dates stay inside the padding");
     }
 
-    /// AC-020: the card is 316 wide, the ring sits under the list, and the bars, limits and
+    /// The card is 316 wide, the ring sits under the list, and the bars, limits and
     /// tooltip areas lie inside it.
     #[test]
     fn the_usage_card_fits_316_points_with_the_ring_under_the_list() {
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(boxes(&scene, "limit-track").len(), 2);
     }
 
-    /// AC-009: one bar per limit rule, none when there are no limits.
+    /// One bar per limit rule, none when there are no limits.
     #[test]
     fn limits_section_shows_one_bar_per_limit_rule() {
         let scene = body(&fake, &card("today", "apps"));
@@ -295,7 +295,7 @@ mod tests {
         assert_eq!(body(&fake, &parse(&unreadable()).unwrap()).h, body(&fake, &Usage { note: "x".into(), ..parse(&unreadable()).unwrap() }).h, "an unreadable card keeps its own note and adds none");
     }
 
-    /// AC-011: an archived usage turn is a chart icon and the period text.
+    /// An archived usage turn is a chart icon and the period text.
     #[test]
     fn archived_usage_turn_settles_to_chart_icon_and_period_text() {
         for (view, text) in [("today", "Showed today's usage."), ("week", "Showed 7-day usage.")] {

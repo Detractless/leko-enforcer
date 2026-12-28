@@ -5,7 +5,7 @@ use crate::native::footer::layout::*;
 const W: f64 = 348.0;
 const STRIP: f64 = 30.0;
 
-/// AC-001: "footer height is zero with no options and 31 with any"
+/// Checks: "footer height is zero with no options and 31 with any"
 #[test]
 fn footer_height_is_zero_with_no_options_and_31_with_any() {
     assert_eq!(footer_height(0), 0.0);
@@ -17,7 +17,7 @@ fn footer_height_is_zero_with_no_options_and_31_with_any() {
     println!("footer height is zero with no options and 31 with any: ok");
 }
 
-/// AC-002: "one or two options split the width evenly with a hairline"
+/// Checks: "one or two options split the width evenly with a hairline"
 #[test]
 fn one_or_two_options_split_the_width_evenly_with_a_hairline() {
     let one = select_layout(1, W);
@@ -32,7 +32,7 @@ fn one_or_two_options_split_the_width_evenly_with_a_hairline() {
     println!("one or two options split the width evenly with a hairline: ok");
 }
 
-/// AC-003: "three or more options show chevrons a label and a counter"
+/// Checks: "three or more options show chevrons a label and a counter"
 #[test]
 fn three_or_more_options_show_chevrons_a_label_and_a_counter() {
     for n in [3, 4, 12] {
@@ -100,7 +100,7 @@ fn the_box_slides_only_with_an_entering_card() {
     assert_eq!(field_rise(true, false, 32.0), Some(32.0));
 }
 
-/// AC-018: "the footer stays visible at the smallest and largest card"
+/// Checks: "the footer stays visible at the smallest and largest card"
 #[test]
 fn the_footer_stays_visible_at_the_smallest_and_largest_card() {
     // Smallest: an empty thread still leaves the footer inside the card.

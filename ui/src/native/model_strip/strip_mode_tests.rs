@@ -11,7 +11,7 @@ fn state(n: usize, typed: bool) -> FooterState {
     s
 }
 
-/// AC-004: "cycling moves one step and wraps both ways"
+/// Checks: "cycling moves one step and wraps both ways"
 #[test]
 fn cycling_moves_one_step_and_wraps_both_ways() {
     let mut s = state(4, false);
@@ -33,7 +33,7 @@ fn cycling_moves_one_step_and_wraps_both_ways() {
     println!("cycling moves one step and wraps both ways: ok");
 }
 
-/// AC-008: "type mode submits on enter and returns on escape"
+/// Checks: "type mode submits on enter and returns on escape"
 #[test]
 fn type_mode_submits_on_enter_and_returns_on_escape() {
     let mut s = state(3, true);
@@ -81,7 +81,7 @@ fn dictated_text_joins_with_one_space_and_survives_a_new_reply() {
     assert_eq!(s.take_pending(), None);
 }
 
-/// AC-011: "a new reply resets the footer and barge in closes type mode"
+/// Checks: "a new reply resets the footer and barge in closes type mode"
 #[test]
 fn a_new_reply_resets_the_footer_and_barge_in_closes_type_mode() {
     let mut s = state(4, true);

@@ -35,7 +35,7 @@ fn drawn(lists: &StripLists) -> (bool, bool, bool) {
     })
 }
 
-/// AC-016: "an_older_settings_file_shows_every_model_and_keeps_the_pick"
+/// Checks: "an_older_settings_file_shows_every_model_and_keeps_the_pick"
 #[test]
 fn an_older_settings_file_shows_every_model_and_keeps_the_pick() {
     // No `modelList` and no `hiddenModels`: every model is shown and the rows come from `modelTools`.
@@ -59,7 +59,7 @@ fn an_older_settings_file_shows_every_model_and_keeps_the_pick() {
     assert_eq!(labels(&lists), ["Claude"]);
 }
 
-/// AC-017: "the_bar_list_offers_only_ready_models_that_are_not_hidden"
+/// Checks: "the_bar_list_offers_only_ready_models_that_are_not_hidden"
 #[test]
 fn the_bar_list_offers_only_ready_models_that_are_not_hidden() {
     let mut lists = StripLists::default();
@@ -72,7 +72,7 @@ fn the_bar_list_offers_only_ready_models_that_are_not_hidden() {
     assert!(lists.model_rows().iter().all(|r| !r.dim), "every offered row can be tapped");
 }
 
-/// AC-018: "the_last_shown_model_cannot_be_hidden_and_a_lone_model_has_no_list"
+/// Checks: "the_last_shown_model_cannot_be_hidden_and_a_lone_model_has_no_list"
 #[test]
 fn the_last_shown_model_cannot_be_hidden_and_a_lone_model_has_no_list() {
     let mut lists = StripLists::default();
@@ -93,7 +93,7 @@ fn the_last_shown_model_cannot_be_hidden_and_a_lone_model_has_no_list() {
     assert!(!drawn(&lists).2, "and the arrow");
 }
 
-/// AC-023: "with_no_model_ready_the_strip_shows_the_download_icon_and_opens_the_models_page"
+/// Checks: "with_no_model_ready_the_strip_shows_the_download_icon_and_opens_the_models_page"
 #[test]
 fn with_no_model_ready_the_strip_shows_the_download_icon_and_opens_the_models_page() {
     let none = written("instant", ["missing", "connect", "connect", "connect"], &[]);
@@ -144,7 +144,7 @@ fn open_with(choice: ModelChoice) -> Controller {
     c
 }
 
-/// AC-001: "the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name"
+/// Checks: "the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name"
 #[test]
 fn the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name() {
     let mut lists = StripLists::default();
@@ -169,7 +169,7 @@ fn the_bar_list_is_built_from_the_model_list_and_offers_added_models_by_name() {
     assert!(lists.choice().lone() && !lists.choice().none_ready());
 }
 
-/// AC-002: "an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots"
+/// Checks: "an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots"
 #[test]
 fn an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots() {
     use super::strip_lists::Icon;
@@ -196,7 +196,7 @@ fn an_added_model_shows_the_cube_icon_and_a_long_name_ends_in_dots() {
     }
 }
 
-/// AC-003: "a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it"
+/// Checks: "a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it"
 #[test]
 fn a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it() {
     let mut c = open_with(with_added("instant", &[("qwen-4", "Qwen 4", "ready")], &[]));
@@ -223,7 +223,7 @@ fn a_tap_on_an_added_model_sends_its_word_once_and_the_strip_shows_it() {
     assert_eq!(c.thread.menu.lists.shown_name(), "Claude");
 }
 
-/// AC-004: "the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before"
+/// Checks: "the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before"
 #[test]
 fn the_bar_list_scrolls_past_eight_rows_and_four_built_in_models_look_as_before() {
     use crate::native::model_strip::strip_sizes::{list_extra, DIVIDER_H, LIST_PAD, ROW_H, STRIP_H};

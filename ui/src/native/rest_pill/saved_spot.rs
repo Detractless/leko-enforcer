@@ -152,7 +152,7 @@ mod tests {
         println!("a missing or broken spot falls back to the anchor setting and stays on screen: ok");
     }
 
-    /// AC-007: a spot saved for an older, bigger or smaller pill keeps the whole 55 by 55 pill on the screen.
+    /// A spot saved for an older, bigger or smaller pill keeps the whole 55 by 55 pill on the screen.
     #[test]
     fn a_spot_saved_at_the_edge_keeps_the_bigger_pill_on_the_screen() {
         let screens = [(0.0, 0.0, 1440.0, 900.0), (1440.0, 0.0, 1000.0, 800.0)];

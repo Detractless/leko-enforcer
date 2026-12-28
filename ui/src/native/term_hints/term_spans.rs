@@ -110,7 +110,7 @@ mod tests {
         println!("a term marked no underline is not underlined and older terms still are: ok");
     }
 
-    /// AC-021: "terms and plurals are found as whole words only"
+    /// Checks: "terms and plurals are found as whole words only"
     #[test]
     fn terms_and_plurals_are_found_as_whole_words_only() {
         let file: serde_json::Value = serde_json::from_str(TERM_FILE).unwrap();

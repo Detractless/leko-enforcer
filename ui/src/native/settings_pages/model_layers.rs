@@ -283,7 +283,7 @@ impl ModelLayers {
 mod tests {
     use super::*;
 
-    /// AC-011: the title has the room of the whole bar, and the last form row is a pill Add button.
+    /// The title has the room of the whole bar, and the last form row is a pill Add button.
     #[test]
     fn the_add_page_has_a_whole_title_and_a_real_add_button() {
         let mut page = ModelLayers::new(&CALayer::new(), 2.0);

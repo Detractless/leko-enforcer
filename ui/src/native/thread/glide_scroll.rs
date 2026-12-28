@@ -62,7 +62,7 @@ impl Glide {
 mod tests {
     use super::*;
 
-    /// AC-012: a card that fits is shown whole; a taller one stops with its top in view.
+    /// A card that fits is shown whole; a taller one stops with its top in view.
     #[test]
     fn a_card_taller_than_the_view_stops_at_its_top() {
         let (view_h, room, max) = (300.0, 28.0, 2000.0);

@@ -127,7 +127,7 @@ mod tests {
         ask(thread, &line, draft.into())
     }
 
-    /// AC-001: "a thumb that sets a rating asks for a note"
+    /// Checks: "a thumb that sets a rating asks for a note"
     #[test]
     fn a_thumb_that_sets_a_rating_asks_for_a_note() {
         let dir = temp_dir("ask");
@@ -148,7 +148,7 @@ mod tests {
         println!("a thumb that sets a rating asks for a note: ok");
     }
 
-    /// AC-002: "return saves the note as one full line and sends nothing"
+    /// Checks: "return saves the note as one full line and sends nothing"
     #[test]
     fn return_saves_the_note_as_one_full_line_and_sends_nothing() {
         let dir = temp_dir("save");
@@ -171,7 +171,7 @@ mod tests {
         println!("return saves the note as one full line and sends nothing: ok");
     }
 
-    /// AC-003: "esc or an empty return skips the note"
+    /// Checks: "esc or an empty return skips the note"
     #[test]
     fn esc_or_an_empty_return_skips_the_note() {
         let dir = temp_dir("skip");
@@ -190,7 +190,7 @@ mod tests {
         println!("esc or an empty return skips the note: ok");
     }
 
-    /// AC-004: "a draft typed before the thumb comes back"
+    /// Checks: "a draft typed before the thumb comes back"
     #[test]
     fn a_draft_typed_before_the_thumb_comes_back() {
         let dir = temp_dir("draft");
@@ -206,7 +206,7 @@ mod tests {
         println!("a draft typed before the thumb comes back: ok");
     }
 
-    /// AC-005: "a note left half way is saved for its own reply"
+    /// Checks: "a note left half way is saved for its own reply"
     #[test]
     fn a_note_left_half_way_is_saved_for_its_own_reply() {
         let dir = temp_dir("half");
@@ -236,7 +236,7 @@ mod tests {
         println!("a note left half way is saved for its own reply: ok");
     }
 
-    /// AC-006: "the hint names the note and listening wins"
+    /// Checks: "the hint names the note and listening wins"
     #[test]
     fn the_hint_names_the_note_and_listening_wins() {
         let up = NoteAsk { rating: Rating::Up, ..NoteAsk::default() };
@@ -256,7 +256,7 @@ mod tests {
         println!("the hint names the note and listening wins: ok");
     }
 
-    /// AC-008: "a failed note save logs one line and ends note mode"
+    /// Checks: "a failed note save logs one line and ends note mode"
     #[test]
     fn a_failed_note_save_logs_one_line_and_ends_note_mode() {
         let dir = temp_dir("fail");
@@ -279,7 +279,7 @@ mod tests {
         println!("a failed note save logs one line and ends note mode: ok");
     }
 
-    /// AC-009: "the note work keeps the layout rules"
+    /// Checks: "the note work keeps the layout rules"
     #[test]
     fn the_note_work_keeps_the_layout_rules() {
         let ui = Path::new(env!("CARGO_MANIFEST_DIR"));

@@ -159,7 +159,7 @@ mod tests {
     use super::*;
     use crate::native::term_hints::term_spans::find;
 
-    /// AC-003: words at the right end of a row get their line and hover spot under them.
+    /// Words at the right end of a row get their line and hover spot under them.
     #[test]
     fn a_line_for_right_side_words_starts_under_the_words() {
         let text = "Open the Seal";

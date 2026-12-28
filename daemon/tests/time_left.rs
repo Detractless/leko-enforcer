@@ -3,8 +3,6 @@
 //! usage counter, and says "no limit" for a site without a time limit or with its rule off.
 
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
 use leko_core::clock::Moment;
@@ -12,11 +10,7 @@ use leko_core::models::{Pass, Penalty, Period, Schedule, Seal, Target, UsageLimi
 use leko_core::services::{save_usage_state, usage_state_path, RuleUsage, UsageStateFile};
 use leko_core::store::{save, NativeStore};
 use leko_core::TechnologyManagementRule;
-use leko_daemon::evaluate::DaemonService;
-use leko_daemon::policy::HandoffDebouncer;
-use leko_daemon::server::{build_router, AppState};
 use leko_daemon::site_routes::usage_site::countdown::time_left::time_left_json_at;
-use leko_daemon::workers::{WorkerConfig, WorkerPool};
 use serde_json::Value;
 
 fn rule(id: &str, sites: &[&str], enabled: bool, minutes: Option<u32>) -> TechnologyManagementRule {
@@ -55,22 +49,8 @@ fn at(zone: &str, y: i32, mo: u32, d: u32, h: u32) -> Moment {
     Moment { utc: Utc.with_ymd_and_hms(y, mo, d, h, 0, 0).unwrap(), zone: zone.parse().unwrap() }
 }
 
-async fn serve(settings_path: std::path::PathBuf, dir: &Path) -> String {
-    let cfg = WorkerConfig { glide_bin: dir.join("missing-glide"), glide_warm_file: None, idle_timeout: Duration::from_secs(60), ..WorkerConfig::default() };
-    let state = Arc::new(AppState {
-        port: 0,
-        settings_path,
-        handoff_path: dir.join("block-handoff.json"),
-        handoff: HandoffDebouncer::default(),
-        service: DaemonService::new(WorkerPool::new(cfg), dir.join("runtime"), None),
-    });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, build_router(state)).await;
-    });
-    format!("http://{addr}")
-}
+mod test_daemon;
+use test_daemon::serve;
 
 async fn ask(base: &str, domain: &str) -> Value {
     reqwest::get(format!("{base}/api/time-left?domain={domain}")).await.unwrap().json().await.unwrap()

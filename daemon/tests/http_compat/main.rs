@@ -1,40 +1,11 @@
-use std::sync::Arc;
-use std::time::Duration;
-
-use leko_daemon::evaluate::DaemonService;
-use leko_daemon::policy::HandoffDebouncer;
-use leko_daemon::server::{build_router, AppState};
-use leko_daemon::workers::{WorkerConfig, WorkerPool};
+#[path = "../test_daemon/mod.rs"]
+mod test_daemon;
 
 #[tokio::test]
 async fn http_and_sse_endpoints_match_extension_contract() {
     let tmp = tempfile::tempdir().unwrap();
-    let cfg = WorkerConfig {
-        glide_bin: tmp.path().join("missing-glide"),
-        glide_warm_file: None,
-        idle_timeout: Duration::from_secs(60),
-        ..WorkerConfig::default()
-    };
-    let state = Arc::new(AppState {
-        port: 0,
-        settings_path: tmp.path().join("settings.zip"),
-        handoff_path: tmp.path().join("block-handoff.json"),
-        handoff: HandoffDebouncer::default(),
-        service: DaemonService::new(
-            WorkerPool::new(cfg),
-            tmp.path().join("runtime"),
-            None,
-        ),
-    });
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, build_router(state)).await;
-    });
-
+    let base = test_daemon::serve(tmp.path().join("settings.zip"), tmp.path()).await;
     let client = reqwest::Client::new();
-    let base = format!("http://{addr}");
 
     let health = client.get(format!("{base}/health")).send().await.unwrap();
     assert_eq!(health.status(), 200);

@@ -11,12 +11,9 @@ use leko_core::store::load;
 
 use crate::{echoed, rule, save_rules, scripted, temp_dir};
 
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
+#[path = "../cli_call/mod.rs"]
+mod cli_call;
+use cli_call::call;
 
 /// `request-pass` on a clock that starts at `start`, with no typed answers.
 fn at(start: &str, args: &[&str]) -> (i32, String, String) {

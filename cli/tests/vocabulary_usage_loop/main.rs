@@ -84,12 +84,9 @@ fn time_and_session_limits_enforce_when_exhausted() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
+#[path = "../cli_call/mod.rs"]
+mod cli_call;
+use cli_call::call;
 
 #[test]
 fn self_claimed_proof_and_pass_flags_are_refused_with_usage_and_exit_2() {

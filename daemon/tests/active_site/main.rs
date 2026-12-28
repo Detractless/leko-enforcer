@@ -1,14 +1,12 @@
 //! `GET /api/active-site` (the last judged page, held in memory) and the 5 MB page log.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use leko_daemon::evaluate::DaemonService;
-use leko_daemon::policy::HandoffDebouncer;
-use leko_daemon::server::{build_router, AppState};
-use leko_daemon::workers::{WorkerConfig, WorkerPool};
 use serde_json::{json, Value};
+
+#[path = "../test_daemon/mod.rs"]
+mod test_daemon;
 
 struct Daemon {
     base: String,
@@ -19,26 +17,8 @@ struct Daemon {
 
 async fn start() -> Daemon {
     let tmp = tempfile::tempdir().unwrap();
-    let cfg = WorkerConfig {
-        glide_bin: tmp.path().join("missing-glide"),
-        glide_warm_file: None,
-        idle_timeout: Duration::from_secs(60),
-        ..WorkerConfig::default()
-    };
-    let runtime = tmp.path().join("runtime");
-    let state = Arc::new(AppState {
-        port: 0,
-        settings_path: tmp.path().join("settings.zip"),
-        handoff_path: tmp.path().join("block-handoff.json"),
-        handoff: HandoffDebouncer::default(),
-        service: DaemonService::new(WorkerPool::new(cfg), runtime.clone(), None),
-    });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, build_router(state)).await;
-    });
-    Daemon { base: format!("http://{addr}"), runtime, client: reqwest::Client::new(), _tmp: tmp }
+    let base = test_daemon::serve(tmp.path().join("settings.zip"), tmp.path()).await;
+    Daemon { base, runtime: tmp.path().join("runtime"), client: reqwest::Client::new(), _tmp: tmp }
 }
 
 impl Daemon {

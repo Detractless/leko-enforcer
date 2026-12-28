@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -14,13 +13,8 @@ use leko_cli::services::os_executor::{MockExecutor, ObservedApp};
 use leko_core::store::NativeStore;
 use leko_core::TechnologyManagementRule;
 
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
+mod cli_call;
+use cli_call::call;
 
 #[test]
 fn status_and_evaluation_are_deterministic_under_an_injected_timestamp() {

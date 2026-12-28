@@ -1,10 +1,5 @@
-use std::sync::Arc;
-use std::time::Duration;
-
-use leko_daemon::evaluate::{DaemonService, EvaluationRecord};
-use leko_daemon::policy::{build_v2_policy, HandoffDebouncer};
-use leko_daemon::server::{build_router, AppState};
-use leko_daemon::workers::{WorkerConfig, WorkerPool};
+use leko_daemon::evaluate::EvaluationRecord;
+use leko_daemon::policy::build_v2_policy;
 use serde_json::{json, Value};
 
 fn rules_file(dir: &std::path::Path) -> std::path::PathBuf {
@@ -25,26 +20,12 @@ fn rules_file(dir: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
+#[path = "../test_daemon/mod.rs"]
+mod test_daemon;
+
+/// The daemon serving the two rules of `rules_file`.
 async fn serve(dir: &std::path::Path) -> String {
-    let cfg = WorkerConfig {
-        glide_bin: dir.join("missing-glide"),
-        glide_warm_file: None,
-        idle_timeout: Duration::from_secs(60),
-        ..WorkerConfig::default()
-    };
-    let state = Arc::new(AppState {
-        port: 0,
-        settings_path: rules_file(dir),
-        handoff_path: dir.join("block-handoff.json"),
-        handoff: HandoffDebouncer::default(),
-        service: DaemonService::new(WorkerPool::new(cfg), dir.join("runtime"), None),
-    });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, build_router(state)).await;
-    });
-    format!("http://{addr}")
+    test_daemon::serve(rules_file(dir), dir).await
 }
 
 /// AC-010: "the extension policy sends old and new keys with the same values"

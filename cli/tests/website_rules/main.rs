@@ -8,19 +8,14 @@ mod guard_fakes;
 mod policy_packs_cli;
 mod zero_rules_packs;
 
-use std::ffi::OsString;
 use std::path::Path;
+
+#[path = "../cli_call/mod.rs"]
+mod cli_call;
+use cli_call::call;
 
 /// The fixed time every command of these tests runs at.
 const AT: &str = "2026-01-01T00:00:00Z";
-
-/// Runs the command line in this process: exit code, standard output and error output.
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
 
 /// The arguments with the store named, so the live rules file is never touched, and `--at`
 /// added unless the command is an unlock command (the flag in front says which).

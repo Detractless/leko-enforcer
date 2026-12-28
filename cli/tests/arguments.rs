@@ -7,13 +7,8 @@ use leko_cli::services::os_executor::{MockExecutor, ObservedApp};
 use leko_core::models::{Penalty, Schedule, Seal, Target};
 use leko_core::TechnologyManagementRule;
 
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
+mod cli_call;
+use cli_call::call;
 
 fn temp_dir(label: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("leko-cli-args-{}-{}", std::process::id(), label));

@@ -237,7 +237,7 @@ mod tests {
     use super::*;
     use crate::native::palette::{DARK, LIGHT};
 
-    /// AC-001: one column wide container with the prompt, a hairline and a padded body.
+    /// One column wide container with the prompt, a hairline and a padded body.
     #[test]
     fn card_is_316_wide_with_prompt_hairline_and_body() {
         let mut body = Scene { h: 100.0, ..Scene::default() };
@@ -270,7 +270,7 @@ mod tests {
         assert!(bar_scene.hits.iter().all(|(r, _)| r.0 + r.2 <= 348.0 - 14.0 + 0.01), "buttons stay inside the right padding");
     }
 
-    /// AC-018: the edit card and the setup card are 316 wide, and every box, text, icon and hit
+    /// The edit card and the setup card are 316 wide, and every box, text, icon and hit
     /// rect of their bodies lies inside it, even with long values and many choices.
     #[test]
     fn the_card_is_316_wide_and_its_rows_stay_inside_it() {

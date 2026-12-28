@@ -65,7 +65,7 @@ mod tests {
         scene.pieces.iter().filter(|p| matches!(p, Piece::Box { name, .. } if *name == wanted)).count()
     }
 
-    /// AC-002: the rail shows done and active steps only, plus the review bar.
+    /// The rail shows done and active steps only, plus the review bar.
     #[test]
     fn rail_shows_done_and_active_steps_only_and_review_bar() {
         let setup = Setup { steps: vec![step("target", "Websites: youtube.com", true), step("schedule", "Always On", true), step("penalty", "", false)], review: false };

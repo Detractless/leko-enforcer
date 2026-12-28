@@ -126,7 +126,7 @@ mod tests {
     use crate::native::inline_rules::card_shell::shell_layout::{fake, Piece};
     use serde_json::json;
 
-    /// AC-010: two buttons, Cancel and a red Delete; the rule's name is on the card, not a button.
+    /// Two buttons, Cancel and a red Delete; the rule's name is on the card, not a button.
     #[test]
     fn the_delete_card_has_cancel_and_a_red_delete() {
         let card = parse(&json!({ "delete_confirm": { "name": "News", "target": "Websites: news.com", "schedule": "Always On" } })).unwrap();

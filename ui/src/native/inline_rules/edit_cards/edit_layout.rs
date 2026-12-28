@@ -83,7 +83,7 @@ mod tests {
         scene.pieces.iter().filter_map(|p| match p { Piece::Text { text, .. } => Some(text.clone()), _ => None }).collect()
     }
 
-    /// AC-007: locked rows do not expand, and the bottom bar counts the staged changes.
+    /// Locked rows do not expand, and the bottom bar counts the staged changes.
     #[test]
     fn locked_rows_do_not_expand_and_bottom_bar_counts_changes() {
         let locks: Vec<_> = body(&fake, &edit(None, 0)).pieces.into_iter().filter_map(|p| match p { Piece::Icon { kind: IconKind::Padlock, r, opacity, .. } => Some((r.2, opacity)), _ => None }).collect();
@@ -139,7 +139,7 @@ mod tests {
         }).collect()
     }
 
-    /// AC-004: an open row shows each choice once, the set one filled, and a pick closes it.
+    /// An open row shows each choice once, the set one filled, and a pick closes it.
     #[test]
     fn an_open_row_shows_each_choice_once_and_a_pick_closes_it() {
         let count = |s: &Scene, t: &str| texts(s).iter().filter(|x| *x == t).count();

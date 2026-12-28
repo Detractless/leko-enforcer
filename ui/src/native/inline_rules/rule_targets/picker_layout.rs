@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(small.list.as_ref().unwrap().view.3, 84.0, "a short list is as tall as its rows");
     }
 
-    /// AC-019: one column inside the 316 wide card; the search box, the typed-site row, every
+    /// One column inside the 316 wide card; the search box, the typed-site row, every
     /// list row, the tag and the bar all lie within 0..CONTENT_W.
     #[test]
     fn the_picker_shows_one_column_that_fits_the_316_point_card() {

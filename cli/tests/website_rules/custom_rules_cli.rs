@@ -8,24 +8,12 @@ use leko_core::store::{load, NativeStore};
 use leko_core::TechnologyManagementRule;
 use serde_json::{json, Value};
 
-const AT: &str = "2026-01-01T00:00:00Z";
-
-fn call(args: &[&str]) -> (i32, String, String) {
-    let raw: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
-}
+use crate::{call, on_store, AT};
 
 /// Every in-process call names its store, so the live rules file is never touched.
 /// Unlock commands take no `--at`; they run on a scripted clock that starts at AT with no typed answers.
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&leko_cli::arguments::current_command(args[0]).as_str());
-    let mut all = vec![args[0], "--store", store.to_str().unwrap()];
-    if !unlock {
-        all.extend(["--at", AT]);
-    }
-    all.extend_from_slice(&args[1..]);
+    let (unlock, all) = on_store(store, args);
     if !unlock {
         return call(&all);
     }

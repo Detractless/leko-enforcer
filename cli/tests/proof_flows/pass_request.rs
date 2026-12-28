@@ -25,6 +25,17 @@ fn at(start: &str, args: &[&str]) -> (i32, String, String) {
     (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
 }
 
+/// Three `enforce --once` passes a minute apart from noon, counted into the two state files.
+fn three_passes(flag: &str, pass_state: &Path, usage_state: &Path, mock: &mut leko_cli::services::os_executor::MockExecutor) {
+    for at in ["2026-01-01T12:00:00Z", "2026-01-01T12:01:00Z", "2026-01-01T12:02:00Z"] {
+        let argv = [
+            "enforce", flag, "--once", "--pass-state", pass_state.to_str().unwrap(),
+            "--usage-state", usage_state.to_str().unwrap(), "--at", at,
+        ].iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        assert!(leko_cli::services::enforcement_loop::enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), mock).is_ok());
+    }
+}
+
 fn earned(requirement: PassRequirement, cap: PassCap) -> Pass {
     Pass::EarnPass { requirement, length: PassLength::TimedPass { minutes: 1 }, cap }
 }
@@ -142,15 +153,7 @@ fn engagement_pass_records_after_focus_requirement() {
     mock.foreground = Some(leko_cli::services::os_executor::ForegroundActivity {
         bundle_id: Some("com.apple.Notes".into()), ..Default::default()
     });
-    for at in ["2026-01-01T12:00:00Z", "2026-01-01T12:01:00Z", "2026-01-01T12:02:00Z"] {
-        let argv = [
-            "enforce", flag, "--once", "--pass-state", pass_state.to_str().unwrap(),
-            "--usage-state", usage_state.to_str().unwrap(), "--at", at,
-        ].iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        assert!(leko_cli::services::enforcement_loop::enforce_with(
-            &parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock
-        ).is_ok());
-    }
+    three_passes(flag, &pass_state, &usage_state, &mut mock);
     assert!(load_pass_state(&pass_state).unwrap().passes.contains_key("eng"));
     assert_eq!(fs::read(&store).unwrap(), before);
 
@@ -190,16 +193,8 @@ fn engagement_pass_ignores_visible_background_apps() {
         visible_apps: vec!["com.apple.Safari".into(), "com.apple.Notes".into()],
         ..Default::default()
     });
-    for at in ["2026-01-01T12:00:00Z", "2026-01-01T12:01:00Z", "2026-01-01T12:02:00Z"] {
-        let argv = [
-            "enforce", flag, "--once", "--pass-state", pass_state.to_str().unwrap(),
-            "--usage-state", usage_state.to_str().unwrap(), "--at", at,
-        ].iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        assert!(leko_cli::services::enforcement_loop::enforce_with(
-            &parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock
-        ).is_ok());
-    }
-    let usage = leko_core::services::load_usage_state(&usage_state).unwrap();
+    three_passes(flag, &pass_state, &usage_state, &mut mock);
+    let usage =leko_core::services::load_usage_state(&usage_state).unwrap();
     assert_eq!(usage.rules["eng"].engagement_seconds, 0);
     assert!(!load_pass_state(&pass_state).unwrap().passes.contains_key("eng"));
     fs::remove_dir_all(dir).unwrap();

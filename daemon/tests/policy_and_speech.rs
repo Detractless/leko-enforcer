@@ -41,8 +41,12 @@ fn in_process_policy_and_spoken_block_copy_match_contract() {
 /// A one-line glide stand-in that prints the contents of `answer.json` for every request. It
 /// is a shell script made runnable with chmod, so callers use it on unix only.
 fn fixed_glide(dir: &std::path::Path) -> std::sync::Arc<leko_daemon::workers::WorkerPool> {
-    let bin = dir.join("glide.sh");
     let script = format!("#!/bin/sh\nwhile IFS= read -r line; do cat '{}/answer.json'; done\n", dir.display());
+    script_glide(dir.join("glide.sh"), script)
+}
+
+/// A worker pool whose glide is the shell script `script`, written to `bin` and made runnable.
+fn script_glide(bin: std::path::PathBuf, script: String) -> std::sync::Arc<leko_daemon::workers::WorkerPool> {
     std::fs::write(&bin, script).unwrap();
     assert!(std::process::Command::new("chmod").arg("755").arg(&bin).status().unwrap().success());
     leko_daemon::workers::WorkerPool::new(leko_daemon::workers::WorkerConfig {
@@ -105,21 +109,12 @@ fn pack_blocks_speak_the_plain_category_name() {
 
 /// A glide stand-in that logs every request line and answers BLOCK for the streaming tree.
 fn logging_glide(dir: &std::path::Path) -> std::sync::Arc<leko_daemon::workers::WorkerPool> {
-    let bin = dir.join("logging-glide.sh");
     let answer = r#"{"verdict":"BLOCK","policy_triggered":"streaming","blocked_index":null}"#;
     let script = format!(
         "#!/bin/sh\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '{d}/calls.jsonl'; echo '{answer}'; done\n",
         d = dir.display()
     );
-    std::fs::write(&bin, script).unwrap();
-    assert!(std::process::Command::new("chmod").arg("755").arg(&bin).status().unwrap().success());
-    leko_daemon::workers::WorkerPool::new(leko_daemon::workers::WorkerConfig {
-        glide_bin: bin,
-        glide_ep: "cpu".to_string(),
-        glide_model_dir: None,
-        glide_warm_file: None,
-        idle_timeout: std::time::Duration::from_secs(30),
-    })
+    script_glide(dir.join("logging-glide.sh"), script)
 }
 
 fn movie_page() -> leko_daemon::evaluate::EvaluateRequest {

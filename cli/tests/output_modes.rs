@@ -149,10 +149,14 @@ fn time_limit_counts_visible_window_and_pauses_when_hidden_while_session_ignores
         visible_apps: vec!["com.apple.Notes".into(), "com.example.Bad".into()],
         ..Default::default()
     });
-    for at in ["2026-01-01T12:00:00Z", "2026-01-01T12:00:30Z"] {
+    // One `enforce --once` pass at `at`, counted into the `usage` file.
+    fn pass_at(store: &std::path::Path, usage: &std::path::Path, at: &str, mock: &mut MockExecutor) {
         let argv = ["enforce", store.to_str().unwrap(), "--once", "--usage-state", usage.to_str().unwrap(), "--at", at]
             .iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock).unwrap();
+        enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), mock).unwrap();
+    }
+    for at in ["2026-01-01T12:00:00Z", "2026-01-01T12:00:30Z"] {
+        pass_at(&store, &usage, at, &mut mock);
     }
     assert_eq!(leko_core::services::load_usage_state(&usage).unwrap().rules["t1"].active_seconds, 30);
     assert!(mock.terminated.is_empty());
@@ -163,9 +167,7 @@ fn time_limit_counts_visible_window_and_pauses_when_hidden_while_session_ignores
         ..Default::default()
     });
     for at in ["2026-01-01T12:00:40Z", "2026-01-01T12:01:20Z"] {
-        let argv = ["enforce", store.to_str().unwrap(), "--once", "--usage-state", usage.to_str().unwrap(), "--at", at]
-            .iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock).unwrap();
+        pass_at(&store, &usage, at, &mut mock);
     }
     assert_eq!(leko_core::services::load_usage_state(&usage).unwrap().rules["t1"].active_seconds, 30);
     assert!(mock.terminated.is_empty());
@@ -176,9 +178,7 @@ fn time_limit_counts_visible_window_and_pauses_when_hidden_while_session_ignores
         ..Default::default()
     });
     for at in ["2026-01-01T12:02:00Z", "2026-01-01T12:02:35Z"] {
-        let argv = ["enforce", store.to_str().unwrap(), "--once", "--usage-state", usage.to_str().unwrap(), "--at", at]
-            .iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock).unwrap();
+        pass_at(&store, &usage, at, &mut mock);
     }
     assert_eq!(leko_core::services::load_usage_state(&usage).unwrap().rules["t1"].active_seconds, 65);
     assert_eq!(mock.terminated, vec!["com.example.Bad".to_string()]);
@@ -196,9 +196,7 @@ fn time_limit_counts_visible_window_and_pauses_when_hidden_while_session_ignores
     let s_usage = dir.join("s_usage.json");
     save(&store, &NativeStore { version: 1, rules: vec![s_rule] }).unwrap();
     mock.terminated.clear();
-    let argv = ["enforce", store.to_str().unwrap(), "--once", "--usage-state", s_usage.to_str().unwrap(), "--at", "2026-01-01T12:03:00Z"]
-        .iter().map(|s| s.to_string()).collect::<Vec<String>>();
-    enforce_with(&parse(&argv).unwrap(), &mut Vec::new(), &mut Vec::new(), &mut mock).unwrap();
+    pass_at(&store, &s_usage, "2026-01-01T12:03:00Z", &mut mock);
     assert_eq!(leko_core::services::load_usage_state(&s_usage).unwrap().rules["s1"].sessions, 0);
     fs::remove_dir_all(dir).unwrap();
 }

@@ -1,7 +1,6 @@
 //! The nsfw and streaming packs start off, work like any other pack, and arm the guard only
 //! when they or another website rule are on.
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,19 +9,8 @@ use leko_core::models::Target;
 use leko_core::store::load;
 use serde_json::Value;
 
-const AT: &str = "2026-01-01T00:00:00Z";
-
 fn on(store: &Path, args: &[&str]) -> (i32, String, String) {
-    let unlock = leko_cli::commands::proofs::UNLOCK_COMMANDS.contains(&leko_cli::arguments::current_command(args[0]).as_str());
-    let mut all = vec![args[0], "--store", store.to_str().unwrap()];
-    if !unlock {
-        all.extend(["--at", AT]);
-    }
-    all.extend_from_slice(&args[1..]);
-    let raw: Vec<OsString> = all.iter().map(OsString::from).collect();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = leko_cli::run(&raw, &mut out, &mut err);
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+    crate::call(&crate::on_store(store, args).1)
 }
 
 fn temp_dir(label: &str) -> PathBuf {

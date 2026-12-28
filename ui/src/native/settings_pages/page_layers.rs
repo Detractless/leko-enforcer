@@ -3,9 +3,10 @@
 //! opens and dropped when it shuts, so the resting bar holds none of them. Every color is neutral
 //! gray except the "Exit" word and its icon.
 
-use super::page_rows::{self, Action};
-use super::page_sizes::{line_rects, row_rect, title_x, LINE_H};
+use super::page_rows::{self, Action, PageRow};
+use super::page_sizes::{body_of, line_rects, row_rect, title_x, LINE_H};
 use super::state_icons::{set_exit_icon, set_glyph, Glyph, ICON_BOX, STROKE};
+use crate::corner_column::page_width::WIDE_W;
 use crate::native::model_strip::strip_sizes::*;
 use crate::native::palette::{Gray, Palette};
 use crate::native::pill_layers::{as_path, cg, line_text, named, rect, round_stroke, rounded_path, set_text, shape};
@@ -28,6 +29,19 @@ pub fn exit_red_rgb(p: &Palette) -> (u8, u8, u8) { if p.ink.level > 0.5 { (0xFF,
 
 /// The words of "Sure?" on the solid red: black in the dark look, white in the light look.
 pub fn sure_word(p: &Palette) -> Gray { Gray { level: if p.ink.level > 0.5 { 0.0 } else { 1.0 }, alpha: 1.0 } }
+
+/// Places a wide page's holder, its fixed part, its clipped room and what scrolls in it, and gives
+/// back the room's top and height. The holder keeps the page's own width and the place it has at
+/// full width, so its parts stand still while the width glides; the strip's group, which cuts at
+/// its edge, uncovers them.
+pub fn place_wide_page([holder, fixed, view, content]: [&CALayer; 4], shift: f64, full: f64, rows: &[PageRow], offset: f64) -> (f64, f64) {
+    holder.setFrame(rect(shift, 0.0, WIDE_W, full));
+    fixed.setFrame(rect(0.0, 0.0, WIDE_W, full));
+    let (top, view_h) = body_of(rows);
+    view.setFrame(rect(0.0, top, WIDE_W, view_h));
+    content.setFrame(rect(0.0, -top - offset, WIDE_W, top + view_h + offset));
+    (top, view_h)
+}
 
 /// The room of the words "Time style" before the choice is written at the row's right end.
 const TIME_LABEL_W: f64 = 90.0;

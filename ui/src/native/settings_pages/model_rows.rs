@@ -91,7 +91,7 @@ pub fn fit_name(name: &str, room: f64) -> String {
 mod tests {
     use super::*;
     use crate::native::controller::Controller;
-    use crate::native::model_strip::strip_lists::{Open, Page};
+    use crate::native::model_strip::strip_lists::Page;
     use serde_json::{json, Value};
 
     fn entry(id: &str, name: &str, group: &str, state: &str) -> Value { json!({"id": id, "name": name, "group": group, "state": state}) }
@@ -105,16 +105,8 @@ mod tests {
         ]}))
     }
 
-    fn page(choice: ModelChoice) -> Controller {
-        let mut c = Controller::new(false);
-        c.click_down(0.0);
-        c.thread.menu.lists.follow(choice);
-        c.menu_toggle();
-        c.menu_row(2, 1.0);
-        assert_eq!((c.thread.menu.lists.open, c.thread.menu.lists.page), (Open::Menu, Page::Models));
-        c.take_posts();
-        c
-    }
+    // The Models page open over a choice, the voice's posts drained.
+    use crate::native::settings_pages::one_model::fixtures::models_page as page;
 
     #[test]
     fn the_models_page_lists_on_device_models_a_line_and_the_tools_in_the_bar_order() {

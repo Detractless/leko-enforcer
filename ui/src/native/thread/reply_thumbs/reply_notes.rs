@@ -282,7 +282,6 @@ mod tests {
     /// AC-009: "the note work keeps the layout rules"
     #[test]
     fn the_note_work_keeps_the_layout_rules() {
-        use std::process::Command;
         let ui = Path::new(env!("CARGO_MANIFEST_DIR"));
         let native = ui.join("src/native");
         let touched = ["app.rs", "card_layers.rs", "footer/footer_window.rs", "footer/mode.rs", "footer/layout.rs",
@@ -292,18 +291,7 @@ mod tests {
             let n = std::fs::read_to_string(native.join(f)).unwrap().lines().count();
             assert!(n <= 350, "{f} has {n} lines");
         }
-        for dir in ["footer", "thread/reply_thumbs"] {
-            let code = std::fs::read_dir(native.join(dir)).unwrap().filter_map(Result::ok)
-                .filter(|e| e.path().extension().is_some_and(|x| x == "rs") && e.file_name() != "mod.rs").count();
-            assert!(code <= 8, "{dir} holds {code} code files");
-        }
-        let repo = ui.parent().unwrap();
-        let git = |args: &[&str]| {
-            let out = Command::new("git").args(args).current_dir(repo).output().expect("git runs");
-            assert!(out.status.success(), "git {args:?} failed");
-            out.stdout
-        };
-        assert_eq!(std::fs::read(repo.join("Cargo.lock")).unwrap(), git(&["show", "HEAD:Cargo.lock"]), "no new crate");
+        super::super::folders_and_lock_keep_the_rules(&["footer", "thread/reply_thumbs"]);
         // This piece is finished and in main. Later work may change leko-voice and the daemon, so
         // this check no longer asks that today's unsaved change leaves them alone.
         println!("the note work keeps the layout rules: ok");

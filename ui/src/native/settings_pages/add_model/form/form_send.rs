@@ -213,6 +213,17 @@ mod tests {
 
     fn type_text(c: &mut Controller, text: &str) { for ch in text.chars() { c.page_key_text(0, Some(ch), false, 5.0); } }
 
+    /// A tool form named "Mine" for `/bin/ls`, filled in and sent with Return.
+    fn sent_tool_form() -> Controller {
+        let mut c = form_page();
+        c.menu_row(1, 3.0);
+        (c.page_key_text(48, None, false, 4.0), type_text(&mut c, "Mine")); // a tool form is at rest until Tab
+        c.page_key_text(48, None, false, 5.0);
+        type_text(&mut c, "/bin/ls");
+        c.page_key_text(36, None, false, 6.0);
+        c
+    }
+
     fn wait_for_answer(c: &mut Controller) {
         for _ in 0..200 {
             c.form_poll();
@@ -258,12 +269,7 @@ mod tests {
         }
         // A program that is not there gives the one general line.
         use_helper(Some(dir.join("missing")));
-        let mut c = form_page();
-        c.menu_row(1, 3.0);
-        (c.page_key_text(48, None, false, 4.0), type_text(&mut c, "Mine")); // a tool form is at rest until Tab
-        c.page_key_text(48, None, false, 5.0);
-        type_text(&mut c, "/bin/ls");
-        c.page_key_text(36, None, false, 6.0);
+        let mut c = sent_tool_form();
         wait_for_answer(&mut c);
         assert_eq!(c.thread.menu.lists.form.as_ref().unwrap().lines().last().map(String::as_str), Some("That model could not be added"));
         use_helper(None);
@@ -323,12 +329,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for (line, posts) in [(r#"{"ok":false,"why":"key_refused","close":[]}"#, 0), (r#"{"ok":true,"id":"own-x","name":"gpt","already":false}"#, 1)] {
             use_helper(Some(stand_in(&dir, line)));
-            let mut c = form_page();
-            c.menu_row(1, 3.0);
-            (c.page_key_text(48, None, false, 4.0), type_text(&mut c, "Mine")); // a tool form is at rest until Tab
-            c.page_key_text(48, None, false, 5.0);
-            type_text(&mut c, "/bin/ls");
-            c.page_key_text(36, None, false, 6.0);
+            let mut c = sent_tool_form();
             c.escape(7.0);
             assert!(c.thread.menu.lists.form.is_none() && c.form_waiting(), "left, and still working");
             c.menu_row(1, 8.0);

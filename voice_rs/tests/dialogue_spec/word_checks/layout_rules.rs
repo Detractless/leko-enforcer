@@ -32,6 +32,21 @@ fn files_under(folder: &Path, extensions: &[&str], out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The code files of `folder`: at most 8, every named one there, each at most 349 lines.
+fn capped_folder(repo: &Path, folder: &str, names: &[&str]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    files_under(&repo.join(folder), &["rs"], &mut found);
+    assert!(found.len() <= 8, "{folder} holds {} code files, at most 8", found.len());
+    for name in names {
+        assert!(repo.join(folder).join(name).is_file(), "{folder}/{name} is missing");
+    }
+    for file in &found {
+        let lines = line_count(file);
+        assert!(lines <= 349, "{} has {lines} lines, at most 349", file.display());
+    }
+    found
+}
+
 /// Everything that breaks the layout rules or touches a protected path.
 pub fn layout_problems() -> Vec<String> {
     let root = crate_root();
@@ -143,15 +158,7 @@ fn usage_day_store_files_stay_in_caps_and_off_protected_paths() {
         ("cli/src/services/usage_clock", vec!["mod.rs", "daemon_site.rs", "screen_lock.rs", "tick_credit.rs", "write_gate.rs", "tick_recorder.rs"]),
     ];
     for (folder, names) in new_folders {
-        let mut found = Vec::new();
-        files_under(&repo.join(folder), &["rs"], &mut found);
-        assert!(found.len() <= 8, "{folder} holds {} code files, at most 8", found.len());
-        for name in names {
-            assert!(repo.join(folder).join(name).is_file(), "{folder}/{name} is missing");
-        }
-        for file in found {
-            let lines = line_count(&file);
-            assert!(lines <= 349, "{} has {lines} lines, at most 349", file.display());
+        for file in capped_folder(&repo, folder, &names) {
             assert!(snake_case(file.file_stem().unwrap().to_str().unwrap()), "{} is not snake_case", file.display());
         }
     }
@@ -182,16 +189,7 @@ fn usage_card_files_stay_in_caps_and_card_flow_does_not_grow() {
         ("voice_rs/src/dialog/usage_answers", vec!["mod.rs", "card_payload.rs", "card_picks.rs"]),
     ];
     for (folder, names) in folders {
-        let mut found = Vec::new();
-        files_under(&repo.join(folder), &["rs"], &mut found);
-        assert!(found.len() <= 8, "{folder} holds {} code files, at most 8", found.len());
-        for name in names {
-            assert!(repo.join(folder).join(name).is_file(), "{folder}/{name} is missing");
-        }
-        for file in found {
-            let lines = line_count(&file);
-            assert!(lines <= 349, "{} has {lines} lines, at most 349", file.display());
-        }
+        capped_folder(&repo, folder, &names);
     }
     assert!(line_count(&repo.join("ui/src/native/card_flow.rs")) <= 349, "card_flow.rs is over 349 lines");
     let changed = git(&["status", "--porcelain", "--", "ui/src/native/card_flow.rs"]);

@@ -15,7 +15,8 @@ use crate::native::pill_layers::{as_path, cg, line_text, lines as lines_path, na
 use crate::native::settings_pages::model_layers::count;
 use crate::native::settings_pages::model_rows::fit_name;
 use crate::native::settings_pages::page_rows::{Action, PageRow};
-use crate::native::settings_pages::page_sizes::{body_of, max_offset, placed_of, row_rect_of, title_x};
+use crate::native::settings_pages::page_layers::place_wide_page;
+use crate::native::settings_pages::page_sizes::{max_offset, placed_of, row_rect_of, title_x};
 use crate::native::settings_pages::state_icons::{set_glyph, Glyph};
 use crate::native::thread::column_parts::part_backing::{backing, lit_backing, Part};
 use crate::native::thread::corner_menu::{CornerMenu, Hot};
@@ -209,13 +210,7 @@ impl BrowseLayers {
             self.thumb.setBackgroundColor(Some(&cg(p.muted)));
             self.thumb.setOpacity(0.55);
         }
-        // The holder keeps the page's own width and the place it has at full width, so its parts stand
-        // still while the width glides; the strip's group, which cuts at its edge, uncovers them.
-        self.holder.setFrame(rect(menu.page_shift(WIDE_W), 0.0, WIDE_W, full));
-        self.fixed.setFrame(rect(0.0, 0.0, WIDE_W, full));
-        let (top, view_h) = body_of(&self.rows);
-        self.view.setFrame(rect(0.0, top, WIDE_W, view_h));
-        self.content.setFrame(rect(0.0, -top - self.offset, WIDE_W, top + view_h + self.offset));
+        let (top, _) = place_wide_page([&self.holder, &self.fixed, &self.view, &self.content], menu.page_shift(WIDE_W), full, &self.rows, self.offset);
         self.title.setHidden(!shown);
         self.back.setHidden(!shown);
         self.title.setForegroundColor(Some(&cg(p.ink)));

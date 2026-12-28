@@ -144,28 +144,6 @@ pub struct CountdownsReport {
     pub soonest: Option<CountdownItem>,
 }
 
-fn pass_expiry(
-    earned: chrono::DateTime<chrono::Utc>,
-    length: &crate::models::PassLength,
-    moment: &Moment,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    use chrono::{Duration, LocalResult, TimeZone, Utc};
-    match length {
-        crate::models::PassLength::TimedPass { minutes } => {
-            Some(earned + Duration::minutes(*minutes as i64))
-        }
-        crate::models::PassLength::RestOfDayPass => {
-            let local = earned.with_timezone(&moment.zone);
-            let next_midnight = (local.date_naive() + Duration::days(1)).and_hms_opt(0, 0, 0)?;
-            match moment.zone.from_local_datetime(&next_midnight) {
-                LocalResult::Single(value) => Some(value.with_timezone(&Utc)),
-                LocalResult::Ambiguous(earliest, _) => Some(earliest.with_timezone(&Utc)),
-                LocalResult::None => None,
-            }
-        }
-    }
-}
-
 pub fn rule_countdowns(
     rule: &crate::models::TechnologyManagementRule,
     usage_file: &crate::services::UsageStateFile,
@@ -208,7 +186,7 @@ pub fn rule_countdowns(
         if let Pass::EarnPass { length, .. } = &rule.pass {
             if let Some(end) = p_state.earned_at.as_deref()
                 .and_then(|s| Moment::parse(s, moment.zone).ok())
-                .and_then(|earned| pass_expiry(earned.utc, length, moment))
+                .and_then(|earned| crate::domain::pass_eval::expiry(earned.utc, length, moment))
             {
                 if end > moment.utc {
                     let kind = match length {

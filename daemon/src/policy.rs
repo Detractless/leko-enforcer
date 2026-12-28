@@ -114,6 +114,13 @@ pub(crate) fn readable_rules(path: &Path) -> Vec<TechnologyManagementRule> {
         .collect()
 }
 
+/// Adds a site to the list for `rule`, once: the first rule that names a site keeps it.
+fn add_site(blocked: &mut Vec<EnforcedSite>, domain: String, rule: &TechnologyManagementRule) {
+    if !blocked.iter().any(|b| b.domain == domain) {
+        blocked.push(EnforcedSite { domain, rule_id: rule.id.clone(), rule_title: rule.name.clone(), mechanic: "schedule".to_string() });
+    }
+}
+
 /// Build the extension policy from the rules file: sites of every enforced specific-websites
 /// rule are blocked; the first enforced allow-only rule turns allow-only on with its sites.
 /// It runs in the Mac's own zone, so a daily limit turns over at the user's midnight.
@@ -144,15 +151,7 @@ pub fn build_v2_policy_in(settings_path: &Path, moment: &Moment) -> V2Policy {
         if is_separate(rule) {
             // Each site has its own counter: only the sites that used theirs up are blocked.
             for site in spent_sites(rule, &usage_file, &pass, moment) {
-                let domain = display_site(&site);
-                if !blocked.iter().any(|b| b.domain == domain) {
-                    blocked.push(EnforcedSite {
-                        domain,
-                        rule_id: rule.id.clone(),
-                        rule_title: rule.name.clone(),
-                        mechanic: "schedule".to_string(),
-                    });
-                }
+                add_site(&mut blocked, display_site(&site), rule);
             }
             continue;
         }
@@ -166,14 +165,7 @@ pub fn build_v2_policy_in(settings_path: &Path, moment: &Moment) -> V2Policy {
             Target::SpecificWebsites { sites } => {
                 // Section entries (a path) are judged per page in /api/evaluate, never as a whole domain.
                 for domain in sites.iter().filter(|site| !is_section_entry(site)).map(|site| display_site(site)) {
-                    if !blocked.iter().any(|b| b.domain == domain) {
-                        blocked.push(EnforcedSite {
-                            domain,
-                            rule_id: rule.id.clone(),
-                            rule_title: rule.name.clone(),
-                            mechanic: "schedule".to_string(),
-                        });
-                    }
+                    add_site(&mut blocked, domain, rule);
                 }
             }
             Target::AllowOnlyWebsites { allowed_sites, .. } if allow_only.is_none() => {

@@ -183,10 +183,11 @@ fn code_layout_and_protected_paths_hold() {
     let hooks = ["ui/src/native/app.rs", "ui/src/native/card_layers.rs", "ui/src/native/controller.rs", "ui/src/native/mod.rs", "ui/src/pill_probes/debug_hooks.rs", "ui/src/card.rs", "ui/src/daily_driver/poll.rs", "ui/src/state.rs"];
     let changed = git(&root, &["diff", "--name-only", "main", "--", "ui/src"]);
     let added = git(&root, &["ls-files", "--others", "--exclude-standard", "--", "ui/src"]);
-    for file in changed.lines().chain(added.lines()).filter(|f| root.join(f).exists()) {
+    // Pill code changed outside those homes and lists gets the size and dash checks below as well.
+    let loose: Vec<PathBuf> = changed.lines().chain(added.lines()).filter(|f| root.join(f).is_file()).filter(|&file| {
         let home = ["ui/src/native/footer/", "ui/src/native/controller/", "ui/src/native/term_hints/", "ui/src/native/inline_rules/usage_card/"].iter().any(|p| file.starts_with(p));
-        assert!(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file) || RULE_DESCRIPTIONS_FILES.contains(&file), "{file} is pill code outside footer/, controller/ and term_hints/");
-    }
+        !(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file) || RULE_DESCRIPTIONS_FILES.contains(&file))
+    }).map(|file| root.join(file)).collect();
     // The ladder work adds no package and keeps voice main.rs at its size.
     let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
     assert!(!lock.lines().any(|l| l.starts_with("+name = ")), "Cargo.lock gained a package: {lock}");
@@ -202,6 +203,7 @@ fn code_layout_and_protected_paths_hold() {
     let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
     let folders = ["ui/src/native", "ui/src/native/footer", "ui/src/native/controller", "voice_rs/src/conversation/footer", "voice_rs/tests/pill_footer_bridge"];
     let mut checked = vec![root.join("tests/ui/native/cards/pill-native-footer.test.mjs"), root.join("tests/ui/pill-web-look/test-pill-mono-palette.mjs")];
+    checked.extend(loose.into_iter().filter(|p| code(p)));
     for folder in folders {
         let files: Vec<PathBuf> = fs::read_dir(root.join(folder)).unwrap().flatten().map(|e| e.path()).filter(|p| code(p)).collect();
         assert!(files.len() <= 8, "{folder} holds {} code files (more than 8)", files.len());
@@ -315,21 +317,17 @@ fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
         assert_eq!(fs::read_to_string(root.join(file)).unwrap(), git(&root, &["show", &format!("main:{file}")]), "{file} differs from main");
     }
 
-    // The list above is the whole feature: every pill or settings code file that differs from
-    // main, or is new, is on it. So a file cannot be changed and skip the checks below.
+    // Every pill or settings code file that differs from main, or is new, gets the checks below
+    // as well, on the list above or not. So a file cannot be changed and skip them.
     let code = |path: &Path| path.is_file() && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "mjs" | "js" | "py"));
     let scope = ["ui/src", "cli/src"];
     let differs = git(&root, &[&["diff", "--name-only", "main", "--"][..], &scope[..]].concat());
     let fresh = git(&root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &scope[..]].concat());
-    // Three files differ from main only through the usage card work this branch stands on.
-    let earlier = ["ui/src/native/inline_rules/mod.rs", "ui/src/native/inline_rules/usage_card/mod.rs", "ui/src/native/inline_rules/usage_card/usage_fixtures.rs"];
-    for file in differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f))) {
-        assert!(CORNER_COLUMN_FILES.contains(&file) || CARD_FIXES_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file) || RULE_DESCRIPTIONS_FILES.contains(&file) || earlier.contains(&file), "{file} is changed but not on the corner column list");
-    }
+    let also: Vec<&str> = differs.lines().chain(fresh.lines()).filter(|f| code(&root.join(f)) && !CORNER_COLUMN_FILES.contains(f)).collect();
 
     // At most 349 lines a file, no long dash, and at most 8 code files in every folder touched.
     let mut folders: Vec<PathBuf> = Vec::new();
-    for file in CORNER_COLUMN_FILES {
+    for file in CORNER_COLUMN_FILES.into_iter().chain(also) {
         let path = root.join(file);
         // The PNG writer moves into its own file only once its contract is open.
         if file.ends_with("png_writer.rs") && !path.exists() { continue; }

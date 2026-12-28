@@ -42,6 +42,11 @@ pub fn save(args: &CliArgs, store: &NativeStore) -> CommandResult {
     leko_core::store::save(&store_path(args), store).map_err(|error| refused(error.to_string(), 1))
 }
 
+/// The `--id` value, or the usage refusal when the flag is missing.
+pub fn required_id(args: &CliArgs) -> Result<&String, (String, i32)> {
+    args.flags.get("id").ok_or_else(|| refused("The flag --id needs a value.", 2))
+}
+
 pub fn find_rule<'a>(
     store: &'a NativeStore,
     id: &str,

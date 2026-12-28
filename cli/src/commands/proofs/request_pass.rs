@@ -15,7 +15,7 @@ use leko_core::services::{
 
 use super::{gather, with_real_env, ProofEnv};
 use crate::arguments::CliArgs;
-use crate::commands::{emit_json, find_rule, load, refused, store_path, CommandResult};
+use crate::commands::{emit_json, find_rule, load, refused, required_id, store_path, CommandResult};
 use crate::services::addon;
 use crate::services::output_human;
 use crate::services::usage_tracker::{pass_state_path_for, usage_state_path_for};
@@ -27,10 +27,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     if !addon::check_pinned(args).map_err(|error| refused(error, 1))? {
         return Err(refused("the custom verifier was not satisfied", 1));
     }
-    let id = args
-        .flags
-        .get("id")
-        .ok_or_else(|| refused("The flag --id needs a value.", 2))?;
+    let id = required_id(args)?;
     let store = load(args)?;
     let rule = find_rule(&store, id)?;
     let pass: Pass = rule.pass.clone();

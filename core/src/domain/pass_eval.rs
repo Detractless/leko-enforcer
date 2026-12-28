@@ -10,7 +10,8 @@ pub struct PassState {
     pub window_key: String,
 }
 
-fn expiry(earned: DateTime<Utc>, length: &PassLength, moment: &Moment) -> Option<DateTime<Utc>> {
+/// When a pass earned at `earned` ends: after its minutes, or at the next local midnight.
+pub(crate) fn expiry(earned: DateTime<Utc>, length: &PassLength, moment: &Moment) -> Option<DateTime<Utc>> {
     match length {
         PassLength::TimedPass { minutes } => Some(earned + Duration::minutes(*minutes as i64)),
         PassLength::RestOfDayPass => {

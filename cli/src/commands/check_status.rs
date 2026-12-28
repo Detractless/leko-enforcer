@@ -6,16 +6,13 @@ use leko_core::services::{load_pass_state, load_usage_state, PassStateFile, Usag
 
 use crate::arguments::CliArgs;
 use crate::clock::CliClock;
-use crate::commands::{find_rule, load, refused, store_path, CommandResult};
+use crate::commands::{find_rule, load, refused, required_id, store_path, CommandResult};
 use crate::services::enforcement_loop::pass_state_for;
 use crate::services::usage_tracker::{pass_state_path_for, resolve_status_usage, usage_state_path_for};
 use crate::services::{output_human, output_json};
 
 pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
-    let id = args
-        .flags
-        .get("id")
-        .ok_or_else(|| refused("The flag --id needs a value.", 2))?;
+    let id = required_id(args)?;
     let store = load(args)?;
     let rule = find_rule(&store, id)?;
     let clock = CliClock::from_args(args).map_err(|error| refused(error, 1))?;

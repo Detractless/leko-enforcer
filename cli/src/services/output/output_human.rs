@@ -61,17 +61,10 @@ pub fn requirement_name(req: &PassRequirement) -> &'static str {
 }
 
 pub fn seal_name(seal: &Seal) -> &'static str {
+    // The ladder name of the seal; the custom verifier is printed without the word "Seal".
     match seal {
-        Seal::NoSeal => "No Seal",
-        Seal::CountdownSeal { .. } => "Countdown Seal",
-        Seal::QueuedDelaySeal { .. } => "Queued Delay Seal",
-        Seal::TypingSeal { .. } => "Typing Seal",
-        Seal::TaskSeal { .. } => "Task Seal",
-        Seal::EditWindowSeal { .. } => "Edit Window Seal",
-        Seal::ActiveScheduleSeal { .. } => "Active Schedule Seal",
-        Seal::PartnerPasswordSeal { .. } => "Partner Password Seal",
-        Seal::RestartSeal => "Restart Seal",
         Seal::CustomVerifier { .. } => "Custom Verifier",
+        other => other.display_name(),
     }
 }
 

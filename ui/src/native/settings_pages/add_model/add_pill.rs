@@ -45,7 +45,7 @@ mod tests {
     use crate::native::palette::{DARK, LIGHT};
     use crate::native::settings_pages::add_model::form::form_fields::Way;
     use crate::native::settings_pages::add_model::form::form_state::Step;
-    use crate::native::settings_pages::one_model::{fixtures::mixed, Candidate};
+    use crate::native::settings_pages::one_model::{fixtures::{add_form_lists, mixed}, Candidate};
     use crate::native::thread::corner_menu::CornerMenu;
     use objc2_core_graphics::{CGColor, CGPath};
     use objc2_quartz_core::CALayer;
@@ -99,12 +99,7 @@ mod tests {
     }
 
     fn form_page(way: Way, filled: bool) -> StripLists {
-        let mut lists = StripLists::default();
-        lists.follow(mixed());
-        lists.toggle(Open::Menu);
-        lists.show_models_page();
-        lists.show_add_page();
-        lists.open_form(way);
+        let mut lists = add_form_lists(way);
         let form = lists.form.as_mut().expect("the form is open");
         if filled {
             // Made-up words in every row that takes text; the file row takes its path from the picker.

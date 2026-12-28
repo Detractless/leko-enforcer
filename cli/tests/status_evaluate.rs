@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use leko_cli::browser_guard::running_browsers::{AppSystem, RunningApp};
 use leko_core::models::{
@@ -206,7 +207,7 @@ fn pass_rule() -> TechnologyManagementRule {
     rule(Target::SpecificApps { apps: vec!["com.example.Bad".to_string()] }, earned)
 }
 
-fn pass_file(path: &std::path::Path, earned_at: &str) {
+fn pass_file(path: &Path, earned_at: &str) {
     save_pass_state(path, &PassStateFile {
         version: 1,
         passes: HashMap::from([("r1".to_string(), StoredPass {
@@ -219,37 +220,20 @@ fn pass_file(path: &std::path::Path, earned_at: &str) {
     }).unwrap();
 }
 
-#[test]
-fn the_live_loop_reads_persisted_pass_state() {
-    let dir = std::env::temp_dir().join(format!("leko-loop-pass-{}-live", std::process::id()));
+/// A fresh temp folder named after `label` with the pass rule saved and a pass earned at
+/// `earned_at`. Returns the rules file and the pass-state file.
+fn pass_store(label: &str, earned_at: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("leko-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("store.json");
-    let state = dir.join("pass-state.json");
+    let (store, state) = (dir.join("store.json"), dir.join("pass-state.json"));
     leko_core::store::save(&store, &NativeStore { version: 1, rules: vec![pass_rule()] }).unwrap();
-    pass_file(&state, "2026-01-01T12:00:00Z");
-
-    let argv = ["enforce", store.to_str().unwrap(), "--once", "--pass-state",
-                state.to_str().unwrap(), "--at", "2026-01-01T12:00:30Z"]
-        .iter().map(|value| value.to_string()).collect::<Vec<String>>();
-    let parsed = parse(&argv).unwrap();
-    let mut mock = MockExecutor::default();
-    mock.apps.push(ObservedApp { pid: 20, bundle: Some("com.example.Bad".to_string()) });
-    let mut out = Vec::new();
-    assert!(enforce_with(&parsed, &mut out, &mut Vec::new(), &mut mock).is_ok());
-    assert!(mock.terminated.is_empty(), "a live pass did not suspend enforcement");
+    pass_file(&state, earned_at);
+    (store, state)
 }
 
-#[test]
-fn an_expired_pass_resumes_enforcement_on_the_next_tick() {
-    let dir = std::env::temp_dir().join(format!("leko-loop-pass-{}-expired", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("store.json");
-    let state = dir.join("pass-state.json");
-    leko_core::store::save(&store, &NativeStore { version: 1, rules: vec![pass_rule()] }).unwrap();
-    pass_file(&state, "2026-01-01T11:00:00Z");
-
+/// One `enforce --once` at 12:00:30 with the saved passes while the app of the rule is running.
+fn enforce_once_with_pass(store: &Path, state: &Path) -> MockExecutor {
     let argv = ["enforce", store.to_str().unwrap(), "--once", "--pass-state",
                 state.to_str().unwrap(), "--at", "2026-01-01T12:00:30Z"]
         .iter().map(|value| value.to_string()).collect::<Vec<String>>();
@@ -257,18 +241,26 @@ fn an_expired_pass_resumes_enforcement_on_the_next_tick() {
     let mut mock = MockExecutor::default();
     mock.apps.push(ObservedApp { pid: 20, bundle: Some("com.example.Bad".to_string()) });
     assert!(enforce_with(&parsed, &mut Vec::new(), &mut Vec::new(), &mut mock).is_ok());
+    mock
+}
+
+#[test]
+fn the_live_loop_reads_persisted_pass_state() {
+    let (store, state) = pass_store("loop-pass-live", "2026-01-01T12:00:00Z");
+    let mock = enforce_once_with_pass(&store, &state);
+    assert!(mock.terminated.is_empty(), "a live pass did not suspend enforcement");
+}
+
+#[test]
+fn an_expired_pass_resumes_enforcement_on_the_next_tick() {
+    let (store, state) = pass_store("loop-pass-expired", "2026-01-01T11:00:00Z");
+    let mock = enforce_once_with_pass(&store, &state);
     assert_eq!(mock.terminated, vec!["com.example.Bad".to_string()]);
 }
 
 #[test]
 fn status_and_json_reflect_persisted_passes() {
-    let dir = std::env::temp_dir().join(format!("leko-status-pass-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("store.json");
-    let state = dir.join("pass-state.json");
-    leko_core::store::save(&store, &NativeStore { version: 1, rules: vec![pass_rule()] }).unwrap();
-    pass_file(&state, "2026-01-01T12:00:00Z");
+    let (store, state) = pass_store("status-pass", "2026-01-01T12:00:00Z");
     let flag = store.to_str().unwrap();
     let values = call(&["check-status", "--store", flag, "--id", "r1", "--pass-state",
                         state.to_str().unwrap(), "--json", "--at", "2026-01-01T12:00:30Z"]);

@@ -32,10 +32,9 @@ impl RowParts {
 mod tests {
     use super::*;
     use crate::native::model_strip::strip_layers::StripLayers;
-    use crate::native::model_strip::strip_lists::{Open, StripLists};
     use crate::native::palette::{DARK, LIGHT};
     use crate::native::settings_pages::add_model::form::{folder_mark::MARK_ROOM, form_fields::Way};
-    use crate::native::settings_pages::one_model::fixtures::mixed;
+    use crate::native::settings_pages::one_model::fixtures::add_form_lists;
     use crate::native::settings_pages::state_icons::ICON_BOX;
     use crate::native::model_strip::strip_sizes::ICON_GAP;
     use crate::native::thread::corner_menu::CornerMenu;
@@ -67,12 +66,7 @@ mod tests {
 
     /// The Add model page's form `way`, with `boxed` as the form's box flag, drawn in look `p`.
     fn drawn(way: Way, boxed: bool, p: &'static Palette) -> (Vec<(String, f64, f64, [f64; 4])>, usize) {
-        let mut lists = StripLists::default();
-        lists.follow(mixed());
-        lists.toggle(Open::Menu);
-        lists.show_models_page();
-        lists.show_add_page();
-        lists.open_form(way);
+        let mut lists = add_form_lists(way);
         let form = lists.form.as_mut().expect("the form is open");
         if boxed { form.tap(0); form.boxed = true; }
         let (card, mut menu) = (CALayer::new(), CornerMenu::default());

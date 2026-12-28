@@ -48,25 +48,9 @@ fn ptt_start_prespawns_glide_and_idle_unloads_with_prewarm() {
     assert!(worker.warm_count() >= 2);
 }
 
-/// Mock `--stt-worker`: logs each spawn to `<script>.spawns`, waits `ready` s before its ready line,
-/// then answers each request with "mock text" after `decode` s. Returns (script, model dir).
-fn mock_stt(dir: &Path, ready: &str, decode: &str) -> (PathBuf, PathBuf) {
-    let model = dir.join("model");
-    fs::create_dir_all(&model).unwrap();
-    fs::write(model.join("tokens.txt"), "").unwrap();
-    fs::write(model.join("encoder.onnx"), "").unwrap();
-    let script = dir.join("mock-stt.sh");
-    let body = format!(
-        "#!/bin/sh\necho spawn >> \"$0.spawns\"\nsleep {ready}\necho '{{\"ready\":true,\"load_ms\":1,\"version\":\"mock\",\"protocol\":1}}'\nwhile :; do\n  n=$(dd bs=65536 count=1 2>/dev/null | wc -c)\n  [ \"$n\" -gt 0 ] || exit 0\n  sleep {decode}\n  echo '{{\"text\":\"mock text\",\"decode_ms\":1}}'\ndone\n"
-    );
-    fs::write(&script, body).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    (script, model)
-}
-
-fn spawn_count(script: &Path) -> usize {
-    fs::read_to_string(format!("{}.spawns", script.display())).map(|s| s.lines().count()).unwrap_or(0)
-}
+#[path = "thread_rig/scripted_stt_worker.rs"]
+mod scripted_stt_worker;
+use scripted_stt_worker::{mock_stt, spawn_count};
 
 #[test]
 fn ptt_start_prespawns_stt_worker_once() {

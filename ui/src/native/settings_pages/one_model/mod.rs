@@ -97,7 +97,8 @@ pub fn scene_kind(lists: &mut StripLists, kind: &str) {
 #[cfg(test)]
 pub(crate) mod fixtures {
     use crate::native::controller::Controller;
-    use crate::native::model_strip::strip_lists::{ModelChoice, Open, Page};
+    use crate::native::model_strip::strip_lists::{ModelChoice, Open, Page, StripLists};
+    use crate::native::settings_pages::add_model::form::form_fields::Way;
     use serde_json::{json, Value};
 
     pub fn entry(id: &str, name: &str, group: &str, state: &str) -> Value { json!({ "id": id, "name": name, "group": group, "state": state }) }
@@ -105,6 +106,17 @@ pub(crate) mod fixtures {
     /// Instant and Codex ready, Claude ready, Gemini not set up.
     pub fn mixed() -> ModelChoice {
         ModelChoice::from_value(&json!({ "modelList": [entry("instant", "Instant", "device", "ready"), entry("claude", "Claude", "tool", "ready"), entry("gemini", "Gemini", "tool", "connect"), entry("codex", "Codex", "tool", "ready")] }))
+    }
+
+    /// The strip of `mixed()` with the Add model page open on the form `way`.
+    pub fn add_form_lists(way: Way) -> StripLists {
+        let mut lists = StripLists::default();
+        lists.follow(mixed());
+        lists.toggle(Open::Menu);
+        lists.show_models_page();
+        lists.show_add_page();
+        lists.open_form(way);
+        lists
     }
 
     /// A model added from Hugging Face (made-up names), its file said to be at `path`.

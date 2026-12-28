@@ -124,23 +124,29 @@ fn repeated_pass_requests_obey_the_cap() {
     assert!(code == 1 && err.contains("cap"), "the third pass in one day is refused: {err}");
 }
 
-#[test]
-fn engagement_pass_records_after_focus_requirement() {
-    let dir = std::env::temp_dir().join(format!("leko-cli-eng-{}", std::process::id()));
+/// A fresh temp folder named after `label` holding the rule "eng": one pass a day, earned by
+/// `seconds` of focus in Notes. Returns the folder and the rules file.
+fn engagement_rule(label: &str, seconds: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("leko-cli-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let store = dir.join("store.json");
-    let flag = store.to_str().unwrap();
-
     let created = call(&[
-        "create-rule", "--store", flag, "--id", "eng", "--name", "Earn",
+        "create-rule", "--store", store.to_str().unwrap(), "--id", "eng", "--name", "Earn",
         "--target", r#"{"kind":"specific_apps","apps":["com.example.Bad"]}"#,
         "--penalty", r#""force_close_penalty""#,
         "--engagement-pass", "--engagement-targets", "com.apple.Notes",
-        "--engagement-seconds", "120", "--pass-minutes", "15", "--pass-cap", "1",
+        "--engagement-seconds", seconds, "--pass-minutes", "15", "--pass-cap", "1",
         "--at", "2026-01-01T00:00:00Z",
     ]);
     assert_eq!(created.0, 0, "{} {}", created.1, created.2);
+    (dir, store)
+}
+
+#[test]
+fn engagement_pass_records_after_focus_requirement() {
+    let (dir, store) = engagement_rule("eng", "120");
+    let flag = store.to_str().unwrap();
     let before = fs::read(&store).unwrap();
 
     let too_soon = at("2026-01-01T12:00:00Z", &["request-pass", "--store", flag, "--id", "eng"]);
@@ -169,21 +175,8 @@ fn engagement_pass_records_after_focus_requirement() {
 
 #[test]
 fn engagement_pass_ignores_visible_background_apps() {
-    let dir = std::env::temp_dir().join(format!("leko-cli-eng-bg-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let store = dir.join("store.json");
+    let (dir, store) = engagement_rule("eng-bg", "60");
     let flag = store.to_str().unwrap();
-
-    let created = call(&[
-        "create-rule", "--store", flag, "--id", "eng", "--name", "Earn",
-        "--target", r#"{"kind":"specific_apps","apps":["com.example.Bad"]}"#,
-        "--penalty", r#""force_close_penalty""#,
-        "--engagement-pass", "--engagement-targets", "com.apple.Notes",
-        "--engagement-seconds", "60", "--pass-minutes", "15", "--pass-cap", "1",
-        "--at", "2026-01-01T00:00:00Z",
-    ]);
-    assert_eq!(created.0, 0, "{} {}", created.1, created.2);
 
     let pass_state = dir.join("store.pass-state.json");
     let usage_state = dir.join("store.usage-state.json");

@@ -74,7 +74,7 @@ mod tests {
         (snap.state, snap.text, snap.width, snap.height)
     }
 
-    /// AC-014: "blocked and enforced events show the same pill state"
+    /// Checks: "blocked and enforced events show the same pill state"
     #[test]
     fn blocked_and_enforced_events_show_the_same_pill_state() {
         assert_eq!(shown("blocked", Some("Study")), shown("enforced", Some("Study")));

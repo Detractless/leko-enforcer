@@ -27,7 +27,7 @@ fn a_transcript_event_fills_the_box_without_a_bubble_or_a_post() {
     assert!(!c.card.thinking && (c.state.clone(), c.thread.turns.len()) == (state, turns), "no thinking bubble, no new turn");
 }
 
-/// AC-014: "the pill stops animating when speech ends and the card stays open"
+/// Checks: "the pill stops animating when speech ends and the card stays open"
 #[test]
 fn the_pill_stops_animating_when_speech_ends_and_the_card_stays_open() {
     let mut c = Controller::new(false);

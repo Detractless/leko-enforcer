@@ -1,4 +1,4 @@
-//! Wave 1a website_mode order (AC-003). `sequential` asks the streaming tree and then the nsfw
+//! Wave 1a website_mode order. `sequential` asks the streaming tree and then the nsfw
 //! tree one question at a time (2 forward passes on an ALLOW page, up to 6 on a BLOCK page).
 //! `batched` asks both root questions in one forward round, then only the triggered follow-ups,
 //! batched when both trees continue (1 to 3 rounds). Prompts, options, cuts and precedence are the
@@ -28,7 +28,7 @@ pub enum WebsiteMode {
 }
 
 /// The mode used when `LEKO_GLIDE_WEBSITE` is unset or not a known word. Batched only when the
-/// AC-011 Mac measurement found it at most 0.97 of sequential on Metal and on CPU.
+/// The Mac measurement found it at most 0.97 of sequential on Metal and on CPU.
 pub const DEFAULT_WEBSITE_MODE: WebsiteMode = WebsiteMode::Sequential;
 
 impl WebsiteMode {

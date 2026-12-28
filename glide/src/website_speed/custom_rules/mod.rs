@@ -1,4 +1,4 @@
-//! Wave 2 `custom_rules` mode (AC-009, AC-010): every custom website rule for one page in a single
+//! Wave 2 `custom_rules` mode: every custom website rule for one page in a single
 //! `score_batch` call, instead of one forward pass per rule. A rule with no descriptions asks the
 //! exact question `custom_rule_request` builds; a description replaces only that rule's option
 //! text. Rules keep their order, and the first one at or over its threshold blocks.

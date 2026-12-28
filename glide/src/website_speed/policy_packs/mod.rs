@@ -1,4 +1,4 @@
-//! Policy packs (AC-004 to AC-007): 15 named topic packs plus the nsfw and streaming packs (which run their own trees, see
+//! Policy packs: 15 named topic packs plus the nsfw and streaming packs (which run their own trees, see
 //! `safety_trees`), each asked as its own contrastive
 //! two option question, scored with every custom rule for the page in ONE `score_batch` call.
 //! A block pack matches at 0.70 or more. A matched allow pack sets aside only the matched block

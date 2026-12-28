@@ -1,7 +1,7 @@
 //! AC-014 and AC-015 of `local-model-pick`: no test of this piece loads a real model or names the
 //! real models folder, and the piece keeps the size, folder, dash, lock file and protected path rules.
 
-use super::{git, is_code, lock_packages, root};
+use super::{is_code, piece_limits, root};
 use std::fs;
 use std::path::PathBuf;
 
@@ -21,16 +21,6 @@ fn files_under(path: &str) -> Vec<PathBuf> {
         }
     }
     out
-}
-
-/// Every code file changed or added in these folders compared with main, plus the unsaved ones.
-fn changed_code() -> Vec<String> {
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &CRATES[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &CRATES[..]].concat());
-    let mut files: Vec<String> = changed.lines().chain(fresh.lines()).map(str::to_string).filter(|f| is_code(&root().join(f))).collect();
-    files.sort();
-    files.dedup();
-    files
 }
 
 /// AC-014: the tests run on made-up folders and a stand-in worker, and name nothing real.
@@ -72,29 +62,8 @@ pub fn size_folder_dash_and_protected_path_rules() {
         "model_strip/local_pick/bar_rows.rs", "model_strip/local_pick/picked_added.rs", "model_choice/picked_model.rs", "voice_rs/src/workers.rs",
         "tests/local_model_pick/main.rs", "cli/src/daily_driver/pill_config.rs", "pill_probes/page_scenes.rs", "model_strip/strip_shown_tests.rs",
     ];
-    let files = super::piece_files(&named, changed_code());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    super::pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    let files = super::piece_files(&named, piece_limits::changed_code(&CRATES));
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE]);
     // Every test this piece's contract cites exists, in its file or in a module file beside a test `main.rs`.
     let text = fs::read_to_string(root.join(".agent/contracts/local-model-pick.md")).unwrap();
     let mut checked = 0;

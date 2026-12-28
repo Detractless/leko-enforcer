@@ -19,7 +19,8 @@ const UNSUPPORTED: &[&str] = &[
     "tomorrow", "until", "always", "indefinitely",
 ];
 
-fn tokens(text: &str) -> Vec<String> {
+/// The words and numbers of a sentence, lower case, with the punctuation gone.
+pub(super) fn tokens(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !(c.is_alphanumeric() || c == '.'))
         .map(|t| t.trim_matches('.'))

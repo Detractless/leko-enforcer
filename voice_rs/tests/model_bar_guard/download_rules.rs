@@ -1,7 +1,7 @@
 //! AC-028 and AC-029 of `model-download`: no test reaches the internet or the real models folder,
 //! and the piece keeps the size, folder, dash, lock file and protected path rules.
 
-use super::{git, is_code, lock_packages, root};
+use super::{is_code, piece_limits, root};
 use std::fs;
 use std::path::PathBuf;
 
@@ -21,12 +21,7 @@ const PIECE: [&str; 17] = [
 ];
 
 fn changed_code() -> Vec<String> {
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &CRATES[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &CRATES[..]].concat());
-    let mut files: Vec<String> = changed.lines().chain(fresh.lines()).map(str::to_string).filter(|f| is_code(&root().join(f)) && PIECE.iter().any(|p| f.starts_with(p))).collect();
-    files.sort();
-    files.dedup();
-    files
+    piece_limits::changed_code(&CRATES).into_iter().filter(|f| PIECE.iter().any(|p| f.starts_with(p))).collect()
 }
 
 fn code_files_in(dir: &str) -> Vec<PathBuf> {
@@ -76,34 +71,11 @@ pub fn no_outside_address_or_real_folder() {
 
 /// AC-029: the size, folder, dash, deleted file, lock file, protected path and cited test rules.
 pub fn size_folder_dash_and_protected_path_rules() {
-    let root = root();
     let named = [
         "core/src/model_catalog/mod.rs", "daemon/src/model_fetch/main.rs", "voice_rs/src/model_choice/downloads/mod.rs",
         "settings_pages/add_model/add_rows.rs", "settings_pages/model_rows.rs", "pill_probes/page_scenes.rs", "tests/model_bar_guard/main.rs",
     ];
-    let files = super::piece_files(&named, changed_code());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    super::pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    piece_limits::keeps_the_limits(&super::piece_files(&named, changed_code()), &[piece_limits::PILL_PACKAGE]);
     cited_tests_exist();
 }
 

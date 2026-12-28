@@ -3,16 +3,7 @@
 
 use leko_core::models::Window;
 
-use crate::dialog::spoken_length::{small_number, unit_minutes};
-
-fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !(c.is_alphanumeric() || c == '.'))
-        .map(|t| t.trim_matches('.'))
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
-        .collect()
-}
+use crate::dialog::spoken_length::{small_number, tokens, unit_minutes};
 
 fn number(token: &str) -> Option<f64> {
     if token.chars().next().is_some_and(|c| c.is_ascii_digit()) {

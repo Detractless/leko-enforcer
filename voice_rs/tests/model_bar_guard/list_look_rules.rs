@@ -2,7 +2,7 @@
 //! size, folder, dash, deleted file, lock file and protected path rules, and every test its
 //! contract cites exists. The checks are written once in `piece_rules`.
 
-use super::{git, is_code, lock_packages, root};
+use super::{git, is_code, piece_limits, root};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,16 +12,6 @@ const BASE: &str = "288540f54d61bbc9ff9ee72ea3b4ac798c9d9261";
 
 /// The folders whose code this piece adds or changes.
 const CRATES: [&str; 5] = ["ui", "voice_rs", "cli", "tests/ui", "platform"];
-
-/// Every code file changed or added in these folders compared with main, plus the unsaved ones.
-fn changed_code() -> Vec<String> {
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &CRATES[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &CRATES[..]].concat());
-    let mut files: Vec<String> = changed.lines().chain(fresh.lines()).map(str::to_string).filter(|f| is_code(&root().join(f))).collect();
-    files.sort();
-    files.dedup();
-    files
-}
 
 /// The text of every code file in a folder, for a test whose `main.rs` lists module files beside it.
 pub fn sources_beside(dir: &Path) -> Vec<String> {
@@ -118,29 +108,8 @@ pub fn no_remove_test_reaches_the_real_trash_or_models_folder() {
 /// that call this with its contract name and its files.
 fn piece_rules(contract: &str, needed: &[&str]) {
     let root = root();
-    let files = super::piece_files(needed, changed_code());
-    for file in &files {
-        let text = fs::read_to_string(root.join(file)).unwrap();
-        assert!(text.lines().count() <= 349, "{file} has {} lines", text.lines().count());
-        assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{file} has an em or en dash");
-    }
-    let mut folders: Vec<PathBuf> = files.iter().map(|f| root.join(f).parent().unwrap().to_path_buf()).collect();
-    folders.sort();
-    folders.dedup();
-    folders.iter().for_each(|folder| super::folder_cap(folder));
-    super::pill_rules::only_listed_files_are_gone();
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
-    let protected = [
-        "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs", "glide/src/msi", "glide/src/prompt.rs",
-        "glide/src/types.rs", "glide/src/tokenizer.rs", "glide/src/model_store.rs", "glide/src/pass_k/prompts.rs", "glide/src/pass_k/stages.rs",
-        "glide/src/bin/glide_cpu_bench/manifest.rs", "glide/src/q8_gates/self_contained.rs", "ui/Cargo.toml", "ui/src/native/card_flow.rs",
-    ];
-    let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
-    let fresh = git(&[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
-    assert!(changed.trim().is_empty() && fresh.trim().is_empty(), "protected paths touched: {changed} {fresh}");
+    let files = super::piece_files(needed, piece_limits::changed_code(&CRATES));
+    piece_limits::keeps_the_limits(&files, &[piece_limits::PILL_PACKAGE, piece_limits::CARD_FLOW]);
     // Paths earlier work moved from main; this queue leaves them as they were when it started.
     // Cargo.lock is no longer held: later pieces were approved to add packages, and the check
     // above still stops a package that main does not have.

@@ -105,7 +105,7 @@ mod tests {
         ListSpec { view: (8.0, 8.0, 196.0, 176.0), content_h: 320.0, pieces: Vec::new(), hits }
     }
 
-    /// AC-001: the list's layer moves with implicit actions off, and they come back after.
+    /// The list's layer moves with implicit actions off, and they come back after.
     #[test]
     fn the_list_moves_with_the_macs_own_glide_off() {
         assert!(!CATransaction::disableActions());
@@ -119,7 +119,7 @@ mod tests {
         assert!(!CATransaction::disableActions());
     }
 
-    /// AC-006: a wheel over a list moves only the list, and hit tests follow its offset.
+    /// A wheel over a list moves only the list, and hit tests follow its offset.
     #[test]
     fn wheel_over_a_list_moves_only_the_list_and_hits_follow() {
         let l = list();

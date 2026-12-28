@@ -226,7 +226,7 @@ mod hidden_tests {
         s
     }
 
-    /// AC-009: a button the open card already has is left out, and the rest keep working.
+    /// A button the open card already has is left out, and the rest keep working.
     #[test]
     fn a_bottom_button_that_the_card_already_has_is_not_shown() {
         let mut s = footer(&["cancel_rule", "save_rule", "add_seal", "add_pass"]);

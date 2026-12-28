@@ -116,7 +116,7 @@ mod tests {
         }
     }
 
-    /// AC-013: "a footer with 84 options is shown and one with 513 is refused"
+    /// Checks: "a footer with 84 options is shown and one with 513 is refused"
     #[test]
     fn a_footer_with_84_options_is_shown_and_one_with_513_is_refused() {
         let make = |n: usize| -> Value { json!((0..n).map(|i| json!({"id": format!("o{i}"), "label": "x", "mode": "select"})).collect::<Vec<_>>()) };
@@ -132,7 +132,7 @@ mod tests {
         println!("a footer with 84 options is shown and one with 513 is refused: ok");
     }
 
-    /// AC-008: "a footer's buttons disappear when its time runs out"
+    /// Checks: "a footer's buttons disappear when its time runs out"
     #[test]
     fn a_footers_buttons_disappear_when_its_time_runs_out() {
         use crate::native::controller::Controller;
@@ -160,7 +160,7 @@ mod tests {
         println!("a footer's buttons disappear when its time runs out: ok");
     }
 
-    /// AC-013: "an empty footer clears quietly"
+    /// Checks: "an empty footer clears quietly"
     #[test]
     fn an_empty_footer_clears_quietly() {
         assert_eq!(parse(&json!({"footer": {"node": null, "options": []}})), Parsed::Absent);
@@ -174,7 +174,7 @@ mod tests {
         println!("an empty footer clears quietly: ok");
     }
 
-    /// AC-005: "a pick is sent once per question"
+    /// Checks: "a pick is sent once per question"
     #[test]
     fn a_pick_is_sent_once_per_question() {
         let mut q = Question::new(website());
@@ -202,7 +202,7 @@ mod tests {
         println!("a pick is sent once per question: ok");
     }
 
-    /// AC-017: "a broken footer payload shows the card without a footer"
+    /// Checks: "a broken footer payload shows the card without a footer"
     #[test]
     fn a_broken_footer_payload_shows_the_card_without_a_footer() {
         let many: Vec<Value> = (0..513).map(|i| json!({"id": format!("o{i}"), "label": "x", "mode": "select"})).collect();

@@ -68,7 +68,7 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> { list.iter().map(|s| s.to_string()).collect() }
 
-    /// AC-014: "a three digit option count keeps its counter at the smallest and largest card"
+    /// Checks: "a three digit option count keeps its counter at the smallest and largest card"
     #[test]
     fn a_three_digit_option_count_keeps_its_counter_at_the_smallest_and_largest_card() {
         let long = "An extraordinarily long application name that cannot possibly fit in one chip";
@@ -97,7 +97,7 @@ mod tests {
         println!("a three digit option count keeps its counter at the smallest and largest card: ok");
     }
 
-    /// AC-015: "typing a letter jumps to the first option that starts with it"
+    /// Checks: "typing a letter jumps to the first option that starts with it"
     #[test]
     fn typing_a_letter_jumps_to_the_first_option_that_starts_with_it() {
         let mut s = footer(&names(&["Arc", "Books", "Bear", "Slack", "Spotify", "Type app name\u{2026}"]));

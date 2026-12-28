@@ -79,7 +79,7 @@ mod tests {
 
     const TERMS: [&str; 6] = ["Rule", "Target", "Schedule", "Seal", "Pack", "Pass"];
 
-    /// AC-010: "a long list shows clickable chevrons around the current chip"
+    /// Checks: "a long list shows clickable chevrons around the current chip"
     #[test]
     fn a_long_list_shows_clickable_chevrons_around_the_current_chip() {
         for width in [280.0, 348.0, 600.0] {
@@ -115,7 +115,7 @@ mod tests {
         println!("a long list shows clickable chevrons around the current chip: ok");
     }
 
-    /// AC-008: the answer comes first and both arrows sit together at the right end.
+    /// The answer comes first and both arrows sit together at the right end.
     #[test]
     fn both_arrows_sit_together_at_the_right_end() {
         for width in [280.0, 348.0, 600.0] {
@@ -129,7 +129,7 @@ mod tests {
         }
     }
 
-    /// AC-011: "chips that do not fit switch to chevrons and none are dropped"
+    /// Checks: "chips that do not fit switch to chevrons and none are dropped"
     #[test]
     fn chips_that_do_not_fit_switch_to_chevrons_and_none_are_dropped() {
         let long = ["Show me what a target is", "Explain how a schedule works", "What is a seal and why", "Tell me about packs"];
@@ -162,7 +162,7 @@ mod tests {
         println!("chips that do not fit switch to chevrons and none are dropped: ok");
     }
 
-    /// AC-012: "keys wheel and chevrons move the same counter"
+    /// Checks: "keys wheel and chevrons move the same counter"
     #[test]
     fn keys_wheel_and_chevrons_move_the_same_counter() {
         let mut s = footer(&TERMS);

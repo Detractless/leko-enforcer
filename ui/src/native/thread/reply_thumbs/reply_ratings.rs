@@ -135,7 +135,7 @@ mod tests {
         (thread, turn("q3", "r3"))
     }
 
-    /// AC-019: "a rating row carries the turn id and older rows still load"
+    /// Checks: "a rating row carries the turn id and older rows still load"
     #[test]
     fn a_rating_row_carries_the_turn_id_and_older_rows_still_load() {
         let (mut thread, live) = thread_of_four();
@@ -148,7 +148,7 @@ mod tests {
         println!("a rating row carries the turn id and older rows still load: ok");
     }
 
-    /// AC-002: "a second click clears and the other thumb switches"
+    /// Checks: "a second click clears and the other thumb switches"
     #[test]
     fn a_second_click_clears_and_the_other_thumb_switches() {
         assert_eq!(Rating::None.after_click(true), Rating::Up);
@@ -168,7 +168,7 @@ mod tests {
         println!("a second click clears and the other thumb switches: ok");
     }
 
-    /// AC-004: "each click appends one full line with the earlier turns in order"
+    /// Checks: "each click appends one full line with the earlier turns in order"
     #[test]
     fn each_click_appends_one_full_line_with_the_earlier_turns_in_order() {
         let (mut thread, _) = thread_of_four();
@@ -203,7 +203,7 @@ mod tests {
         println!("each click appends one full line with the earlier turns in order: ok");
     }
 
-    /// AC-005: "a failed save logs one line and leaves the file alone"
+    /// Checks: "a failed save logs one line and leaves the file alone"
     #[test]
     fn a_failed_save_logs_one_line_and_leaves_the_file_alone() {
         let dir = temp_dir("fail");
@@ -226,7 +226,7 @@ mod tests {
         println!("a failed save logs one line and leaves the file alone: ok");
     }
 
-    /// AC-006: "the same reply keeps its id across clicks"
+    /// Checks: "the same reply keeps its id across clicks"
     #[test]
     fn the_same_reply_keeps_its_id_across_clicks() {
         let mut ids = ReplyIds::default();

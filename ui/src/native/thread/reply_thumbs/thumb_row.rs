@@ -192,7 +192,7 @@ mod tests {
 
     fn overlaps(a: Area, b: Area) -> bool { a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3 }
 
-    /// AC-001: "only finished replies show thumbs"
+    /// Checks: "only finished replies show thumbs"
     #[test]
     fn only_finished_replies_show_thumbs() {
         assert!(shows_thumbs(true, false, false, true));
@@ -211,7 +211,7 @@ mod tests {
         println!("only finished replies show thumbs: ok");
     }
 
-    /// AC-003: "a thumb click finds its reply at any scroll position"
+    /// Checks: "a thumb click finds its reply at any scroll position"
     #[test]
     fn a_thumb_click_finds_its_reply_at_any_scroll_position() {
         let rows: Vec<(usize, [Area; 2])> = [(0, 80.0), (1, 300.5), (2, 900.0)].iter().map(|&(b, end)| (b, areas(end))).collect();
@@ -239,7 +239,7 @@ mod tests {
         println!("a thumb click finds its reply at any scroll position: ok");
     }
 
-    /// AC-007: "a finished reply grows by one thumb row"
+    /// Checks: "a finished reply grows by one thumb row"
     #[test]
     fn a_finished_reply_grows_by_one_thumb_row() {
         #[cfg(target_os = "macos")]
@@ -275,7 +275,7 @@ mod tests {
         println!("a finished reply grows by one thumb row: ok");
     }
 
-    /// reply-feedback AC-007: "the thumb row tags a note in progress and a saved note"
+    /// Checks: "the thumb row tags a note in progress and a saved note"
     #[test]
     fn the_thumb_row_tags_a_note_in_progress_and_a_saved_note() {
         use super::super::{reply_notes::{tag, NoteAsk}, reply_ratings::Rated};
@@ -315,7 +315,7 @@ mod tests {
         println!("the thumb row tags a note in progress and a saved note: ok");
     }
 
-    /// AC-008: "the thumbs work keeps the layout rules"
+    /// Checks: "the thumbs work keeps the layout rules"
     #[test]
     fn the_thumbs_work_keeps_the_layout_rules() {
         use std::path::Path;

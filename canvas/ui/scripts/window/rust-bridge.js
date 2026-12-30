@@ -4,7 +4,8 @@ window.lekoBridge=(()=>{
  const start=window.lekoStart||{},inWindow=!!window.lekoStart&&!!window.ipc?.postMessage;
  const names={'leko.spaces.1':'workspace','leko.preferences.2':'preferences'};
  const waiting=new Map(),unsaved=new Map();
- let next=1,timer=0,refused=!!start.savesRefused;
+ // Starting from the clock, a late answer to a page that was reloaded never fits a new request.
+ let next=Date.now(),timer=0,refused=!!start.savesRefused;
 
  function request(ask,data={}){
   if(!inWindow)return Promise.reject(Error('This works in the Leko window only.'));

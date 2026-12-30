@@ -25,20 +25,26 @@ fn defaults() -> &'static HashMap<String, String> {
         let mut lines = HashMap::new();
         let Ok(table) = DEFAULT_DIALOGUE.parse::<toml::Table>() else { return lines };
         for (section, body) in &table {
-            let Some(body) = body.as_table() else { continue };
-            for (name, value) in body {
-                let text = match value {
-                    toml::Value::String(text) => Some(text.clone()),
-                    toml::Value::Array(items) => items.first().and_then(|first| first.as_str()).map(str::to_string),
-                    _ => None,
-                };
-                if let Some(text) = text {
-                    lines.insert(format!("{section}.{name}"), text);
-                }
-            }
+            collect(section, body, &mut lines);
         }
         lines
     })
+}
+
+/// Every line below `key`, such as `rules.verbs.changing`. A list gives its first line.
+fn collect(key: &str, value: &toml::Value, lines: &mut HashMap<String, String>) {
+    match value {
+        toml::Value::String(text) => {
+            lines.insert(key.to_string(), text.clone());
+        }
+        toml::Value::Array(items) => {
+            if let Some(first) = items.first().and_then(|first| first.as_str()) {
+                lines.insert(key.to_string(), first.to_string());
+            }
+        }
+        toml::Value::Table(body) => body.iter().for_each(|(name, value)| collect(&format!("{key}.{name}"), value, lines)),
+        _ => {}
+    }
 }
 
 fn fill(text: &str, slots: &[(&str, &str)]) -> String {

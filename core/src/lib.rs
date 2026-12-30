@@ -21,6 +21,7 @@ pub mod seal_gate {
     pub mod counts;
     pub mod gated_change;
     pub mod pomodoro_start;
+    pub mod rule_replace;
     pub mod unlock_start;
 }
 pub mod services;

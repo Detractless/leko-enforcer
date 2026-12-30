@@ -5522,6 +5522,14 @@ Criterion: site-limit-sharing AC-002
 **Failure paths:** An unknown name, an extra field, a file path, broken text or an oversized message is refused with a plain reason.
 **Criterion:** AC-009
 
+### canvas/src/window/mac_menu.rs
+**Purpose:** Build the Mac menu bar, so copy, paste, hide, close and quit work with their usual keys.
+**Split justification:** It talks to the Mac menu system only; the window file holds the web view and its messages.
+**Feature:** canvas-window-shell
+**Existing code checked:** `rg -n "setMainMenu" ui/src voice_rs/src platform/macos/src` finds only install_edit_menu in ui/src/native/panel.rs: a hidden Edit menu without Quit or Hide, inside the pill program that the window replaces, so the window must not depend on it.
+**Failure paths:** Off the main thread no menu is made; quitting with no window in front still asks the page to save first.
+**Criterion:** AC-007
+
 ### canvas/src/window/self_check.rs
 **Purpose:** Run --check: press each top button, collect page errors, print the result and end.
 **Split justification:** Only used for checking, apart from the normal window.

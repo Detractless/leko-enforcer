@@ -123,6 +123,7 @@ fn pass_and_usage_saves_have_only_the_checked_callers() {
         ("core/src/domain/edit_gate.rs allow_edit", 2),
         ("core/src/domain/seal_eval/queued_apply.rs allow_edit", 1),
         ("core/src/seal_gate/gated_change.rs allow_edit", 1),
+        ("core/src/seal_gate/rule_replace.rs allow_edit", 1),
         ("core/src/store/spec_lock/gate_table.rs allow_edit", 1),
         ("voice_rs/src/custom_rules/pack_change.rs allow_edit", 1),
         ("voice_rs/src/dialog/actions/undo_step.rs allow_edit", 1),

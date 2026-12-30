@@ -731,6 +731,24 @@
     "canvas/ui/styles/enforcement-note.css",
     "canvas/ui/index.html",
     "canvas/ui/scripts/controls/workspace-file.js",
-    "canvas/ui/scripts/details/rule-story.js"
+    "canvas/ui/scripts/details/rule-story.js",
+    "core/src/seal_gate/rule_replace.rs",
+    "canvas/src/rule_translation/mod.rs",
+    "canvas/src/rule_translation/target_parts.rs",
+    "canvas/src/rule_translation/timing_parts.rs",
+    "canvas/src/rule_translation/pass_seal_parts.rs",
+    "canvas/build.rs",
+    "canvas/src/workspace_file.rs",
+    "canvas/src/rule_publishing.rs",
+    "canvas/src/rule_status.rs",
+    "canvas/src/window/window_requests.rs",
+    "canvas/src/window/page_files.rs",
+    "canvas/src/window/live_reload.rs",
+    "canvas/src/window/mac_menu.rs",
+    "canvas/src/window/self_check.rs",
+    "canvas/src/window/open_window.rs",
+    "canvas/src/window/mod.rs",
+    "canvas/src/lib.rs",
+    "canvas/src/main.rs"
   ]
 }

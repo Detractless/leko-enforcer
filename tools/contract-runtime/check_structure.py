@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SCAN_ROOTS = ["core", "cli", "voice", "voice_rs", "ui", "glide", "daemon", "enforcers", "platform", "installer", "tests", "src/daemon", "tools/glide-export"]
+SCAN_ROOTS = ["core", "cli", "canvas","voice", "voice_rs", "ui", "glide", "daemon", "enforcers", "platform", "installer", "tests", "src/daemon", "tools/glide-export"]
 SKIP_DIRS = {"__pycache__", "node_modules", "target", ".git", "fixtures"}
 CODE_SUFFIXES = {".py", ".rs", ".js", ".mjs", ".ts"}
 MAX_LINES = 350
@@ -21,7 +21,7 @@ def main() -> int:
         for folder in [base, *[p for p in base.rglob("*") if p.is_dir()]]:
             if any(part in SKIP_DIRS for part in folder.parts):
                 continue
-            if folder.name == "tests" and folder.parent.name in {"core", "cli"}:
+            if folder.name == "tests" and folder.parent.name in {"core", "cli", "canvas"}:
                 continue
             files = [p for p in folder.iterdir() if p.is_file()]
             if len(files) > MAX_FILES:

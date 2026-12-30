@@ -4,6 +4,7 @@
 use super::super::fixtures::{entry, mixed, models_page};
 use super::*;
 use crate::native::model_strip::model_states::{Entry, ModelChoice};
+use crate::native::model_strip::strip_sizes::ROWS_X;
 use super::super::side_facts;
 use crate::native::settings_pages::page_rows::PageRow;
 use serde_json::json;

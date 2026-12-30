@@ -1,4 +1,4 @@
-//! Everything Maeve says lives in `voice_rs/dialogue/maeve.toml`. This module is the one way the
+//! Everything Maeve says lives in `core/dialogue/maeve.toml`. This module is the one way the
 //! rest of the crate reads it: `say("key", &[("slot", value)])` for a sentence and `node(id)` for
 //! an open question. The file is compiled in as the default and a live copy can override it.
 
@@ -24,7 +24,7 @@ pub use pick::{only_an_option, pick_option};
 pub use store::{attach, current, default_spec, detach, live_log, refresh_live, start_live, LiveSpec};
 
 /// The tracked default words, compiled into the program.
-pub const DEFAULT_SOURCE: &str = include_str!("../../../dialogue/maeve.toml");
+pub const DEFAULT_SOURCE: &str = include_str!("../../../../core/dialogue/maeve.toml");
 
 /// The sentence for `key` with its placeholders filled from `slots`. An unknown key speaks
 /// nothing and logs one line.

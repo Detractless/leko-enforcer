@@ -58,7 +58,7 @@ fn visit(folder: &Path, depth: usize, running: &[PathBuf], reads: &AtomicUsize, 
         Ok(entries) => entries,
         Err(why) if why.kind() == ErrorKind::NotFound => return,
         Err(why) => {
-            eprintln!("[leko-voice] app scan skipped {}: {why}", folder.display());
+            eprintln!("[leko] app scan skipped {}: {why}", folder.display());
             scan.complete = false;
             return;
         }

@@ -1,6 +1,6 @@
 # =====================================================================
 # Maeve dialogue preview: every sentence the voice assistant speaks.
-# Target file after the refactor: voice_rs/dialogue/maeve.toml
+# Lives in core/dialogue/maeve.toml, shared by every Leko program.
 #
 # HOW TO EDIT
 #  - Change only the text between the quotes. Keep every {placeholder}

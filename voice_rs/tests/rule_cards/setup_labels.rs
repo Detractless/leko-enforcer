@@ -165,7 +165,7 @@ fn picker_edit_and_saved_labels_are_unchanged() {
 #[test]
 fn setup_labels_are_short_worded_and_use_the_pencil() {
     use leko_voice::dialog::rule_form::card_payloads::short;
-    let toml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("dialogue/maeve.toml")).unwrap();
+    let toml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/dialogue/maeve.toml")).unwrap();
     for (node, label) in FIXED {
         assert!(label.chars().count() <= 34, "{label}");
         assert!(toml.contains(&format!("\"{label}\"")), "{label} is not in maeve.toml");

@@ -9,7 +9,7 @@ pub mod version;
 
 use std::path::{Path, PathBuf};
 
-pub use atomic::{commit_temp, load, save, write_temp};
+pub use atomic::{commit_temp, load, lock, lock_within, save, save_over, write_temp, FileLock};
 pub use native_json::NativeStore;
 pub use version::{check_version, CURRENT_VERSION};
 

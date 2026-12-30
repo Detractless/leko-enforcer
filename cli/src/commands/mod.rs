@@ -38,8 +38,10 @@ pub fn load(args: &CliArgs) -> Result<NativeStore, (String, i32)> {
     })
 }
 
-pub fn save(args: &CliArgs, store: &NativeStore) -> CommandResult {
-    leko_core::store::save(&store_path(args), store).map_err(|error| refused(error.to_string(), 1))
+/// Saves `after` over `before`, the rules this command read. A change another program saved in
+/// between is kept, and this command is refused.
+pub fn save(args: &CliArgs, before: &NativeStore, after: &NativeStore) -> CommandResult {
+    leko_core::store::save_over(&store_path(args), before, after).map_err(|error| refused(error.to_string(), 1))
 }
 
 /// The `--id` value, or the usage refusal when the flag is missing.

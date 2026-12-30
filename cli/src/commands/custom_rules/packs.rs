@@ -66,7 +66,8 @@ pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> C
         return Err(refused(format!("No pack has the id {}. Nothing was changed.", id), EXIT_REFUSED));
     };
     let path = rules_path(args);
-    let mut store = load(&path)?;
+    let mut before = load(&path)?;
+    let mut store = before.clone();
     let turning_on = args.command == "enable-policy-pack";
     let weakens = !turning_on || pack.kind == PackKind::Allow;
     if weakens && !crate::services::addon::check_pinned(args).map_err(|message| refused(message, EXIT_REFUSED))? {
@@ -75,7 +76,7 @@ pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> C
     let id = pack.id;
     let request = if turning_on { PackChange::TurnOn } else { PackChange::TurnOff };
     let name = pack.spoken;
-    let message = match proved_change(&mut store, &path, id, request, env)? {
+    let message = match proved_change(&mut store, &mut before, &path, id, request, env)? {
         PackOutcome::TurnedOn => format!("Turned on the {} pack.", name),
         PackOutcome::TurnedOff => format!("Turned off the {} pack.", name),
         PackOutcome::Removed => format!("Removed the {} pack.", name),
@@ -87,7 +88,7 @@ pub fn change_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> C
         }
         PackOutcome::Unknown => return Err(refused(format!("No pack has the id {}. Nothing was changed.", id), EXIT_REFUSED)),
     };
-    save(&path, &store)?;
+    save(&path, &before, &store)?;
     reply(args, &message, out)
 }
 
@@ -103,8 +104,9 @@ fn named_args(args: &CliArgs) -> CliArgs {
 
 /// Tries the change with each rule's passive proof. When one rule's seal blocks it, that seal
 /// is asked once and the change is tried again; a seal asked twice refuses. Each proof counts
-/// only for its own rule, and the store changes only when the change goes through.
-fn proved_change(store: &mut NativeStore, path: &Path, id: &str, request: PackChange, env: &mut ProofEnv) -> Result<PackOutcome, (String, i32)> {
+/// only for its own rule, and the store changes only when the change goes through. `before` is
+/// the rules as the file holds them, also after a password is stored hashed on the way.
+fn proved_change(store: &mut NativeStore, before: &mut NativeStore, path: &Path, id: &str, request: PackChange, env: &mut ProofEnv) -> Result<PackOutcome, (String, i32)> {
     let now = env.now();
     let timestamp = now.moment.utc.to_rfc3339();
     let mut proofs: BTreeMap<String, SealProof> =
@@ -128,7 +130,8 @@ fn proved_change(store: &mut NativeStore, path: &Path, id: &str, request: PackCh
         if rehash {
             let rehashed = with_hashed_password(&store.rules[index].seal);
             store.rules[index].seal = rehashed;
-            save(path, store)?;
+            save(path, before, store)?;
+            *before = store.clone();
         }
         proofs.insert(rule_id.clone(), proof);
         asked.push(rule_id);

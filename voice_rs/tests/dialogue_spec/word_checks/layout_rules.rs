@@ -194,7 +194,7 @@ fn usage_card_files_stay_in_caps_and_card_flow_does_not_grow() {
     assert!(line_count(&repo.join("ui/src/native/card_flow.rs")) <= 349, "card_flow.rs is over 349 lines");
     let changed = git(&["status", "--porcelain", "--", "ui/src/native/card_flow.rs"]);
     assert!(changed.trim().is_empty(), "card_flow.rs gained lines: {}", changed.trim());
-    let wording = std::fs::read_to_string(repo.join("voice_rs/dialogue/maeve.toml")).unwrap();
+    let wording = std::fs::read_to_string(repo.join("core/dialogue/maeve.toml")).unwrap();
     assert!(wording.contains("\n[usage]\n"), "the usage wording lives in a [usage] section of maeve.toml");
     println!("usage card files stay in caps and card_flow does not grow: ok");
 }

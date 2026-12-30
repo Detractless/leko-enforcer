@@ -139,7 +139,8 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     rule.validate().map_err(|error| refused(error.to_string(), 1))?;
 
     let rules_file = store_path(args);
-    let mut store = load(args)?;
+    let before = load(args)?;
+    let mut store = before.clone();
     if wanted_id.is_none() {
         let taken: Vec<String> = store.rules.iter().map(|existing| existing.id.clone()).collect();
         id = allocate_rule_id(&rules_file, &taken).map_err(|error| refused(error.to_string(), 1))?;
@@ -149,7 +150,7 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
         return Err(refused(format!("A rule with the id {} already exists.", id), 1));
     }
     store.rules.push(rule);
-    save(args, &store)?;
+    save(args, &before, &store)?;
 
     if args.flags.contains_key("json") {
         emit_json(output_json::message(&format!("Created rule {}.", id)), out)

@@ -27,10 +27,12 @@ pub fn sentence_count(text: &str) -> usize {
         .count()
 }
 
-/// The slot names each key is filled with in `src`, for the call sites that list their slots.
+/// The slot names each key is filled with in `src` and in core's shared rule changes, for the call
+/// sites that list their slots.
 fn call_sites() -> BTreeMap<String, BTreeSet<String>> {
     let mut files = Vec::new();
     rust_files(&crate_root().join("src"), &mut files);
+    rust_files(&crate_root().join("../core/src/seal_gate"), &mut files);
     let sources: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
     let words = spec::default_spec();
     let names: Vec<&String> = words.texts.keys().chain(words.nodes.keys()).collect();

@@ -88,8 +88,8 @@ fn summary(rule: &TechnologyManagementRule, at: &Moment) -> String {
     }
 }
 
-fn save(store: &NativeStore, rules_path: &Path) -> Option<String> {
-    leko_core::store::atomic::save(rules_path, store).err().map(|_| unsaved_reply())
+fn save(before: &NativeStore, store: &NativeStore, rules_path: &Path) -> Option<String> {
+    leko_core::store::save_over(rules_path, before, store).err().map(|_| unsaved_reply())
 }
 
 /// What a follow up did: the reply, and whether the seal stopped the change.
@@ -170,6 +170,7 @@ pub struct Committed {
 /// The one place an edit meets the edit gate: every edit, rename included, is judged by
 /// `core::allow_edit` before it is saved or queued.
 pub fn commit(store: &mut NativeStore, index: usize, change: Change, rules_path: &Path, at: &ProofNow) -> Committed {
+    let before = store.clone();
     let old = store.rules[index].clone();
     let verb = spec::say(change.verb, &[]);
     let edit = ProposedEdit { field: change.field.to_string(), direction: change.direction };
@@ -183,13 +184,13 @@ pub fn commit(store: &mut NativeStore, index: usize, change: Change, rules_path:
                 pending_edits.push(QueuedEdit { key: change.field.to_string(), value, requested_at: at.moment.utc.to_rfc3339(), cancelled: false });
             }
             let queued = || spec::say("rules.queued", &[("verb", &verb), ("name", &old.name)]);
-            none(EditResult::said(save(store, rules_path).unwrap_or_else(queued)))
+            none(EditResult::said(save(&before, store, rules_path).unwrap_or_else(queued)))
         }
         EditDecision::Allowed => {
             let mut new = change.new;
             new.updated_at = at.moment.utc.to_rfc3339();
             store.rules[index] = new.clone();
-            if let Some(failed) = save(store, rules_path) {
+            if let Some(failed) = save(&before, store, rules_path) {
                 store.rules[index] = old;
                 return none(EditResult::said(failed));
             }

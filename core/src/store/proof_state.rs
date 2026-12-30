@@ -112,6 +112,7 @@ pub fn update_proof_state<T>(
     path: &Path,
     change: impl FnOnce(&mut ProofState) -> CoreResult<T>,
 ) -> CoreResult<T> {
+    let _lock = crate::store::atomic::lock(path)?;
     let mut state = load_proof_state(path)?;
     let result = change(&mut state)?;
     save_proof_state(path, &state)?;

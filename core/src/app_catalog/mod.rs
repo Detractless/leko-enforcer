@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread::JoinHandle;
 
-use crate::dialog::setup::running_apps::{FixedRunning, PsRunning, RunningApps};
+use crate::io::running_apps::{FixedRunning, PsRunning, RunningApps};
 use scan::ScanRoot;
 use scan_cache::{CacheFile, CachedApp, FolderStamp, Loaded};
 
@@ -224,7 +224,7 @@ impl AppCatalog {
         if let (true, Some(path)) = (complete, &self.inner.cache_path) {
             let file = CacheFile { version: scan_cache::VERSION, apps: apps.iter().map(CachedApp::from).collect(), folders: stamps };
             if let Err(why) = scan_cache::save(path, &file) {
-                eprintln!("[leko-voice] app cache {} was not saved: {why}", path.display());
+                eprintln!("[leko] app cache {} was not saved: {why}", path.display());
             }
         }
     }

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { ROOT, click, place, sleep, snapshot, waitFor, withDebugPill } from '../pill-probe.mjs';
 
 const NODE = 'ask_term';
-const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
+const MAEVE = readFileSync(join(ROOT, 'core/dialogue/maeve.toml'), 'utf8');
 /** The real options of the terms question, in order. */
 const TERMS = [...MAEVE.split(`[node.${NODE}]`)[1].split('\n[node.')[0].matchAll(/^id = "([^"]+)"\nlabel = "([^"]+)"\nmode = "([^"]+)"/gm)].map(([, id, label, mode]) => ({ id, label, mode }));
 const rawLines = (pill, action) => pill.output().split('\n').filter((l) => l.includes(`"action":"${action}"`));

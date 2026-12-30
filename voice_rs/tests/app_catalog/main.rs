@@ -93,7 +93,7 @@ fn the_app_cache_is_written_to_a_temp_file_and_renamed() {
     let file = CacheFile { version: VERSION, apps: vec![], folders: vec![] };
     assert!(scan_cache::save(&blocked, &file).is_err());
     assert!(!blocked.with_extension("json.tmp").exists(), "the temp file is removed after a failure");
-    let source = std::fs::read_to_string(repo().join("voice_rs/src/app_catalog/scan_cache.rs")).unwrap();
+    let source = std::fs::read_to_string(repo().join("core/src/app_catalog/scan_cache.rs")).unwrap();
     assert!(source.contains("rename(&temp, path)"), "the save renames a temp file into place");
     println!("the app cache is written to a temp file and renamed: ok");
 }
@@ -211,7 +211,7 @@ fn everyday_words_only_match_an_app_with_the_word_app_or_inside_the_app_question
     // As the answer to the app question or typed in the footer, the word alone picks the app.
     assert!(matches!(find(&answer_query("notes"), &apps), Found::One(app) if app.name == "Notes"));
     assert!(matches!(find(&answer_query("Notes"), &apps), Found::One(app) if app.name == "Notes"));
-    let source = std::fs::read_to_string(repo().join("voice_rs/dialogue/app-aliases.toml")).unwrap();
+    let source = std::fs::read_to_string(repo().join("core/dialogue/app-aliases.toml")).unwrap();
     assert!(source.contains("\"notes\"") && source.contains("\"home\""), "the cue words live in the toml file");
     println!("everyday words only match an app with the word app or inside the app question: ok");
 }
@@ -280,7 +280,7 @@ fn no_fuzzy_match_or_folder_walk_crate_was_added() {
 /// AC-018: "the app catalog keeps layout caps and leaves protected files unchanged"
 #[test]
 fn the_app_catalog_keeps_layout_caps_and_leaves_protected_files_unchanged() {
-    let folder = repo().join("voice_rs/src/app_catalog");
+    let folder = repo().join("core/src/app_catalog");
     let files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).collect();
     assert!(files.len() <= 9, "{} files in app_catalog (mod.rs is not counted)", files.len());
     for file in files {

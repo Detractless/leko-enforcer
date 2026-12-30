@@ -1,29 +1,19 @@
-//! Maeve's "start pomodoro for RULE": starts a Pomodoro session the same way
-//! `leko start-pomodoro` does. Starting only adds blocking, so it needs no seal proof. A running
-//! session, in work or in a break, is left alone, and a rule with no Pomodoro schedule is never
-//! changed.
+//! Starts a Pomodoro session the same way `leko start-pomodoro` does. Starting only adds
+//! blocking, so it needs no seal proof. A running session, in work or in a break, is left alone,
+//! and a rule with no Pomodoro schedule is never changed.
 
 use std::path::Path;
 
-use leko_core::domain::{pomodoro_phase_text, pomodoro_started_text, start_pomodoro, PomodoroStart};
-use leko_core::store::native_json::NativeStore;
-use leko_core::Moment;
+use crate::domain::dialogue_lookup as spec;
+use crate::domain::{pomodoro_phase_text, pomodoro_started_text, start_pomodoro, PomodoroStart};
+use crate::store::native_json::NativeStore;
+use crate::Moment;
 
-use super::rule_match::named_rules;
-use super::unsaved_reply;
-use crate::dialog::spec;
-
-/// Starts a session on each named rule and saves once if any started.
-pub fn start(store: &mut NativeStore, said: &[String], site: Option<String>, rules_path: &Path, now: &Moment) -> String {
-    let named = named_rules(&store.rules, said, site.as_deref());
-    if named.is_empty() {
-        return spec::say("errors.which_rule", &[]);
-    }
-    start_on(store, named, rules_path, now)
-}
+use super::gated_change::unsaved_reply;
 
 /// Starts a session on each rule at these places in the store and saves once if any started.
 pub fn start_on(store: &mut NativeStore, named: Vec<usize>, rules_path: &Path, now: &Moment) -> String {
+    let before = store.clone();
     let stamp = now.utc.to_rfc3339();
     let mut replies = Vec::new();
     let mut changed = false;
@@ -43,7 +33,7 @@ pub fn start_on(store: &mut NativeStore, named: Vec<usize>, rules_path: &Path, n
         };
         replies.push(reply);
     }
-    if changed && leko_core::store::atomic::save(rules_path, store).is_err() {
+    if changed && crate::store::atomic::save_over(rules_path, &before, store).is_err() {
         return unsaved_reply();
     }
     replies.join(" ")

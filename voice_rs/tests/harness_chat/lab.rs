@@ -117,6 +117,7 @@ impl ChatLab {
     }
 
     /// The user's own yes to the draft or question a change opened: the app reads it, no model is asked.
+    #[allow(dead_code)] // used by the suites that borrow this lab, not by this one
     pub fn yes(&mut self) -> String {
         let asks = self.asks();
         let said = self.say("yes");
@@ -125,6 +126,7 @@ impl ChatLab {
     }
 
     /// Scripts one reply, says `text` and gives the user's yes to what it opened; the reply to the yes.
+    #[allow(dead_code)] // used by the suites that borrow this lab, not by this one
     pub fn say_to_yes(&mut self, text: &str, value: Value) -> String {
         self.say_to(text, value);
         self.yes()

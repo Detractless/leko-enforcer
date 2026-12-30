@@ -92,6 +92,7 @@ pub fn save(rules_path: &Path, id: &str, created_at: &str, text: &str) -> CoreRe
         return Err(CoreError::InvalidInput(format!("a description has at most {MAX_CHARS} characters")));
     }
     let path = path_for(rules_path);
+    let _lock = atomic::lock(&path)?;
     let mut now = load(rules_path);
     if now.damaged.is_some() {
         std::fs::rename(&path, aside_path(&path))

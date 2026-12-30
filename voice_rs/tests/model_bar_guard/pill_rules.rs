@@ -34,9 +34,33 @@ pub const MAY_BE_GONE: [&str; 15] = [
     TERM_PROBE,
 ];
 
-/// Whether `path` may be gone: it is on the list exactly, and a moved file only while its new
-/// home exists (the strip's drawing file for the corner capsule, the probe one folder up).
+/// The voice files that moved to core so the canvas window and `leko` build without the voice
+/// program, each with its new home. One may be gone only while its new home exists.
+const MOVED_TO_CORE: [(&str, &str); 16] = [
+    ("voice_rs/dialogue/app-aliases.toml", "core/dialogue/app-aliases.toml"),
+    ("voice_rs/dialogue/maeve.toml", "core/dialogue/maeve.toml"),
+    ("voice_rs/src/app_catalog/aliases.rs", "core/src/app_catalog/aliases.rs"),
+    ("voice_rs/src/app_catalog/app_list.rs", "core/src/app_catalog/app_list.rs"),
+    ("voice_rs/src/app_catalog/bundle_names.rs", "core/src/app_catalog/bundle_names.rs"),
+    ("voice_rs/src/app_catalog/edit_distance.rs", "core/src/app_catalog/edit_distance.rs"),
+    ("voice_rs/src/app_catalog/mod.rs", "core/src/app_catalog/mod.rs"),
+    ("voice_rs/src/app_catalog/name_match.rs", "core/src/app_catalog/name_match.rs"),
+    ("voice_rs/src/app_catalog/scan.rs", "core/src/app_catalog/scan.rs"),
+    ("voice_rs/src/app_catalog/scan_cache.rs", "core/src/app_catalog/scan_cache.rs"),
+    ("voice_rs/src/dialog/setup/plist_read.rs", "core/src/io/plist_read.rs"),
+    ("voice_rs/src/dialog/setup/running_apps.rs", "core/src/io/running_apps.rs"),
+    ("voice_rs/src/dialog/spec/spec_wording/counts.rs", "core/src/seal_gate/counts.rs"),
+    ("voice_rs/src/seal_gate/gated_change.rs", "core/src/seal_gate/gated_change.rs"),
+    ("voice_rs/src/seal_gate/pomodoro_start.rs", "core/src/seal_gate/pomodoro_start.rs"),
+    ("voice_rs/src/seal_gate/unlock_start.rs", "core/src/seal_gate/unlock_start.rs"),
+];
+
+/// Whether `path` may be gone: it is on a list exactly, and a moved file only while its new
+/// home exists (the strip's drawing file for the corner capsule, the probe one folder up, core).
 pub fn may_be_gone(path: &str, root: &Path) -> bool {
+    if let Some((_, home)) = MOVED_TO_CORE.iter().find(|(old, _)| *old == path) {
+        return root.join(home).is_file();
+    }
     let home = match path { CORNER_CAPSULE => Some(STRIP_LAYERS), TERM_PROBE => Some(TERM_PROBE_HOME), _ => None };
     MAY_BE_GONE.contains(&path) && home.map_or(true, |h| root.join(h).is_file())
 }

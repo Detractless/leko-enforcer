@@ -1,22 +1,22 @@
-//! Maeve's "start unlock for RULE": stores the start of a countdown unlock in the proof state,
-//! the same way `leko request-unseal` does. Seals that need a typed answer, a password or a
-//! verifier are refused, since voice cannot run those checks. A restart seal stores the request
-//! and opens after the next Mac restart. Voice changes then see a ready countdown or a restart
-//! through `passive`.
+//! Starting an unlock: stores the start of a countdown unlock in the proof state, the same way
+//! `leko request-unseal` does. Seals that need a typed answer, a password or a verifier are
+//! refused, since voice and the canvas window cannot run those checks. A restart seal stores the
+//! request and opens after the next Mac restart. Later changes then see a ready countdown or a
+//! restart through `passive`.
 
 use std::path::Path;
 
-use leko_core::domain::seal_eval::{
+use crate::domain::dialogue_lookup as spec;
+use crate::domain::seal_eval::{
     countdown_state, countdown_wait, is_restart, restart_ready, start_unseal, CountdownState, StartOutcome,
 };
-use leko_core::domain::{gather_passive, ProofNow, SealProof};
-use leko_core::io::clock_mark::{boot_id, uptime_ms};
-use leko_core::models::Seal;
-use leko_core::store::proof_state::{load_proof_state, proof_state_path, update_proof_state};
-use leko_core::{Moment, TechnologyManagementRule};
+use crate::domain::{gather_passive, ProofNow, SealProof};
+use crate::io::clock_mark::{boot_id, uptime_ms};
+use crate::models::Seal;
+use crate::store::proof_state::{load_proof_state, proof_state_path, update_proof_state};
+use crate::{Moment, TechnologyManagementRule};
 
-use crate::dialog::spec;
-use crate::dialog::spec::spec_wording::counts::{say_counted, wait_minutes};
+use super::counts::{say_counted, wait_minutes};
 
 /// `moment` with this Mac's uptime and boot, so a wall clock jump never shortens a wait.
 pub fn proof_now(moment: &Moment) -> ProofNow {

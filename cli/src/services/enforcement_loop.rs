@@ -21,6 +21,9 @@ use crate::services::usage_tracker::{pass_state_path_for, update_tick, usage_sta
 
 const USAGE: &str = "Usage: leko enforce STORE.json [--once] [--dry-run] [--interval-ms N] [--heartbeats DIR] [--guard-events FILE] [--pill-events PATH]";
 
+/// The longest one tick waits for another program's save; the next tick tries again.
+const QUEUED_LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
 struct Options {
     once: bool,
     dry_run: bool,
@@ -146,14 +149,26 @@ fn tick_moment<E: OsExecutor>(args: &CliArgs, executor: &mut E) -> Result<(Momen
 }
 
 /// Lands each queued edit whose delay seal is due and saves the rules at once, so a due edit
-/// never waits for a command and never unlocks any other change.
+/// never waits for a command and never unlocks any other change. The rules are read again under
+/// the lock before they are saved, so a rule another program saved since this tick's read stays.
+/// When the lock is taken the edits still count for this tick and are saved on the next one.
 fn apply_queued(path: &Path, store: &mut leko_core::store::NativeStore, moment: &Moment, dry_run: bool, err: &mut dyn Write) {
-    let applied = leko_core::domain::apply_due_queued_edits(&mut store.rules, moment, &moment.utc.to_rfc3339());
+    let stamp = moment.utc.to_rfc3339();
+    let applied = leko_core::domain::apply_due_queued_edits(&mut store.rules, moment, &stamp);
     if applied.is_empty() || dry_run {
         return;
     }
-    if let Err(problem) = leko_core::store::save(path, store) {
-        let _ = writeln!(err, "Could not save the due queued edits: {}", problem);
+    let saved = leko_core::store::lock_within(path, QUEUED_LOCK_WAIT).and_then(|_lock| {
+        let mut latest = load(path)?;
+        leko_core::domain::apply_due_queued_edits(&mut latest.rules, moment, &stamp);
+        leko_core::store::save(path, &latest)?;
+        Ok(latest)
+    });
+    match saved {
+        Ok(latest) => *store = latest,
+        Err(problem) => {
+            let _ = writeln!(err, "Could not save the due queued edits: {}", problem);
+        }
     }
 }
 

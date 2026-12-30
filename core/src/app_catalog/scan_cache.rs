@@ -78,7 +78,7 @@ pub fn load(path: &Path) -> Loaded {
 }
 
 fn broken(path: &Path, why: &str) -> Loaded {
-    eprintln!("[leko-voice] app cache {} is broken ({why}); scanning every folder instead", path.display());
+    eprintln!("[leko] app cache {} is broken ({why}); scanning every folder instead", path.display());
     Loaded::Broken
 }
 

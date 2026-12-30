@@ -84,9 +84,10 @@ pub fn load(path: &Path) -> Result<NativeStore, (String, i32)> {
     leko_core::store::load(path).map_err(|error| unreadable(path, error))
 }
 
-/// Saves through core's atomic save: temp file, fsync, rename. A failure leaves the old file.
-pub fn save(path: &Path, store: &NativeStore) -> CommandResult {
-    leko_core::store::save(path, store).map_err(|error| {
+/// Saves `after` over `before`, the rules this command read, through core's locked atomic save.
+/// A failure, or a change another program saved in between, leaves the file as it is.
+pub fn save(path: &Path, before: &NativeStore, after: &NativeStore) -> CommandResult {
+    leko_core::store::save_over(path, before, after).map_err(|error| {
         let reason = error.to_string().replace(['\n', '\r'], " ");
         refused(
             format!("The rules file {} could not be saved: {}. The old file was kept.", path.display(), reason),

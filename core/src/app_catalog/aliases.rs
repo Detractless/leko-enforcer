@@ -1,4 +1,4 @@
-//! The spoken names and everyday words in `voice_rs/dialogue/app-aliases.toml`, compiled in and
+//! The spoken names and everyday words in `core/dialogue/app-aliases.toml`, compiled in and
 //! read once. Both tables are kept in the plain form `normalize` gives.
 
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub struct Aliases {
 impl Aliases {
     fn parse(source: &str) -> Aliases {
         let raw: Raw = toml::from_str(source).unwrap_or_else(|why| {
-            eprintln!("[leko-voice] app-aliases.toml could not be read ({why}); no aliases are used");
+            eprintln!("[leko] app-aliases.toml could not be read ({why}); no aliases are used");
             Raw::default()
         });
         Aliases {

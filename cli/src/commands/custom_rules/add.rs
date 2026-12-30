@@ -46,7 +46,8 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     let clock = CliClock::from_args(args).map_err(|error| refused(error, EXIT_REFUSED))?;
 
     let path = rules_path(args);
-    let mut store = load(&path)?;
+    let before = load(&path)?;
+    let mut store = before.clone();
     let same_text = store.rules.iter().find(|rule| {
         is_custom(rule)
             && matches!(&rule.target, Target::CustomWebsiteRule { text: saved, .. } if saved.trim() == text.trim())
@@ -81,6 +82,6 @@ pub fn run(args: &CliArgs, out: &mut dyn Write) -> CommandResult {
     };
     rule.validate().map_err(|error| refused(error.to_string(), EXIT_REFUSED))?;
     store.rules.push(rule);
-    save(&path, &store)?;
+    save(&path, &before, &store)?;
     reply(args, &format!("Added custom rule {}.", id), out)
 }

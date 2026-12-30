@@ -49,7 +49,8 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
         .flags
         .get("id")
         .ok_or_else(|| refused("The flag --id needs a value.", 2))?;
-    let mut store = load(args)?;
+    let before = load(args)?;
+    let mut store = before.clone();
     let index = store
         .rules
         .iter()
@@ -64,7 +65,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
         } else {
             return Err(refused("The rule has no queued delay seal.", 1));
         }
-        save(args, &store)?;
+        save(args, &before, &store)?;
         return report(args, "Queued edit cancelled.", out);
     }
 
@@ -91,7 +92,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     }
     if decision == EditDecision::Blocked {
         if decided.rehash {
-            save(args, &store)?;
+            save(args, &before, &store)?;
         }
         return Err(refused("The seal blocks this change. Nothing was changed.", 1));
     }
@@ -111,13 +112,13 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
             } else {
                 return Err(refused("The rule has no queued delay seal.", 1));
             }
-            save(args, &store)?;
+            save(args, &before, &store)?;
             report(args, "Edit queued.", out)
         }
         EditDecision::Allowed => match updated {
             None => {
                 store.rules.remove(index);
-                save(args, &store)?;
+                save(args, &before, &store)?;
                 report(args, "Rule deleted.", out)
             }
             Some(mut updated) => {
@@ -128,7 +129,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
                     "Rule edited."
                 };
                 store.rules[index] = updated;
-                save(args, &store)?;
+                save(args, &before, &store)?;
                 report(args, message, out)
             }
         },
@@ -150,7 +151,8 @@ pub fn start_pomodoro(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -
         Some(id) if !unknown && args.positional.is_empty() => id.clone(),
         _ => return Err(refused(format!("Name one rule with --id. {}", POMODORO_USAGE), EXIT_USAGE)),
     };
-    let mut store = load(args)?;
+    let before = load(args)?;
+    let mut store = before.clone();
     let index = store
         .rules
         .iter()
@@ -167,7 +169,7 @@ pub fn start_pomodoro(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -
             let message = pomodoro_started_text(&id, &schedule);
             store.rules[index].schedule.time_based = schedule;
             store.rules[index].updated_at = now.utc.to_rfc3339();
-            save(args, &store)?;
+            save(args, &before, &store)?;
             report(args, &message, out)
         }
     }

@@ -171,18 +171,22 @@ fn no_model_file_is_tracked_in_git() {
 
 #[test]
 fn pack_q8_refuses_the_live_model_folder() {
-    let live = live_dir();
+    // A practice home folder stands in for the real one, so no live file is needed or at risk.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().canonicalize().expect("practice home");
+    let live = home.join("Library/Application Support/Leko/models");
     let live_fp16 = live.join("glide-0.4b-msi").join(FP16);
-    assert!(live_fp16.exists(), "{} is missing", live_fp16.display());
+    fs::create_dir_all(live.join("glide-0.4b-msi")).expect("practice model folder");
+    fs::write(&live_fp16, b"practice model bytes").expect("practice model file");
     let before = file_sha(&live_fp16);
     let input = live_fp16.to_str().unwrap();
-    let tmp = tempfile::tempdir().expect("tempdir");
     let link = tmp.path().join("into-live");
     std::os::unix::fs::symlink(live.join("glide-0.4b-msi"), &link).expect("link");
     let targets = [live.join("glide-0.4b-msi/refused.glidem-q8"), live.join("new-folder/refused.glidem-q8"), link.join("through-link.glidem-q8")];
     for target in &targets {
         for env_dir in [None, Some(live.join("glide-0.4b-msi"))] {
             let mut cmd = Command::new(BIN);
+            cmd.env("HOME", &home).env_remove("LEKO_GLIDE_MSI_DIR");
             cmd.args(["pack-q8", "--input", input, "--output", target.to_str().unwrap()]);
             if let Some(d) = &env_dir {
                 cmd.env("LEKO_GLIDE_MSI_DIR", d);

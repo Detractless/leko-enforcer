@@ -7,8 +7,7 @@ use super::{link_open, Candidate, OneModel};
 use crate::native::controller::Controller;
 use crate::native::model_strip::model_states::Entry;
 use crate::native::model_strip::strip_lists::{Icon, Open, Page, StripLists};
-use crate::corner_column::page_width::WIDE_W;
-use crate::native::model_strip::strip_sizes::{ICON_GAP, ICON_W, ROWS_X};
+use crate::native::model_strip::strip_sizes::{ICON_GAP, ICON_W};
 use crate::native::settings_pages::model_rows::{fit_name, icon_of};
 use crate::native::settings_pages::page_rows::Action;
 use crate::native::settings_pages::page_sizes::{title_x, BACK_PAD};
@@ -171,6 +170,7 @@ mod tests {
     use super::super::fixtures::{buttons, file_row, hub_row, mixed, models_page, one_page};
     use super::super::link_open::{one_tap_at_a_time, take_copied, take_opened};
     use super::*;
+    use crate::corner_column::page_width::WIDE_W;
     use crate::native::model_strip::strip_sizes::{StripHit, CLOSED_H, STRIP_H};
     use crate::native::settings_pages::page_rows::PageRow::{self, Button};
     use crate::native::settings_pages::page_sizes::{page_h_of, row_rect_of};

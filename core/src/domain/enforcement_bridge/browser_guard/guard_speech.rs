@@ -1,7 +1,7 @@
 //! Short plain spoken lines for the browser guard: the grace warning, the close notice, the
 //! protection status and the repair summary. Browser names only, never bundle ids; no dashes.
 
-//! Every sentence here is a key in the `[browser]` section of `voice_rs/dialogue/maeve.toml`.
+//! Every sentence here is a key in the `[browser]` section of `core/dialogue/maeve.toml`.
 
 use super::guard_files::{BrowserProtection, GuardEvent, GuardEventKind, GuardStatus};
 use crate::domain::dialogue_lookup::say;

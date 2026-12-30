@@ -1,13 +1,56 @@
-//! Voice off, on, seal and delete, each sent through core's seal gate at the real time.
+//! Off, on, seal and delete, each sent through the seal gate at the real time, with the reading
+//! and saving of the rules file around them.
 
-use leko_core::domain::{allow_edit, direction_of, ChangeDirection, EditDecision, ProposedEdit, SealProof};
-use leko_core::models::{QueuedEdit, Seal};
-use leko_core::store::native_json::NativeStore;
-use leko_core::Moment;
+use std::path::Path;
 
-use crate::dialog::spec;
+use crate::domain::dialogue_lookup as spec;
+use crate::domain::{allow_edit, direction_of, ChangeDirection, EditDecision, ProofNow, ProposedEdit, SealProof};
+use crate::models::{QueuedEdit, Seal};
+use crate::store::native_json::NativeStore;
+use crate::store::{atomic, rules_migration};
+use crate::Moment;
 
-/// What a spoken command asks of one rule.
+use super::unlock_start::passive;
+
+/// Loads the rules file: a missing file is an empty store, an unreadable one is an error.
+/// The error is the reply to show: the file exists but cannot be read, and is left as it is.
+pub fn load_rules(rules_path: &Path) -> Result<NativeStore, String> {
+    atomic::load(rules_path).map_err(|_| spec::say("errors.unreadable", &[]))
+}
+
+/// The next `rule-NNN` id from the saved counter, so a deleted number is never handed out
+/// again. If the counter cannot be saved it falls back to the lowest number no rule holds.
+pub fn next_rule_id(store: &NativeStore, rules_path: &Path) -> String {
+    let taken: Vec<String> = store.rules.iter().map(|rule| rule.id.clone()).collect();
+    rules_migration::allocate_rule_id(rules_path, &taken).unwrap_or_else(|_| {
+        (1..).map(rules_migration::padded_id).find(|id| !taken.contains(id)).unwrap_or_default()
+    })
+}
+
+/// The reply when the rules file cannot be saved.
+pub fn unsaved_reply() -> String {
+    spec::say("errors.unsaved", &[])
+}
+
+/// Sends `change` through the seal gate for each rule at these places and saves once if any changed.
+pub fn gated(store: &mut NativeStore, named: &[usize], change: Change, rules_path: &Path, at: &ProofNow) -> String {
+    let before = store.clone();
+    let mut replies = Vec::new();
+    let mut changed = false;
+    for &index in named.iter().rev() {
+        let proof = passive(&store.rules[index], rules_path, at);
+        let (reply, did) = apply(store, index, change, &at.moment, &proof);
+        replies.push(reply);
+        changed |= did;
+    }
+    replies.reverse();
+    if changed && atomic::save_over(rules_path, &before, store).is_err() {
+        return unsaved_reply();
+    }
+    replies.join(" ")
+}
+
+/// What a command asks of one rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     TurnOff,

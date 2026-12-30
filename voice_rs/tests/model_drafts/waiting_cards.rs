@@ -84,7 +84,7 @@ fn at_review() -> ChatLab {
 /// A lab where `state` waits, with the cloud model picked. `model` is "claude" for every test of
 /// the cloud path; another model is picked at the end, after the same steps.
 pub fn at_with(state: &str, model: &str) -> ChatLab {
-    let mut chat = match state {
+    let chat = match state {
         "kind" => at_kind("claude"),
         "pick" => {
             let mut chat = at_kind("instant");

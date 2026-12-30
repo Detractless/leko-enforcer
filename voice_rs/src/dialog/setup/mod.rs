@@ -5,9 +5,9 @@
 //! scan; a snapshot read never scans a folder or starts a process.
 
 pub mod installed_apps;
-pub mod plist_read;
 pub mod rule_view;
-pub mod running_apps;
+
+pub use leko_core::io::{plist_read, running_apps};
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;

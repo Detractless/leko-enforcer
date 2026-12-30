@@ -309,7 +309,8 @@
     "voice_rs/src/dialog/setup/installed_apps.rs",
     "voice_rs/src/dialog/slots/target_slot.rs",
     "voice_rs/src/dialog/setup/plist_read.rs",
-    "voice_rs/src/dialog/setup/running_apps.rs"
+    "voice_rs/src/dialog/setup/running_apps.rs",
+    "voice_rs/src/dialog/setup/mod.rs"
   ],
   "multi-turn-voice-router": [
     "voice_rs/src/dialog/block_step.rs",

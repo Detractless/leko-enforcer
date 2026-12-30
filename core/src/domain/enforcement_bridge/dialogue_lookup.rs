@@ -1,5 +1,5 @@
 //! Core never holds a spoken sentence. It asks for a dialogue key such as `pomodoro.started`
-//! and fills the slots. The default words are the compiled-in `voice_rs/dialogue/maeve.toml`;
+//! and fills the slots. The default words are the compiled-in `core/dialogue/maeve.toml`;
 //! the voice program may register its own resolver so a live edit of that file applies here too.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::sync::{OnceLock, RwLock};
 /// Looks up `key` and fills `{slot}` placeholders.
 pub type Resolver = fn(&str, &[(&str, &str)]) -> String;
 
-const DEFAULT_DIALOGUE: &str = include_str!("../../../../voice_rs/dialogue/maeve.toml");
+const DEFAULT_DIALOGUE: &str = include_str!("../../../dialogue/maeve.toml");
 
 static RESOLVER: RwLock<Option<Resolver>> = RwLock::new(None);
 static DEFAULTS: OnceLock<HashMap<String, String>> = OnceLock::new();

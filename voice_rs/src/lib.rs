@@ -1,4 +1,5 @@
-pub mod app_catalog;
+pub use leko_core::app_catalog;
+
 pub mod audio;
 pub mod bluetooth_output;
 pub mod browser_guard_voice;

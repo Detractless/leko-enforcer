@@ -1,7 +1,7 @@
 //! Spoken counts in one place: "1 minute" and "2 minutes", focus time in minutes, and the
 //! dialogue key for a count of exactly one.
 
-use crate::dialog::spec;
+use crate::domain::dialogue_lookup as spec;
 
 /// "1 minute" or "{n} minutes".
 pub fn minutes_text(n: u64) -> String {

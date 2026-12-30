@@ -33,13 +33,14 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     check_flags(args, &["id"], true)?;
     let id = id_flag(args)?;
     let path = rules_path(args);
-    let mut store = load(&path)?;
+    let before = load(&path)?;
+    let mut store = before.clone();
     let index = find_custom(&store, &id)?;
 
     if args.command == "toggle-custom-website-rule" && !store.rules[index].enabled {
         store.rules[index].enabled = true;
         store.rules[index].updated_at = env.now().moment.utc.to_rfc3339();
-        save(&path, &store)?;
+        save(&path, &before, &store)?;
         return reply(args, &format!("Turned on custom rule {}.", id), out);
     }
     let change = if args.command == "toggle-custom-website-rule" { TURN_OFF } else { REMOVE };
@@ -57,13 +58,13 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
     match decided.decision {
         EditDecision::Blocked => {
             if decided.rehash {
-                save(&path, &store)?;
+                save(&path, &before, &store)?;
             }
             Err(refused("The seal blocks this change. Nothing was changed.", EXIT_REFUSED))
         }
         EditDecision::Queued => {
             queue(&mut store, index, &change, timestamp)?;
-            save(&path, &store)?;
+            save(&path, &before, &store)?;
             reply(args, &format!("Edit queued: {} changes when its delay seal ends.", id), out)
         }
         EditDecision::Allowed => {
@@ -75,7 +76,7 @@ pub fn run_with(args: &CliArgs, out: &mut dyn Write, env: &mut ProofEnv) -> Comm
                 store.rules[index].updated_at = timestamp;
                 format!("Turned off custom rule {}.", id)
             };
-            save(&path, &store)?;
+            save(&path, &before, &store)?;
             reply(args, &message, out)
         }
     }

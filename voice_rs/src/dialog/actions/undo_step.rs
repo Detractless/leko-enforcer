@@ -74,7 +74,7 @@ pub fn diff(before: &NativeStore, after: &NativeStore) -> UndoStep {
 
 /// Saves `after` through the atomic save and, once it is on disk, keeps the undo step.
 pub fn save_noted(frame: &mut DialogueFrame, rules_path: &Path, before: &NativeStore, after: &NativeStore) -> Result<(), String> {
-    leko_core::store::atomic::save(rules_path, after).map_err(|_| unsaved_reply())?;
+    leko_core::store::save_over(rules_path, before, after).map_err(|_| unsaved_reply())?;
     let step = diff(before, after);
     if !step.changes.is_empty() {
         frame.undo = Some(step);
@@ -107,10 +107,11 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
     let Some(step) = frame.undo.clone() else {
         return spec::say("undo.nothing", &[]);
     };
-    let mut store = match load_rules(rules_path) {
+    let before = match load_rules(rules_path) {
         Ok(store) => store,
         Err(reply) => return reply,
     };
+    let mut store = before.clone();
     let (mut removed, mut restored) = (Vec::new(), Vec::new());
     for (id, old, new) in &step.changes {
         let at = store.rules.iter().position(|r| &r.id == id);
@@ -153,7 +154,7 @@ pub fn undo(frame: &mut DialogueFrame, rules_path: &Path, now: &ProofNow) -> Str
             return spec::say("undo.changed_since", &[]);
         }
     }
-    if !step.changes.is_empty() && leko_core::store::atomic::save(rules_path, &store).is_err() {
+    if !step.changes.is_empty() && leko_core::store::save_over(rules_path, &before, &store).is_err() {
         return unsaved_reply();
     }
     for change in &step.words {

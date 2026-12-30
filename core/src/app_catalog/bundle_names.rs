@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::dialog::setup::plist_read::{plist_flag, plist_string};
+use crate::io::plist_read::{plist_flag, plist_string};
 
 /// The names and bundle id read from one `.app` folder.
 #[derive(Debug, Clone, PartialEq, Eq)]

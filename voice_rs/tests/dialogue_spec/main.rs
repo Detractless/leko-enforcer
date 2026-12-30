@@ -1,4 +1,4 @@
-//! editable-maeve-dialogue-spec: everything Maeve says lives in `voice_rs/dialogue/maeve.toml`.
+//! editable-maeve-dialogue-spec: everything Maeve says lives in `core/dialogue/maeve.toml`.
 //! These are the default file checks; the live file, flows and text turns have their own files.
 
 mod app_question;
@@ -47,8 +47,8 @@ fn names_after(marker: &str) -> BTreeSet<String> {
 /// AC-001: "the default file holds every reply and every open question"
 #[test]
 fn the_default_file_holds_every_reply_and_every_open_question() {
-    let on_disk = std::fs::read_to_string(word_checks::crate_root().join("dialogue/maeve.toml")).unwrap();
-    assert_eq!(DEFAULT_SOURCE, on_disk, "the default is compiled in from voice_rs/dialogue/maeve.toml");
+    let on_disk = std::fs::read_to_string(word_checks::crate_root().join("../core/dialogue/maeve.toml")).unwrap();
+    assert_eq!(DEFAULT_SOURCE, on_disk, "the default is compiled in from core/dialogue/maeve.toml");
     let words = spec::default_spec();
     assert!(words.texts.len() >= 200, "{} sentences", words.texts.len());
     assert!(words.texts.values().all(|text| !text.trim().is_empty()), "an empty sentence");

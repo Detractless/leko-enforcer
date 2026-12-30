@@ -74,7 +74,8 @@ fn saves_are_atomic_and_a_broken_rules_file_is_reported_and_left_alone() {
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(reply, spec::say("errors.unsaved", &[]));
     assert_eq!(std::fs::read(&locked.rules).unwrap(), before, "the old file is whole");
-    let leftovers: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
+    // The empty lock files stay on purpose: every Leko program locks the same ones.
+    let leftovers: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file() && p.extension().is_none_or(|end| end != "lock")).collect();
     assert_eq!(leftovers, vec![locked.rules.clone()], "no temp file left behind");
     println!("saves are atomic and a broken rules file is reported and left alone: ok");
 }

@@ -68,7 +68,7 @@ fn every_rule_type_and_rename_is_editable() {
     t.say("done");
     assert!(t.ctx.dialog.frame.edit.is_none());
     // The old "only timed rules can be edited" refusal is gone.
-    assert!(!std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/dialogue/maeve.toml")).unwrap().contains("only_timed"));
+    assert!(!std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../core/dialogue/maeve.toml")).unwrap().contains("only_timed"));
     println!("every_rule_type_and_rename_is_editable: ok");
 }
 

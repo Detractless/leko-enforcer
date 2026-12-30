@@ -3,5 +3,6 @@
 
 pub mod boundary;
 pub mod clock_words;
-pub mod counts;
 pub mod phrases;
+
+pub use leko_core::seal_gate::counts;

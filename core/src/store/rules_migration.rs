@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
-use crate::store::atomic::save;
+use crate::store::atomic::{lock, save};
 use crate::services::{pass_state, usage_state};
 use crate::store::native_json::NativeStore;
 use crate::store::proof_state::{load_proof_state, proof_state_path, save_proof_state};
@@ -89,6 +89,7 @@ pub fn ensure_migrated(rules_path: &Path) -> CoreResult<()> {
 pub fn allocate_rule_id(rules_path: &Path, existing: &[String]) -> CoreResult<String> {
     // Never migrates: an older file keeps its ids until the enforcer's startup migration, which
     // takes the larger of this counter and its own count, so no handed-out number is reused.
+    let _lock = lock(rules_path)?;
     let migrated = read_counter(rules_path).is_some_and(|counter| counter.migrated);
     let mut number = read_next_rule_number(rules_path).unwrap_or(1).max(1);
     while existing.iter().any(|id| *id == padded_id(number)) {
@@ -178,6 +179,7 @@ pub fn migrate_rules_file(rules_path: &Path) -> CoreResult<MigrationOutcome> {
     if !rules_path.exists() {
         return Ok(MigrationOutcome::Missing);
     }
+    let _lock = lock(rules_path)?;
     let bytes = fs::read(rules_path).map_err(|error| CoreError::Io(error.to_string()))?;
     if bytes.iter().all(|byte| byte.is_ascii_whitespace()) {
         return Ok(MigrationOutcome::Empty);

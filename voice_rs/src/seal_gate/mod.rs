@@ -1,11 +1,8 @@
 //! Spoken rule changes. Every change to an existing rule goes through core's seal gate or pass
 //! functions at the real time, and a rules file that cannot be read is reported, never overwritten.
 
-pub(crate) mod gated_change;
 pub mod pass_grant;
-mod pomodoro_start;
 pub mod rule_match;
-pub(crate) mod unlock_start;
 
 use std::path::Path;
 
@@ -17,7 +14,10 @@ use leko_core::{Clock, Moment, TechnologyManagementRule};
 
 use crate::dialog::spec;
 
-pub use gated_change::{Change, VOICE_SEAL_SECONDS};
+pub use leko_core::seal_gate::gated_change::{load_rules, next_rule_id, unsaved_reply, Change, VOICE_SEAL_SECONDS};
+use leko_core::seal_gate::gated_change::gated;
+use leko_core::seal_gate::pomodoro_start;
+pub(crate) use leko_core::seal_gate::{gated_change, unlock_start};
 use rule_match::{has_any, named_rules, words};
 
 const DELETE: &[&str] = &["delete", "remove"];
@@ -28,29 +28,6 @@ const ON: &[&str] = &["enable", "turn on", "switch on", "resume"];
 const NOT_BY_VOICE: &[&str] = &["edit", "unseal", "unlock"];
 const START_UNLOCK: &[&str] = &["start unlock", "start unseal", "start the unlock", "start an unlock"];
 const START_POMODORO: &[&str] = &["start pomodoro", "start a pomodoro", "start the pomodoro", "start my pomodoro"];
-
-/// Loads the rules file: a missing file is an empty store, an unreadable one is an error.
-/// The error is the reply to speak: the file exists but cannot be read, and is left as it is.
-pub fn load_rules(rules_path: &Path) -> Result<NativeStore, String> {
-    leko_core::store::atomic::load(rules_path).map_err(|_| spec::say("errors.unreadable", &[]))
-}
-
-/// The next `rule-NNN` id from the saved counter, so a deleted number is never handed out
-/// again. If the counter cannot be saved it falls back to the lowest number no rule holds.
-pub fn next_rule_id(store: &NativeStore, rules_path: &Path) -> String {
-    let taken: Vec<String> = store.rules.iter().map(|rule| rule.id.clone()).collect();
-    leko_core::store::rules_migration::allocate_rule_id(rules_path, &taken).unwrap_or_else(|_| {
-        (1..)
-            .map(leko_core::store::rules_migration::padded_id)
-            .find(|id| !taken.contains(id))
-            .unwrap_or_default()
-    })
-}
-
-/// The reply when the rules file cannot be saved.
-pub fn unsaved_reply() -> String {
-    spec::say("errors.unsaved", &[])
-}
 
 fn now() -> Option<Moment> {
     let zone = "UTC".parse().ok()?;
@@ -79,7 +56,7 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
         return Some(start_unlocks(&store, &said, site, rules_path, at));
     }
     if has_any(&said, START_POMODORO) {
-        return Some(pomodoro_start::start(&mut store, &said, site, rules_path, &now));
+        return Some(start_pomodoros(&mut store, &said, site, rules_path, &now));
     }
     // Custom website rules and policy packs go first, before the plain site rule fallthrough.
     if let Some(reply) = crate::custom_rules::handle(text, rules_path, &now) {
@@ -116,21 +93,13 @@ pub fn run_at(text: &str, site: Option<String>, rules_path: &Path, at: &ProofNow
     Some(gated(&mut store, &named, change, rules_path, at))
 }
 
-/// Sends `change` through the seal gate for each rule at these places and saves once if any changed.
-fn gated(store: &mut NativeStore, named: &[usize], change: Change, rules_path: &Path, at: &ProofNow) -> String {
-    let mut replies = Vec::new();
-    let mut changed = false;
-    for &index in named.iter().rev() {
-        let proof = unlock_start::passive(&store.rules[index], rules_path, at);
-        let (reply, did) = gated_change::apply(store, index, change, &at.moment, &proof);
-        replies.push(reply);
-        changed |= did;
+/// "start pomodoro for RULE": starts a session on each named rule and saves once if any started.
+fn start_pomodoros(store: &mut NativeStore, said: &[String], site: Option<String>, rules_path: &Path, now: &Moment) -> String {
+    let named = named_rules(&store.rules, said, site.as_deref());
+    if named.is_empty() {
+        return spec::say("errors.which_rule", &[]);
     }
-    replies.reverse();
-    if changed && leko_core::store::atomic::save(rules_path, store).is_err() {
-        return unsaved_reply();
-    }
-    replies.join(" ")
+    pomodoro_start::start_on(store, named, rules_path, now)
 }
 
 /// What may be asked of one rule by its id. Deleting is not here: it has its own question first.
@@ -192,8 +161,9 @@ fn create(store: &mut NativeStore, site: Option<String>, rules_path: &Path, now:
         updated_at: stamp,
     };
     rule.validate().ok()?;
+    let before = store.clone();
     store.rules.push(rule);
-    if leko_core::store::atomic::save(rules_path, store).is_err() {
+    if leko_core::store::save_over(rules_path, &before, store).is_err() {
         return Some(unsaved_reply());
     }
     Some(spec::say("rules.created_site", &[("site", &site)]))

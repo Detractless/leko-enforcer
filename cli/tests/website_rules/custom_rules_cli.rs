@@ -266,7 +266,8 @@ fn custom_rule_commands_report_bad_arguments_on_stderr_and_change_nothing() {
     let (code, out, err) = call(&["add-custom-rule", "--store", store.to_str().unwrap(), "--text", "x", "--at", "soon"]);
     assert_eq!((code, out.as_str(), err.lines().count()), (1, "", 1));
     assert_eq!(fs::read(&store).unwrap(), before);
-    let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    names.retain(|name| name != ".rules.json.lock"); // stays on purpose: every Leko program locks this one
     assert_eq!(names, vec![OsString::from("rules.json")], "no temp file is left behind");
     let (code, _, err) = on(&store, &["list-custom-rules"]);
     assert_eq!((code, err.as_str()), (0, ""), "results go to stdout only");

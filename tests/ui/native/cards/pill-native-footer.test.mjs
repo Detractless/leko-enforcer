@@ -12,7 +12,7 @@ const MB = 1024 * 1024;
 const W = 372; // the card column's width in points
 const BACK = W - 54; // the middle of the back arrow: both 28 pt arrows sit side by side at the right end
 const NODE = 'ask_target_kind';
-const MAEVE = readFileSync(join(ROOT, 'voice_rs/dialogue/maeve.toml'), 'utf8');
+const MAEVE = readFileSync(join(ROOT, 'core/dialogue/maeve.toml'), 'utf8');
 /** The real options of one maeve.toml question, in order. */
 const realOptions = (node) => [...MAEVE.split(`[node.${node}]`)[1].split('\n[node.')[0].matchAll(/^id = "([^"]+)"\nlabel = "([^"]+)"\nmode = "([^"]+)"/gm)].map(([, id, label, mode]) => ({ id, label, mode }));
 const TARGET = realOptions(NODE);

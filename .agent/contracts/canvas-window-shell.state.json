@@ -1,6 +1,8 @@
 {
-  "status": "open",
+  "status": "done",
   "created": "2026-12-30",
   "opened": "2026-12-30",
-  "authorizedBy": "/contract open canvas-window-shell build all of Stage 1"
+  "authorizedBy": "/contract open canvas-window-shell build all of Stage 1",
+  "done": "2026-12-30",
+  "archive": "archived"
 }

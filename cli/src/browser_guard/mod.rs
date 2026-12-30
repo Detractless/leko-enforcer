@@ -6,6 +6,7 @@
 pub mod browser_closer;
 pub mod browser_setup;
 pub mod browser_status;
+pub mod closing_notice;
 pub mod countdown_store;
 pub mod guard_arming;
 pub mod guard_tick;
@@ -18,13 +19,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use leko_core::enforcement::browser_guard::{
-    append_named_guard_event, countdown_path, status_path, write_json_atomic, GuardEventKind, GuardStatus, COUNTDOWN_MS,
+    append_named_guard_event, countdown_path, status_path, write_json_atomic, GuardEvent, GuardEventKind, GuardStatus,
+    COUNTDOWN_MS,
 };
 use leko_platform_macos::browser_host::bundle_facts::read_bundle_facts;
 
 use crate::arguments::CliArgs;
 use browser_closer::{run_close_step, CloseOutcome, CloseStep};
 use browser_discovery::{BrowserDiscovery, RescanLimiter};
+use closing_notice::NoticeSender;
 use countdown_store::{load_countdowns, save_countdowns};
 use guard_tick::{GuardAction, GuardState, Observed};
 use running_browsers::{observe_running_browsers, AppSystem};
@@ -81,6 +84,9 @@ pub struct GuardRuntime {
     reprovision: Option<(PathBuf, PathBuf)>,
     /// Browsers seen this tick whose extension runs with private-window access off.
     private_off: HashSet<String>,
+    /// Shows the closing warning on screen. Set only for the real Leko support folder or by
+    /// `with_notice`, so a test never puts a notification on the user's screen.
+    notice: Option<NoticeSender>,
 }
 
 impl GuardRuntime {
@@ -99,6 +105,7 @@ impl GuardRuntime {
             let host = host_install::host_binary_from_env(&home);
             (home, host)
         });
+        let notice = reprovision.is_some().then(closing_notice::mac_notification);
         GuardRuntime {
             config,
             state,
@@ -108,7 +115,14 @@ impl GuardRuntime {
             limiter: RescanLimiter::default(),
             reprovision,
             private_off: HashSet::new(),
+            notice,
         }
+    }
+
+    /// Send the closing warning through `sender` instead of the Mac's Notification Center.
+    pub fn with_notice(mut self, sender: NoticeSender) -> Self {
+        self.notice = Some(sender);
+        self
     }
 
     /// Rescan browser data folders under `home` and rewrite host manifests for `host_binary`
@@ -208,8 +222,15 @@ impl GuardRuntime {
                 let kind = if private(bundle_id) { GuardEventKind::WarningPrivate } else { GuardEventKind::Warning };
                 if dry_run {
                     let _ = writeln!(err, "Dry run: would warn {bundle_id}.");
-                } else if let Err(error) = append_named_guard_event(events, kind, bundle_id, &name_of(bundle_id), *seconds_left, now_ms) {
-                    let _ = writeln!(err, "Browser guard could not save its warning: {error}");
+                } else {
+                    let name = name_of(bundle_id);
+                    let event = append_named_guard_event(events, kind, bundle_id, &name, *seconds_left, now_ms).unwrap_or_else(|error| {
+                        let _ = writeln!(err, "Browser guard could not save its warning: {error}");
+                        GuardEvent { id: 0, at_ms: now_ms, kind, bundle_id: bundle_id.clone(), name: name.clone(), seconds_left: *seconds_left }
+                    });
+                    if let Some(Err(error)) = self.notice.as_ref().map(|sender| closing_notice::show(sender, &event)) {
+                        let _ = writeln!(err, "Browser guard could not show its warning: {error}");
+                    }
                 }
                 let _ = writeln!(err, "Browser {bundle_id} has no healthy Leko extension; it closes in {} seconds.", COUNTDOWN_MS / 1000);
             }

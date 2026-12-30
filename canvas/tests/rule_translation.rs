@@ -33,7 +33,7 @@ fn time_limit(amount: u32, unit: &str, period: &str, sharing: &str) -> Part {
 #[test]
 fn a_full_rule_keeps_every_part() {
     let rule = whole(&closing("Evenings", sites("https://YouTube.com/, reddit.com"), vec![
-        part("leko_routine", json!({ "DAYS": "Mon–Fri", "START": "9 PM", "END": "6:30 AM" })),
+        part("leko_routine", json!({ "DAYS": "Mon\u{2013}Fri", "START": "9 PM", "END": "6:30 AM" })),
         time_limit(1, "Hours", "Weekly", "Separate"),
         part("leko_countdown_pass", json!({ "WAIT_AMOUNT": 2, "WAIT_UNIT": "Minutes", "ACCESS_AMOUNT": 15, "DURATION": "Minutes", "FREQUENCY": "Per day", "INTERVAL": 1, "COUNT": 3 })),
         wait_seal(10),

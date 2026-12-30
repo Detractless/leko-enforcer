@@ -1,7 +1,7 @@
 //! The limits every finished piece of the bar keeps, written once: file size, no long dash,
 //! folder size, no deleted file, no new package and no change under the protected paths.
 
-use super::{folder_cap, git, is_code, lock_packages, pill_rules, root};
+use super::{folder_cap, git, is_code, lock_reach, pill_rules, root};
 use std::fs;
 use std::path::PathBuf;
 
@@ -45,11 +45,9 @@ pub fn keeps_the_limits(files: &[String], also: &[&str]) {
     folders.iter().for_each(|folder| folder_cap(folder));
     // No file is deleted but the ones on the one list.
     pill_rules::only_listed_files_are_gone();
-    // Cargo.lock gains no package that main does not have.
-    let before = lock_packages(&git(&["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
-    let added: Vec<&String> = now.iter().filter(|p| !before.contains(p)).collect();
-    assert!(!before.is_empty() && added.is_empty(), "Cargo.lock gained packages: {added:?}");
+    // Cargo.lock gains no package that main does not have, but for the canvas window's own.
+    let added = lock_reach::gained(&git(&["show", "main:Cargo.lock"]), &fs::read_to_string(root.join("Cargo.lock")).unwrap());
+    assert!(added.is_empty(), "Cargo.lock gained packages: {added:?}");
     // Nothing under the protected paths differs from main, saved or not.
     let protected = [&PROTECTED[..], also].concat();
     let changed = git(&[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());

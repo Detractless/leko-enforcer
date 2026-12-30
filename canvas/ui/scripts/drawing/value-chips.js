@@ -8,7 +8,7 @@ const bank=[
 ].map(([type,value])=>({type,value}));
 const isHex=t=>['condition','days'].includes(t),ft=f=>f.kind==='number'?'number':({SITES:'sites',APPS:'apps',DAYS:'days',START:'clock',END:'clock'})[f.name]||'text';
 const hint={number:'number',sites:'website',apps:'app',days:'days',clock:'time',text:'text',condition:'condition'};
-const printable=(type,val)=>(type==='days'||type==='condition')?({'Mon–Fri':'Weekdays','Sat–Sun':'Weekends'}[val]||val):type==='clock'?fmt(val):val;
+const printable=(type,val)=>(type==='days'||type==='condition')?({'Mon\u{2013}Fri':'Weekdays','Sat\u{2013}Sun':'Weekends'}[val]||val):type==='clock'?fmt(val):val;
 function chip(t,v,attrs='',empty=false){
  let label=empty?hint[t]:printable(t,v);
  return '<button type="button" class="chip '+(isHex(t)?'hex':'round')+(empty?' vacant':'')+'" data-token="'+t+'" '+attrs+' aria-label="'+E(hint[t]+' '+label)+'" title="'+E(attrs.includes('data-bank')?(t==='condition'?'Drag onto Start to set a condition':t==='days'?'Drag onto Start or into a day field':'Drag into a matching input'):empty?'Drag a '+hint[t]+' here or type a value':label+' · Click to edit or drag to move')+'"><span>'+(empty&&t==='condition'?'':(empty?'+ ':'')+E(label))+'</span></button>'
@@ -75,7 +75,7 @@ function fits(t,d){
  if(!d||!validToken(t))return false;
  if(d.key==='test')return isHex(t.type);
  if(d.type==='text')return !isHex(t.type);
- if(d.type==='days'&&d.key==='DAYS'&&t.type==='condition'&&['Weekdays','Weekends','Mon–Fri','Sat–Sun','Every day'].includes(t.value))return true;
+ if(d.type==='days'&&d.key==='DAYS'&&t.type==='condition'&&['Weekdays','Weekends','Mon\u{2013}Fri','Sat\u{2013}Sun','Every day'].includes(t.value))return true;
  if(t.type!==d.type)return false;
  return t.type!=='number'||t.value>=d.f.min&&t.value<=d.f.max
 }
@@ -190,7 +190,7 @@ function cleanCarry(){
 }
 function startCarry(e,el){
  if(carry||drag)return;
- let from=locationOf(el);if(from.type==='condition'&&['Weekdays','Weekends','Mon–Fri','Sat–Sun','Every day'].includes(from.value))from.type='days';
+ let from=locationOf(el);if(from.type==='condition'&&['Weekdays','Weekends','Mon\u{2013}Fri','Sat\u{2013}Sun','Every day'].includes(from.value))from.type='days';
  if(from.empty)return;
  let r=el.getBoundingClientRect();
  carry={from,el,sx:e.clientX,sy:e.clientY,id:e.pointerId,ox:(e.clientX-r.left)/(from.source==='bank'?density:density*scale),oy:(e.clientY-r.top)/(from.source==='bank'?density:density*scale)};

@@ -67,6 +67,9 @@ pub fn the_cli_is_started_in_one_file_and_the_fake_is_debug_only() {
     // 2026-12-27: moved to the commit that gave the speech worker its own decode threads (rayon, a
     // package the lock already held, became a direct dependency of the voice program).
     let base = "bd3cf55a24b4ba57fd5cd81802c3c24b3a051a8e";
-    let unchanged = std::process::Command::new("git").current_dir(root).args(["diff", "--quiet", base, "--", "Cargo.lock", "voice_rs/Cargo.toml"]).status().unwrap();
-    assert!(unchanged.success(), "Cargo.lock and voice_rs/Cargo.toml are unchanged");
+    let unchanged = std::process::Command::new("git").current_dir(root).args(["diff", "--quiet", base, "--", "voice_rs/Cargo.toml"]).status().unwrap();
+    assert!(unchanged.success(), "voice_rs/Cargo.toml changed");
+    let before = std::process::Command::new("git").current_dir(root).args(["show", &format!("{base}:Cargo.lock")]).output().unwrap();
+    let now = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    assert_eq!(crate::lock_reach::gained(&String::from_utf8(before.stdout).unwrap(), &now), Vec::<String>::new(), "Cargo.lock gained a package");
 }

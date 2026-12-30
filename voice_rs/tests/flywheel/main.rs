@@ -13,6 +13,8 @@ mod file_tests;
 mod grader_tests;
 mod layout_tests;
 mod learn_tests;
+#[path = "../lock_reach/mod.rs"]
+mod lock_reach;
 mod rating_notes;
 mod rating_tests;
 

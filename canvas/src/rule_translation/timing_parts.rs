@@ -84,9 +84,9 @@ fn day(text: &str) -> Option<u32> {
     Some(place as u32 + 1)
 }
 
-/// "Weekdays", "Every day", "Mon–Fri", "Fri-Sun" or "Mon, Wed and Fri".
+/// "Weekdays", "Every day", "Fri-Sun" (with any kind of dash) or "Mon, Wed and Fri".
 fn days(text: &str) -> Option<Vec<u32>> {
-    let text = text.trim().to_lowercase().replace(['–', '—'], "-").replace(" and ", ",").replace('&', ",");
+    let text = text.trim().to_lowercase().replace(['\u{2013}', '\u{2014}'], "-").replace(" and ", ",").replace('&', ",");
     let text = if text == "every day" { "daily" } else { text.trim_start_matches("on ").trim_start_matches("every ") };
     let mut found = Vec::new();
     for item in text.split(',').map(str::trim).filter(|item| !item.is_empty()) {

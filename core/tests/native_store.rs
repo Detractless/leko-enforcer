@@ -21,8 +21,9 @@ fn sample() -> TechnologyManagementRule {
     }
 }
 
-fn directory() -> PathBuf {
-    let path = std::env::temp_dir().join(format!("leko-store-{}", std::process::id()));
+/// A fresh folder for one test. The tests run at the same time, so each needs its own name.
+fn directory(test: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("leko-store-{test}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).unwrap();
     path
@@ -30,7 +31,7 @@ fn directory() -> PathBuf {
 
 #[test]
 fn a_crash_half_way_through_a_save_leaves_the_old_store_readable() {
-    let dir = directory();
+    let dir = directory("crash");
     let path = dir.join("store.json");
 
     let first = NativeStore::empty();
@@ -150,7 +151,7 @@ fn a_partial_usage_state_write_keeps_the_old_state() {
 fn pack_rules_round_trip_and_old_rules_files_still_load() {
     use leko_core::domain::pack_rule;
     use leko_core::models::{pack_id_of, Pass, TimeBasedSchedule};
-    let dir = directory().join("packs");
+    let dir = directory("packs");
     fs::create_dir_all(&dir).unwrap();
     let rule = pack_rule("social_media", "social media", "2026-01-01T00:00:00Z");
     assert_eq!(rule.id, "pack-social_media");

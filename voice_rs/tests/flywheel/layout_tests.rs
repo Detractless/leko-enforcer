@@ -45,8 +45,10 @@ pub fn the_teacher_keeps_layout_caps_and_leaves_protected_files_unchanged() {
     let same = git(&["diff", "--quiet", "e3162b5", "--", "src/blocker-extension"]);
     assert!(same.status.success(), "the extension changed");
     let msi = git(&["diff", "--quiet", "e3162b5", "--", "glide/src/msi"]);
-    let lock = git(&["diff", "--quiet", BASE, "--", "Cargo.lock"]);
-    assert!(msi.status.success() && lock.status.success(), "a protected path changed");
+    assert!(msi.status.success(), "a protected path changed");
+    let before = String::from_utf8(git(&["show", &format!("{BASE}:Cargo.lock")]).stdout).unwrap();
+    let now = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    assert_eq!(crate::lock_reach::gained(&before, &now), Vec::<String>::new(), "Cargo.lock gained a package");
 
     // The voice entry file grew by at most one line (net: lines added minus lines removed).
     let numstat = String::from_utf8(git(&["diff", "--numstat", BASE, "--", "voice_rs/src/main.rs"]).stdout).unwrap();

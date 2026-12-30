@@ -5852,6 +5852,14 @@ Criterion: site-limit-sharing AC-002
 **Failure paths:** A button with no action does nothing and raises no page error.
 **Criterion:** AC-005, AC-007
 
+### voice_rs/tests/lock_reach/mod.rs
+**Purpose:** Say which packages in the lock file the programs other than the canvas window can reach, so the old checks still catch a package added to them.
+**Split justification:** Four existing test programs ask the same question; one copy keeps them agreeing.
+**Feature:** canvas-window-shell
+**Existing code checked:** `rg -n lock_packages voice_rs/tests` shows two copies that compare the whole lock file and cannot tell whose package is new.
+**Failure paths:** An empty or unreadable lock file fails the test instead of passing it.
+**Criterion:** AC-015
+
 ### canvas/ui/scripts/controls/start-page.js
 **Purpose:** Draw the page once everything has loaded.
 **Split justification:** It must load last, so it stands alone.

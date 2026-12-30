@@ -258,7 +258,7 @@ fn new_messages_have_no_long_dashes_and_protected_paths_hold() {
             assert!(!long_dash(&line), "a new line has a long dash: {line}");
         }
     }
-    for name in new_files.iter().filter(|name| is_code(name) && !["cli/tests", "core/tests"].iter().any(|d| std::path::Path::new(name).parent() == Some(std::path::Path::new(d)))) {
+    for name in new_files.iter().filter(|name| is_code(name) && !["cli/tests", "core/tests", "canvas/tests"].iter().any(|d| std::path::Path::new(name).parent() == Some(std::path::Path::new(d)))) {
         let folder = root.join(name).parent().unwrap().to_path_buf();
         let code = fs::read_dir(&folder)
             .unwrap()

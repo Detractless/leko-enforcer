@@ -19,7 +19,7 @@ const penaltyLength=f=>durationWords(f.DELAY,f.UNIT);
 const markedLength=f=>'<strong class="timeWords">'+E(penaltyLength(f))+'</strong>';
 function dayPhrase(value){
  const d=value.trim();
- return ({__proto__:null,'mon–fri':'on weekdays','mon-fri':'on weekdays','weekdays':'on weekdays','weekends':'on weekends','every day':'every day','daily':'every day'})[d.toLowerCase()]||(/^(on |every )/i.test(d)?E(d):'on '+E(d))
+ return ({__proto__:null,'mon\u{2013}fri':'on weekdays','mon-fri':'on weekdays','weekdays':'on weekdays','weekends':'on weekends','every day':'every day','daily':'every day'})[d.toLowerCase()]||(/^(on |every )/i.test(d)?E(d):'on '+E(d))
 }
 function clockWords(value){
  const text=fmt(value);

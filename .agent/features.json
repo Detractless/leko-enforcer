@@ -749,6 +749,13 @@
     "canvas/src/window/open_window.rs",
     "canvas/src/window/mod.rs",
     "canvas/src/lib.rs",
-    "canvas/src/main.rs"
+    "canvas/src/main.rs",
+    "canvas/ui/scripts/details/story-words.js",
+    "canvas/ui/scripts/parts/mod-specs.js",
+    "canvas/ui/scripts/parts/pass-and-seal-specs.js",
+    "voice_rs/tests/lock_reach/mod.rs"
+  ],
+  "model-strip": [
+    "voice_rs/tests/model_bar_guard/main.rs"
   ]
 }

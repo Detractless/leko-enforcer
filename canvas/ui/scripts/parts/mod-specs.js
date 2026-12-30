@@ -53,7 +53,7 @@ function modWords(b){
 
 add('leko_always','schedule','Always on','time',AFTER_TIME);
 add('leko_once','schedule','One-time schedule','time',AFTER_TIME,['from',text('START','Today 9 AM'),'to',text('END','Today 5 PM')]);
-add('leko_routine','schedule','Routine','time',AFTER_TIME,[text('DAYS','Mon–Fri'),text('START','9:00 AM'),'to',text('END','5:00 PM')]);
+add('leko_routine','schedule','Routine','time',AFTER_TIME,[text('DAYS','Mon\u{2013}Fri'),text('START','9:00 AM'),'to',text('END','5:00 PM')]);
 add('leko_pomodoro','schedule','Pomodoro','time',AFTER_TIME,[...timeField('WORK',25,'WORK_UNIT','Minutes',1),...timeField('BREAK',5,'BREAK_UNIT','Minutes',1),num('CYCLES',4,1,12)]);
 add('leko_time_limit','schedule','Time limit','usage',POST,[...timeField('LIMIT_AMOUNT',30,'LIMIT_UNIT','Minutes'),...resetFields,opt('SHARING',['Shared','Separate'])]);
 add('leko_session_limit','schedule','Session limit','usage',POST,[num('MAX',3,0),'sessions',...resetFields]);

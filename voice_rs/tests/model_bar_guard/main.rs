@@ -7,6 +7,8 @@ use std::process::Command;
 mod download_rules;
 mod list_look_rules;
 mod local_pick_rules;
+#[path = "../lock_reach/mod.rs"]
+mod lock_reach;
 mod piece_limits;
 mod pill_rules;
 
@@ -53,8 +55,15 @@ fn folder_cap(folder: &Path) {
     assert!(count <= 8, "{} holds {count} code files (more than 8)", folder.display());
 }
 
-fn lock_packages(lock: &str) -> Vec<String> {
-    lock.split("[[package]]").skip(1).map(|p| p.lines().filter(|l| l.starts_with("name = ") || l.starts_with("version = ")).collect::<Vec<_>>().join(" ")).collect()
+/// The lock file check lets the canvas window's packages by and nothing else.
+#[test]
+fn a_package_added_to_another_program_is_still_caught() {
+    let package = |name: &str, from: &str, needs: &str| format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\n{from}dependencies = [\n{needs}]\n\n");
+    let web = "source = \"registry\"\n";
+    let lock = |voice: &str| package("leko-voice", "", voice) + &package("leko-canvas", "", " \"wry\",\n") + &package("wry", web, "") + &package("other", web, "");
+    assert_eq!(lock_reach::gained(&lock(""), &lock("")), Vec::<String>::new());
+    assert_eq!(lock_reach::gained(&lock(""), &lock(" \"other 1.0.0\",\n")), ["other 1.0.0"]);
+    assert_eq!(lock_reach::gained(&lock(""), &lock(" \"leko-canvas\",\n")), ["leko-canvas 1.0.0", "wry 1.0.0"]);
 }
 
 #[test]

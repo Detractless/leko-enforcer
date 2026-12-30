@@ -9,6 +9,8 @@ mod scripted_thread;
 mod ask_tests;
 mod finder_tests;
 mod harness;
+#[path = "../lock_reach/mod.rs"]
+mod lock_reach;
 mod policy_tests;
 mod route_tests;
 mod source_scan;

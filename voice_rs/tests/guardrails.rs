@@ -2,6 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod lock_reach;
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -74,24 +76,21 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The name and version of every package in a lock file.
-fn lock_packages(lock: &str) -> Vec<String> {
-    lock.split("[[package]]").skip(1).map(|p| p.lines().filter(|l| l.starts_with("name = ") || l.starts_with("version = ")).collect::<Vec<_>>().join(" ")).collect()
+/// The packages the programs other than the canvas window have now and do not have in main.
+fn gained_packages(root: &Path) -> Vec<String> {
+    lock_reach::gained(&git(root, &["show", "main:Cargo.lock"]), &fs::read_to_string(root.join("Cargo.lock")).unwrap())
 }
 
-/// Nothing under the protected folders differs from main, and the lock file has no new package.
+/// Nothing under the protected folders differs from main, and only the canvas window has new packages.
 fn assert_protected_paths_and_lock_unchanged(root: &Path) {
     // glide/src/msi left this list when gen1-consolidation decision 1a lifted its guard (as in glide/tests/guardrails.rs).
     let protected = ["src/blocker-extension"];
     let changed = git(root, &[&["diff", "--name-only", "main", "--"][..], &protected[..]].concat());
     let added = git(root, &[&["ls-files", "--others", "--exclude-standard", "--"][..], &protected[..]].concat());
     assert!(changed.trim().is_empty() && added.trim().is_empty(), "protected paths touched: {changed} {added}");
-    let before = lock_packages(&git(root, &["show", "main:Cargo.lock"]));
-    let now = lock_packages(&fs::read_to_string(root.join("Cargo.lock")).unwrap());
     // harvest-kroko-and-alkove adds exactly one package: the pure Rust Kroko decoder.
-    let approved = "name = \"msi-kroko-stt\" version = \"0.1.0\"";
-    let new_packages: Vec<&String> = now.iter().filter(|p| !before.contains(p) && p.as_str() != approved).collect();
-    assert!(!before.is_empty() && new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
+    let new_packages: Vec<String> = gained_packages(root).into_iter().filter(|p| p != "msi-kroko-stt 0.1.0").collect();
+    assert!(new_packages.is_empty(), "Cargo.lock gained packages: {new_packages:?}");
 }
 
 /// AC-013 of `bluetooth-reply-audio`: the protected folders are unchanged, the lock file gained
@@ -189,8 +188,7 @@ fn code_layout_and_protected_paths_hold() {
         !(home || hooks.contains(&file) || usage.contains(&file) || CARD_FIXES_FILES.contains(&file) || CORNER_COLUMN_FILES.contains(&file) || TIMES_AND_LISTS_FILES.contains(&file) || MODEL_PAGES_FILES.contains(&file) || RULE_DESCRIPTIONS_FILES.contains(&file))
     }).map(|file| root.join(file)).collect();
     // The ladder work adds no package and keeps voice main.rs at its size.
-    let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
-    assert!(!lock.lines().any(|l| l.starts_with("+name = ")), "Cargo.lock gained a package: {lock}");
+    assert_eq!(gained_packages(&root), Vec::<String>::new(), "Cargo.lock gained a package");
 
     // card_flow.rs and voice main.rs do not grow past main.
     let lines = |text: &str| text.lines().count();
@@ -302,8 +300,7 @@ fn the_corner_column_keeps_every_size_folder_dash_and_protected_path_rule() {
     let root = repo_root();
     // Cargo.lock gains no package and nothing under src/blocker-extension differs from main.
     assert_protected_paths_and_lock_unchanged(&root);
-    let lock = git(&root, &["diff", "main", "--", "Cargo.lock"]);
-    assert!(!lock.lines().any(|l| l.starts_with("+name = ")), "Cargo.lock gained a package: {lock}");
+    assert_eq!(gained_packages(&root), Vec::<String>::new(), "Cargo.lock gained a package");
     // The other protected files are the same as in the main version, and none was added beside them.
     let protected = [
         "ui/Cargo.toml", "ui/src/native/card_flow.rs", "src/blocker-extension", "src/page-regions/regions.mjs", "daemon/src/page_facts.rs",

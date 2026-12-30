@@ -1,0 +1,39 @@
+function workspaceSnapshot(){
+ spaces[currentSpace].board=boardState();
+ return {format:'leko-rule-workspace',version:2,current:currentSpace,
+  spaces:spaces.map(s=>({name:s.name,...snapshot(s.board)}))}
+}
+function exportFile(){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(workspaceSnapshot(),null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='Leko-rules.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+function readBoard(data){
+ const list=read(data),pieces=data.loose||[];
+ if(!Array.isArray(pieces)||pieces.length>2000||!pieces.every(t=>validToken(t)&&Number.isFinite(t.x)&&Number.isFinite(t.y)))throw Error('Invalid loose inputs');
+ return prepareBoard(importTabs(data,list,pieces.map(({x,y,type,value})=>({x,y,type,value}))))
+}
+$('file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());
+  if(data?.format==='leko-rule-workspace'&&data.version===2){
+   if(!Array.isArray(data.spaces)||!Number.isInteger(data.current)||!data.spaces[data.current])throw Error('Invalid space list');
+   const names=new Set();
+   // Validate every space before offering to replace the current workspace.
+   const incoming=data.spaces.map(s=>{
+    if(typeof s?.name!=='string'||!s.name.trim()||s.name.length>80||names.has(s.name.trim().toLowerCase()))throw Error('Invalid or duplicate space name');
+    const name=s.name.trim();names.add(name.toLowerCase());
+    return {name,board:readBoard(s)}
+   });
+   const n=incoming.length;
+   dialogBox('Open workspace?','<p>Open '+n+' saved '+(n===1?'space':'spaces')+'? This will replace all your current spaces and their rules. Export your workspace first to keep a copy.</p>',()=>{
+    spaces=incoming;mountSpace(data.current)
+   },'Open')
+  }else{
+   const incoming=readBoard(data);
+   dialogBox('Open workspace?','<p>This file will replace the rules in '+E(spaces[currentSpace].name)+' only. Export your workspace first to keep a copy.</p>',()=>{
+    spaces[currentSpace]={name:spaces[currentSpace].name,board:incoming};mountSpace(currentSpace)
+   },'Open')
+  }
+ }catch(err){toast('Could not open workspace. '+err.message)}
+};

@@ -1,0 +1,219 @@
+/* Part names belong to drag surfaces. Only actual settings look interactive. */
+.stack .piece .partName{display:inline-flex;align-items:center;font-size:14px;font-weight:480;white-space:nowrap;min-width:0;letter-spacing:-.24px;color:inherit}
+.stack .piece .partName:before{content:"";height:14px;width:1px;background:currentColor;margin:0 10px 0 1px;opacity:.28}
+body .stack .piece.head .starterName{display:inline-flex;align-items:center;gap:10px;padding:3px 5px;color:inherit;font-size:15px;font-weight:600;letter-spacing:-.35px}
+body .stack .piece.head[data-kind]{min-width:224px}
+body .stack .piece[data-kind=target],body .stack .piece[data-kind=target].guarded,body .stack .piece[data-kind=target]:not([data-type=leko_specific_sites]){min-width:0;padding-right:12px}
+body .stack .piece[data-kind=penalty],body .stack .piece[data-kind=pass]:not(.wrap),body .stack .piece[data-kind=seal]{min-width:0;padding-right:22px}
+body .stack .piece[data-kind=guard]{min-width:159px;padding-right:14px}
+body .stack .piece .partName,body .stack .piece .label,.starterName,.library .part,.library .tray .chip{cursor:grab}
+body .stack .piece .partName:active,body .stack .piece .label:active,.library .part:active,.starterName:active{cursor:grabbing}
+body .stack .piece[data-kind] .rowbody{gap:10px}
+body .stack .piece[data-kind=target] .rowbody .inputs{flex:0 1 auto;max-width:218px}
+body .stack .piece[data-kind=target] .rowbody .inputs:has(>span){max-width:205px}
+body .stack .piece[data-kind=target] .rowbody .inputs .chip.round{max-width:100%}
+body .stack .piece[data-kind] .chip.round{cursor:text}
+body .stack .piece[data-kind] .chip.hex{cursor:text}
+body .stack .piece[data-kind] .inputs .choice{cursor:pointer}
+body .stack .piece[data-kind=slot]{cursor:default;color:#f8e9db;justify-content:flex-start;min-width:196px;font-weight:450;font-size:13px;padding-left:15px}
+body .stack .piece[data-kind=slot] .form path{fill:#ffefd711!important;stroke-dasharray:5 4;stroke:#ffe9d48c}
+body .stack .piece[data-kind].possible .form path:first-child{stroke:#fffa;stroke-dasharray:5 3;stroke-width:1.5}
+body .stack .piece[data-kind].hit .form path:first-child{stroke:#fff;stroke-width:2.2;stroke-dasharray:none;fill:color-mix(in srgb,var(--paint),white 18%)!important}
+body .stack .piece[data-kind=slot].hit .form path:first-child{fill:#fffaee38!important}
+body .stack .piece[data-kind].dim{opacity:.34}
+body .stack .piece.deviceAction{cursor:default}
+.stack .note{pointer-events:none;max-width:360px}
+body input.literal{position:relative;display:inline-block;box-sizing:border-box;border:1px solid #fff9;min-height:0;min-width:0;flex:none;outline:0;padding:0 5px;text-align:center;color:white;font:inherit;font-size:14px;line-height:1.1;cursor:text;box-shadow:inset 0 0 0 1px #0002;background:#17141299;backdrop-filter:none;-webkit-backdrop-filter:none;appearance:textfield;-moz-appearance:textfield}
+body .world>input.literal{position:absolute;max-width:none}
+body input.literal::-webkit-inner-spin-button,body input.literal::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+body .stack .piece[data-kind].wrap .form path:nth-child(2){pointer-events:none}
+body .stack.dragging,body .stack.dragging *{pointer-events:none!important}
+body .stack.dragging .piece[data-slot],body .stack.dragging .note{display:none}
+body .stack .piece[data-kind=slot] .form path{pointer-events:none}
+#frame .part:focus-visible,#frame .tray .chip:focus-visible{outline-color:white}
+/* The captioned arms are part of the starter. Empty space between them
+   exposes the canvas and remains a hit target for a compatible piece. */
+body .stack.contains{--bar:232px;--spine:22px;--open:32px;min-width:var(--bar)}
+body .stack.contains .piece.head[data-kind=rule]{width:var(--bar);min-width:var(--bar)}
+body .stack.contains .bridge{
+ position:relative;z-index:204;pointer-events:none;height:33px;width:var(--bar);
+ display:flex;align-items:center;padding:5px 0 0 15px;font-weight:550;
+ font-size:14px;color:var(--frameInk);letter-spacing:-.25px;line-height:1;
+}
+body .stack.contains .opening{
+ position:relative;margin-left:var(--spine);width:max-content;
+ min-width:calc(var(--bar) - var(--spine));max-width:398px;
+ min-height:var(--open);cursor:default;
+}
+body .stack.contains .opening>.piece{margin-left:0}
+body .stack.contains .opening>.piece:is(.guarded,.nested){margin-left:22px;max-width:376px}
+body .stack.contains .opening:is([data-bay=pass],[data-bay=penalty],[data-bay=seal])>.piece:not(.nested){
+ padding-right:17px;padding-left:13px
+}
+body .stack.contains .opening[data-bay=pass] .piece.wrap{min-width:173px}
+body .stack.contains .opening .piece[data-kind=penalty]{min-width:118px;min-height:41px}
+body .stack.contains .opening .piece[data-kind=seal]{min-width:117px}
+body .stack.contains .opening .piece.deviceAction{min-width:138px}
+body .stack .innerGap{margin-left:22px;width:150px;height:31px;position:relative}
+body .stack .opening.possible:after,body .stack .innerGap.possible:after,
+body .stack .opening.hit:after,body .stack .innerGap.hit:after{
+ content:"";position:absolute;pointer-events:none;inset:5px 2px 2px 3px;
+ border:1px dashed #fff9;border-radius:6px;background:#fffcf30c;z-index:202
+}
+body .stack .opening.hit:after,body .stack .innerGap.hit:after{background:#fffbef2a;border:1.5px solid #fff}
+body .stack .opening:not(:empty):after{inset:-2px}
+body .stack .piece[data-type=leko_routine] .inputs{gap:4px}
+body .stack .piece[data-type=leko_routine] .inputs .chip.hex{padding-inline:13px}
+body .stack .piece[data-type=leko_routine] .inputs .chip.round{padding-inline:6px}
+body .stack .piece[data-type=leko_routine]{padding-right:11px}
+body .stack .piece[data-kind=target] .inputs:empty{display:none}
+#frame .library .part.starter.wrap{height:95px;min-height:95px;padding:12px 12px 66px 12px}
+#frame .library .group:has(.starter) .parts{gap:10px}
+#frame .library .group:has(.tray) .tray{padding-bottom:13px}
+/* Keep the last category visible in the default desktop layout. */
+#frame .library .group:has(.starter) .parts,#frame .library .group:has(.ifTray) .parts{padding-block:3px 9px}
+#frame .library .group:has(.tray) .tray{row-gap:6px;padding-block:3px 9px}
+#frame .library .groupbtn[aria-expanded=true]{height:34px}
+#frame .library .groupbtn[aria-expanded=false]{height:30px}
+#frame.short .library .groupbtn[aria-expanded=false]{height:28px}
+#frame.short .library .groupbtn[aria-expanded=true]{height:31px}
+#frame.short .library .group:has(.tray) .tray{row-gap:5px}
+/* The library rule and the canvas rule share the same open bays. */
+#frame .library .part.starter.wrap{
+ display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;
+ gap:0;width:100%;max-width:100%;height:auto;min-height:0;position:relative;padding:0;
+ text-align:left;white-space:nowrap
+}
+#frame .library .part.starter.wrap span{display:flex;align-items:center;box-sizing:border-box;pointer-events:none}
+#frame .library .group:has(.starter) .parts{gap:15px;padding-bottom:10px}
+body .stack.contains .bridge small,.library .part.starter .miniArm small{
+ font-size:.87em;color:inherit;opacity:.65;margin-left:auto;font-weight:400;letter-spacing:-.12px
+}
+body .stack.contains .bridge{height:32px;padding-right:13px}
+body .stack.contains .bridge[data-bridge=target]{height:28px;padding-top:0}
+body .stack.contains .piece.head[data-kind=rule]{min-height:52px;padding:17px 9px 2px 11px}
+body .stack .opening .piece[data-kind=target] .partName:before{display:none}
+body .stack .opening .piece[data-kind=target] .partName{font-weight:590;font-size:14.5px}
+body .stack .opening .piece[data-type=leko_always] .partName:before{display:none}
+body .stack .opening[data-bay=schedule] .piece[data-kind=time] .label{font-weight:570}
+body .stack .opening[data-bay=schedule] .piece[data-type=leko_routine]{min-width:315px}
+#frame .library .part[data-kind=pass] .stamp{display:inline-flex;color:inherit;opacity:.9;width:15px;height:15px;flex-shrink:0}
+#frame .library .part[data-kind=pass]{gap:7px}
+body .stack .piece.passPiece[data-kind=pass]{
+ min-width:259px;max-width:376px;min-height:0;padding:11px 16px 9px 13px
+}
+.passBody{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;font-size:14px;letter-spacing:-.18px;line-height:18px}
+.passTitle{display:flex;gap:7px;align-items:center;margin:0 0 2px;padding:1px 0 5px;border-bottom:1px solid #fff3}
+.passTitle .i{opacity:.88}
+.passLine{display:flex;align-items:center;gap:6px;white-space:nowrap}
+body .stack .piece.passPiece .passLine button.choice{cursor:pointer;gap:5px;padding-inline:8px}
+body .stack .piece.passPiece .passLine .chip.round{min-width:32px;padding-inline:8px}
+body .stack .piece.passPiece .passLine [data-key=TARGETS]{max-width:131px}
+body .stack .piece.passPiece .passLine [data-key=TARGETS] span{max-width:109px}
+body .stack .piece.passPiece .taskLine{flex-wrap:wrap}
+body .stack .piece.passPiece .passLine span[data-unit]{pointer-events:none}
+/* Keep the task distinct from the access duration and daily cap. */
+body .stack .piece.passPiece[data-kind=pass]{min-width:265px;padding:12px 15px 10px 13px}
+.passBody{gap:6px}
+.passBody .passTitle.passLine{
+ gap:8px;margin:0 0 2px;padding:0 0 8px;min-height:36px;line-height:18px;
+ border-bottom:1px solid #fff4;font-size:14.5px;letter-spacing:-.23px;font-weight:575;
+ cursor:grab
+}
+.passTitle.passLine>.i{opacity:.98;flex-shrink:0}
+.taskWords{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+body .stack .piece.passPiece .passTitle :is(.choice,.chip.round){
+ font-size:14px;font-weight:545;min-height:27px;background:#24102f45;
+ box-shadow:inset 0 0 0 1px #fff3,0 1px 1px #23082714
+}
+body .stack .piece.passPiece .passTitle :is(.choice,.chip.round):hover{background:#2d163c75}
+body .stack .piece.passPiece .passTitle .choice{padding-inline:10px 7px}
+body .stack .piece.passPiece .passTitle .chip.round{padding-inline:9px}
+body .stack .piece.passPiece .passTitle .chip.hoverSlot{background:#fff}
+body .stack .piece.passPiece .customTask{
+ display:inline-flex;align-items:center;height:27px;border-radius:18px;overflow:hidden;
+ max-width:100%;background:#24102f45;box-shadow:inset 0 0 0 1px #fff3
+}
+body .stack .piece.passPiece .customTask .chip.round{
+ background:none;box-shadow:none;max-width:164px;border-radius:18px 0 0 18px;
+ padding-right:5px
+}
+body .stack .piece.passPiece .customTask .choice{
+ background:none;box-shadow:none;min-width:25px;padding:2px 7px 2px 4px;
+ border-radius:0 18px 18px 0
+}
+body .stack .piece.passPiece .customTask input.literal{border-radius:18px 0 0 18px!important}
+body .stack .piece.passPiece .passTitle .chip span{overflow:hidden;text-overflow:ellipsis}
+/* Only show the optional condition when a diamond has been dropped on Start. */
+body .stack.contains .piece.head[data-kind=rule]:has(.startCondition){
+ flex-wrap:wrap;row-gap:3px;padding-bottom:4px
+}
+body .stack .piece.head .starterName.compatible{border-radius:7px;background:#fff2;box-shadow:0 0 0 1px #fff8}
+body .stack .piece.head .starterName.hoverSlot{background:#fffbeb;color:#201a14}
+.startCondition{display:flex;align-items:center;gap:8px;width:100%;padding-left:5px;font-size:14px;font-weight:510}
+body .stack .piece.head .startCondition .chip.hex{max-width:145px;background:#39706b99}
+body .stack .piece.head .startCondition .chip.hex span{overflow:hidden;text-overflow:ellipsis}
+.passTitle .times{font-weight:450;font-size:16px;opacity:.86}
+body .stack .piece .inputs :is(.passwordPreview,.previewEntry){
+ width:94px;height:27px;line-height:17px;border-radius:16px;padding:4px 8px;
+ text-align:center;font-size:13.5px;letter-spacing:-.27px;font-weight:500;
+ border:0;box-shadow:inset 0 0 0 1px #fff3;
+}
+body .stack .piece .inputs .passwordPreview{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--socket);color:var(--socketInk);cursor:text}
+body .stack .piece .inputs .passwordPreview:hover{background:#fff3}
+body .stack .piece .inputs .previewEntry::placeholder{color:inherit;opacity:.7}
+/* Shared rule board */
+body :is([data-family=activation],[data-kind=activation]){--accent:#e4bf82;--paint:#92672c;--rim:#fdd59687}
+body[data-palette=soft] :is([data-family=activation],[data-kind=activation]){--paint:#ad793e9e}
+body[data-palette=soft] [data-type=leko_activate]{--paint:#c46042b8;--rim:#ffbf9eaa}
+#frame .library .part:is([data-kind=activation],[data-type=leko_activate],[data-type=leko_extend],[data-type=leko_mute]) .stamp{display:inline-flex;color:inherit;opacity:.98;flex:none;width:14px;height:14px;margin:0}
+#frame .library .part:is([data-kind=activation],[data-kind=penalty]){gap:6px}
+#frame .library .group:has([data-group=activation]) .parts{display:grid;grid-template-columns:1fr 1fr;gap:11px 6px;padding:5px 6px 14px}
+#frame .library .part[data-kind=activation]{min-width:0;width:100%;padding:10px 5px 7px 9px;justify-content:flex-start;font-size:13.2px}
+#frame .library .part[data-kind=activation]>svg:last-child{display:none}
+#frame .library .group:has([data-group=penalty]) .parts{padding-bottom:14px;gap:10px}
+#frame .library .part[data-kind=penalty]{min-height:33px;padding-top:8px;padding-bottom:6px}
+#frame .library .part.starter.wrap{height:auto;display:flex;flex-direction:column;align-items:stretch;padding:0;gap:0}
+body .stack.contains{--bar:242px;--open:30px}
+body .stack.contains[hidden],body .stack[hidden]{display:none!important}
+body .stack.contains .piece.head .starterName{font-size:16px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:182px}
+body .stack.contains .piece.head .more{flex:none}
+body .stack.contains .bridge{height:31px}
+body .stack.contains .piece.head[data-kind=rule]{min-height:51px}
+body .stack .piece[data-kind=activation]{min-height:41px;min-width:125px;padding:8px 16px 6px 13px}
+body .stack .piece[data-kind=penalty] .ruleWords,body .stack .piece[data-kind=activation] .ruleWords{
+ display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0;font-weight:530;line-height:18px
+}
+body .stack .piece .ruleWords>.i{flex:none;opacity:.94;margin-right:1px}
+body .stack .piece .ruleWords .linkChoice{background:#21100742;color:inherit;min-width:0;max-width:124px;gap:4px;font-size:13.5px;font-weight:580;letter-spacing:-.22px;line-height:17px;padding:5px 7px 5px 10px;border-radius:16px;box-shadow:inset 0 0 0 1px #fff4;cursor:pointer}
+body .stack .piece .ruleWords .linkChoice:hover{background:#190b0566}
+.linkChoice span,.mrow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linkChoice .i{flex:none}
+body .stack .piece[data-kind=activation] .linkChoice{max-width:168px}
+body .stack .piece[data-kind=penalty] .ruleWords :is(.choice,.chip){padding-inline:8px}
+body .stack .piece[data-type=leko_activate]{min-height:48px}
+body .stack .piece[data-type=leko_activate] .ruleWords{gap:5px}
+body .stack.selectedRule .head .form path:first-child{stroke:#fff8d5a6;stroke-width:1.5}
+body .stack.neighbor .head .form path:first-child{stroke:#ffbe916e;stroke-width:1.4}
+body .stack.disabledRule>.opening{opacity:.52}
+.offBadge{position:absolute;top:-16px;left:11px;color:#ddd9d2;font-size:12px;font-weight:550;line-height:16px;letter-spacing:-.15px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 5px #0008}
+.offBadge:before{content:'';display:inline-block;width:6px;height:6px;background:currentColor;vertical-align:2px;border-radius:50%;margin-right:6px}
+.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:210}
+.wire{color:#f8a579;opacity:.54}
+.wire.follow{color:#edcf92}
+.wire.lit{opacity:1}
+.wire .under,.wire .strand{stroke:#21161049;stroke-width:5;fill:none;stroke-linecap:round}
+.wire .strand{stroke:currentColor;stroke-width:1.9}
+.wire.lit .strand{stroke-width:2.5}
+.wire.follow .strand{stroke-dasharray:5 6}
+.wire .arrowhead,.wire circle{fill:currentColor;stroke:currentColor;stroke-linejoin:round}
+.wire circle{stroke:#482919;stroke-width:1.3}
+#frame .library .group:has([data-group=penalty]) .parts{gap:8px;padding-top:2px}
+#frame .library .part[data-kind=penalty]{min-height:32px}
+#frame .library .group:has(.starter) .parts{padding:7px 7px 15px}
+#frame .library .part.starter.wrap .miniHead{height:36px;gap:8px;padding:10px 13px 0;font-size:15px;font-weight:580;letter-spacing:-.22px}
+#frame .library .part.starter.wrap .miniArm{height:23px;padding:1px 13px 0;font-size:13.5px;font-weight:500;letter-spacing:-.16px;line-height:19px}
+#frame .library .part.starter.wrap .miniGap{height:14px}
+#frame .library .part.starter.wrap .miniFoot{height:12px}
+body .stack .opening[data-bay=penalty].possible:after{right:-5px}
+body .stack .piece[data-kind=activation] .ruleWords>.label{font-weight:560}

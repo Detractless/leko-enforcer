@@ -4,10 +4,11 @@ all('[data-i]').forEach(e=>{e.innerHTML=ico(e.dataset.i,+e.dataset.s||18);if(e.t
 const L={modification:'Mod',modifications:'Mods',activation:'Activation',guard:'If',rule:'Rule',target:'Target',schedule:'Schedule',penalty:'Penalty',pass:'Pass',seal:'Seal',requirement:'Requirement',length:'Length',cap:'Cap',time:'Schedule',usage:'Limit'};
 const I={rule:'SquareStack',target:'Target',schedule:'CalendarDays',penalty:'ShieldBan',pass:'Ticket',seal:'LockKeyhole',requirement:'Hourglass',length:'Clock',cap:'Layers3',time:'CalendarDays',usage:'Timer'};
 const fieldLabels={SCOPE:'Where to apply',ACCESS_AMOUNT:'Access duration',TASK_AMOUNT:'Task duration',WAIT_AMOUNT:'Duration',WAIT_UNIT:'Duration unit',TASK_UNIT:'Task duration unit',LIMIT_AMOUNT:'Time allowance',LIMIT_UNIT:'Allowance unit',WORK_UNIT:'Focus duration unit',BREAK_UNIT:'Break duration unit',BUFFER_UNIT:'Buffer duration unit',RESET_AMOUNT:'Reset interval',RESET_UNIT:'Reset interval unit',INTERVAL:'Use limit interval',STATE:'Source rule state',DELAY:'Penalty duration',UNIT:'Duration unit',REPS:'Repetitions',EXERCISE:'Exercise',MOVEMENT:'Custom exercise',ACTIVITY:'Activity',CARDS:'Flashcards to review',RESTARTS:'Number of restarts',READ_UNIT:'Reading goal',PAGES:'Pages to read',TASK_MINUTES:'Activity time in minutes',CHARACTERS:'Characters to type',DURATION:'Access duration',FREQUENCY:'Use limit',NAME:'Rule name',ENABLED:'Status',APPS:'Apps, separated by commas',SITES:'Websites, separated by commas',TOPICS:'Topics',DESCRIPTION:'Description',ACTION:'Action',START:'Start',END:'End',DAYS:'Days',WORK:'Work minutes',BREAK:'Break minutes',CYCLES:'Cycles',MINUTES:'Minutes',PERIOD:'Reset',SHARING:'Sharing',MAX:'Sessions',SECONDS:'Seconds',VERIFIER:'Add-on name',TARGETS:'Targets',COUNT:'Passes per day',MODE:'Mode',LENGTH:'Characters',TASK:'Task',BUFFER:'Buffer in minutes'};
-const K='leko.spaces.1',P='leko.preferences.2',W=408,stage=$('stage'),world=$('world'),dialog=$('modal'),menu=$('menu'),msg=$('message');
-const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-let prefs={voice:true,style:'Same as my Mac',model:'Claude',models:['Instant','Claude','Gemini','Codex'],hidden:[],local:[],...get(P)};
-let stacks=[],focus=0,scale=1,px=0,py=0,groupsOpen=new Set(['rule']),past=[],future=[],tool='',drag=null,tipTimer,activeMenu=null;
+const K='leko.spaces.1',P='leko.preferences.2',W=408,stage=$('stage'),world=$('world'),dialog=$('modal'),menu=$('menu');
+// The window keeps the canvas and the settings. The page asks for them through the bridge.
+const get=k=>lekoBridge.read(k),put=(k,v)=>lekoBridge.keep(k,v);
+let prefs={style:'Same as my Mac',...get(P)};
+let stacks=[],focus=0,scale=1,px=0,py=0,groupsOpen=new Set(['rule']),past=[],future=[],drag=null,tipTimer,activeMenu=null;
 let tiny=()=>innerWidth<=759;
 let density;
 function sizeFrame(){
@@ -18,7 +19,6 @@ function sizeFrame(){
 }
 sizeFrame();
 if(tiny())document.body.classList.add('closed');
-const modelIcon=n=>'<span class="modelico">'+(Object.hasOwn(marks,n.toLowerCase())?marks[n.toLowerCase()]:marks.cube)+'</span>';
 function toast(v){$('toast').textContent=v;$('toast').hidden=false;clearTimeout(tipTimer);tipTimer=setTimeout(()=>$('toast').hidden=true,3500)}
 function pref(){document.body.dataset.palette='soft';put(P,prefs)}
 function fieldAliases(type){

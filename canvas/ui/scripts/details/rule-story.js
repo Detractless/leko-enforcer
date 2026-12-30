@@ -148,6 +148,7 @@ function updateDetails(){
   story.innerHTML=content;detailContent=content
  }
  if(showingSource)refreshCode(o);
+ enforcement.changed();
  if(!id){status.hidden=true;return}
  writeRuleState(status,o,sources)
 }

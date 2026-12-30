@@ -17,7 +17,7 @@ function markNavigation(action){
 dialog.addEventListener('close',()=>{if(!dialog.open&&catalog.hidden)markNavigation('canvasNav')});
 function chooseRule(){
  markNavigation('rules');
- hideMobile();closePop();showTool('');
+ hideMobile();closePop();
  dialogBox('All rules','<input id="findRule" type="search" placeholder="Search rules" aria-label="Search rules"><div id="ruleList"></div><div class="buttons"><button type="button" id="newFromList" class="primary">New rule</button></div>');
  const find=$('findRule'),list=$('ruleList');
  const fill=()=>{list.innerHTML=stacks.map((o,i)=>!idOf(o)||!nameOf(o.a).toLowerCase().includes(find.value.toLowerCase())?'':'<button class="ruleRow '+(i===active?'current':'')+'" data-page="'+i+'">'+ico(modRules(o.a)?'SlidersHorizontal':glyph(activation(o.a)?.type||'leko_rule','rule'),16)+'<span class="grow">'+E(nameOf(o.a))+'</span>'+(o.hidden?'<small>Reopen</small>':ico(active===i?'Check':'ChevronRight',14))+'</button>').join('')||'<div class="empty">No matching rules</div>'};
@@ -30,10 +30,11 @@ function deletePage(i=active){
  const o=stacks[i],id=idOf(o);if(!id)return;
  const count=stacks.flatMap(s=>s.a).filter(b=>referral(b)&&b.fields.RULE===id).length;
  dialogBox('Delete '+E(nameOf(o.a))+'?', '<p>'+(count?'Connected parts will need a new rule. ':'')+'You can undo this change.</p>',()=>{
-  commit(()=>{
+  enforcement.release(id,()=>commit(()=>{
+   const at=stacks.indexOf(findRule(id));if(at<0)return;
    for(const s of stacks)for(const b of s.a)if(referral(b)&&b.fields.RULE===id)b.fields.RULE='';
-   stacks.splice(i,1);active=-1;focus=0
-  })
+   stacks.splice(at,1);active=-1;focus=0
+  }))
  },'Delete')
 }
 function positionForNew(){
@@ -101,7 +102,9 @@ function commit(fn,redraw=render){
  redraw();if(redraw!==render){drawLinks();updateDetails()}save();return true
 }
 function historyMove(from,to){
- if(!from.length)return;to.push(state());restoreState(from.pop());render();revealStack(active);save();if(tool==='workspace')showTool(tool)
+ if(!from.length||enforcement.wouldLose(stacks,JSON.parse(from.at(-1)).stacks))return;
+ to.push(state());restoreState(from.pop());
+ render();revealStack(active);save()
 }
 
 function fmt(s){let m=String(s).match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);if(!m||prefs.style==='Same as my Mac')return s;let h=+m[1];if(m[3])h=h%12+(/pm/i.test(m[3])?12:0);return prefs.style==='24-hour'?String(h).padStart(2,'0')+':'+(m[2]||'00'):(h%12||12)+':'+(m[2]||'00')+(h>=12?' PM':' AM')}

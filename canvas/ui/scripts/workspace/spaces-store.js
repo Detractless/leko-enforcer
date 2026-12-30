@@ -41,26 +41,25 @@ function save(){
  spaces[currentSpace].board=boardState();
  storageFailed=!put(K,{shape:8,current:currentSpace,spaces});
  if(storageFailed&&!storageWarning&&(past.length||spaces.length>1)){
-  storageWarning=true;toast('Autosave unavailable. Use Settings → Workspace → Export JSON to keep your spaces.')
+  storageWarning=true;toast('Autosave unavailable. Use the import and export button at the top to keep your spaces.')
  }
+ refreshTopButtons()
 }
 function mountSpace(index){
  cleanCarry();cleanup();clearTrace();resetCopy();closePop();
- $('feedback').hidden=true;
- if(tool)showTool('');
  currentSpace=index;
  const space=spaces[index],session=sessions.get(space);
- msg.value=session?.message||'';updateMsg();
  detailKey=null;
  setup(space.board);
  if(session){past=session.past;future=session.future}
+ refreshTopButtons();
  spacePicker.focus({preventScroll:true})
 }
 function switchSpace(index){
  if(!spaces[index]||index===currentSpace)return;
  const prev=spaces[currentSpace];
  prev.board=boardState();
- sessions.set(prev,{past,future,message:msg.value});
+ sessions.set(prev,{past,future});
  mountSpace(index)
 }
 function newSpace(){

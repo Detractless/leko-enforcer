@@ -1,4 +1,6 @@
 {
-  "status": "draft",
-  "created": "2026-12-30"
+  "status": "open",
+  "created": "2026-12-30",
+  "opened": "2026-12-30",
+  "authorizedBy": "/contract open canvas-window-shell build all of Stage 1"
 }

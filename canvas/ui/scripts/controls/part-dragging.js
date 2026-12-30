@@ -11,7 +11,6 @@ document.addEventListener('click',e=>{if(preventClick){e.preventDefault();e.stop
 document.addEventListener('pointerdown',e=>{
 if(!catalog.hidden)return;
 if(!menu.contains(e.target)&&activeMenu&&!activeMenu.contains(e.target))closePop();
-if(!e.target.closest('#dock,dialog,[data-action=settings]')&&tool)showTool('');
 if(e.button!==0||dialog.open||e.target.closest('.choice,.literal,.passwordPreview,.linkChoice'))return;
 let token=e.target.closest('.chip');if(token){startCarry(e,token);return}
 let part=e.target.closest('.part'),p=e.target.closest('.piece');if(!part&&!p&&e.target!==stage&&!e.target.matches('.opening,.innerGap'))return;
@@ -103,7 +102,7 @@ document.addEventListener('pointerup',e=>{
  if(d.remove){remove(d.i,d.j);return}
  const r=stage.getBoundingClientRect();
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom||d.noop)return;
- if(document.elementFromPoint(e.clientX,e.clientY)?.closest('#dock,.zoom,.toolbar,.menu'))return;
+ if(document.elementFromPoint(e.clientX,e.clientY)?.closest('.zoom,.toolbar,.menu'))return;
 
  if(d.bad){toast(d.bad);return}
  if(d.to){applyDrop(stacks[d.to.index],d.to.plan,stacks[d.i],d.rest);return}
@@ -111,7 +110,7 @@ document.addEventListener('pointerup',e=>{
  if(d.part&&isRule(d.items)){openRule(d.items,pos);return}
  // On a narrow canvas, keep a newly detached piece in reach of the next touch.
  if(d.size&&!isRule(d.items)){
-  const right=stage.clientWidth-10, bottom=Math.min(r.bottom,$('dock').getBoundingClientRect().top)-r.top-10;
+  const right=stage.clientWidth-10, bottom=r.bottom-r.top-10;
   const clamp=(v,lo,hi)=>Math.round(Math.max(lo,Math.min(v,hi)));
   pos.x=clamp(pos.x,(10-px)/scale,(right-px)/scale-d.size.w);
   pos.y=clamp(pos.y,(50-py)/scale,(bottom-py)/scale-d.size.h)

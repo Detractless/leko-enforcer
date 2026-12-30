@@ -1,0 +1,32 @@
+/* What Leko enforces, between the explanation and the footer of Rule Details. */
+#ruleDetails #enforcement{
+ flex:none;margin:0 16px;padding:14px 7px 15px;border-top:1px solid var(--line);
+ display:grid;gap:10px;font-size:13.5px;line-height:1.45;letter-spacing:-.14px;color:var(--soft)
+}
+#enforcementWords,#enforcementReply{margin:0;overflow-wrap:anywhere;text-wrap:pretty}
+#enforcementReply{color:var(--ink);max-height:92px;overflow:auto}
+#enforcementDetails{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:132px;overflow:auto;font-variant-numeric:tabular-nums}
+#enforcementDetails li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start}
+#enforcementDetails .i{margin-top:3px;opacity:.8}
+#enforcementDetails b{color:var(--ink);font-weight:580}
+#enforcementButtons{display:flex;flex-wrap:wrap;gap:7px}
+#enforcementButtons button{height:34px;padding:0 13px;font-size:13.5px;background:var(--tint)}
+#enforcementButtons button.primary{background:var(--active)}
+body .stack .note.unwired{color:var(--soft)}
+
+/* Names of installed apps, under an app field that is being typed in. */
+#appSuggestions .mrow{cursor:pointer}
+#appSuggestions .mrow:hover,#appSuggestions .markedApp{background:var(--tint)}
+
+/* Six buttons share the toolbar with the space name, so the name gives way first. */
+#frame .toolbar .tools{gap:6px}
+#frame #spacePicker{max-width:min(318px,calc(100% - 510px))}
+@media(min-width:760px){
+ body:not(.closed) #frame #spacePicker{max-width:min(318px,calc(100% - 238px))}
+}
+@media(max-width:759px){
+ #frame #spacePicker{position:static;transform:none;order:1;flex:0 1 auto;min-width:0;max-width:none}
+ #frame .toolbar .openSide{order:0}
+ #frame .toolbar .grow{order:2}
+ #frame .toolbar .tools{order:3;gap:1px}
+}

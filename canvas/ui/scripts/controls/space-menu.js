@@ -17,7 +17,7 @@ function closePop(){
 }
 function deleteSpace(space){
  const index=spaces.indexOf(space);
- if(index<0)return;
+ if(index<0||enforcement.wouldLose(index===currentSpace?stacks:space.board.stacks||[],[]))return;
  if(index===currentSpace){
   spaces.splice(index,1);
   if(!spaces.length)spaces.push({name:'Space 1',board:{stacks:[],loose:[],active:-1}});
@@ -71,7 +71,7 @@ function exitSpaceDelete(){
 }
 function openSpaces(){
  if(activeMenu===spacePicker){closePop();return}
- closePop();if(tool)showTool('');
+ closePop();
  activeMenu=spacePicker;
  spacePicker.setAttribute('aria-expanded','true');
  menu.classList.add('spaceMenu');

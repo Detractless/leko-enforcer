@@ -136,7 +136,7 @@ storyView.addEventListener('keydown',e=>{
 function detailsLayout(open,adjust=true){
  if(!open){clearTrace();resetCopy()}
  const drawer=drawerQuery.matches,w=stage.clientWidth;
- if(drawer&&open){hideMobile();closePop();showTool('')}
+ if(drawer&&open){hideMobile();closePop()}
  $('frame').classList.toggle('hasDetails',open);
  detailPanel.hidden=!open;
  $('detailsShade').hidden=!(drawer&&open);
@@ -166,7 +166,9 @@ detailButton.onclick=()=>detailsLayout(detailPanel.hidden);
 $('dismissDetails').onclick=$('detailsShade').onclick=()=>detailsLayout(false);
 ruleSwitch.onclick=()=>{
  const o=chosen();if(!idOf(o)||modeOf(o.a)!=='manual')return;
- focus=active;
- const f=o.a[0].fields;
- commit(()=>f.ENABLED=f.ENABLED==='On'?'Off':'On')
+ const id=idOf(o),on=o.a[0].fields.ENABLED!=='On';
+ enforcement.switchRule(id,on,()=>commit(()=>{
+  const rule=findRule(id);if(!rule)return;
+  focus=stacks.indexOf(rule);rule.a[0].fields.ENABLED=on?'On':'Off'
+ }))
 };

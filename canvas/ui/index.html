@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="styles/board-fields.css">
 <link rel="stylesheet" href="styles/rule-details.css">
 <link rel="stylesheet" href="styles/pass-cards.css">
+<link rel="stylesheet" href="styles/enforcement-note.css">
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
@@ -23,6 +24,11 @@
 
 <div class="grow"></div>
 <div class="tools">
+<button type="button" class="ic history" id="undoButton" title="Undo (⌘Z)" data-action="undo" data-i="Undo2" disabled></button>
+<button type="button" class="ic history" id="redoButton" title="Redo (⇧⌘Z)" data-action="redo" data-i="Redo2" disabled></button>
+<button type="button" class="ic" id="newButton" title="New rule or template" aria-haspopup="menu" data-action="newMenu" data-i="FilePlus2"></button>
+<button type="button" class="ic" id="fileButton" title="Import or export JSON" aria-haspopup="menu" data-action="fileMenu" data-i="FolderOpen"></button>
+<button type="button" class="ic" id="settingsButton" title="Settings" aria-haspopup="menu" data-action="settingsMenu" data-i="Settings"></button>
 <button type="button" class="ic" id="detailsButton" aria-expanded="false" aria-controls="ruleDetails" title="Show rule details" data-i="PanelRight"></button>
 </div>
 </div>
@@ -45,6 +51,12 @@
  <div class="detailScroll">
   <div id="ruleStory" aria-live="polite" aria-atomic="true"></div>
   <pre id="ruleSource" tabindex="0" role="region" aria-label="Rule JSON, read only" hidden></pre>
+ </div>
+ <div id="enforcement" role="group" aria-label="Enforcement on this Mac" hidden>
+  <p id="enforcementWords"></p>
+  <ul id="enforcementDetails" hidden></ul>
+  <p id="enforcementReply" role="status" hidden></p>
+  <div id="enforcementButtons" hidden></div>
  </div>
  <footer id="detailTools" hidden>
   <button id="swapView" type="button" aria-controls="ruleStory ruleSource" aria-label="View JSON" title="View JSON"></button>
@@ -81,7 +93,10 @@
 </div>
 <div id="menu" class="menu" hidden></div><dialog id="modal"></dialog><div id="toast" role="status" class="toast" hidden></div><input type="file" id="file" accept=".json" hidden>
 
-<!-- Plain scripts in load order. Each one may use what the ones above it define. -->
+<!-- Plain scripts in load order. Each one may use what the ones above it define.
+     start-state.js is made by the window: it holds the saved canvas and settings. -->
+<script src="start-state.js"></script>
+<script src="scripts/window/rust-bridge.js"></script>
 <script src="assets/icon-shapes.js"></script>
 <script src="scripts/parts/part-specs.js"></script>
 <script src="scripts/parts/community-packs.js"></script>
@@ -104,6 +119,9 @@
 <script src="scripts/controls/space-menu.js"></script>
 <script src="scripts/controls/part-dragging.js"></script>
 <script src="scripts/controls/workspace-file.js"></script>
+<script src="scripts/window/app-suggestions.js"></script>
+<script src="scripts/window/enforcement-note.js"></script>
+<script src="scripts/window/top-buttons.js"></script>
 <script src="scripts/controls/page-actions.js"></script>
 <script src="scripts/controls/start-page.js"></script>
 </body>

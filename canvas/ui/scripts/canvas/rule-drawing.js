@@ -119,7 +119,7 @@ function stackNotice(a){
  const q=issues(a).filter(msg=>!['Add a mod','Add a target','Choose a penalty','Add a schedule','Add an activation'].includes(msg)&&!msg.startsWith('Choose a pass '));
  if(!q.length&&modeOf(a)==='triggered'&&a[0].uid&&!links().some(edge=>!edge.follows&&edge.to.a===a))
   return '<div class="note">'+ico('Branch',14)+'Connect an Activate rule penalty</div>';
- return q.length?'<div class="note">'+ico('CircleAlert',14)+E(q[0])+(q.length>1?' +'+(q.length-1):'')+'</div>':''
+ return q.length?'<div class="note">'+ico('CircleAlert',14)+E(q[0])+(q.length>1?' +'+(q.length-1):'')+'</div>':enforcement.noteFor(a)
 }
 
 function render(){
@@ -129,10 +129,9 @@ function render(){
 function view(){world.style.transform='translate('+px+'px,'+py+'px) scale('+scale+')';stage.style.backgroundSize=25*scale+'px '+25*scale+'px';stage.style.backgroundPosition=px+'px '+py+'px';$('percent').textContent=Math.round(scale*100)+'%'}
 function revealStack(index){
  const el=world.children[index];if(!el)return;
- const r=el.getBoundingClientRect(),bounds=stage.getBoundingClientRect(),dock=$('dock').getBoundingClientRect();
+ const r=el.getBoundingClientRect(),bounds=stage.getBoundingClientRect();
  const beyond=r.right>bounds.right-5||r.left<bounds.left+5||r.top<bounds.top||r.bottom>bounds.bottom;
- const obscured=r.right>dock.left&&r.left<dock.right&&r.bottom>dock.top-12*density;
- if(beyond||obscured)center(index)
+ if(beyond)center(index)
 }
 function center(index=null,fit=true){let list=all('.stack,[data-free]',world).filter(e=>!e.hidden&&(index==null||+e.dataset.idx===index));if(!list.length){px=py=0;scale=1;view();save();return}let l=Math.min(...list.map(e=>e.offsetLeft)),r=Math.max(...list.map(e=>e.offsetLeft+e.offsetWidth)),t=Math.min(...list.map(e=>e.offsetTop)),b=Math.max(...list.map(e=>e.offsetTop+e.offsetHeight+(e.querySelector('.note')?30:0)));let top=tiny()?60:43,space=Math.max(80,stage.clientHeight-top-(tiny()?122:119));if(fit)scale=Math.max(.2,Math.min(1,(stage.clientWidth-42)/(r-l),space/(b-t)));px=Math.round((stage.clientWidth-(l+r)*scale)/2)-(tiny()||$('frame').classList.contains('hasDetails')?0:Math.min(28,Math.max(0,(stage.clientWidth-(r-l)*scale)/2-18)));py=Math.round(top+(space-(t+b)*scale)/2);view();save()}
 function zoom(z,x=stage.clientWidth/2,y=stage.clientHeight/2){z=Math.max(.15,Math.min(2.5,z));px=x-(x-px)*z/scale;py=y-(y-py)*z/scale;scale=z;view();save()}

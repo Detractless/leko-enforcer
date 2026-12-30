@@ -4,6 +4,11 @@ function workspaceSnapshot(){
   spaces:spaces.map(s=>({name:s.name,...snapshot(s.board)}))}
 }
 function exportFile(){
+ if(lekoBridge.inWindow){
+  lekoBridge.request('export',{text:JSON.stringify(workspaceSnapshot(),null,2)})
+   .then(name=>toast('Saved '+name+' in your Downloads folder.'),err=>toast('Could not export. '+err.message));
+  return
+ }
  const url=URL.createObjectURL(new Blob([JSON.stringify(workspaceSnapshot(),null,2)],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download='Leko-rules.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
@@ -25,12 +30,15 @@ $('file').onchange=async e=>{
     const name=s.name.trim();names.add(name.toLowerCase());
     return {name,board:readBoard(s)}
    });
+   spaces[currentSpace].board=boardState();
+   if(enforcement.wouldLose(spaces.flatMap(s=>s.board.stacks||[]),incoming.flatMap(s=>s.board.stacks)))return;
    const n=incoming.length;
    dialogBox('Open workspace?','<p>Open '+n+' saved '+(n===1?'space':'spaces')+'? This will replace all your current spaces and their rules. Export your workspace first to keep a copy.</p>',()=>{
     spaces=incoming;mountSpace(data.current)
    },'Open')
   }else{
    const incoming=readBoard(data);
+   if(enforcement.wouldLose(stacks,incoming.stacks))return;
    dialogBox('Open workspace?','<p>This file will replace the rules in '+E(spaces[currentSpace].name)+' only. Export your workspace first to keep a copy.</p>',()=>{
     spaces[currentSpace]={name:spaces[currentSpace].name,board:incoming};mountSpace(currentSpace)
    },'Open')

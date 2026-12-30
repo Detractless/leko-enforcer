@@ -709,5 +709,28 @@
   ],
   "site-limit-sharing": [
     "core/src/services/limit_sharing/mod.rs"
+  ],
+  "canvas-window-shell": [
+    "cli/src/browser_guard/closing_notice.rs",
+    "canvas/ui/scripts/workspace/page-basics.js",
+    "canvas/ui/scripts/workspace/spaces-store.js",
+    "canvas/ui/scripts/workspace/rule-list.js",
+    "canvas/ui/scripts/drawing/value-chips.js",
+    "canvas/ui/scripts/details/story-reader.js",
+    "canvas/ui/scripts/canvas/rule-drawing.js",
+    "canvas/ui/scripts/canvas/community-catalog.js",
+    "canvas/ui/scripts/controls/space-menu.js",
+    "canvas/ui/scripts/controls/part-dragging.js",
+    "canvas/ui/scripts/controls/start-page.js",
+    "canvas/ui/scripts/controls/page-actions.js",
+    "canvas/ui/assets/icon-shapes.js",
+    "canvas/ui/scripts/window/rust-bridge.js",
+    "canvas/ui/scripts/window/top-buttons.js",
+    "canvas/ui/scripts/window/app-suggestions.js",
+    "canvas/ui/scripts/window/enforcement-note.js",
+    "canvas/ui/styles/enforcement-note.css",
+    "canvas/ui/index.html",
+    "canvas/ui/scripts/controls/workspace-file.js",
+    "canvas/ui/scripts/details/rule-story.js"
   ]
 }

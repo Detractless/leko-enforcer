@@ -151,6 +151,7 @@ function fieldEdit(el,d){
  inp.style.borderRadius=isHex(d.type)?'6px':'20px';
  inp.setAttribute('aria-label',fieldLabels[d.key]||hint[d.type]);
  el.replaceWith(inp);typing=inp;inp.focus({preventScroll:true});inp.select();
+ if(d.type==='apps')appSuggestions.attach(inp);
  function finish(cancel){
   if(typing!==inp)return;
   let raw=inp.value.trim(),v=d.type==='number'?Number(raw):raw;
@@ -221,7 +222,7 @@ function endCarry(e){
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
  if(d.bad){toast('Drop onto a highlighted input or an open area of the canvas.');return}
  let dest=d.dest?locationOf(d.dest):null;
- if(!dest&&document.elementFromPoint(e.clientX,e.clientY)?.closest('#dock,.toolbar,.zoom,.menu'))return;
+ if(!dest&&document.elementFromPoint(e.clientX,e.clientY)?.closest('.toolbar,.zoom,.menu'))return;
  commit(()=>{
   unplug(d.from);
   if(dest)putInput(dest,d.from.value);

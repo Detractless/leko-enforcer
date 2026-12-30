@@ -7,7 +7,7 @@ function examplePair(pos){
 function addDemo(){
  const pair=examplePair(positionForNew());commit(()=>{focus=active=stacks.length;stacks.push(...pair)});center(tiny()?active:null)
 }
-pref();showTool('');library();
+pref();library();
 detailsLayout(!drawerQuery.matches&&prefs.details!==false,false);
 let drawerMode=drawerQuery.matches;
 const saved=get(K)||get('leko.canvas.3')||get('leko.canvas.2');

@@ -55,7 +55,7 @@ function toggleCommunity(id){
 function openCommunity(){
  if(!catalog.hidden)return;
  catalogOpener=document.activeElement;
- cleanCarry();cleanup();closePop();clearTrace();resetCopy();if(tool)showTool('');
+ cleanCarry();cleanup();closePop();clearTrace();resetCopy();
  catalogFilter='all';catalogSearch.value='';catalogMods=modRules(chosen()?.a);changedShelf=false;
  catalogInert=[...$('frame').children].filter(el=>el!==catalog).map(el=>[el,el.inert]);
  for(const [el] of catalogInert)el.inert=true;

@@ -2,7 +2,7 @@ function examplePair(pos){
  const first=uid(),second=uid();
  const header=(NAME,id)=>({...make('leko_rule',{NAME:freshName(NAME)}),uid:id});
  return [{x:pos.x,y:pos.y,a:[header('Study time',first),make('leko_manual'),make('leko_specific_apps',{APPS:'Discord, Steam'}),make('leko_close'),make('leko_activate',{RULE:second})]},
- {x:pos.x+480,y:pos.y+24,a:[header('Deep focus',second),make('leko_triggered'),make('leko_specific_sites',{SITES:'youtube.com, reddit.com'}),make('leko_close'),make('leko_countdown_seal',{SECONDS:600})]}]
+ {x:pos.x+480,y:pos.y+24,a:[header('Deep focus',second),make('leko_triggered'),make('leko_specific_sites',{SITES:'youtube.com, reddit.com'}),make('leko_close'),make('leko_countdown_seal',{WAIT_AMOUNT:10,WAIT_UNIT:'Minutes'})]}]
 }
 function addDemo(){
  const pair=examplePair(positionForNew());commit(()=>{focus=active=stacks.length;stacks.push(...pair)});center(tiny()?active:null)
@@ -21,6 +21,10 @@ if(saved?.shape===8&&saved.spaces?.length){
 }
 setup(spaces[currentSpace].board);
 document.fonts.ready.then(()=>{library();render();if(!saved)center(tiny()?active:null)});
+// The app opens on Home, without a focus ring on its button.
+showPage('homeNav');document.activeElement?.blur();
+// Its pieces are drawn to fit their words, so they are drawn again once the real font is ready.
+document.fonts.ready.then(()=>{if(page==='homeNav')drawWelcome()});
 
 let mobileView=tiny(),desktopCollapsed=false;
 window.addEventListener('resize',()=>{

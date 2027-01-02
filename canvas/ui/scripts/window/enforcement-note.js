@@ -1,9 +1,10 @@
-// What Leko really enforces, shown beside the drawing. The window decides everything here: which
-// parts are supported, whether a seal allows a change, and how much time is left.
+// The bottom of Rule Details: the hold bar. It goes away once there is nothing left to hold for; from
+// then on the switch and the status line say it all. What stops a rule is a gold step in its story.
+// The window decides which parts are supported, whether a seal allows a change, and the time left.
 const enforcement=(()=>{
- const box=$('enforcement'),words=$('enforcementWords'),details=$('enforcementDetails'),said=$('enforcementReply'),bar=$('enforcementButtons');
+ const box=$('enforcement'),said=$('enforcementReply'),bar=$('enforcementButtons');
  const answers=new Map(),replies=new Map();
- let live=new Set(lekoBridge.enforced),asking=false,again=false,busy=false,timer=0,drawnBar='';
+ let live=new Set(lekoBridge.enforced),asking=false,again=false,busy=false,timer=0,drawnBar='',lastNews='';
  const content=o=>JSON.stringify(o.a);
  const partsOf=o=>o.a.map(b=>({...b,label:spec(b).label}));
 
@@ -17,7 +18,9 @@ const enforcement=(()=>{
    const reply=await lekoBridge.request('rule-status',{rules:sent.map(({uid,parts})=>({uid,parts}))});
    live=new Set(reply.enforced);answers.clear();
    for(const {uid,drawn} of sent)if(reply.rules[uid])answers.set(uid,{...reply.rules[uid],drawn});
-   drawNotes();draw()
+   // The same answer again draws nothing. Seconds only count once the words on screen change with them.
+   const news=JSON.stringify([reply,sent.map(o=>o.drawn)],(key,value)=>key==='seconds'?value>0&&left(value):value);
+   if(news!==lastNews){lastNews=news;matchSwitches();drawNotes();updateDetails()}
   }catch(err){toast(err.message)}
   asking=false;
   if(again)ask();
@@ -31,11 +34,35 @@ const enforcement=(()=>{
   clearTimeout(timer);timer=setTimeout(ask,150)
  }
 
+ // A switch belongs to Leko: off for a drawing, and for an activated rule whatever Leko last said.
+ function switchOf(uid,drawn){
+  const on=answers.get(uid)?.on;
+  if(typeof on==='boolean')return on?'On':'Off';
+  return !lekoBridge.inWindow||live.has(uid)&&on===undefined?drawn||'Off':'Off'
+ }
+ // Leko can turn a rule off by itself, as when a focus session ends. The drawing follows, without an undo step.
+ function matchSwitches(){
+  let moved=false;
+  for(const o of rules()){
+   const answer=answers.get(idOf(o)),before=content(o);
+   normalizeActivation(o.a);
+   const after=content(o);if(after===before)continue;
+   moved=true;if(answer?.drawn===before)answer.drawn=after
+  }
+  if(moved)save()
+ }
+ const unlocked=uid=>!lekoBridge.inWindow||live.has(uid)&&answers.get(uid)?.on!==null;
+ function timeLeft(uid,label){
+  const [timer]=answers.get(uid)?.timers||[];
+  if(!timer)return label;
+  return label+' · '+(timer.seconds>0?(timer.text??left(timer.seconds))+' left':'limit used up')
+ }
+
  function noteFor(a){
   const answer=answers.get(a[0].uid);
   if(!answer?.missing.length||answer.drawn!==JSON.stringify(a))return '';
   const names=[...new Set(answer.missing.map(m=>m.name))];
-  return '<div class="note unwired" title="'+E(names.join(', '))+'">'+ico('ShieldOff',14)+'Not enforced yet: '+E(names[0])+(names.length>1?' +'+(names.length-1):'')+'</div>'
+  return '<div class="note unwired" title="'+E(names.join(', '))+'">'+ico('ShieldOff',14)+'<span>Can’t be enforced yet<span class="noteParts">: '+E(names[0])+(names.length>1?' +'+(names.length-1):'')+'</span></span></div>'
  }
  function drawNotes(){
   for(const root of all('.stack.contains',world)){
@@ -51,38 +78,37 @@ const enforcement=(()=>{
   if(hours>=48)return Math.round(hours/24)+' days';
   return hours?hours+' hr'+(minutes%60?' '+minutes%60+' min':''):minutes+' min'
  }
- function sentence(o,answer){
-  const {enforced,missing,line}=answer,mode=lekoBridge.practice?'Practice mode, nothing is blocked. ':'';
-  if(enforced){
-   const next=missing.length?' Leko can’t use the newer drawing yet because of:':answer.changed?' The drawing has changes Leko isn’t using yet.':'';
-   return mode+line+next
-  }
-  if(missing.length)return 'Leko can’t enforce this rule yet because of:';
-  return issues(o.a).length?'Finish this rule before you enforce it.':'This is only a drawing. Your Mac isn’t affected yet.'
+ // The parts of this rule that Leko can't carry out. A part that was just removed drops out at once,
+ // before the window has answered again.
+ const missingParts=o=>(answers.get(idOf(o))?.missing||[]).filter(m=>m.part==='condition'?o.a[0].test:o.a.some(b=>b.type===m.part));
+ // What stands between this drawing and Leko: unfinished setup, or parts it can't do.
+ const stopped=(o,answer)=>(!answer.enforced||answer.changed)&&!!(issues(o.a).length||answer.missing.length);
+ // The rule goes to Leko only from here, after a full hold. A manual rule arrives switched off.
+ function activate(uid){
+  const o=findRule(uid);if(!o)return;
+  return act(uid,'publish',{parts:partsOf(o)})
  }
- function buttonsFor(o,answer){
-  const {enforced,missing}=answer,ready=!missing.length&&!issues(o.a).length,row=[];
-  if(ready&&!enforced)row.push(['publish','Enforce this rule','primary']);
-  if(ready&&enforced&&answer.changed)row.push(['publish','Save changes to Leko','primary']);
-  if(enforced&&answer.session)row.push(['start-session','Start session','primary']);
-  if(enforced&&replies.get(idOf(o))?.unlock)row.push(['start-unlock','Start unlock','primary']);
-  if(enforced)row.push(['remove-rule','Stop enforcing','']);
-  return row
+ function offerFor(o,uid,answer){
+  if(answer.enforced&&!answer.changed)return null;
+  const change=answer.enforced;
+  return {key:uid+content(o),label:change?'Hold to apply changes':'Hold to activate',run:stopped(o,answer)||busy?null:()=>activate(uid)}
  }
  function draw(){
   const o=chosen(),uid=idOf(o),answer=uid&&answers.get(uid);
-  box.hidden=!answer;if(!answer)return;
-  words.textContent=sentence(o,answer);
-  details.innerHTML=answer.missing.map(m=>'<li>'+ico('CircleAlert',14)+'<span><b>'+E(m.name)+'</b> '+E(m.why)+'</span></li>').join('')+
-   answer.timers.map(t=>'<li>'+ico('Clock3',14)+'<span>'+E(t.what)+' <b>'+E(t.text??left(t.seconds))+'</b></span></li>').join('');
-  details.hidden=!details.children.length;
-  const reply=replies.get(uid),text=reply?.drawn===content(o)?reply.text:'';
+  if(!answer){box.hidden=true;holdBar.show(null);return}
+  // The switch itself shows a change that went through, so only a refusal, a wait or an unlock needs words.
+  const reply=replies.get(uid),text=reply?.drawn===content(o)&&(reply.outcome!=='saved'||reply.unlock)?reply.text:'';
   if(said.textContent!==text)said.textContent=text;
   said.hidden=!text;
-  const html=buttonsFor(o,answer).map(([request,label,cls])=>'<button type="button" class="'+cls+'" data-ask="'+request+'"'+(busy?' disabled':'')+'>'+label+'</button>').join('');
-  // Redraw the buttons only when they change, so the keyboard focus stays put.
+  // Right after an edit the answer is a moment old. A hold outlasts that, and a new answer that
+  // finds a problem ends it.
+  const offer=offerFor(o,uid,answer);
+  const html=answer.enforced&&reply?.unlock?'<button type="button" class="primary" data-ask="start-unlock"'+(busy?' disabled':'')+'>Start unlock</button>':'';
+  // Redraw the button only when it changes, so the keyboard focus stays put.
   if(html!==drawnBar){bar.innerHTML=html;drawnBar=html}
-  bar.hidden=!html
+  bar.hidden=!html;
+  box.hidden=!offer&&!text&&!html;
+  holdBar.show(offer)
  }
 
  // Asks the window for one change to one rule. The answer is always words to show.
@@ -100,31 +126,27 @@ const enforcement=(()=>{
  bar.addEventListener('click',e=>{
   const button=e.target.closest('[data-ask]'),o=chosen(),uid=idOf(o);
   if(!button||!uid||busy)return;
-  act(uid,button.dataset.ask,button.dataset.ask==='publish'?{parts:partsOf(o)}:{})
+  act(uid,button.dataset.ask)
  });
 
  // Runs `go` once Leko has let go of the rule; a seal can refuse, and then nothing changes.
- async function release(uid,go){
+ async function release(uid,go=()=>{}){
   if(live.has(uid)){
    const reply=await act(uid,'remove-rule');
    if(reply.outcome!=='saved'){toast(reply.text);return}
   }
   go()
  }
- async function switchRule(uid,on,go){
-  if(live.has(uid)){
-   const reply=await act(uid,'switch-rule',{on});
-   if(!['saved','queued'].includes(reply.outcome)){toast(reply.text);return}
-   if(reply.outcome==='queued')toast(reply.text)
-  }
-  go()
- }
- // True, with a message, when an enforced rule would leave the canvas without a seal check.
+ // Leko answers, and the switch then shows what Leko says. A refusal is written under the rule.
+ function switchRule(uid,on){if(live.has(uid)&&!busy)return act(uid,'switch-rule',{on})}
+ // A rule without a switch is stopped from its menu.
+ const canStop=o=>live.has(idOf(o))&&modeOf(o.a)!=='manual';
+ // True, with a message, when a rule that is running would leave the canvas without a seal check.
  function wouldLose(before,after){
-  const kept=new Set(after.map(idOf)),lost=before.find(o=>live.has(idOf(o))&&!kept.has(idOf(o)));
-  if(lost)toast('Leko still enforces “'+nameOf(lost.a)+'”. Select it and press Stop enforcing first.');
+  const kept=new Set(after.map(idOf)),lost=before.find(o=>live.has(idOf(o))&&!kept.has(idOf(o))&&!switchedOff(o.a));
+  if(lost)toast('“'+nameOf(lost.a)+'” is still running. '+(canStop(lost)?'Choose “Stop rule” in its ⋯ menu first.':'Turn it off first.'));
   return !!lost
  }
  if(lekoBridge.notice)setTimeout(()=>toast(lekoBridge.notice),400);
- return {changed,noteFor,release,switchRule,wouldLose}
+ return {changed,noteFor,missingParts,release,switchRule,switchOf,unlocked,timeLeft,canStop,wouldLose,holds:uid=>live.has(uid)}
 })();

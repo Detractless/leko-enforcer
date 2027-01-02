@@ -6,6 +6,7 @@ window.lekoBridge=(()=>{
  const waiting=new Map(),unsaved=new Map();
  // Starting from the clock, a late answer to a page that was reloaded never fits a new request.
  let next=Date.now(),timer=0,refused=!!start.savesRefused;
+ document.body.classList.toggle('inWindow',inWindow);
 
  function request(ask,data={}){
   if(!inWindow)return Promise.reject(Error('This works in the Leko window only.'));

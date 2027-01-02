@@ -7,9 +7,11 @@ function updateSpaceTitle(){
  spacePicker.title=name
 }
 function closePop(){
+ nameList.finish();
+ if(activeMenu?.hasAttribute?.('aria-expanded'))activeMenu.setAttribute('aria-expanded','false');
+ menu.removeAttribute('role');
  if(activeMenu===spacePicker){
-  spacePicker.setAttribute('aria-expanded','false');
-  menu.classList.remove('spaceMenu');menu.removeAttribute('role');
+  menu.classList.remove('spaceMenu');
   menu.removeAttribute('aria-label');menu.onfocusout=null;
   spaceDeleting=false;spaceConfirm=null;spaceScroll=0
  }

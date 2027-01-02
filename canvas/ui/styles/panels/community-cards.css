@@ -1,0 +1,15 @@
+/* Community cards: the icon a person picked for their pack, and who that person is. */
+#communityList .packIcon{border:0;background:color-mix(in srgb,var(--tone) 26%,transparent);box-shadow:inset 0 0 0 1px var(--line)}
+#communityList .packIcon img{display:block;width:26px;height:26px}
+#communityList .solidIcon{background:color-mix(in srgb,var(--tone) 64%,var(--bg))}
+#communityList .solidIcon img{width:24px;height:24px}
+#communityList .packAuthor{display:flex;align-items:center;gap:6px;min-width:0;line-height:18px}
+.authorFace{flex:none;display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;overflow:hidden;font-size:11px;font-weight:600;line-height:1;color:var(--ink);background:color-mix(in srgb,var(--tone,var(--tile)) 70%,var(--bg))}
+.authorName{min-width:0;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.packAdds{flex:none;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+.packAdds::before{content:"·";margin-right:6px}
+/* The same icon on the block, in the parts list and on the canvas. */
+.packStamp{flex:none;display:block;width:17px;height:17px;margin-block:-1px;pointer-events:none}
+.partName .packStamp{margin-right:7px}
+.communityPart[data-kind=target]{gap:7px}
+@media(max-width:540px){.packAdds{display:none}}

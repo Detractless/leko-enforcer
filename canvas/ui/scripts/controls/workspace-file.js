@@ -3,14 +3,16 @@ function workspaceSnapshot(){
  return {format:'leko-rule-workspace',version:2,current:currentSpace,
   spaces:spaces.map(s=>({name:s.name,...snapshot(s.board)}))}
 }
-function exportFile(){
+function exportFile(){saveText(JSON.stringify(workspaceSnapshot(),null,2),'Leko-rules.json')}
+// The window picks the file name itself; a browser uses the one given here.
+function saveText(text,name){
  if(lekoBridge.inWindow){
-  lekoBridge.request('export',{text:JSON.stringify(workspaceSnapshot(),null,2)})
-   .then(name=>toast('Saved '+name+' in your Downloads folder.'),err=>toast('Could not export. '+err.message));
+  lekoBridge.request('export',{text})
+   .then(saved=>toast('Saved '+saved+' in your Downloads folder.'),err=>toast('Could not export. '+err.message));
   return
  }
- const url=URL.createObjectURL(new Blob([JSON.stringify(workspaceSnapshot(),null,2)],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download='Leko-rules.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+ const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 function readBoard(data){
  const list=read(data),pieces=data.loose||[];
@@ -21,7 +23,8 @@ $('file').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  try{
   const data=JSON.parse(await file.text());
-  if(data?.format==='leko-rule-workspace'&&data.version===2){
+  if(data?.format===RULE_FILE)importRule(data);
+  else if(data?.format==='leko-rule-workspace'&&data.version===2){
    if(!Array.isArray(data.spaces)||!Number.isInteger(data.current)||!data.spaces[data.current])throw Error('Invalid space list');
    const names=new Set();
    // Validate every space before offering to replace the current workspace.
@@ -43,5 +46,5 @@ $('file').onchange=async e=>{
     spaces[currentSpace]={name:spaces[currentSpace].name,board:incoming};mountSpace(currentSpace)
    },'Open')
   }
- }catch(err){toast('Could not open workspace. '+err.message)}
+ }catch(err){toast('Could not open that file. '+(err instanceof SyntaxError?'It is not a Leko file.':err.message))}
 };

@@ -1,21 +1,22 @@
 /* Smoked glass workspace */
 html,body{height:100%;width:100%}
 body,body.dark{
- --paper:#36281ff7;--bg:#281e18;--tile:#534136;--ink:#fffdfa;--soft:#e4dcd4;--faint:#c1b4a9;
+ --paper:#36281ff7;--bg:#281e18;--tile:#534136;--ink:#fffdfa;--soft:#eae2da;--faint:#dfd5cc;
  --line:#ffeede2b;--edge:#fff3de40;--tint:#fff7eb12;--over:#fff7eb21;--active:#fff;--on:#594131;
  --selected:#fff4df20;--tabink:white;--overTab:var(--over);--danger:#ffada1;
  --raised:0 10px 30px #0c040345,0 2px 5px #10060429;--shadow:0 3px 8px #170d0724;
  --left:272px;--bar:63px;--frameInk:white;--hexBg:#21343aaf;--hexText:#fff;--socket:#ffffff24;--socketInk:#fff;--tag:#ffffff18;--blockInk:white;
  --shell:#241f1b;--shellText:white;
+ --live:#8fdcae;--screen:#9cc4ec;--modGreen:#b4d294;--mapGlass:linear-gradient(155deg,#4a372af9,#2f221bf9);--card:#25191052;
  color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,Inter,"Segoe UI",Arial,sans-serif;letter-spacing:-.22px;
- background:#201611 url(../assets/glass-background.webp) 50% 50%/100% 100% no-repeat;
+ background:var(--bg);
 }
+/* The window lays the blurred desktop and the brown tint behind the page, so the page paints no ground of its own. */
+body.inWindow{background:none}
 #frame{
- --ui:1;position:fixed;left:2.585vw;top:3.63vh;width:calc(94.77vw / var(--ui));height:calc(92.14vh / var(--ui));
- transform:scale(var(--ui));transform-origin:top left;overflow:hidden;border-radius:28px;background:rgb(22 14 10 / .24);box-shadow:0 15px 38px #160a0629;
+ --ui:1;position:fixed;left:0;top:0;width:calc(100vw / var(--ui));height:calc(100vh / var(--ui));
+ transform:scale(var(--ui));transform-origin:top left;overflow:hidden
 }
-#frame:after{content:"";pointer-events:none;position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 1px 1px #fff7e939,inset 0 0 0 1px #f9dac026;z-index:10}
-body.dark #frame{background:#150e0a85}
 #frame main{position:absolute;inset:0 0 0 var(--left)}
 #frame .toolbar{background:transparent;inset:0 0 auto 0;height:var(--bar);border:0;padding:0 17px;gap:21px}
 #frame .toolbar .ic{color:var(--ink);width:32px;height:32px}
@@ -51,19 +52,18 @@ body.dark #frame{background:#150e0a85}
 .smallSlot:before{position:absolute;inset:1px;content:"";clip-path:inherit;background:#937040}
 /* Tinted, interlocking parts. SVG paths are generated to fit live fields. */
 body[data-palette=soft] :is([data-family=rule],[data-kind=rule]){--paint:#141313cb;--rim:#c6bdb84a;--accent:#fffcf9}
-body[data-palette=soft] :is([data-family=guard],[data-kind=guard]){--paint:#bd8c45ab;--rim:#f6c56cbd;--accent:#fac868}
+body[data-palette=soft] :is([data-family=guard],[data-kind=guard]){--paint:#a47a3cab;--rim:#f6c56cbd;--accent:#fac868}
 body[data-palette=soft] :is([data-family=target],[data-kind=target]){--paint:#577fb3ac;--rim:#a9cdf678;--accent:#86b4de}
-body[data-palette=soft] :is([data-family=schedule],[data-kind=time],[data-kind=usage]){--paint:#378f85a3;--rim:#8bc5b978;--accent:#50d6ac}
-body[data-palette=soft] :is([data-family=penalty],[data-kind=penalty],[data-kind=action]){--paint:#dd7e599d;--rim:#ffb59982;--accent:#f99d77}
-body[data-palette=soft] :is([data-family=pass],[data-kind=pass],[data-kind=requirement],[data-kind=length],[data-kind=cap]){--paint:#9973b6ac;--rim:#d9b5ef70;--accent:#ca96ea}
-body[data-palette=soft] :is([data-family=seal],[data-kind=seal]){--paint:#c28d40a1;--rim:#ffd18c70;--accent:#f6c863}
+body[data-palette=soft] :is([data-family=schedule],[data-kind=time],[data-kind=usage]){--paint:#368d83a3;--rim:#8bc5b978;--accent:#50d6ac}
+body[data-palette=soft] :is([data-family=penalty],[data-kind=penalty]){--paint:#c4704f9d;--rim:#ffb59982;--accent:#f99d77}
+body[data-palette=soft] :is([data-family=pass],[data-kind=pass],[data-kind=requirement],[data-kind=length],[data-kind=cap]){--paint:#946fb0ac;--rim:#d9b5ef70;--accent:#ca96ea}
+body[data-palette=soft] :is([data-family=seal],[data-kind=seal]){--paint:#a47736a6;--rim:#ffd18c70;--accent:#f6c863}
 body[data-palette=classic] [data-family]{--accent:var(--classic)}
 body[data-palette=mono] [data-kind]:not([data-kind=rule]){--paint:#726257e6}
 body[data-palette=mono] [data-kind=rule]{--paint:#201b18e6}
 body[data-palette=mono]{--tag:#fff1;--socket:#fff2}
 body .stack .piece[data-kind] .form path,body .library .part[data-kind] .form path{stroke:var(--rim,#fff5);stroke-width:1;stroke-linejoin:round}
 body .stack .piece[data-kind]:hover .form path,body .library .part[data-kind]:hover .form path{stroke:#fffd;fill:color-mix(in srgb,var(--paint),white 6%)}
-body .stack .piece[data-kind].hit .form path{stroke:#fff;stroke-width:2}
 body .stack{max-width:420px;filter:drop-shadow(0 3px 4px #17090420)}
 body .stack .piece[data-kind]{max-width:398px;min-height:42px;padding:8px 12px 5px 10px;gap:7px;font-size:14px;letter-spacing:-.25px}
 body .stack.contains>.piece:not(.head){margin-left:22px}
@@ -79,12 +79,12 @@ body .stack .piece[data-kind] .arrow{position:absolute;right:2px;opacity:0;width
 body .stack .piece[data-kind]:hover .arrow{opacity:.85}
 body .stack .piece[data-kind=target] .rowbody .inputs,body .stack .piece[data-kind=target] .rowbody .inputs:has(>span){max-width:212px}
 body .stack .piece[data-kind=target] .rowbody .inputs .chip.round{max-width:100%}
-body .stack .piece[data-kind] :is(.chip,.choice,.variant,.targetSelect),body .chip[data-free],body .chip.tokenGhost{
+body .stack .piece[data-kind] :is(.chip,.choice,.linkChoice,.variant,.targetSelect),body .chip[data-free],body .chip.tokenGhost{
  min-height:26px;padding:4px 9px;min-width:30px;font-size:13.5px;font-weight:500;line-height:17px;border-radius:16px;letter-spacing:-.27px;gap:5px;
  box-shadow:inset 0 0 0 1px #fff2,inset 0 1px 1px #fffded17,0 2px 3px #19100a12;
 }
-body .stack .piece[data-kind] :is(.choice,.variant,.targetSelect){background:linear-gradient(#fff2,#fff1)}
-body .stack .piece[data-kind] :is(.choice,.variant,.targetSelect,.chip):hover{background:#fff3;filter:none}
+body .stack .piece[data-kind] :is(.choice,.linkChoice,.variant,.targetSelect){background:var(--chip)}
+body .stack .piece[data-kind] :is(.choice,.linkChoice,.variant,.targetSelect,.chip):hover{background:#fff3;filter:none}
 body .stack .piece[data-kind] .chip.hex{border-radius:0;padding-inline:16px;background:#112a28ac}
 body .stack .piece[data-kind] .chip.hex.vacant{background:#66451688}
 body .stack .piece[data-kind] .chip.compatible{color:#fff!important;background:#fff3!important;box-shadow:inset 0 0 0 2px #fffe}

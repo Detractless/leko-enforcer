@@ -1,0 +1,30 @@
+/* Home, the first page. Sizes follow the window through its own container units. */
+#frame #homeView{container-type:size}
+#homeView h1{font-weight:400;color:var(--ink);text-wrap:balance}
+#homeView p{color:var(--soft);font-size:17px;line-height:1.5;letter-spacing:-.2px}
+.lekoMark{display:block;aspect-ratio:341/143;background:var(--ink);mask:url(../../assets/leko-mark.svg) 50%/contain no-repeat;-webkit-mask:url(../../assets/leko-mark.svg) 50%/contain no-repeat}
+
+.welcomeTop{position:absolute;inset:0 22px auto 26px;height:var(--bar);display:flex;align-items:center;justify-content:space-between}
+.welcomeTop .lekoMark{width:70px}
+.welcomeTop button{height:36px;padding:0 14px;border-radius:18px;font-size:14px;font-weight:500;color:var(--ink)}
+.welcomeTop button:hover,.welcomeTop button[aria-expanded=true]{background:var(--over)}
+.askRow{display:flex;gap:2px}
+.askRow .i{color:var(--soft)}
+
+.openCanvas{height:52px;padding:0 22px 0 26px;gap:12px;border-radius:26px;font-size:16px;font-weight:600;letter-spacing:-.25px;background:var(--active);color:var(--on);box-shadow:var(--raised)}
+#frame .openCanvas:hover{background:color-mix(in srgb,var(--active) 88%,var(--on))}
+#frame .openCanvas:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+
+.ruleHero{position:absolute;inset:68px 7cqw 8px;display:grid;grid-template:100%/repeat(2,minmax(0,1fr));gap:5cqw;align-items:center}
+.ruleHero>.ruleWords{margin-bottom:60px}
+.ruleWords h1{font-size:clamp(38px,5.3cqw,76px);line-height:1.04;letter-spacing:-.045em}
+.ruleWords p{max-width:25em;text-wrap:pretty;margin:22px 0 36px}
+
+@media(max-width:1000px){
+ .askRow button{width:40px;padding:0;font-size:0;gap:0}
+ .ruleHero{inset-inline:36px;gap:28px}
+}
+@media(max-width:759px){
+ .ruleHero{grid-template-columns:minmax(0,1fr)}
+ .ruleArt{display:none}
+}

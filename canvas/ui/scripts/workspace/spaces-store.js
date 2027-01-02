@@ -9,18 +9,21 @@ const chosen=()=>stacks[active];
 const titleOf=id=>findRule(id)?.a[0].fields.NAME||'Choose rule';
 const activation=a=>a.find(b=>kind(b)==='activation');
 const modeOf=a=>activation(a)?.type.slice(5)||'none';
-const immediate=b=>['leko_close','leko_minimize'].includes(b.type);
+const immediate=b=>['leko_close','leko_minimize'].includes(b.type)||onDevice(b);
 const referral=b=>['leko_linked','leko_activate'].includes(b.type);
 function freshName(base,ignore=-1){
  let names=stacks.filter((o,i)=>isRule(o.a)&&i!==ignore).map(o=>nameOf(o.a)),n=2,name=base;
  while(names.includes(name))name=base+' '+n++;return name
 }
+// A rule that is still a drawing isn't switched off, only not activated yet.
+const switchedOff=a=>a[0].fields.ENABLED==='Off'&&(!lekoBridge.inWindow||enforcement.holds(a[0].uid));
 // A manual switch is part of a manual activation only. Older files could
 // leave automatic rules permanently off, with no visible way to enable them.
+// Leko knows whether an activated rule is on, so undo or an old file can't change it.
 function normalizeActivation(a){
  for(const b of a)if(b.type==='leko_linked')b.fields.STATE??='Active';
  if(!isRule(a))return;
- if(modeOf(a)==='manual')a[0].fields.ENABLED??='On';
+ if(modeOf(a)==='manual')a[0].fields.ENABLED=enforcement.switchOf(a[0].uid,a[0].fields.ENABLED);
  else delete a[0].fields.ENABLED;
  if(a.filter(isPass).length>1)a[0].fields.PASS_MODE='OR';else delete a[0].fields.PASS_MODE
 }
@@ -41,12 +44,12 @@ function save(){
  spaces[currentSpace].board=boardState();
  storageFailed=!put(K,{shape:8,current:currentSpace,spaces});
  if(storageFailed&&!storageWarning&&(past.length||spaces.length>1)){
-  storageWarning=true;toast('Autosave unavailable. Use the import and export button at the top to keep your spaces.')
+  storageWarning=true;toast('Autosave isn’t working. Export your spaces from the ⋯ menu.')
  }
  refreshTopButtons()
 }
 function mountSpace(index){
- cleanCarry();cleanup();clearTrace();resetCopy();closePop();
+ cleanCarry();cleanup();clearTrace();closePop();
  currentSpace=index;
  const space=spaces[index],session=sessions.get(space);
  detailKey=null;
@@ -77,7 +80,7 @@ function snapshot(board=boardState()){
 function read(data){
  let arr=data?.workspace?.blocks?.blocks??(data?.workspace&&Object.keys(data.workspace).length===0?[]:null);
  if(data?.format!=='leko-rule-workspace'||data.version!==1||!Array.isArray(arr)||arr.length>2000)throw Error('Choose a Leko workspace JSON file');
- return arr.map(x=>{let a=decode(x);if(!a.length||!valid(a,true))throw Error('Unexpected stack order');
+ return arr.filter(x=>x.next||!removedParts.includes(x.type)).map(x=>{let a=decode(x);if(!a.length||!valid(a,true))throw Error('Unexpected stack order');
  return {a,x:Number.isFinite(x.x)?x.x:0,y:Number.isFinite(x.y)?x.y:0,hidden:!!x.hidden}})
 }
 function importTabs(data,list,tokens){
@@ -160,6 +163,8 @@ function prepareBoard(data){
   if(ids.has(h.uid))throw Error('Duplicate rule ID');ids.add(h.uid)
  }
  board.stacks=board.stacks.filter(o=>o.a.length);
+ // Older files could close a rule and reopen it from a list. Every rule now stays on the canvas.
+ for(const o of board.stacks)delete o.hidden;
  separateSavedMods(board,ids);prepareNames(board);
  for(const o of board.stacks)for(const b of o.a)if(referral(b)&&!ids.has(b.fields.RULE))b.fields.RULE='';
  if(duplicateLinks(board.stacks))throw Error('Duplicate connection.');

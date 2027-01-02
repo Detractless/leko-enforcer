@@ -1,0 +1,32 @@
+/* A switch between equal choices. There is one lit piece and it slides to the chosen side, so two can never look chosen.
+   Pointing at a choice only brightens its words. The buttons fill the whole height, so there is no dead edge.
+   The field is the search boxes' glass. The lit piece is only a shade: a second outline looked like a box inside a box. */
+.slideSwitch{
+ --sides:2;--side:0;position:relative;isolation:isolate;flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;
+ height:39px;padding:0 3px;border-radius:10px;
+ background:var(--field);box-shadow:inset 0 0 0 1px var(--field-edge)
+}
+.slideSwitch:has(>:nth-child(3)){--sides:3}
+.slideSwitch:has(>:nth-child(2)[aria-pressed=true]){--side:1}
+.slideSwitch:has(>:nth-child(3)[aria-pressed=true]){--side:2}
+.slideSwitch::before{
+ content:"";position:absolute;z-index:-1;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--sides));border-radius:7px;
+ background:color-mix(in srgb,var(--over) 85%,transparent);
+ translate:calc(var(--side)*100%) 0;transition:translate .2s cubic-bezier(.3,.7,.2,1),opacity .14s ease
+}
+/* Help searches both lists at once, so then no side is chosen. */
+.slideSwitch:not(:has(>[aria-pressed=true]))::before{opacity:0}
+#frame .slideSwitch button{min-width:0;padding:0 18px;border-radius:10px;background:none;font-size:14px;font-weight:500;letter-spacing:-.2px;color:color-mix(in srgb,var(--ink) 92%,transparent);transition:color .14s ease}
+#frame .slideSwitch button:is(:hover,[aria-pressed=true]){color:var(--ink)}
+#frame .slideSwitch button:focus-visible{outline-offset:-3px}
+#frame .catalogFilters{height:36px}
+#frame .catalogFilters button{padding:0 14px;font-size:13px}
+@media(max-width:759px){
+ .slideSwitch{height:42px}
+ #frame .catalogFilters{height:40px}
+ #frame .slideSwitch button{padding:0 6px;font-size:13px}
+ .communityHeader:has(.slideSwitch){gap:8px}
+ #communityCatalog .catalogSwitch button{min-width:72px}
+ #frame .catalogFilters button{padding:0 8px}
+}
+@media(prefers-reduced-motion:reduce){.slideSwitch::before,#frame .slideSwitch button{transition:none}}

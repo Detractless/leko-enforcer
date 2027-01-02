@@ -1,7 +1,7 @@
 function resetSearch(){$('search').value='';library();$('library').scrollTop=0}
 function setSide(open){let w=stage.clientWidth;document.body.classList.toggle('closed',!open);px+=(stage.clientWidth-w)/2;library();view();save()}
 function hideMobile(){if(tiny())document.body.classList.add('closed')}
-function addStack(a,loc){if(isRule(a))return openRule(a);let x=loc?.x??(stacks.length?Math.max(...stacks.map(o=>o.x))+W+80:0),y=loc?.y??0;commit(()=>{focus=stacks.length;stacks.push({x,y,a})});if(!loc)center(focus)}
+function addStack(a,loc){if(isRule(a))return openRule(a);let x=loc?.x??(stacks.length?Math.max(...stacks.map(o=>o.x))+W+80:0),y=loc?.y??0;if(!loc&&!boardLimits.fits({x,y}))({x,y}=boardLimits.nearestRoom({x,y})||{x,y});commit(()=>{focus=stacks.length;stacks.push({x,y,a})});if(!loc)center(focus)}
 function merge(a,items){let out=a.slice(),b=items[0];if(!out.length||!b||isRule(items))return null;for(let n of items){let k=kind(n);if(k==='guard'&&out.some(x=>kind(x)==='guard'))return null;if(k==='pass'&&n.type==='leko_no_pass')out=out.filter(v=>!sub(v));let j=isPass(n)?-1:k==='penalty'?out.findIndex(x=>immediate(n)?immediate(x):n.type!=='leko_activate'&&x.type===n.type):out.findIndex(x=>kind(x)===k);if(j!==-1)out[j]=n;else out.push(n)}out.sort((a,b)=>order.indexOf(kind(a))-order.indexOf(kind(b)));return valid(out)?out:null}
 // A part has one place in a stack. Plan the whole change before mutating either
 // stack so that a rejected drop leaves the original intact and Undo is atomic.
@@ -18,12 +18,12 @@ function planDrop(a,items,fromTray=false){
  const target=incomingTarget||a.find(b=>kind(b)==='target');
  const whole=target?.type==='leko_device';
  const app=target?.type.endsWith('_apps');
- const incompatible=b=>whole&&(['penalty','usage'].includes(kind(b))||kind(b)==='pass'||sub(b))
+ const incompatible=b=>whole&&(kind(b)==='penalty'&&!onDevice(b)||['usage','pass'].includes(kind(b))||sub(b))
    ||target&&!app&&b.type==='leko_minimize';
  if(items.some(incompatible)){
   if(whole&&items.some(x=>kind(x)==='pass'||sub(x)))return reject('Whole device doesn’t support passes.');
   if(whole&&items.some(x=>kind(x)==='usage'))return reject('Usage limits apply to apps and websites.');
-  return reject(whole?'Whole device uses its own action.':'Force minimize works with apps only.')
+  return reject(whole?'Whole device works with Lock screen, Log out, Restart or Shut down.':'Force minimize works with apps only.')
  }
  if(items.some(x=>spec(x).group==='legacy'))return reject('Choose a current part from the sidebar.');
  const park=[],keep=[];
@@ -47,7 +47,7 @@ function putAside(base,items){
  }
  const occupied=stacks.map((s,i)=>({x:s.x,y:s.y,w:world.children[i]?.offsetWidth||390,h:world.children[i]?.offsetHeight||320}));
  for(const t of loose)occupied.push({x:t.x,y:t.y,w:160,h:35});
- const x=base.x+(compact?0:459);
+ const {x}=boardLimits.hold({x:base.x+(compact?0:459),y:base.y},{w:405,h:97});
  let y=base.y+(compact?Math.max(380,base.a.length*50+90):18);
  for(const a of parts){
   const h=52*a.length+45;
@@ -85,7 +85,6 @@ function keyDrop(part){
 
 $('search').oninput=()=>{library();$('library').scrollTop=0};
 function clickLibrary(e){
- if(e.target.closest('#browseCommunity')){openCommunity();return}
  const g=e.target.closest('[data-group]');if(!g)return;
  const k=g.dataset.group,open=g.getAttribute('aria-expanded')==='true';
  if($('search').value.trim()){$('search').value='';groupsOpen.add(k)}
@@ -112,7 +111,7 @@ function renameRule(i){
 }
 function splitAt(a,j){let b=a[j],len=1;if(kind(b)==='rule')len=a.length;if(b.type==='leko_earn')while(a[j+len]&&sub(a[j+len]))len++;return [a.slice(j,j+len),a.slice(0,j).concat(a.slice(j+len))]}
 function remove(i,j){if(j===0&&isRule(stacks[i].a))return deletePage(i);commit(()=>{let o=stacks[i],rest=splitAt(o.a,j)[1];if(rest.length&&valid(rest))o.a=rest;else if(rest.length){let m=rest[1]?.type==='leko_if'?2:1;o.a=rest.slice(0,m);stacks.push({x:o.x+40,y:o.y+180,a:rest.slice(m)})}else stacks.splice(i,1);focus=Math.max(0,Math.min(i,stacks.length-1))})}
-function pop(anchor,items){if(!menu.hidden&&activeMenu===anchor){closePop();return}closePop();activeMenu=anchor;menu.hidden=false;menu.innerHTML=items.map((it,i)=>it?'<button class="mrow '+(it[3]||'')+'" data-n="'+i+'" '+(it[4]?'disabled':'')+'>'+ico(it[0],16)+E(it[1])+'</button>':'<hr>').join('');let r=anchor.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.left))+'px';menu.onkeydown=e=>{
+function pop(anchor,items){if(!menu.hidden&&activeMenu===anchor){closePop();return}closePop();activeMenu=anchor;if(anchor.hasAttribute('aria-expanded'))anchor.setAttribute('aria-expanded','true');menu.setAttribute('role','menu');menu.hidden=false;menu.innerHTML=items.map((it,i)=>typeof it==='string'?'<div class="menuHeading" role="presentation">'+E(it)+'</div>':it?'<button role="menuitem" class="mrow '+(it[3]||'')+'" data-n="'+i+'" '+(it[4]?'disabled':'')+'>'+ico(it[0],16)+E(it[1])+'</button>':'<hr>').join('');let r=anchor.getBoundingClientRect(),edge=document.getElementById('frame').getBoundingClientRect().right;menu.style.left=Math.max(8,Math.min(edge-menu.offsetWidth-12,r.left))+'px';menu.onkeydown=e=>{
  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
  const a=all('button:enabled',menu),n=a.indexOf(document.activeElement);
  e.preventDefault();a[e.key==='Home'?0:e.key==='End'?a.length-1:(n+(e.key==='ArrowDown'?1:a.length-1))%a.length]?.focus()

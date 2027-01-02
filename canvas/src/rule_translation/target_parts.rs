@@ -18,7 +18,8 @@ pub(super) fn target(part: &Part, around: &Around, notes: &mut Vec<String>) -> O
         "leko_allow_sites" => allowed_sites(part),
         "leko_topic_sites" => described(part, "TOPICS"),
         "leko_custom_site" => described(part, "DESCRIPTION"),
-        "leko_device" => device(part),
+        // The real action comes from the penalty once every part is read.
+        "leko_device" => Ok(Target::WholeDevice { action: DeviceAction::LockScreen }),
         _ if has("APPS") => installed_of_list(part, around.apps, notes).map(|apps| Target::SpecificApps { apps }),
         _ if has("SITES") => sites(part).map(|sites| Target::SpecificWebsites { sites }),
         _ if has("TOPICS") => described(part, "TOPICS"),
@@ -131,15 +132,18 @@ fn described(part: &Part, key: &str) -> Result<Target, Missing> {
     Ok(Target::CustomWebsiteRule { text: text.to_string(), yes_description: None, no_description: None })
 }
 
-fn device(part: &Part) -> Result<Target, Missing> {
-    let action = match part.text("ACTION") {
-        "Lock screen" => DeviceAction::LockScreen,
-        "Log off" => DeviceAction::Logoff,
-        "Shut down" => DeviceAction::Shutdown,
-        "Restart" => return Err(part.missing("asks for a restart, which Leko can’t do on a Mac yet.")),
-        _ => return Err(part.missing("has an action Leko doesn’t know.")),
-    };
-    Ok(Target::WholeDevice { action })
+/// What a penalty part does to the whole device, or None when the part is no such penalty. A rule
+/// from an earlier page holds the action in its target part instead.
+pub(super) fn device_action(part: &Part) -> Option<Result<DeviceAction, Missing>> {
+    Some(match (part.kind.as_str(), part.text("ACTION")) {
+        ("leko_lock", _) | ("leko_device", "Lock screen") => Ok(DeviceAction::LockScreen),
+        ("leko_logout", _) | ("leko_device", "Log off") => Ok(DeviceAction::Logoff),
+        ("leko_shutdown", _) | ("leko_device", "Shut down") => Ok(DeviceAction::Shutdown),
+        ("leko_restart", _) | ("leko_device", "Restart") => Err(part.missing("asks for a restart, which Leko can’t do on a Mac yet.")),
+        ("leko_device", "") => return None,
+        ("leko_device", _) => Err(part.missing("has an action Leko doesn’t know.")),
+        _ => return None,
+    })
 }
 
 /// Why this target cannot have this limit, if so. Time is only counted for whole apps and sites.

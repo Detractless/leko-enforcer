@@ -1,5 +1,6 @@
 *{box-sizing:border-box}
-:root{--bg:#f6f6f6;--dot:#dcdcdc;--paper:#fff;--tile:#fff;--ink:#171717;--soft:#727272;--faint:#aaa;--line:#dedede;--edge:#ccc;--tint:#f3f3f3;--over:#ededed;--danger:#bc3026;--active:#171717;--on:#fff;--shadow:0 2px 4px #00000004,0 6px 22px #00000008;--raised:0 2px 5px #00000008,0 12px 34px #0000000d;--left:277px;color-scheme:light}
+:root{--bg:#f6f6f6;--dot:#dcdcdc;--paper:#fff;--tile:#fff;--ink:#171717;--soft:#727272;--faint:#aaa;--line:#dedede;--edge:#ccc;--tint:#f3f3f3;--over:#ededed;--danger:#bc3026;--active:#171717;--on:#fff;--shadow:0 2px 4px #00000004,0 6px 22px #00000008;--raised:0 2px 5px #00000008,0 12px 34px #0000000d;--left:277px;color-scheme:light;
+ --slice1:#338ced;--slice2:#e76624;--slice3:#00a888;--slice4:#d28e05;--slice5:#e24d8b;--slice6:#0aac23;--slice7:#9887ef;--slice8:#eb6263;--traced:#fffbdf;--traced-fill:#fff2;--board-line:#ffede73d;--beyond-board:#0c080699;--missing:#ff6459;--mask-hidden:#000;--z-home-footer:14;--chip:linear-gradient(165deg,#ffffff08,#ffffff03);--field:#fffaee10;--field-edge:#e8d9ca36}
 body.dark{--bg:#111;--dot:#303030;--paper:#161616;--tile:#202020;--ink:#f2f2f2;--soft:#a0a0a0;--faint:#787878;--line:#343434;--edge:#484848;--tint:#242424;--over:#2d2d2d;--danger:#ff766b;--active:#f2f2f2;--on:#141414;--shadow:0 4px 18px #0002;--raised:0 5px 20px #0004;color-scheme:dark}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Arial,sans-serif;letter-spacing:-.14px;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;letter-spacing:inherit;color:inherit;border:none;margin:0;padding:0;background:transparent}
@@ -55,6 +56,7 @@ main{position:fixed;inset:0 0 0 var(--left)}
 .closed .openSide{display:inline-flex}
 .stage{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;background-color:var(--bg);background-image:radial-gradient(circle,var(--dot) .86px,transparent .96px);background-size:22px 22px}
 .stage.panning{cursor:grabbing}
+#boardEdge{position:absolute;box-sizing:border-box;border:1px solid var(--board-line);border-radius:14px;box-shadow:0 0 0 4000px var(--beyond-board);pointer-events:none}
 .world{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0}
 .toolbar{position:absolute;top:19px;left:22px;right:22px;display:flex;align-items:center;gap:10px;pointer-events:none}
 .toolbar>*:not(.grow){pointer-events:auto}
@@ -85,8 +87,7 @@ main{position:fixed;inset:0 0 0 var(--left)}
 .rowbody{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
 .piece:not(.head):hover .form path{fill:color-mix(in srgb,var(--tile),var(--ink) 3%)}
 .piece:not(.head):hover .arrow{color:var(--ink)}
-.piece.hl .form path,.piece.hit .form path{stroke:var(--ink);stroke-width:1.7}
-.piece.hit .form path{fill:var(--tint)}
+.piece.hl .form path{stroke:var(--ink);stroke-width:1.7}
 .piece.nested{margin-left:26px}
 .piece.nested .rowicon{background:transparent}
 .piece.nested .label{min-width:48px}

@@ -12,12 +12,29 @@
 <link rel="stylesheet" href="styles/rule-details.css">
 <link rel="stylesheet" href="styles/pass-cards.css">
 <link rel="stylesheet" href="styles/enforcement-note.css">
+<link rel="stylesheet" href="styles/sizing/comfort-sizing.css">
+<link rel="stylesheet" href="styles/sizing/part-rows.css">
+<link rel="stylesheet" href="styles/panels/board-minimap.css">
+<link rel="stylesheet" href="styles/panels/hold-bar.css">
+<link rel="stylesheet" href="styles/panels/home-view.css">
+<link rel="stylesheet" href="styles/panels/welcome-page.css">
+<link rel="stylesheet" href="styles/panels/example-rule.css">
+<link rel="stylesheet" href="styles/panels/name-list.css">
+<link rel="stylesheet" href="styles/panels/community-cards.css">
+<link rel="stylesheet" href="styles/panels/pack-page.css">
+<link rel="stylesheet" href="styles/pages/help-page.css">
+<link rel="stylesheet" href="styles/pages/slide-switch.css">
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
 <linearGradient id="shine" x1=".2" y1="0" x2=".8" y2="1">
 <stop stop-color="#fff" stop-opacity=".08"/><stop offset=".43" stop-color="#fff" stop-opacity="0"/><stop offset=".7" stop-color="#180e08" stop-opacity=".065"/><stop offset="1" stop-color="#fff" stop-opacity=".055"/>
-</linearGradient></defs></svg><div id="frame"><main><div id="stage" class="stage" role="region"><div class="world" id="world"></div><div class="noRules" id="empty" hidden></div></div>
+</linearGradient>
+<pattern id="stripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1" height="8" fill="#fff" fill-opacity=".17"/></pattern></defs></svg><div id="frame"><main><div id="stage" class="stage" role="region"><div id="boardEdge" aria-hidden="true"></div><div class="world" id="world"></div><div class="noRules" id="empty" hidden></div>
+<section id="minimap" aria-label="Map of this canvas" hidden>
+ <div id="mapBoard"><div id="mapRules"></div><div id="mapWires" aria-hidden="true"></div><div id="mapView"></div></div>
+ <div id="mapZoom" role="group" aria-label="Zoom"><button type="button" class="ic" data-action="out" data-i="Minus" title="Zoom out"></button><button type="button" id="percent" data-action="reset" title="Actual size">100%</button><button type="button" class="ic" data-action="in" data-i="Plus" title="Zoom in"></button><button type="button" class="ic" data-action="fit" title="Fit all rules" data-i="Maximize" data-s="16"></button></div>
+</section></div>
 <div class="toolbar">
 <button id="spacePicker" type="button" aria-haspopup="menu" aria-controls="menu" aria-expanded="false"><span id="spaceName">Space 1</span><i data-i="ChevronDown" data-s="15"></i></button>
 <button class="ic openSide" title="Show sidebar" data-action="side" data-i="PanelLeft"></button>
@@ -26,22 +43,19 @@
 <div class="tools">
 <button type="button" class="ic history" id="undoButton" title="Undo (⌘Z)" data-action="undo" data-i="Undo2" disabled></button>
 <button type="button" class="ic history" id="redoButton" title="Redo (⇧⌘Z)" data-action="redo" data-i="Redo2" disabled></button>
-<button type="button" class="ic" id="newButton" title="New rule or template" aria-haspopup="menu" data-action="newMenu" data-i="FilePlus2"></button>
-<button type="button" class="ic" id="fileButton" title="Import or export JSON" aria-haspopup="menu" data-action="fileMenu" data-i="FolderOpen"></button>
-<button type="button" class="ic" id="settingsButton" title="Settings" aria-haspopup="menu" data-action="settingsMenu" data-i="Settings"></button>
+<button type="button" class="ic" id="optionsButton" title="Canvas options" aria-haspopup="menu" aria-controls="menu" aria-expanded="false" data-action="optionsMenu" data-i="Ellipsis"></button>
 <button type="button" class="ic" id="detailsButton" aria-expanded="false" aria-controls="ruleDetails" title="Show rule details" data-i="PanelRight"></button>
 </div>
 </div>
 
-<div class="pill zoom"><button class="ic" data-action="out" data-i="Minus" title="Zoom out"></button><button id="percent" data-action="reset" title="Actual size">100%</button><button class="ic" data-action="in" data-i="Plus" title="Zoom in"></button><div class="divider"></div><button class="ic" data-action="fit" title="Fit all rules" data-i="Maximize" data-s="16"></button></div>
 <div id="bin" class="flex bin"><i data-i="Trash2"></i>Remove</div></main>
 <div class="shade" data-action="side"></div>
 <aside>
 <label class="search"><i data-i="Search" data-s="18"></i><input type="search" id="search" placeholder="Search parts" aria-label="Search parts" autocomplete="off"></label>
 <div class="library" id="library"></div>
-<nav class="sidefoot" aria-label="Workspace navigation"><button class="ic" title="Home — all rules" aria-label="Home — all rules" data-action="rules" data-i="Home"></button><button class="ic" title="Canvas" aria-label="Canvas" data-action="canvasNav" aria-current="page" data-i="CanvasFrame"></button><button class="ic" id="browseCommunity" title="Community library" aria-label="Community library" data-action="communityNav" data-i="Puzzle"></button><button class="ic" title="Canvas help" aria-label="Canvas help" data-action="help" data-i="CircleHelp"></button></nav></aside>
+<nav class="sidefoot" aria-label="Workspace navigation"><button type="button" class="ic" aria-label="Home" data-action="homeNav" data-i="Home"></button><button type="button" class="ic" aria-label="Canvas" aria-current="page" data-action="canvasNav" data-i="CanvasFrame"></button><button type="button" class="ic" id="browseCommunity" aria-label="Community" data-action="communityNav" data-i="Puzzle"></button><button type="button" class="ic" aria-label="Help" data-action="helpNav" data-i="CircleHelp"></button></nav></aside>
 <div id="detailsShade" hidden></div>
-<section id="ruleDetails" aria-labelledby="detailName" hidden>
+<section id="ruleDetails" aria-labelledby="detailName" tabindex="-1" hidden>
  <header class="ruleTop">
   <h2 id="detailName">Rule details</h2>
   <button class="enableRule" id="ruleSwitch" type="button" role="switch" aria-label="Enable rule" aria-checked="false" hidden><span class="toggle" aria-hidden="true"></span></button>
@@ -50,35 +64,26 @@
  <div id="ruleStatus" hidden></div>
  <div class="detailScroll">
   <div id="ruleStory" aria-live="polite" aria-atomic="true"></div>
-  <pre id="ruleSource" tabindex="0" role="region" aria-label="Rule JSON, read only" hidden></pre>
  </div>
- <div id="enforcement" role="group" aria-label="Enforcement on this Mac" hidden>
-  <p id="enforcementWords"></p>
-  <ul id="enforcementDetails" hidden></ul>
+ <footer id="enforcement" role="group" aria-label="Activate this rule" hidden>
   <p id="enforcementReply" role="status" hidden></p>
+  <button id="holdBar" type="button" aria-describedby="enforcementReply" hidden><span class="holdWords"></span><span class="holdFill" aria-hidden="true"></span></button>
   <div id="enforcementButtons" hidden></div>
- </div>
- <footer id="detailTools" hidden>
-  <button id="swapView" type="button" aria-controls="ruleStory ruleSource" aria-label="View JSON" title="View JSON"></button>
-  <button id="copyView" type="button" aria-label="Copy description" title="Copy description"><span class="copyLabel" role="status" aria-live="polite"></span><span id="copyGlyph" data-i="Copy" data-s="18"></span></button>
  </footer>
 </section>
-<section id="communityCatalog" aria-labelledby="communityTitle" hidden>
+<section id="homeView" class="framePage" aria-labelledby="homeTitle" hidden></section>
+<section id="communityCatalog" class="framePage" aria-label="Community" hidden>
  <header class="communityHeader">
-  <button id="communityBack" type="button" aria-label="Back to canvas"><i data-i="ChevronLeft" data-s="19"></i><span>Canvas</span></button>
-  <h2 id="communityTitle">Community library</h2>
+  <div class="slideSwitch catalogSwitch" role="group" aria-label="Community library category">
+   <button type="button" data-shelf="targets" aria-pressed="true">Targets</button>
+   <button type="button" data-shelf="mods" aria-pressed="false">Mods</button>
+  </div>
+  <label class="catalogSearch"><i data-i="Search" data-s="17"></i><input id="communitySearch" type="search" placeholder="Search add-ons" aria-label="Search community add-ons" autocomplete="off"></label>
  </header>
- <div id="communityBody">
+ <div id="communityBody" class="pageBody">
   <div class="communityContent">
-   <div class="catalogIntro">
-    <div class="catalogSwitch" role="group" aria-label="Community library category">
-     <button type="button" data-shelf="targets" aria-pressed="true">Targets</button>
-     <button type="button" data-shelf="mods" aria-pressed="false">Mods</button>
-    </div>
-    <label class="catalogSearch"><i data-i="Search" data-s="17"></i><input id="communitySearch" type="search" placeholder="Search add-ons" aria-label="Search community add-ons" autocomplete="off"></label>
-   </div>
    <div class="catalogControls">
-    <div class="catalogFilters" aria-label="Supported scope">
+    <div class="slideSwitch catalogFilters" role="group" aria-label="Supported scope">
      <button type="button" data-catalog-filter="all" aria-pressed="true">All</button>
      <button type="button" data-catalog-filter="apps" aria-pressed="false">Apps</button>
      <button type="button" data-catalog-filter="websites" aria-pressed="false">Websites</button>
@@ -87,7 +92,15 @@
    </div>
    <div id="communityList"></div>
   </div>
+  <article id="packPage" class="communityContent" hidden></article>
  </div>
+</section>
+<section id="helpView" class="framePage" aria-label="Help" hidden>
+ <header class="communityHeader">
+  <div class="slideSwitch catalogSwitch" role="group" aria-label="Kind of help"></div>
+  <label class="catalogSearch"><i data-i="Search" data-s="17"></i><input id="helpSearch" type="search" placeholder="Search help" aria-label="Search help" autocomplete="off"></label>
+ </header>
+ <div id="helpBody" class="pageBody"></div>
 </section>
 
 </div>
@@ -100,6 +113,7 @@
 <script src="assets/icon-shapes.js"></script>
 <script src="scripts/parts/part-specs.js"></script>
 <script src="scripts/parts/community-packs.js"></script>
+<script src="scripts/parts/community-people.js"></script>
 <script src="scripts/parts/rule-names.js"></script>
 <script src="scripts/parts/mod-specs.js"></script>
 <script src="scripts/parts/pass-and-seal-specs.js"></script>
@@ -113,15 +127,30 @@
 <script src="scripts/details/story-words.js"></script>
 <script src="scripts/details/rule-story.js"></script>
 <script src="scripts/canvas/pass-parts.js"></script>
+<script src="scripts/canvas/board-limits.js"></script>
+<script src="scripts/canvas/state-labels.js"></script>
 <script src="scripts/canvas/rule-drawing.js"></script>
 <script src="scripts/canvas/community-catalog.js"></script>
+<script src="scripts/community/pack-reviews.js"></script>
+<script src="scripts/community/pack-page.js"></script>
+<script src="scripts/home/feedback-note.js"></script>
+<script src="scripts/home/example-rule.js"></script>
+<script src="scripts/home/welcome-page.js"></script>
+<script src="scripts/help/help-answers.js"></script>
+<script src="scripts/help/help-page.js"></script>
+<script src="scripts/canvas/board-minimap.js"></script>
 <script src="scripts/canvas/part-drops.js"></script>
+<script src="scripts/canvas/drop-marks.js"></script>
+<script src="scripts/controls/name-list.js"></script>
 <script src="scripts/controls/space-menu.js"></script>
 <script src="scripts/controls/part-dragging.js"></script>
 <script src="scripts/controls/workspace-file.js"></script>
+<script src="scripts/controls/rule-file.js"></script>
 <script src="scripts/window/app-suggestions.js"></script>
+<script src="scripts/window/hold-bar.js"></script>
 <script src="scripts/window/enforcement-note.js"></script>
 <script src="scripts/window/top-buttons.js"></script>
+<script src="scripts/controls/page-switching.js"></script>
 <script src="scripts/controls/page-actions.js"></script>
 <script src="scripts/controls/start-page.js"></script>
 </body>

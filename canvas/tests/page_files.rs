@@ -35,6 +35,25 @@ fn the_page_has_no_chat_voice_or_model_parts() {
     }
 }
 
+/// The preview had a pretend blocker, so its rules looked active while nothing was blocked.
+#[test]
+fn the_page_holds_no_preview_stand_in_and_sends_nothing() {
+    let texts = texts();
+    for (name, text) in &texts {
+        assert!(!name.ends_with("start-state.js"), "{name} is the preview's pretend blocker");
+        for left in ["canvas-preview", "window.ipc=", "window.ipc =", "window.lekoStart=", "sample-social", "<form action"] {
+            assert!(!text.contains(left), "{name} still holds {left}");
+        }
+    }
+    // The start state comes from the program, never from a file.
+    assert!(!page_folder().join(START_STATE).exists());
+    let served = answer(&PageSource::Folder(page_folder()), &format!("{PAGE_ADDRESS}{START_STATE}"), || "from Rust".to_string());
+    assert_eq!(served.body.as_ref(), b"from Rust");
+    // Both forms, feedback and questions, end in this one sentence.
+    let notes = &texts.iter().find(|(name, _)| name.ends_with("feedback-note.js")).expect("the forms are gone").1;
+    assert!(notes.contains("nothing was sent"), "the forms do not say that nothing is sent");
+}
+
 #[test]
 fn page_files_are_small_and_hold_no_embedded_data() {
     let mut folders: BTreeMap<String, usize> = BTreeMap::new();
@@ -46,7 +65,9 @@ fn page_files_are_small_and_hold_no_embedded_data() {
     }
     for (name, text) in texts() {
         assert!(text.lines().count() <= 349, "{name} is too long");
-        assert!(!text.contains(";base64,"), "{name} holds embedded data");
+        for data in [";base64,", "data:image/", "data:font/", "data:application/"] {
+            assert!(!text.contains(data), "{name} holds embedded data");
+        }
     }
 }
 

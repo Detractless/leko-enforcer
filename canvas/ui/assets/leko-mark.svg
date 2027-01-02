@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1705" height="715" viewBox="4.5 4 170.5 71.5">
+ <title>Leko, its o is a resting face</title>
+ <mask id="face" maskUnits="userSpaceOnUse" x="125" y="25" width="55" height="55">
+  <rect x="125" y="25" width="55" height="55" fill="#fff"/>
+  <path d="M-7.4 -2.6Q-4.8 .4 -2.2 -2.6M2.2 -2.6Q4.8 .4 7.4 -2.6M-3.8 3.6Q0 6.8 3.8 3.6" transform="translate(152.5 52.5) rotate(-12) scale(2)" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round"/>
+ </mask>
+ <!-- The letters are single round-ended lines, like the arms and legs of the stickman on the blocked page. -->
+ <g fill="none" stroke="#000" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M11 9Q8.5 40 10.5 68.5Q24 71.5 37 68"/>
+  <path d="M49.5 54Q65 54.5 79.5 49.5C79 39 72 34 64.5 34.5C54 35 47.5 44 48.5 54.5C49.5 65 57 71 66 70.5C72.5 70 77.5 67.5 81 63"/>
+  <path d="M96 8Q94 40 96 70.5M118 36Q109 47 97 54M104.5 50Q111 62 121 69.5"/>
+ </g>
+ <circle cx="152.5" cy="52.5" r="22" mask="url(#face)"/>
+</svg>

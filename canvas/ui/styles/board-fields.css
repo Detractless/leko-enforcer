@@ -18,10 +18,7 @@ body .stack .piece[data-kind] .inputs .choice{cursor:pointer}
 body .stack .piece[data-kind=slot]{cursor:default;color:#f8e9db;justify-content:flex-start;min-width:196px;font-weight:450;font-size:13px;padding-left:15px}
 body .stack .piece[data-kind=slot] .form path{fill:#ffefd711!important;stroke-dasharray:5 4;stroke:#ffe9d48c}
 body .stack .piece[data-kind].possible .form path:first-child{stroke:#fffa;stroke-dasharray:5 3;stroke-width:1.5}
-body .stack .piece[data-kind].hit .form path:first-child{stroke:#fff;stroke-width:2.2;stroke-dasharray:none;fill:color-mix(in srgb,var(--paint),white 18%)!important}
-body .stack .piece[data-kind=slot].hit .form path:first-child{fill:#fffaee38!important}
 body .stack .piece[data-kind].dim{opacity:.34}
-body .stack .piece.deviceAction{cursor:default}
 .stack .note{pointer-events:none;max-width:360px}
 body input.literal{position:relative;display:inline-block;box-sizing:border-box;border:1px solid #fff9;min-height:0;min-width:0;flex:none;outline:0;padding:0 5px;text-align:center;color:white;font:inherit;font-size:14px;line-height:1.1;cursor:text;box-shadow:inset 0 0 0 1px #0002;background:#17141299;backdrop-filter:none;-webkit-backdrop-filter:none;appearance:textfield;-moz-appearance:textfield}
 body .world>input.literal{position:absolute;max-width:none}
@@ -53,15 +50,11 @@ body .stack.contains .opening:is([data-bay=pass],[data-bay=penalty],[data-bay=se
 body .stack.contains .opening[data-bay=pass] .piece.wrap{min-width:173px}
 body .stack.contains .opening .piece[data-kind=penalty]{min-width:118px;min-height:41px}
 body .stack.contains .opening .piece[data-kind=seal]{min-width:117px}
-body .stack.contains .opening .piece.deviceAction{min-width:138px}
 body .stack .innerGap{margin-left:22px;width:150px;height:31px;position:relative}
-body .stack .opening.possible:after,body .stack .innerGap.possible:after,
-body .stack .opening.hit:after,body .stack .innerGap.hit:after{
+body .stack .innerGap.possible:after{
  content:"";position:absolute;pointer-events:none;inset:5px 2px 2px 3px;
  border:1px dashed #fff9;border-radius:6px;background:#fffcf30c;z-index:202
 }
-body .stack .opening.hit:after,body .stack .innerGap.hit:after{background:#fffbef2a;border:1.5px solid #fff}
-body .stack .opening:not(:empty):after{inset:-2px}
 body .stack .piece[data-type=leko_routine] .inputs{gap:4px}
 body .stack .piece[data-type=leko_routine] .inputs .chip.hex{padding-inline:13px}
 body .stack .piece[data-type=leko_routine] .inputs .chip.round{padding-inline:6px}
@@ -100,7 +93,7 @@ body .stack .opening[data-bay=schedule] .piece[data-type=leko_routine]{min-width
 #frame .library .part[data-kind=pass] .stamp{display:inline-flex;color:inherit;opacity:.9;width:15px;height:15px;flex-shrink:0}
 #frame .library .part[data-kind=pass]{gap:7px}
 body .stack .piece.passPiece[data-kind=pass]{
- min-width:259px;max-width:376px;min-height:0;padding:11px 16px 9px 13px
+ min-width:259px;max-width:450px;min-height:0;padding:11px 16px 9px 13px
 }
 .passBody{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;font-size:14px;letter-spacing:-.18px;line-height:18px}
 .passTitle{display:flex;gap:7px;align-items:center;margin:0 0 2px;padding:1px 0 5px;border-bottom:1px solid #fff3}
@@ -108,8 +101,7 @@ body .stack .piece.passPiece[data-kind=pass]{
 .passLine{display:flex;align-items:center;gap:6px;white-space:nowrap}
 body .stack .piece.passPiece .passLine button.choice{cursor:pointer;gap:5px;padding-inline:8px}
 body .stack .piece.passPiece .passLine .chip.round{min-width:32px;padding-inline:8px}
-body .stack .piece.passPiece .passLine [data-key=TARGETS]{max-width:131px}
-body .stack .piece.passPiece .passLine [data-key=TARGETS] span{max-width:109px}
+body .stack .piece.passPiece .passLine [data-key=TARGETS]{min-width:0;max-width:190px;flex:0 1 auto}
 body .stack .piece.passPiece .taskLine{flex-wrap:wrap}
 body .stack .piece.passPiece .passLine span[data-unit]{pointer-events:none}
 /* Keep the task distinct from the access duration and daily cap. */
@@ -121,28 +113,12 @@ body .stack .piece.passPiece[data-kind=pass]{min-width:265px;padding:12px 15px 1
  cursor:grab
 }
 .passTitle.passLine>.i{opacity:.98;flex-shrink:0}
-.taskWords{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
-body .stack .piece.passPiece .passTitle :is(.choice,.chip.round){
- font-size:14px;font-weight:545;min-height:27px;background:#24102f45;
- box-shadow:inset 0 0 0 1px #fff3,0 1px 1px #23082714
-}
-body .stack .piece.passPiece .passTitle :is(.choice,.chip.round):hover{background:#2d163c75}
+body .stack .piece.passPiece .passTitle{flex-wrap:nowrap}
+.taskWords{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+body .stack .piece.passPiece .passTitle :is(.choice,.chip.round){font-size:14px;min-height:27px}
 body .stack .piece.passPiece .passTitle .choice{padding-inline:10px 7px}
 body .stack .piece.passPiece .passTitle .chip.round{padding-inline:9px}
 body .stack .piece.passPiece .passTitle .chip.hoverSlot{background:#fff}
-body .stack .piece.passPiece .customTask{
- display:inline-flex;align-items:center;height:27px;border-radius:18px;overflow:hidden;
- max-width:100%;background:#24102f45;box-shadow:inset 0 0 0 1px #fff3
-}
-body .stack .piece.passPiece .customTask .chip.round{
- background:none;box-shadow:none;max-width:164px;border-radius:18px 0 0 18px;
- padding-right:5px
-}
-body .stack .piece.passPiece .customTask .choice{
- background:none;box-shadow:none;min-width:25px;padding:2px 7px 2px 4px;
- border-radius:0 18px 18px 0
-}
-body .stack .piece.passPiece .customTask input.literal{border-radius:18px 0 0 18px!important}
 body .stack .piece.passPiece .passTitle .chip span{overflow:hidden;text-overflow:ellipsis}
 /* Only show the optional condition when a diamond has been dropped on Start. */
 body .stack.contains .piece.head[data-kind=rule]:has(.startCondition){
@@ -185,8 +161,7 @@ body .stack .piece[data-kind=penalty] .ruleWords,body .stack .piece[data-kind=ac
  display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0;font-weight:530;line-height:18px
 }
 body .stack .piece .ruleWords>.i{flex:none;opacity:.94;margin-right:1px}
-body .stack .piece .ruleWords .linkChoice{background:#21100742;color:inherit;min-width:0;max-width:124px;gap:4px;font-size:13.5px;font-weight:580;letter-spacing:-.22px;line-height:17px;padding:5px 7px 5px 10px;border-radius:16px;box-shadow:inset 0 0 0 1px #fff4;cursor:pointer}
-body .stack .piece .ruleWords .linkChoice:hover{background:#190b0566}
+body .stack .piece .ruleWords .linkChoice{color:inherit;min-width:0;max-width:124px;cursor:pointer}
 .linkChoice span,.mrow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .linkChoice .i{flex:none}
 body .stack .piece[data-kind=activation] .linkChoice{max-width:168px}
@@ -195,9 +170,22 @@ body .stack .piece[data-type=leko_activate]{min-height:48px}
 body .stack .piece[data-type=leko_activate] .ruleWords{gap:5px}
 body .stack.selectedRule .head .form path:first-child{stroke:#fff8d5a6;stroke-width:1.5}
 body .stack.neighbor .head .form path:first-child{stroke:#ffbe916e;stroke-width:1.4}
-body .stack.disabledRule>.opening{opacity:.52}
-.offBadge{position:absolute;top:-16px;left:11px;color:#ddd9d2;font-size:12px;font-weight:550;line-height:16px;letter-spacing:-.15px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 5px #0008}
-.offBadge:before{content:'';display:inline-block;width:6px;height:6px;background:currentColor;vertical-align:2px;border-radius:50%;margin-right:6px}
+/* Fine lines on the container say that a rule is off. Its parts stay as they are. */
+body .stack[data-state=off]>.head .form path:nth-child(2){fill:url(#stripes)!important}
+/* The line around one opening, whatever the rest of the outline does: red while it still needs a part, dashed while a
+   part that fits is dragged. Left out on the small map. */
+.form path.bayLine{display:none;fill:none!important;stroke:color-mix(in srgb,var(--ink) 75%,transparent)!important;stroke-width:1.6!important;pointer-events:none!important}
+.form path.bayLine:is(.missingLine,.possible){display:inline}
+.form path.missingLine{stroke:var(--missing)!important}
+.form path.bayLine.possible{stroke-dasharray:5 4}
+.form path.lineGap{fill:none!important;stroke:var(--mask-hidden)!important;stroke-width:2.2!important}
+.mapMini .form path.bayLine{display:none}
+/* Over the bump, which piece-shapes.js draws from 0 to 101 pixels. The word weighs more than its dot, so the
+   exact middle (50.5) looks too far right; this is halfway between centering both and centering the word. */
+.stateLabel{position:absolute;top:-18px;left:47.5px;transform:translateX(-50%);color:#ddd9d2;font-size:12px;font-weight:550;line-height:16px;letter-spacing:-.15px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 5px #0008}
+/* Nothing on the example on Home, which has no state, and nothing on the map, where it would only be a speck. */
+.stateLabel:empty,.mapMini .stateLabel{display:none}
+.stateLabel:before{content:'';display:inline-block;width:6px;height:6px;background:currentColor;vertical-align:2px;border-radius:50%;margin-right:6px}
 .wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:210}
 .wire{color:#f8a579;opacity:.54}
 .wire.follow{color:#edcf92}
@@ -215,5 +203,4 @@ body .stack.disabledRule>.opening{opacity:.52}
 #frame .library .part.starter.wrap .miniArm{height:23px;padding:1px 13px 0;font-size:13.5px;font-weight:500;letter-spacing:-.16px;line-height:19px}
 #frame .library .part.starter.wrap .miniGap{height:14px}
 #frame .library .part.starter.wrap .miniFoot{height:12px}
-body .stack .opening[data-bay=penalty].possible:after{right:-5px}
 body .stack .piece[data-kind=activation] .ruleWords>.label{font-weight:560}

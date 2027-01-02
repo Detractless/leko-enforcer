@@ -2,10 +2,13 @@
 
 pub mod live_reload;
 pub mod page_files;
-pub mod self_check;
 pub mod window_requests;
 
+#[cfg(target_os = "macos")]
+mod mac_glass;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
 pub mod open_window;
+#[cfg(target_os = "macos")]
+mod self_check;

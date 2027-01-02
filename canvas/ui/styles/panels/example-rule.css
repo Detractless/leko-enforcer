@@ -1,0 +1,7 @@
+/* The rule shown on Home. It is drawn exactly as on the canvas; only the size of the whole rule is set here.
+   example-rule.js sets --size, and --tall and --wide, the size of the drawn rule. The rule is as far from the
+   right edge of the window as the words are from the left one. */
+.ruleArt{--size:1;--tall:560px;--wide:300px;height:calc(100% - 38px);align-self:start;display:grid;place-content:center end}
+.exampleSpace{width:calc(var(--wide)*var(--size));height:calc(var(--tall)*var(--size))}
+.exampleRule{width:232px;scale:var(--size);transform-origin:0 0}
+#homeView .exampleRule .stack{position:relative;filter:none;max-width:none}

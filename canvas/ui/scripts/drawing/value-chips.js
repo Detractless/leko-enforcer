@@ -9,9 +9,18 @@ const bank=[
 const isHex=t=>['condition','days'].includes(t),ft=f=>f.kind==='number'?'number':({SITES:'sites',APPS:'apps',DAYS:'days',START:'clock',END:'clock'})[f.name]||'text';
 const hint={number:'number',sites:'website',apps:'app',days:'days',clock:'time',text:'text',condition:'condition'};
 const printable=(type,val)=>(type==='days'||type==='condition')?({'Mon\u{2013}Fri':'Weekdays','Sat\u{2013}Sun':'Weekends'}[val]||val):type==='clock'?fmt(val):val;
+// Websites, apps and topics are kept as names with commas between them.
+const namesIn=v=>v.split(',').map(x=>x.trim()).filter(Boolean);
+const holdsNames=(t,attrs)=>t==='sites'||t==='apps'||/data-key="(TOPICS|TARGETS)"/.test(attrs);
+function shownNames(v){
+ const [first='',...more]=namesIn(v);
+ return '<span>'+E(first)+'</span>'+(more.length?'<span class="moreNames">+'+more.length+'</span>':'')
+}
 function chip(t,v,attrs='',empty=false){
  let label=empty?hint[t]:printable(t,v);
- return '<button type="button" class="chip '+(isHex(t)?'hex':'round')+(empty?' vacant':'')+'" data-token="'+t+'" '+attrs+' aria-label="'+E(hint[t]+' '+label)+'" title="'+E(attrs.includes('data-bank')?(t==='condition'?'Drag onto Start to set a condition':t==='days'?'Drag onto Start or into a day field':'Drag into a matching input'):empty?'Drag a '+hint[t]+' here or type a value':label+' · Click to edit or drag to move')+'"><span>'+(empty&&t==='condition'?'':(empty?'+ ':'')+E(label))+'</span></button>'
+ const names=holdsNames(t,attrs);
+ if(names)attrs+=' data-names';
+ return '<button type="button" class="chip '+(isHex(t)?'hex':'round')+(empty?' vacant':'')+'" data-token="'+t+'" '+attrs+' aria-label="'+E(hint[t]+' '+label)+'" title="'+E(attrs.includes('data-bank')?(t==='condition'?'Drag onto Start to set a condition':t==='days'?'Drag onto Start or into a day field':'Drag into a matching input'):empty?'Drag a '+hint[t]+' here or type a value':label+' · Click to edit or drag to move')+'">'+(names&&!empty?shownNames(v):'<span>'+(empty&&t==='condition'?'':(empty?'+ ':'')+E(label))+'</span>')+'</button>'
 }
 function palette(q){
  let html='';
@@ -47,7 +56,6 @@ function timeInputs(b){
  return null
 }
 function fieldsHTML(b){
- if(spec(b).communityPack)return '<div class="inputs"><span class="packReference" title="'+E(b.fields.LIBRARY_ID+' · '+b.fields.VERSION)+'">'+ico('FileJson',14)+E(b.fields.CONFIG)+'</span></div>'; 
  const customTime=timeInputs(b);if(customTime!==null)return customTime;
  if(b.type==='leko_partner'){
   const set=b.fields.PREVIEW==='Set';
@@ -96,11 +104,15 @@ function unplug(d){
 }
 // Keep other inputs mounted so clicking the next field also finishes this edit.
 function refreshInput(el,d){
- const {value,type}=locationOf(el),label=printable(type,value);
- el.classList.remove('vacant');
- el.title=label+' · Click to edit or drag to move';
+ const {value,type,empty}=locationOf(el),label=empty?hint[type]:printable(type,value);
+ el.classList.toggle('vacant',empty===true);
+ el.title=empty?'Drag a '+label+' here or type a value':label+' · Click to edit or drag to move';
  el.setAttribute('aria-label',hint[type]+' '+label);
- el.querySelector('span').textContent=label;
+ if(el.hasAttribute('data-names')&&!empty)el.innerHTML=shownNames(value);
+ else{
+  el.querySelector('.moreNames')?.remove();
+  el.querySelector('span').textContent=(empty?'+ ':'')+label
+ }
  if(d.key==='RESTARTS')el.closest('.piece').querySelector('[data-unit="RESTARTS"]').textContent=value===1?'time':'times';
  if(d.source==='slot'&&isPass(d.b)){
   el.closest('.piece').title=passTask(d.b)+' · Drag to move or detach';
@@ -151,7 +163,6 @@ function fieldEdit(el,d){
  inp.style.borderRadius=isHex(d.type)?'6px':'20px';
  inp.setAttribute('aria-label',fieldLabels[d.key]||hint[d.type]);
  el.replaceWith(inp);typing=inp;inp.focus({preventScroll:true});inp.select();
- if(d.type==='apps')appSuggestions.attach(inp);
  function finish(cancel){
   if(typing!==inp)return;
   let raw=inp.value.trim(),v=d.type==='number'?Number(raw):raw;
@@ -171,12 +182,12 @@ function clickChip(el){
   let slots=all('.chip[data-key],.starterName[data-key]',world.children[focus]||world).map(locationOf).filter(x=>fits(d,x));
   let dest=slots.find(x=>x.empty&&x.type===d.type)||slots.find(x=>x.type===d.type)||slots.find(x=>x.empty);
   if(dest){commit(()=>putInput(dest,d.value));if(dest.key==='test')revealStack(dest.i);return}
-  let x=(stage.clientWidth*.5-px)/scale-55,y=(stage.clientHeight*.22-py)/scale;
+  let x=(openWidth()*.5-px)/scale-55,y=(stage.clientHeight*.22-py)/scale;
   let stack=world.children[focus];if(stack)y=stack.offsetTop-48;
   if(py+y*scale<62)y=(110-py)/scale;
-  commit(()=>loose.push({type:d.type,value:d.value,x,y}));toast('Drag this piece into a matching input.');return
+  commit(()=>loose.push({type:d.type,value:d.value,...boardLimits.hold({x,y},{w:160,h:35})}));toast('Drag this piece into a matching input.');return
  }
-
+ if(el.hasAttribute('data-names')){nameList.open(el);return}
  fieldEdit(el,d)
 }
 function looseHTML(){
@@ -200,6 +211,7 @@ function moveCarry(e){
  let x=e.clientX,y=e.clientY;
  if(!d.ghost){
   if(Math.hypot(x-d.sx,y-d.sy)<5)return;
+  closePop();
   if(d.from.source==='bank')hideMobile();else{$('bin').classList.add('show');d.el.classList.add('lifting')}
   let ghost=d.el.cloneNode(true);ghost.className='chip tokenGhost '+(isHex(d.from.type)?'hex':'round');ghost.removeAttribute('style');document.body.append(ghost);d.ghost=ghost;
   d.targets=all('.chip[data-key],.starterName[data-key]',world).filter(el=>fits(d.from,locationOf(el)));d.targets.forEach(el=>el.classList.add('compatible'))
@@ -222,11 +234,11 @@ function endCarry(e){
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
  if(d.bad){toast('Drop onto a highlighted input or an open area of the canvas.');return}
  let dest=d.dest?locationOf(d.dest):null;
- if(!dest&&document.elementFromPoint(e.clientX,e.clientY)?.closest('.toolbar,.zoom,.menu'))return;
+ if(!dest&&document.elementFromPoint(e.clientX,e.clientY)?.closest('.toolbar,.menu,#minimap,#ruleDetails'))return;
  commit(()=>{
   unplug(d.from);
   if(dest)putInput(dest,d.from.value);
-  else loose.push({type:d.from.type,value:d.from.value,x:Math.round(((e.clientX-r.left)/density-px)/scale-d.ox),y:Math.round(((e.clientY-r.top)/density-py)/scale-d.oy)})
+  else loose.push({type:d.from.type,value:d.from.value,...boardLimits.hold({x:((e.clientX-r.left)/density-px)/scale-d.ox,y:((e.clientY-r.top)/density-py)/scale-d.oy},{w:160,h:35})})
  })
  if(dest?.key==='test')revealStack(dest.i)
 }

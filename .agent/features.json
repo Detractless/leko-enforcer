@@ -757,5 +757,16 @@
   ],
   "model-strip": [
     "voice_rs/tests/model_bar_guard/main.rs"
+  ],
+  "canvas-glass-window": [
+    "canvas/src/window/mac_glass.rs",
+    "canvas/src/window/window-checks/all-pages.js",
+    "canvas/src/window/window-checks/approved-look.js",
+    "canvas/src/window/window-checks/window-rest.js",
+    "canvas/src/window/window-checks/full-hold.js",
+    "canvas/src/window/window-checks/earlier-canvas.js",
+    "canvas/src/window/window-checks/plain-words.js",
+    "canvas/src/window/window-checks/window-sizes.js",
+    "canvas/src/window/window-checks/readable-text.js"
   ]
 }

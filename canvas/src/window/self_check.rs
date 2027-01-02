@@ -1,107 +1,188 @@
-//! `--check`: opens the page, uses every top button once with the mouse and the keyboard, collects
-//! page errors, prints the result and ends. It works in a throwaway folder, never on real rules.
+//! `--check`: opens the page unseen and runs a list of small scripts in it, one after the other.
+//! Each script looks at one thing and says what is wrong. It works in a throwaway folder, never on
+//! real rules. Every result is one line: a name, then "ok" or the problem.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-/// The page must be done by then, or the check fails instead of hanging.
-const LONGEST: Duration = Duration::from_secs(20);
-/// Errors that come a moment after the last click still count.
-const SETTLE: Duration = Duration::from_millis(800);
+use super::mac_glass::SEE_THROUGH;
 
-/// Runs in the page. It leaves its findings in `window.lekoCheck` as text.
-pub const SCRIPT: &str = r#"(async()=>{
- const wrong=[],pause=ms=>new Promise(done=>setTimeout(done,ms)),el=id=>document.getElementById(id);
- const expect=(ok,text)=>{if(!ok)wrong.push(text)};
- try{
-  await pause(300);
-  expect(window.lekoBridge?.inWindow,'The page has no link to Leko.');
-  expect(document.querySelectorAll('.stack').length>0,'No rule is drawn.');
-  const ids=['undoButton','redoButton','newButton','fileButton','settingsButton','detailsButton'];
-  for(const id of ids){
-   const button=el(id);
-   expect(button?.tagName==='BUTTON',id+' is not a button.');
-   expect(button?.title||button?.getAttribute('aria-label'),id+' has no name.');
-   expect(button?.querySelector('svg'),id+' has no icon.');
-   expect(button?.tabIndex===0,id+' can not be reached with the keyboard.')
-  }
-  expect(el('undoButton').disabled,'Undo is on before any change.');
-  expect(el('redoButton').disabled,'Redo is on before any change.');
-  for(const [id,words] of [['newButton',['New rule']],['fileButton',['Import JSON','Export JSON']],['settingsButton',['Time style']]]){
-   el(id).focus();
-   expect(document.activeElement===el(id),id+' does not take the keyboard.');
-   el(id).click();await pause(60);
-   const menu=el('menu');
-   expect(!menu.hidden,id+' opened no menu.');
-   for(const word of words)expect(menu.textContent.includes(word),id+' does not offer '+word+'.');
-   document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await pause(60);
-   expect(menu.hidden,id+' stayed open after Escape.')
-  }
-  const panel=el('ruleDetails'),open=!panel.hidden;
-  el('detailsButton').click();await pause(400);
-  expect(panel.hidden===open,'The details button did not switch the panel.');
-  el('detailsButton').click();await pause(400);
-  expect(panel.hidden===!open,'The details button did not switch the panel back.');
-  const count=()=>document.querySelectorAll('.stack').length,before=count();
-  el('newButton').click();await pause(60);
-  [...el('menu').querySelectorAll('button')].find(b=>b.textContent.includes('New rule')).click();await pause(100);
-  expect(el('modal').open,'New rule asked for no name.');
-  [...el('modal').querySelectorAll('button')].find(b=>b.textContent.includes('Create rule')).click();await pause(200);
-  expect(!el('modal').open,'The New rule window stayed open.');
-  expect(count()===before+1,'New rule drew nothing.');
-  expect(!el('undoButton').disabled,'Undo stayed off after a change.');
-  el('undoButton').click();await pause(150);
-  expect(count()===before,'Undo did not take the rule back.');
-  expect(!el('redoButton').disabled,'Redo stayed off after an undo.');
-  el('redoButton').click();await pause(150);
-  expect(count()===before+1,'Redo did not bring the rule back.');
-  const apps=await window.lekoBridge.request('list-apps');
-  expect(apps.length>0,'No installed app was listed.')
- }catch(error){wrong.push('The check stopped: '+(error?.message||error))}
- window.lekoCheck=JSON.stringify({wrong})
-})();"#;
+/// One script must be done by then, or the check fails instead of hanging. The holds take the longest.
+const LONGEST: Duration = Duration::from_secs(70);
+/// Errors that come a moment after the last click still count.
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// The window size for a script.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Size {
+    Usual,
+    Smallest,
+    /// As large as the screen, which is what full screen gives the page.
+    Screen,
+}
+
+/// What has to happen before a script runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum First {
+    Nothing,
+    Reload,
+    /// The folder takes no new files, so every save fails.
+    RefuseSaves,
+}
+
+#[derive(Clone, Copy)]
+pub struct Step {
+    script: &'static str,
+    pub size: Size,
+    pub first: First,
+}
+
+const fn step(script: &'static str, size: Size, first: First) -> Step {
+    Step { script, size, first }
+}
+
+const EARLIER: &str = include_str!("window-checks/earlier-canvas.js");
+const SIZES: &str = include_str!("window-checks/window-sizes.js");
+const STEPS: [Step; 10] = [
+    step(include_str!("window-checks/all-pages.js"), Size::Usual, First::Nothing),
+    step(include_str!("window-checks/approved-look.js"), Size::Usual, First::Nothing),
+    step(include_str!("window-checks/readable-text.js"), Size::Usual, First::Nothing),
+    step(include_str!("window-checks/full-hold.js"), Size::Usual, First::Nothing),
+    step(include_str!("window-checks/window-rest.js"), Size::Usual, First::Nothing),
+    // Saves a canvas as the earlier page did. After the reload the same script looks for it.
+    step(EARLIER, Size::Usual, First::Nothing),
+    step(EARLIER, Size::Usual, First::Reload),
+    step(SIZES, Size::Smallest, First::Nothing),
+    step(SIZES, Size::Screen, First::Nothing),
+    step(include_str!("window-checks/plain-words.js"), Size::Usual, First::RefuseSaves),
+];
+
+/// What every script can use. `expect` needs a name for the line, and keeps only what is wrong.
+const START: &str = r#"
+ const found={},el=id=>document.getElementById(id),pause=ms=>new Promise(done=>setTimeout(done,ms));
+ const expect=(name,ok,text)=>{found[name]??=[];if(!ok&&!found[name].includes(text))found[name].push(text)};
+ // An unseen window may hold its fades still, so they are ended by hand.
+ const settle=async()=>{await pause(30);for(const a of document.getAnimations())if(a.effect?.getTiming().iterations!==Infinity)a.finish();await pause(30)};
+ const PAGES={homeNav:'homeView',canvasNav:'stage',communityNav:'communityCatalog',helpNav:'helpView'};
+ const go=async name=>{document.querySelector('.sidefoot [data-action="'+name+'"]').click();await settle()};
+ const seen=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true});
+"#;
 
 /// Asks for the findings. The web view answers with the value as JSON.
 pub const LOOK: &str = "window.lekoCheck||''";
 
 #[derive(Deserialize)]
 struct Findings {
-    wrong: Vec<String>,
+    step: usize,
+    found: BTreeMap<String, Vec<String>>,
+}
+
+/// What the window does next for the check.
+pub enum Turn {
+    /// Prepare the window for this step, then call `begin_step`.
+    Prepare(Step),
+    Run(String),
+    Look,
+    Done,
+}
+
+#[derive(PartialEq)]
+enum Now {
+    Opening,
+    Ready,
+    Preparing,
+    Loading,
+    Running,
+    Settling(Instant),
 }
 
 pub struct SelfCheck {
-    started: Instant,
-    errors: Vec<String>,
-    wrong: Option<(Instant, Vec<String>)>,
+    step: usize,
+    now: Now,
+    since: Instant,
+    lines: Vec<(String, Option<String>)>,
 }
 
 impl SelfCheck {
     pub fn begin(now: Instant) -> SelfCheck {
-        SelfCheck { started: now, errors: Vec::new(), wrong: None }
+        SelfCheck { step: 0, now: Now::Opening, since: now, lines: Vec::new() }
     }
 
-    pub fn page_error(&mut self, text: String) {
-        self.errors.push(text);
+    /// Adds a result: no problem, or the problem in words.
+    pub fn note(&mut self, name: &str, problem: Option<String>) {
+        self.lines.push((name.to_string(), problem));
+    }
+
+    /// The page is there. True for the first time, false after a reload.
+    pub fn page_loaded(&mut self, now: Instant) -> bool {
+        let first = self.now == Now::Opening;
+        self.now = match self.now {
+            Now::Opening => Now::Ready,
+            Now::Loading => Now::Preparing,
+            _ => return false,
+        };
+        self.since = now;
+        first
+    }
+
+    /// The window is prepared for this step. With a reload, the script waits for the new page.
+    pub fn begin_step(&mut self, step: Step, now: Instant) {
+        self.now = if step.first == First::Reload { Now::Loading } else { Now::Preparing };
+        self.since = now;
     }
 
     /// Takes what `LOOK` gave back: a JSON text that holds the findings, or an empty one.
     pub fn found(&mut self, answer: &str, now: Instant) {
         let text = serde_json::from_str::<String>(answer).unwrap_or_default();
-        if let Ok(findings) = serde_json::from_str::<Findings>(&text) {
-            self.wrong.get_or_insert((now, findings.wrong));
+        let Ok(findings) = serde_json::from_str::<Findings>(&text) else { return };
+        if findings.step != self.step || self.now != Now::Running {
+            return;
+        }
+        for (name, wrong) in findings.found {
+            if wrong.is_empty() {
+                self.note(&name, None);
+            }
+            wrong.into_iter().for_each(|problem| self.note(&name, Some(problem)));
+        }
+        self.now = Now::Settling(now);
+    }
+
+    pub fn turn(&mut self, now: Instant) -> Turn {
+        if self.step < STEPS.len() && now.duration_since(self.since) >= LONGEST {
+            self.note("time", Some(format!("Step {} did not finish in time.", self.step + 1)));
+            self.step = STEPS.len();
+        }
+        match self.now {
+            _ if self.step >= STEPS.len() => Turn::Done,
+            Now::Ready => Turn::Prepare(STEPS[self.step]),
+            Now::Preparing => {
+                self.now = Now::Running;
+                Turn::Run(self.script())
+            }
+            Now::Settling(since) if now.duration_since(since) >= SETTLE => {
+                (self.step, self.now, self.since) = (self.step + 1, Now::Ready, now);
+                Turn::Look
+            }
+            _ => Turn::Look,
         }
     }
 
-    /// The end of the check, once there is one: every problem found, none when all is well.
-    pub fn result(&self, now: Instant) -> Option<Vec<String>> {
-        let page_errors = || self.errors.iter().map(|text| format!("Page error: {text}"));
-        match &self.wrong {
-            Some((since, wrong)) if now.duration_since(*since) >= SETTLE => Some(wrong.iter().cloned().chain(page_errors()).collect()),
-            None if now.duration_since(self.started) >= LONGEST => {
-                Some(std::iter::once("The page did not finish the check in time.".to_string()).chain(page_errors()).collect())
-            }
-            _ => None,
-        }
+    fn script(&self) -> String {
+        let (step, script) = (self.step, STEPS[self.step].script);
+        format!(
+            "window.lekoCheck='';(async()=>{{const SEE_THROUGH={SEE_THROUGH};{START}try{{await pause(300);\n{script}\n}}catch(error){{expect('script',false,'Step {} stopped: '+(error?.message||error))}}\nwindow.lekoCheck=JSON.stringify({{step:{step},found}})}})();",
+            step + 1
+        )
+    }
+
+    /// Every result, one line each.
+    pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        self.lines.iter().map(|(name, problem)| format!("{name}: {}", problem.as_deref().unwrap_or("ok")))
+    }
+
+    pub fn all_well(&self) -> bool {
+        self.lines.iter().all(|(_, problem)| problem.is_none())
     }
 }

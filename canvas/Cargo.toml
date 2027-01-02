@@ -25,8 +25,13 @@ chrono-tz = "0.10"
 wry = { version = "0.58.3", default-features = false, features = ["os-webview"] }
 tao = { version = "0.38.1", default-features = false, features = ["rwh_06"] }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSMenu", "NSMenuItem"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSNotification"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "NSApplication", "NSResponder", "NSMenu", "NSMenuItem",
+    # The glass: blur, tint, the strip with the Mac buttons and the "Reduce transparency" setting.
+    "NSAccessibility", "NSAppearance", "NSBox", "NSButton", "NSColor", "NSControl", "NSGraphics", "NSView", "NSVisualEffectView",
+    "NSWindow", "NSWorkspace", "objc2-core-foundation",
+] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,0 +1,11 @@
+/* One line per part. Only a pass is a small card of several lines; every other part grows to fit its words,
+   with the same space on its left and right. Loaded after the older sizes, so it wins over them. */
+body .stack{max-width:584px}
+body .stack.contains .opening{max-width:560px}
+body .stack .piece[data-kind][data-type]:not(.head,.passPiece):not(.wrap){min-width:0;max-width:560px;padding-inline:13px}
+body .stack .piece[data-kind][data-type]:not(.head,.passPiece) :is(.rowbody,.inputs,.ruleWords,.modBody,.modScope){flex-wrap:nowrap;max-width:none;white-space:nowrap}
+body .stack .piece[data-kind][data-type]:not(.head,.passPiece) .inputs{gap:6px}
+
+/* Words, numbers and menus stay whole. Only a very long name or sentence is cut, and its title has all of it. */
+body .stack .piece[data-kind][data-type]:not(.head,.passPiece) :is(.label,.partName,.modName,.choice,.chip,.inputs>span,.modScope>span){flex:none}
+body .stack .piece[data-kind][data-type]:not(.head,.passPiece) .chip.round:is([data-token=sites],[data-token=apps],[data-token=text]){flex:0 1 auto;min-width:64px;max-width:372px}

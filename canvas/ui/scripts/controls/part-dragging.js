@@ -3,18 +3,19 @@ function pieceClick(e,p){
  let i=+p.closest('.stack').dataset.idx;
  focus=i;if(idOf(stacks[i]))selectRule(i);
  if(e.target.closest('.more'))pop(e.target.closest('button'),[
-  ['Pencil','Rename rule',()=>renameRule(i)],...(detailPanel.hidden?[['PanelRight','Rule details',()=>detailsLayout(true)]]:[]),['Copy','Duplicate',()=>duplicatePage(active)]
+  ['Pencil','Rename rule',()=>renameRule(i)],...(detailPanel.hidden?[['PanelRight','Rule details',()=>detailsLayout(true)]]:[]),['Copy','Duplicate',()=>duplicatePage(active)],['Download','Export rule',()=>exportRule(stacks[i].a)],
+  ...(enforcement.canStop(stacks[i])?[['CircleStop','Stop rule',()=>enforcement.release(idOf(stacks[i]))]]:[])
  ])
 }
 let preventClick=false;
 document.addEventListener('click',e=>{if(preventClick){e.preventDefault();e.stopImmediatePropagation();preventClick=false}},true);
 document.addEventListener('pointerdown',e=>{
-if(!catalog.hidden)return;
+if(page!=='canvasNav')return;
 if(!menu.contains(e.target)&&activeMenu&&!activeMenu.contains(e.target))closePop();
 if(e.button!==0||dialog.open||e.target.closest('.choice,.literal,.passwordPreview,.linkChoice'))return;
 let token=e.target.closest('.chip');if(token){startCarry(e,token);return}
 let part=e.target.closest('.part'),p=e.target.closest('.piece');if(!part&&!p&&e.target!==stage&&!e.target.matches('.opening,.innerGap'))return;
-if(e.target.closest('.toggle,.more,.missing,.deviceAction'))return;
+if(e.target.closest('.toggle,.more,.missing'))return;
 let i=p?+p.closest('.stack').dataset.idx:-1,j=p?+p.dataset.row:-1;
 let source=part||p||stage,r=source.getBoundingClientRect();
 let [items,rest]=p?splitAt(stacks[i].a,j):[part?(part.dataset.start?trayStarter(part):[make(part.dataset.type)]):[],[]];
@@ -33,9 +34,10 @@ function dragMove(e){
    d.ghost=renderStack({a:d.items,x:0,y:0},-1);
    d.ghost.classList.add('dragging');
    document.body.append(d.ghost);drawShapes(d.ghost);
-   if(tiny())d.size={w:d.ghost.offsetWidth,h:d.ghost.offsetHeight};
+   d.room={w:d.ghost.offsetWidth,h:d.ghost.offsetHeight};if(tiny())d.size=d.room;
    if(d.p){
     d.dim=isRule(d.items)?d.p.closest('.stack'):d.p;
+    if(d.dim!==d.p)copyState(d.dim,d.ghost);
     d.dim.classList.add('dim');$('bin').classList.add('show')
    }
    const k=kind(d.items[0]);
@@ -44,8 +46,7 @@ function dragMove(e){
     if(i===d.i)continue;
     const a=stacks[i].a;
     if(!d.part?.dataset.start&&!planDrop(a,d.items,!!d.part).reason){
-     const at=destination(n,k);
-     at?.classList.add('possible')
+     markSpot(destination(n,k))
     }
    }
   }else stage.classList.add('panning')
@@ -55,7 +56,6 @@ function dragMove(e){
  if(d.i>=0&&isRule(d.items)){
   d.shiftX=dx/(density*scale);d.shiftY=dy/(density*scale);drawLinks()
  }
- all('.hit',world).forEach(v=>v.classList.remove('hit'));
  const under=document.elementFromPoint(x,y);
  d.remove=!!under?.closest('#bin')&&d.i>=0;
  $('bin').classList.toggle('hot',d.remove);
@@ -75,20 +75,18 @@ function dragMove(e){
  const plan=planDrop(target,d.items,!!d.part);
  if(plan.reason){d.bad=plan.reason;return}
  const k=kind(d.items[0]);
- const at=destination(dest,k);
  const pointed=under?.closest('.opening')?.dataset.bay;
  if(pointed&&pointed!==bayFor(k)){
   const name=startLabels[bayFor(k)]||'the matching opening';
   d.bad='Drop this part into '+name+'.';return
  }
- at?.classList.add('hit');
  d.to={index,plan}
 }
 document.addEventListener('pointermove',dragMove);
 function cleanup(){
  const d=drag;drag=null;d?.ghost?.remove();d?.dim?.classList.remove('dim');
  if(d?.go&&isRule(d.items)&&d.i>=0)drawLinks();
- all('.possible,.hit',world).forEach(v=>v.classList.remove('hit','possible'));
+ unmarkSpots();
  $('bin').classList.remove('show','hot');stage.classList.remove('panning')
 }
 document.addEventListener('pointercancel',cleanup);
@@ -102,11 +100,11 @@ document.addEventListener('pointerup',e=>{
  if(d.remove){remove(d.i,d.j);return}
  const r=stage.getBoundingClientRect();
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom||d.noop)return;
- if(document.elementFromPoint(e.clientX,e.clientY)?.closest('.zoom,.toolbar,.menu'))return;
+ if(document.elementFromPoint(e.clientX,e.clientY)?.closest('.toolbar,.menu,#minimap,#ruleDetails'))return;
 
  if(d.bad){toast(d.bad);return}
  if(d.to){applyDrop(stacks[d.to.index],d.to.plan,stacks[d.i],d.rest);return}
- const pos={x:Math.round(((e.clientX-r.left-d.ox)/density-px)/scale),y:Math.round(((e.clientY-r.top-d.oy)/density-py)/scale)};
+ const pos=boardLimits.hold({x:((e.clientX-r.left-d.ox)/density-px)/scale,y:((e.clientY-r.top-d.oy)/density-py)/scale},d.room);
  if(d.part&&isRule(d.items)){openRule(d.items,pos);return}
  // On a narrow canvas, keep a newly detached piece in reach of the next touch.
  if(d.size&&!isRule(d.items)){

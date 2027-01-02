@@ -3,12 +3,7 @@
  flex:none;margin:0 16px;padding:14px 7px 15px;border-top:1px solid var(--line);
  display:grid;gap:10px;font-size:13.5px;line-height:1.45;letter-spacing:-.14px;color:var(--soft)
 }
-#enforcementWords,#enforcementReply{margin:0;overflow-wrap:anywhere;text-wrap:pretty}
-#enforcementReply{color:var(--ink);max-height:92px;overflow:auto}
-#enforcementDetails{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:132px;overflow:auto;font-variant-numeric:tabular-nums}
-#enforcementDetails li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start}
-#enforcementDetails .i{margin-top:3px;opacity:.8}
-#enforcementDetails b{color:var(--ink);font-weight:580}
+#enforcementReply{margin:0;overflow-wrap:anywhere;text-wrap:pretty;color:var(--ink);max-height:92px;overflow:auto}
 #enforcementButtons{display:flex;flex-wrap:wrap;gap:7px}
 #enforcementButtons button{height:34px;padding:0 13px;font-size:13.5px;background:var(--tint)}
 #enforcementButtons button.primary{background:var(--active)}

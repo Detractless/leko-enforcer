@@ -3,7 +3,7 @@ function trayStarter(part){
  return starterParts(undefined,part.dataset.start==='modification')
 }
 
-const startLabels={modification:'Mod',activation:'Activation',target:'Target',schedule:'Schedule',penalty:'Penalty',pass:'Pass',seal:'Seal',action:'Action'};
+const startLabels={modification:'Mod',activation:'Activation',target:'Target',schedule:'Schedule',penalty:'Penalty',pass:'Pass',seal:'Seal'};
 const startBays=['activation','target','schedule','penalty','pass','seal'];
 function armLabel(k,mode){
  return startLabels[k]+(mode!=='scheduled'&&mode!=='none'&&k==='schedule'?'<small>Optional</small>':'')
@@ -23,7 +23,8 @@ function startTools(q){
 }
 function targetText(b){return b.type==='leko_device'?'Whole device':b.type.endsWith('_apps')?'Apps':'Websites'}
 function targetFields(b){
- return '<span class="partName">'+E(spec(b).communityPack?.label||targetText(b))+'</span>'+(b.type==='leko_device'?'':fieldsHTML(b))
+ const pack=spec(b).communityPack;
+ return '<span class="partName">'+(pack?packStamp(pack.id)+E(pack.label):targetText(b))+'</span>'+(pack||b.type==='leko_device'?'':fieldsHTML(b))
 }
 // Only real pieces are serialized. The cutouts belong to the starter's outline.
 function starterParts(name,mod=false){
@@ -47,15 +48,13 @@ function destination(root,k){
 function renderStack(o,i){
  const a=o.a,root=document.createElement('div'),inside=isRule(a);
  if(inside)root.dataset.ruleType=modRules(a)?'modification':'target';
- const off=inside&&a[0].fields.ENABLED==='Off';
- root.className='stack'+(inside?' contains':'')+(off?' disabledRule':'');root.dataset.idx=i;
+ root.className='stack'+(inside?' contains':'');root.dataset.idx=i;
  root.style.left=o.x+'px';root.style.top=o.y+'px';if(o.hidden)root.hidden=true;
- const guard=a.findIndex(b=>kind(b)==='guard'),device=a.findIndex(b=>b.type==='leko_device');
  const foot=(j,k)=>'<div class="end '+k+'End" data-end="'+j+'"></div>';
  const innerGap=(k,t)=>'<div class="innerGap" data-inside="'+k+'" title="'+E(t)+'"></div>';
- function piece(j,extra='',action=false){
-  const b=a[j],k=action?'action':kind(b),d=spec(b),header=k==='rule',isIf=k==='guard';
-  const label=action?'Action':b.type==='leko_pomodoro'?'Pomodoro':L[k];
+ function piece(j,extra=''){
+  const b=a[j],k=kind(b),d=spec(b),header=k==='rule',isIf=k==='guard';
+  const label=b.type==='leko_pomodoro'?'Pomodoro':L[k];
   let content;
   if(header){
    const title=E(b.fields.NAME);
@@ -74,18 +73,18 @@ function renderStack(o,i){
   }else if(inside&&['penalty','pass','seal'].includes(k)&&!d.fields.some(f=>f.name)){
    content='<span class="label">'+E(d.label)+'</span>'
   }else{
-   const caption=inside&&(k==='seal'||k==='target'||k==='time'&&b.type!=='leko_pomodoro'||action)?'':'<span class="label">'+label+'</span>';
+   const caption=inside&&(k==='seal'||k==='target'||k==='time'&&b.type!=='leko_pomodoro')?'':'<span class="label">'+label+'</span>';
    const prefix=inside&&b.type==='leko_once'?'<span class="label">From</span>':'';
    content='<div class="rowbody">'+caption+prefix+(k==='target'?targetFields(b):fieldsHTML(b))+'</div>'
   }
-  const name=header?b.fields.NAME+' · Drag to move this rule':action?'Choose the device action':(isPass(b)?passTask(b):d.label)+' · Drag to move or detach';
-  const cls='piece'+(header?' head':'')+(header||isIf?' wrap':'')+(isPass(b)?' passPiece':'')+(action?' deviceAction':'')+extra;
-  return '<div class="'+cls+'" data-row="'+j+'" data-kind="'+k+'" data-type="'+b.type+'" data-bottom="'+Number(!header&&!isIf&&(action||!!d.next))+'" style="--z:'+(200-j)+'" '+(action?'':'tabindex="0" ')+'title="'+E(name)+'">'+content+'</div>'
+  const name=header?b.fields.NAME+' · Drag to move this rule':(isPass(b)?passTask(b):d.label)+' · Drag to move or detach';
+  const cls='piece'+(header?' head':'')+(header||isIf?' wrap':'')+(isPass(b)?' passPiece':'')+extra;
+  return '<div class="'+cls+'" data-row="'+j+'" data-kind="'+k+'" data-type="'+b.type+'" data-bottom="'+Number(!header&&!isIf&&!!d.next)+'" style="--z:'+(200-j)+'" tabindex="0" title="'+E(name)+'">'+content+'</div>'
  }
  function sequence(indices){
   let html='',g=-1,hasPass=false;
   for(const j of indices){
-   if(isPass(a[j])){if(hasPass)html+='<div class="passOr" aria-label="Or, user’s choice"><span>OR <small>(user’s choice)</small></span></div>';hasPass=true}
+   if(isPass(a[j])){if(hasPass)html+='<div class="passOr" aria-label="Or, user’s choice"><span>Or</span></div>';hasPass=true}
    if(a[j].type==='leko_if')g=j;
    html+=piece(j,g>=0&&j>g?' guarded':'')
   }
@@ -97,17 +96,17 @@ function renderStack(o,i){
  }
  const indices=a.map((_,j)=>j);
  if(!inside){
-  let html=sequence(indices);
-  if(device>=0)html+=piece(device,'',true);
-  root.innerHTML=html;return root
+  root.innerHTML=sequence(indices);return root
  }
- const hints={modification:'Drop a mod here. Dropping another replaces it.',activation:'Drag an activation here',target:'Drag a target here',schedule:modeOf(a)==='manual'?'Optional schedule or usage limit':'Drag a schedule or a usage limit here',penalty:'Drag a penalty here',pass:'Drop a pass here or leave empty for no pass',seal:'Drag a seal here',action:'Device action'};
- const bays=modRules(a)?modBays:device>=0?['activation','target','schedule','action','seal']:startBays;
- let html=piece(0)+(off?'<span class="offBadge">Off</span>':'');
+ const hints={modification:'Drop a mod here. Dropping another replaces it.',activation:'Drag an activation here',target:'Drag a target here',schedule:modeOf(a)==='manual'?'Optional schedule or usage limit':'Drag a schedule or a usage limit here',penalty:'Drag a penalty here',pass:'Drop a pass here or leave empty for no pass',seal:'Drag a seal here'};
+ const bays=modRules(a)?modBays:a.some(b=>b.type==='leko_device')?startBays.filter(k=>k!=='pass'):startBays;
+ const missing=missingBays(a);
+ let html=piece(0)+'<span class="stateLabel"></span>';
  for(const k of bays){
   html+='<div class="bridge" data-bridge="'+k+'">'+armLabel(k,modeOf(a))+'</div>';
-  const children=k==='action'?piece(device,'',true):sequence(indices.filter(j=>j>0&&bayFor(kind(a[j]))===k));
-  html+='<div class="opening" data-bay="'+k+'"'+(children?'':' data-slot="'+k+'"')+' role="group" aria-label="'+startLabels[k]+'" title="'+hints[k]+'">'+children+'</div>'
+  const children=sequence(indices.filter(j=>j>0&&bayFor(kind(a[j]))===k));
+  const lacks=!children&&missing.includes(k);
+  html+='<div class="opening" data-bay="'+k+'"'+(children?'':' data-slot="'+k+'"')+(lacks?' data-missing':'')+' role="group" aria-label="'+startLabels[k]+(lacks?', still empty':'')+'" title="'+hints[k]+'">'+children+'</div>'
  }
 
  root.innerHTML=html+foot(0,'rule');
@@ -124,19 +123,37 @@ function stackNotice(a){
 
 function render(){
  drawPage();world.replaceChildren(...stacks.map(renderStack));world.insertAdjacentHTML('beforeend',looseHTML());
- drawShapes(world);$('empty').hidden=!!(stacks.some(s=>!s.hidden)||loose.length);view();drawLinks();updateDetails()
+ drawShapes(world);$('empty').hidden=!!(stacks.some(s=>!s.hidden)||loose.length);boardLimits.measure();view();drawLinks();updateDetails()
 }
-function view(){world.style.transform='translate('+px+'px,'+py+'px) scale('+scale+')';stage.style.backgroundSize=25*scale+'px '+25*scale+'px';stage.style.backgroundPosition=px+'px '+py+'px';$('percent').textContent=Math.round(scale*100)+'%'}
+function view(){({px,py}=boardLimits.keepView({px,py,scale}));boardLimits.drawEdge();minimap.place();world.style.transform='translate('+px+'px,'+py+'px) scale('+scale+')';stage.style.backgroundSize=25*scale+'px '+25*scale+'px';stage.style.backgroundPosition=px+'px '+py+'px';$('percent').textContent=Math.round(scale*100)+'%'}
 function revealStack(index){
  const el=world.children[index];if(!el)return;
  const r=el.getBoundingClientRect(),bounds=stage.getBoundingClientRect();
  const beyond=r.right>bounds.right-5||r.left<bounds.left+5||r.top<bounds.top||r.bottom>bounds.bottom;
  if(beyond)center(index)
 }
-function center(index=null,fit=true){let list=all('.stack,[data-free]',world).filter(e=>!e.hidden&&(index==null||+e.dataset.idx===index));if(!list.length){px=py=0;scale=1;view();save();return}let l=Math.min(...list.map(e=>e.offsetLeft)),r=Math.max(...list.map(e=>e.offsetLeft+e.offsetWidth)),t=Math.min(...list.map(e=>e.offsetTop)),b=Math.max(...list.map(e=>e.offsetTop+e.offsetHeight+(e.querySelector('.note')?30:0)));let top=tiny()?60:43,space=Math.max(80,stage.clientHeight-top-(tiny()?122:119));if(fit)scale=Math.max(.2,Math.min(1,(stage.clientWidth-42)/(r-l),space/(b-t)));px=Math.round((stage.clientWidth-(l+r)*scale)/2)-(tiny()||$('frame').classList.contains('hasDetails')?0:Math.min(28,Math.max(0,(stage.clientWidth-(r-l)*scale)/2-18)));py=Math.round(top+(space-(t+b)*scale)/2);view();save()}
-function zoom(z,x=stage.clientWidth/2,y=stage.clientHeight/2){z=Math.max(.15,Math.min(2.5,z));px=x-(x-px)*z/scale;py=y-(y-py)*z/scale;scale=z;view();save()}
+// Where the canvas should sit to show one rule or all of them, beside or below the map if they'd meet.
+function fitView(index=null,fit=true){
+ const list=all('.stack,[data-free]',world).filter(e=>!e.hidden&&(index==null||+e.dataset.idx===index));
+ if(!list.length)return {px:0,py:0,scale:1};
+ const boxes=list.map(e=>({l:e.offsetLeft,t:e.offsetTop,r:e.offsetLeft+e.offsetWidth,b:e.offsetTop+e.offsetHeight+(e.querySelector('.note')?30:0)}));
+ const l=Math.min(...boxes.map(e=>e.l)),r=Math.max(...boxes.map(e=>e.r)),t=Math.min(...boxes.map(e=>e.t)),b=Math.max(...boxes.map(e=>e.b));
+ const place=(wide,top)=>{
+  const space=Math.max(80,stage.clientHeight-top-43);
+  const z=fit?Math.max(boardLimits.leastZoom(),Math.min(1,(wide-28)/(r-l),space/(b-t))):scale;
+  return boardLimits.keepView({px:Math.round((wide-(l+r)*z)/2),py:Math.round(top+(space-(t+b)*z)/2),scale:z})
+ };
+ const map=minimap.corner(),usual=place(openWidth(),43);
+ const meets=v=>map&&boxes.some(e=>e.r*v.scale+v.px>map.left-12&&e.t*v.scale+v.py<map.bottom+12);
+ if(!meets(usual))return usual;
+ const [best]=[place(map.left-4,43),place(openWidth(),map.bottom+16)].filter(v=>!meets(v)).sort((a,b)=>b.scale-a.scale);
+ // Showing everything may shrink further than showing one rule, which has to stay readable.
+ return best?.scale>=usual.scale*(index==null?.4:.72)?best:usual
+}
+function center(index=null,fit=true){({px,py,scale}=fitView(index,fit));view();save()}
+function zoom(z,x=openWidth()/2,y=stage.clientHeight/2){z=Math.max(Math.min(scale,boardLimits.leastZoom()),Math.min(2.5,z));px=x-(x-px)*z/scale;py=y-(y-py)*z/scale;scale=z;view();save()}
 function partMatches(d,q){
- const terms={leko_activate:'activate another rule trigger link penalty',leko_extend:'extend current restriction',leko_mute:'pause passes',leko_physical:'exercise reps repetitions pushups pullups',leko_mental:'reading listening watching audio video audiobook podcast learning book flashcards review cards',leko_typing_pass:'characters'}[d.id]||'';
+ const terms={leko_activate:'activate another rule trigger link penalty',leko_extend:'extend current restriction',leko_mute:'pause passes',leko_lock:'computer device',leko_logout:'log off sign out computer device',leko_restart:'reboot computer device',leko_shutdown:'turn power off computer device',leko_physical:'exercise reps repetitions pushups pullups',leko_mental:'reading listening watching audio video audiobook podcast learning book flashcards review cards',leko_typing_pass:'characters'}[d.id]||'';
  const tasks=d.passPart?d.fields.filter(x=>x.name==='EXERCISE'||x.name==='ACTIVITY').flatMap(x=>x.values).join(' '):'';
  const keywords=(d.label+' '+d.group+(d.mod?' mods':'')+' '+terms+' '+tasks+' '+(d.mod?.keywords||'')).toLowerCase();
  return keywords.includes(q)||keywords.replace(/[- ]/g,'').includes(q.replace(/[- ]/g,''))

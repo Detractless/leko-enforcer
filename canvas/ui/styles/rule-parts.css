@@ -37,8 +37,6 @@
 .piece[data-kind=pass].wrap .form path{fill:var(--secondary);stroke:var(--faint)}
 .piece[data-kind=pass].wrap .value,.piece[data-kind=pass].wrap .arrow{color:var(--ink)}
 .piece[data-kind=pass].wrap:hover .form path{fill:var(--over)}
-.piece[data-kind=pass].wrap.hit .form path,.piece.head.hit .form path{stroke:var(--ink);stroke-width:2}
-.piece:not(.head).hit .form path{stroke:var(--ink);stroke-width:2}
 .piece[data-kind=seal] .form path,.piece[data-kind=cap] .form path{fill:var(--tint)}
 .piece[data-kind=seal] .rowicon{background:var(--paper)}
 .piece[data-kind=target] .rowicon{border-radius:50%}
@@ -166,8 +164,7 @@ body[data-palette=mono]{--blockInk:var(--ink);--hexBg:var(--shell);--hexText:var
 .stack .piece[data-kind=target]{padding-right:10px}
 .stack .piece[data-kind=pass]:not(.wrap),.stack .piece[data-kind=penalty],.stack .piece[data-kind=usage],.stack .piece[data-kind=requirement]{padding-right:13px}
 .stack .piece[data-kind] .form path,.library .part[data-kind] .form path{fill:var(--paint);stroke:color-mix(in srgb,var(--paint) 80%,#111827);stroke-width:1}
-.stack .piece[data-kind].hit .form path,.library .part[data-kind]:hover .form path,.stack .piece[data-kind]:hover .form path{stroke:color-mix(in srgb,var(--paint) 48%,#111827)}
-.stack .piece[data-kind].hit .form path{stroke-width:2.2;stroke:var(--ink)}
+.library .part[data-kind]:hover .form path,.stack .piece[data-kind]:hover .form path{stroke:color-mix(in srgb,var(--paint) 48%,#111827)}
 .stack .piece[data-kind] .rowbody{gap:6px;flex:0 1 auto;min-width:0}
 .stack .piece .label{font-size:12px;font-weight:600;min-width:0}
 .stack .piece[data-kind] .inputs{flex:0 1 auto;gap:4px;justify-content:flex-start;color:inherit;font-size:11.5px;letter-spacing:0;max-width:100%;margin:0}
@@ -236,7 +233,6 @@ aside header{padding:11px 12px 11px 15px}
 .stack .piece.head[data-kind]{max-width:332px}
 .stack .piece.nested[data-kind]{max-width:300px}
 .stack .note{min-width:145px;left:50%;right:auto;transform:translateX(-50%);white-space:nowrap}
-.stack .piece[data-type=leko_pomodoro] .inputs{column-gap:3px}
 body[data-palette=classic] .head .when .chip.hex.vacant{background:#0003}
 body[data-palette=classic] .head .name,body[data-palette=classic] .head .when{color:#291800}
 body[data-palette=classic] .head .when .chip.hex.vacant{color:white;background:#8c5104}
@@ -282,7 +278,6 @@ body.dark{--selected:#324f64;--tabink:#f5faff;--overTab:#253a4a}
  .tabItem.selected .closeTab{opacity:1;pointer-events:auto}
 }
 [data-kind=guard],[data-family=guard]{--paint:#f4d39f;--classic:#cd761a}
-[data-kind=action]{--paint:#f6cbbb;--classic:#db5a44}
 .stack .piece.head[data-kind]{min-width:205px;gap:4px;padding-left:7px}
 .stack .piece.head .startSelect{padding:3px 5px;gap:7px;letter-spacing:-.06px;color:inherit;line-height:18px;font-size:12.5px;font-weight:600;border-radius:6px}
 .stack .piece.head .startSelect .i{color:inherit;opacity:1}
@@ -303,7 +298,6 @@ body.dark{--selected:#324f64;--tabink:#f5faff;--overTab:#253a4a}
 .stack .piece[data-kind=target] .rowbody .inputs{margin:0;min-width:0;max-width:158px;flex:1 1 auto}
 .stack .piece[data-kind=target] .rowbody .inputs:empty{display:none}
 .stack .piece[data-kind=target] .rowbody .inputs:has(>span){max-width:145px}
-.stack .piece.deviceAction{cursor:pointer;gap:7px}
 .library .part.starter.wrap,.library .part.ifTray.wrap{height:59px;width:max-content;min-width:160px;padding:12px 10px 27px;gap:6px}
 .library .part.starter.wrap .i{display:inline-block;color:inherit}
 .library .part.ifTray.wrap{min-width:132px;padding-top:6px}
@@ -314,5 +308,3 @@ body[data-palette=classic] .startSelect{color:#2b1800!important}
 .stack .piece[data-kind=guard] .chip.hex.vacant:hover{filter:brightness(.9)}
 .stack .piece.guarded[data-type=leko_routine] .inputs{column-gap:3px}
 .stack .piece.guarded[data-type=leko_routine] .rowbody .inputs .chip.round{padding-inline:5px}
-.stack .piece[data-type=leko_pomodoro] .rowbody .inputs .chip.round{padding-inline:5px;min-width:22px}
-.stack .piece[data-type=leko_pomodoro] .rowbody .inputs{column-gap:3px;letter-spacing:-.1px}

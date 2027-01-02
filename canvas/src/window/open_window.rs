@@ -2,7 +2,7 @@
 //! owns the files, so a slow scan or a busy lock never freezes the window.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -10,15 +10,16 @@ use serde_json::Value;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::window::WindowBuilder;
+use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, WindowBuilderExtMacOS};
+use tao::window::{Window, WindowBuilder};
 use wry::http::Response;
-use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, RequestAsyncResponder, WebViewBuilder};
+use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, RequestAsyncResponder, WebViewBuilder, WebViewExtMacOS};
 
 use super::live_reload::Watch;
 use super::page_files::{answer, name_in, PageSource, CONTENT_POLICY, PAGE_ADDRESS};
-use super::self_check::{SelfCheck, LOOK, SCRIPT};
+use super::self_check::{First, SelfCheck, Size, Turn, LOOK};
 use super::window_requests::{read, Answers, Request};
-use super::mac_menu;
+use super::{mac_glass, mac_menu};
 
 /// How long a reload or a close waits for the page's last save.
 const FLUSH_WAIT: Duration = Duration::from_millis(1500);
@@ -96,22 +97,51 @@ fn work(jobs: Receiver<Job>, options: (PathBuf, bool, PathBuf, PageSource), wind
     }
 }
 
+const USUAL: LogicalSize<f64> = LogicalSize::new(1320.0, 860.0);
+/// The page itself keeps 720 by 520 below the strip with the Mac buttons.
+const SMALLEST: LogicalSize<f64> = LogicalSize::new(720.0, 520.0 + mac_glass::STRIP);
+
+fn check_size(window: &Window, size: Size) -> LogicalSize<f64> {
+    match size {
+        Size::Usual => USUAL,
+        Size::Smallest => SMALLEST,
+        Size::Screen => window.primary_monitor().map_or(LogicalSize::new(1920.0, 1080.0), |screen| screen.size().to_logical(screen.scale_factor())),
+    }
+}
+
+/// For the self check in its throwaway folder: a closed folder takes no new file, so a save fails.
+fn close_folder(folder: &Path, closed: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(if closed { 0o555 } else { 0o755 }));
+}
+
 /// Opens the window and stays until it is closed. The program ends with this call.
 pub fn open(options: Options) -> Result<(), String> {
     let Options { folder, practice, downloads, page, check } = options;
     let event_loop = {
         let mut builder = EventLoopBuilder::<Happening>::with_user_event();
-        builder.build()
+        let mut event_loop = builder.build();
+        if check {
+            // The check never takes the keyboard from the app in front, and shows nothing in the Dock.
+            event_loop.set_activation_policy(ActivationPolicy::Accessory);
+            event_loop.set_activate_ignoring_other_apps(false);
+        }
+        event_loop
     };
     let title = if practice { "Leko (practice)" } else { "Leko" };
     let window = WindowBuilder::new()
         .with_title(title)
-        .with_inner_size(LogicalSize::new(1320.0, 860.0))
-        .with_min_inner_size(LogicalSize::new(720.0, 520.0))
+        .with_inner_size(USUAL)
+        .with_min_inner_size(SMALLEST)
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_fullsize_content_view(true)
         // Shown once the page is there, so no white window flashes up first.
         .with_visible(false)
         .build(&event_loop)
         .map_err(|error| error.to_string())?;
+    let glass = mac_glass::Glass::install(&window)?;
+    let mut page_area = glass.page_area();
 
     let (jobs, queue) = channel();
     let live = match &page {
@@ -151,8 +181,10 @@ pub fn open(options: Options) -> Result<(), String> {
         })
         .with_background_throttling(if check { BackgroundThrottlingPolicy::Disabled } else { BackgroundThrottlingPolicy::Suspend })
         .with_devtools(dev)
+        .with_transparent(true)
+        .with_bounds(page_area)
         .with_url(PAGE_ADDRESS)
-        .build(&window)
+        .build_as_child(&window)
         .map_err(|error| error.to_string())?;
 
     let mut checking = check.then(|| SelfCheck::begin(Instant::now()));
@@ -178,11 +210,15 @@ pub fn open(options: Options) -> Result<(), String> {
             Event::UserEvent(Happening::PageChanged) => save_first(Then::Reload),
             Event::UserEvent(Happening::Saved) => saved = true,
             Event::UserEvent(Happening::Shown) => {
-                if checking.is_some() {
-                    let _ = view.evaluate_script(SCRIPT);
+                if let Some(check) = &mut checking {
+                    if check.page_loaded(Instant::now()) {
+                        check.note("appears", window.is_visible().then(|| "The window was there before its page.".to_string()));
+                        glass.show_unseen(&view.webview());
+                    }
                 } else if !window.is_visible() {
                     window.set_visible(true);
                     window.set_focus();
+                    let _ = view.focus();
                 }
             }
             Event::UserEvent(Happening::Script(script)) => {
@@ -191,12 +227,19 @@ pub fn open(options: Options) -> Result<(), String> {
             Event::UserEvent(Happening::PageError(text)) => {
                 eprintln!("Page error: {text}");
                 if let Some(check) = &mut checking {
-                    check.page_error(text);
+                    check.note("page errors", Some(text));
                 }
             }
             Event::UserEvent(Happening::Found(answer)) => {
                 if let Some(check) = &mut checking {
                     check.found(&answer, Instant::now());
+                }
+            }
+            // A new size, or full screen, where the strip goes away.
+            Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::Focused(_), .. } | Event::MainEventsCleared => {
+                let area = glass.page_area();
+                if area != page_area && view.set_bounds(area).is_ok() {
+                    page_area = area;
                 }
             }
             _ => {}
@@ -220,21 +263,41 @@ pub fn open(options: Options) -> Result<(), String> {
                 *flow = ControlFlow::WaitUntil(until);
             }
         }
-        if let Some(check) = &checking {
-            if let Some(wrong) = check.result(now) {
-                wrong.iter().for_each(|line| println!("{line}"));
-                println!("{}", if wrong.is_empty() { "The window opened and every button works." } else { "The check failed." });
-                *flow = ControlFlow::ExitWithCode(i32::from(!wrong.is_empty()));
-                let _ = std::fs::remove_dir_all(&folder);
-                checking = None;
-                return;
-            }
+        if let Some(check) = &mut checking {
             if now >= next_look {
                 next_look = now + CHECK_LOOK;
-                let proxy = proxy.clone();
-                let _ = view.evaluate_script_with_callback(LOOK, move |answer| {
-                    let _ = proxy.send_event(Happening::Found(answer));
-                });
+                match check.turn(now) {
+                    Turn::Prepare(step) => {
+                        window.set_inner_size(check_size(&window, step.size));
+                        close_folder(&folder, step.first == First::RefuseSaves);
+                        if step.first == First::Reload {
+                            let _ = view.load_url(PAGE_ADDRESS);
+                        }
+                        check.begin_step(step, now);
+                    }
+                    Turn::Run(script) => {
+                        let _ = view.evaluate_script(&script);
+                    }
+                    Turn::Look => {
+                        let proxy = proxy.clone();
+                        let _ = view.evaluate_script_with_callback(LOOK, move |answer| {
+                            let _ = proxy.send_event(Happening::Found(answer));
+                        });
+                    }
+                    Turn::Done => {
+                        check.lines().for_each(|line| println!("{line}"));
+                        for (name, reduced) in [("glass", false), ("glass reduced", true), ("glass again", false)] {
+                            glass.pretend_reduced(Some(reduced));
+                            println!("{name}: {}", glass.facts());
+                        }
+                        println!("{}", if check.all_well() { "The window passed every check." } else { "The check failed." });
+                        *flow = ControlFlow::ExitWithCode(i32::from(!check.all_well()));
+                        close_folder(&folder, false);
+                        let _ = std::fs::remove_dir_all(&folder);
+                        checking = None;
+                        return;
+                    }
+                }
             }
             *flow = ControlFlow::WaitUntil(next_look);
         }

@@ -1,0 +1,80 @@
+/* One sizing layer over the glass theme: 36px targets, 13px smallest text, and
+   spacing in steps of 4, 8, 12, 16 and 24. Loaded last, so it wins over the older sizes. */
+
+/* Panel widths. The narrow window gives the space back to the canvas. */
+@media(min-width:760px){body,body.dark{--left:268px}}
+@media(min-width:1001px) and (max-width:1180px){
+ body,body.dark{--left:248px}
+ #frame{--inspector:288px}
+}
+
+/* Top bar: four icons on the right. The centered space name gives way before it meets them. */
+#frame .toolbar .tools{gap:4px}
+#frame .toolbar .ic{width:36px;height:36px;border-radius:10px}
+#frame .toolbar #optionsButton[aria-expanded=true]{background:var(--tint)}
+@media(min-width:760px){
+ body:not(.closed) #frame #spacePicker{max-width:min(318px,calc(100% + var(--left) - 400px),calc(100% - var(--left) - 24px))}
+ body.closed #frame #spacePicker{max-width:min(318px,calc(100% - 400px))}
+}
+
+/* Parts library: even rows and shorter starter tiles, so more groups fit. */
+#frame .search{height:38px;margin:12px 16px}
+#frame .library{padding:8px 12px 24px 16px;-webkit-mask-image:linear-gradient(black calc(100% - 24px),transparent);mask-image:linear-gradient(black calc(100% - 24px),transparent)}
+#frame .library .groupbtn,#frame .library .groupbtn[aria-expanded=false],#frame .library .groupbtn[aria-expanded=true],
+#frame.short .library .groupbtn[aria-expanded=false],#frame.short .library .groupbtn[aria-expanded=true]{height:36px}
+#frame .library .group:has(.starter) .parts{gap:12px;padding:4px 8px 12px}
+#frame .library .part.starter.wrap .miniHead{height:34px}
+#frame .library .part.starter.wrap .miniArm{height:23px;padding-top:3px}
+#frame .library .part.starter.wrap .miniGap{height:10px}
+#frame .library .part.starter.wrap .miniFoot{height:10px}
+.library .part.starter .miniArm small,body .stack.contains .bridge small{font-size:13px}
+
+/* Zoom */
+#frame .zoom{padding:3px;gap:0;border-radius:22px}
+#frame .zoom .ic{width:36px;height:36px}
+#frame .zoom button:nth-child(2){height:36px;min-width:52px;font-size:13.5px}
+
+/* Empty canvas */
+#frame #empty{gap:8px;width:320px}
+#frame #empty h2{font-size:20px;margin:0}
+#frame #empty p{color:var(--soft);font-size:14px;line-height:1.5;margin:0 0 8px;text-wrap:balance}
+
+/* Blocks on the canvas: only the small print grows. */
+body .stack .note{font-size:13px;padding:6px 12px}
+.stateLabel{font-size:13px}
+body .stack .passOr{font-size:13px}
+#frame.hasDetails .stack.selectedRule .noteParts{display:none}
+
+/* Rule details: the title holds still whether or not the switch is there. */
+#ruleDetails .ruleTop{padding:12px 20px 0;min-height:48px;gap:12px}
+#ruleDetails #ruleStatus{margin:0 20px}
+#ruleDetails .detailScroll:not(.sourceView){margin:16px 0 0;padding:0 20px;-webkit-mask-image:linear-gradient(black calc(100% - 20px),transparent);mask-image:linear-gradient(black calc(100% - 20px),transparent)}
+#ruleStory{font-size:15px;line-height:1.5;padding-bottom:24px}
+#ruleStory .storySteps{gap:16px}
+#ruleStory .storyPassOption{margin-top:8px}
+#ruleDetails #enforcement{margin:0 12px;padding:12px 8px 16px;gap:12px}
+#enforcementButtons{gap:8px}
+#enforcementButtons button{height:36px;padding:0 16px;font-size:14px}
+
+/* Menus and dialogs */
+.menu .mrow{height:36px}
+dialog{width:min(420px,calc(100vw - 24px))}
+dialog p,dialog label{font-size:14px;line-height:1.5}
+dialog p b{color:var(--ink)}
+.buttons{gap:8px;margin-top:16px}
+.buttons button{height:36px;padding:0 16px;font-size:14px;border-radius:18px}
+
+/* Community library: one quiet line instead of a second box in every card. */
+.communityContent{padding:24px 32px 32px}
+.packAdd{min-height:36px;height:36px}
+.catalogNote,.packName>span{font-size:13px}
+.communityCard{gap:12px;padding:16px}
+#communityList .packContents{background:none;padding:0;font-size:13px}
+
+@media(max-width:759px),(pointer:coarse){
+ .menu .mrow{height:44px}
+ #frame .library .groupbtn[aria-expanded]{height:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+ :is(.toolbar,.sidefoot,#mapZoom,#enforcementButtons,.packTop) button:active:not(:disabled){scale:.98}
+}

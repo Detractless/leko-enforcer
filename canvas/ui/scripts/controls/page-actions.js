@@ -1,23 +1,14 @@
 const examples={detox:'Digital detox',study:'Study time',limit:'Daily website limit',pomodoro:'Pomodoro focus',sealed:'Focus with a pass',device:'Evening lock'};
-const helpText='<p>Use the space name at the top to switch canvases or create a blank one. The three dots beside New space let you delete a space. Each space has its own rules and connections. Export JSON saves all spaces.</p>'+
- '<p>Under Rule, drag Target rule or Mod rule onto the canvas. Each new rule gets a number when you place it on the canvas. Target rules use a target and a penalty. Each mod rule has one Mod slot. Drop another mod there to replace it. Undo restores the previous mod and its settings. Use Linked to run a second mod while the first rule is active. A pass pauses the mod and a seal protects the rule. Add one activation. Manual uses the switch next to the rule name. Scheduled follows a schedule or limit. Linked runs while another rule in the same space is active or inactive, whichever you choose. Triggered waits for an Activate rule penalty. Drag a condition onto a rule name to add a requirement.</p>'+
- '<p>Drop targets, schedules and penalties into their labeled openings. Use the puzzle icon to add community targets or mods to the sidebar. Drag each part into its matching opening. Force close and Force minimize replace each other. Other penalties stack. Activate rule starts either type of rule for a set time. Choose a second rule from its menu. Loops are disabled.</p>'+
- '<p>Select a rule to highlight its connections and read how it works in the sidebar. The status below its name shows whether the rule is off, needs setup, or is waiting for another rule. The numbered explanation updates as you change the parts. Hover over a phrase to highlight its piece or tap it to find the piece on the canvas. Use JSON to inspect the selected rule’s configuration. Copy takes the current description or JSON. Use the panel button in the top right to show or hide the explanation.</p>'+
- '<p>A rule on the canvas is only a drawing until you press Enforce this rule beside its explanation. Some parts can’t be enforced yet. A rule that uses one says so and changes nothing on your Mac.</p>'+
- '<p>Drop in up to three alternative passes; OR means the user chooses one. Each pass has its own access duration and use interval. You can combine up to three penalties. An empty Pass means no pass. Time fields let you select seconds, minutes, hours or days. Use the gear at the top to choose how times are shown. A whole device uses an Action. Passwords are discarded. Click round values to edit or drag to replace them. Use the bin to remove parts.</p>'+
- '<p>Drag a rule by its name. Pan the background, use Fit to see all rules, or press ⌘K or Ctrl+K to find one. The menu on each rule lets you rename it. The buttons at the top add rules and templates, undo and redo, and import or export your spaces.</p>';
 const actions={
- canvasNav:()=>{hideMobile();closePop()},
- communityNav:openCommunity,
- side:()=>setSide(document.body.classList.contains('closed')),
- help:()=>{markNavigation('help');hideMobile();dialogBox('Using the canvas',helpText)},
- new:makeRule,
+ homeNav:()=>showPage('homeNav'),
+ canvasNav:()=>showPage('canvasNav'),
+ communityNav:()=>showPage('communityNav'),
+ helpNav:()=>showPage('helpNav'),
+ feedback:button=>openFeedback(button.dataset.kindOfNote), side:()=>setSide(document.body.classList.contains('closed')),
  undo:()=>historyMove(past,future),
  redo:()=>historyMove(future,past),
- newMenu:openNewMenu,
- fileMenu:openFileMenu,
- settingsMenu:openSettingsMenu,
- rules:chooseRule,
+ templateMenu:openTemplateMenu,
+ optionsMenu:openOptionsMenu,
  in:()=>zoom(scale*1.15),out:()=>zoom(scale/1.15),fit:()=>center(),reset:()=>zoom(1)
 };
 document.addEventListener('click',e=>{
@@ -29,9 +20,10 @@ if(dd){let b=stacks[+dd.closest('.stack').dataset.idx].a[+dd.closest('.piece').d
 let btn=e.target.closest('[data-action]'),part=e.target.closest('.part'),piece=e.target.closest('.piece');
 if(btn)actions[btn.dataset.action](btn);
 else if(part){if(e.detail===0){hideMobile();keyDrop(part)}}
-else if(piece)pieceClick(e,piece)
+else{if(piece)pieceClick(e,piece);if(!e.target.closest('button,input'))detailsByClick(e.target)}
 });
-document.addEventListener('keydown',e=>{if(!catalog.hidden){if(e.key==='Escape'){e.preventDefault();closeCommunity()}return}if(dialog.open)return;if(e.target.matches('[data-free]')&&['Backspace','Delete'].includes(e.key)){e.preventDefault();let d=locationOf(e.target);commit(()=>unplug(d));return}
-if(e.key==='Escape'){if(drawerQuery.matches&&!detailPanel.hidden){detailsLayout(false);return}cleanCarry();cleanup();if(!menu.hidden){let anchor=activeMenu;closePop();anchor?.focus?.();return}if(tiny()&&!document.body.classList.contains('closed')){hideMobile();return}return}if(e.target.closest('input,textarea,select'))return;if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(drawerQuery.matches&&!detailPanel.hidden)detailsLayout(false);chooseRule();return}
-if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'&&e.altKey){e.preventDefault();makeRule();return}
-if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?actions.redo():actions.undo()}if(e.target.matches('.piece:not(.missing):not(.deviceAction)')){if(['Backspace','Delete'].includes(e.key)&&e.target.dataset.row!=null){e.preventDefault();remove(+e.target.closest('.stack').dataset.idx,+e.target.dataset.row)}}});
+document.addEventListener('keydown',e=>{if(dialog.open)return;if(page!=='canvasNav'){if(e.key==='Escape'){e.preventDefault();showPage('canvasNav')}return}if(e.target.matches('[data-free]')&&['Backspace','Delete'].includes(e.key)){e.preventDefault();let d=locationOf(e.target);commit(()=>unplug(d));return}
+if(e.key==='Escape'){if(drawerQuery.matches&&!detailPanel.hidden){detailsLayout(false);return}cleanCarry();cleanup();if(!menu.hidden){let anchor=activeMenu;closePop();anchor?.focus?.();return}if(tiny()&&!document.body.classList.contains('closed')){hideMobile();return}return}if(e.target.closest('input,textarea,select'))return;
+// Option changes the letter a Mac keyboard sends, so the key itself decides.
+if((e.metaKey||e.ctrlKey)&&(e.key.toLowerCase()==='n'||e.code==='KeyN')&&e.altKey){e.preventDefault();makeRule();return}
+if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?actions.redo():actions.undo()}if(e.target.matches('.piece:not(.missing)')){if(['Backspace','Delete'].includes(e.key)&&e.target.dataset.row!=null){e.preventDefault();remove(+e.target.closest('.stack').dataset.idx,+e.target.dataset.row)}}});

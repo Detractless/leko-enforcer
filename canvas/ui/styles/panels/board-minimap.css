@@ -1,0 +1,41 @@
+/* The map in the top right corner of the canvas. */
+#minimap{
+ position:absolute;top:16px;right:20px;z-index:4;width:192px;padding:4px;border-radius:16px;cursor:default;
+ display:flex;flex-direction:column;background:var(--mapGlass);border:1px solid var(--line);box-shadow:var(--raised);
+ color:var(--ink)
+}
+@media(min-width:1300px){#minimap{width:216px}}
+/* Beside the open details, never under them. */
+@media(min-width:1001px){
+ #frame.hasDetails #minimap{right:calc(var(--inspector) + 20px)}
+}
+#mapBoard{flex:none;position:relative;height:104px;border-radius:12px;overflow:hidden;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;background:color-mix(in srgb,var(--bg) 78%,transparent)}
+#mapBoard.pulling{cursor:grabbing}
+#mapRules{position:absolute;inset:0}
+
+/* Each rule is a scaled copy of its real blocks, so it keeps their shapes, colors and words. */
+.mapRule{position:absolute;display:block;padding:0;border-radius:4px;background:none}
+.mapMini{position:absolute;left:0;top:0;display:block;transform:scale(var(--mapScale));transform-origin:0 0;pointer-events:none;text-align:left;font-weight:400}
+.mapMini>.stack{filter:none}
+/* The rule's own dark body would sink into the map at this size, so here it is a step lighter. */
+#mapRules .mapMini .piece[data-kind=rule] .form path{fill:color-mix(in srgb,var(--frame) 80%,var(--ink));stroke:color-mix(in srgb,var(--ink) 52%,transparent)}
+.mapRule:hover .mapMini{filter:brightness(1.25)}
+/* The green dot marks the selected rule, and only that one. The one frame on the map is the part in view. */
+.mapRule[aria-current]{z-index:1}
+.mapRule[aria-current]::after{content:"";position:absolute;top:-4px;left:-4px;width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 2px var(--bg)}
+.mapRule:focus-visible{outline:2px dashed var(--ink);outline-offset:3px}
+#mapWires{position:absolute;transform:scale(var(--mapScale));transform-origin:0 0;pointer-events:none}
+#mapWires .strand{stroke-width:6}
+#mapWires .wire{opacity:.9}
+/* The part in view stays lit; the rest of the map is dimmed around it. */
+#mapView{position:absolute;border-radius:5px;pointer-events:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ink) 80%,transparent),0 0 0 999px color-mix(in srgb,var(--bg) 20%,transparent)}
+
+@media(max-width:759px){
+ #minimap{top:12px;right:12px;width:176px}}
+
+/* Zoom sits under the map: smaller, percent and larger on the left, fit all rules on the right. */
+#mapZoom{flex:none;display:flex;align-items:center;margin-top:2px}
+#mapZoom button{height:36px;border-radius:12px;color:var(--ink)}
+#mapZoom .ic{width:36px}
+#mapZoom .ic:last-child{margin-left:auto}
+#mapZoom #percent{min-width:52px;font-size:13.5px;font-variant-numeric:tabular-nums}

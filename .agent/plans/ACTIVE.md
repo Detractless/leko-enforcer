@@ -5443,3 +5443,302 @@ Criterion: site-limit-sharing AC-002
 ## Canvas window shell: the window program
 
 ## Canvas window shell: the page
+
+## Canvas glass window: the window program
+
+### canvas/src/window/mac_glass.rs
+**Purpose:** Puts the blurred desktop and the brown tint behind the page, and turns both solid when the Mac asks for it.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -l NSVisualEffectView -- canvas ui` finds no glass in the canvas window, only what the pill draws for itself.
+**Failure paths:** No Mac window handle gives a plain error and the program ends; with "Reduce transparency" on, or switched on later, the tint covers everything.
+**Criterion:** AC-003, AC-005, AC-006
+
+### canvas/src/window/window-checks/all-pages.js
+**Purpose:** Self check that opens all four pages in the unseen window and uses every button on each one.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "const SCRIPT" -- canvas/src` finds one script, in `self_check.rs`, written for the buttons of the earlier page.
+**Failure paths:** A missing button or an empty page is written down in words; an error inside the script is caught and reported as a failed check.
+**Criterion:** AC-001: The window opens on Home and every button on the four pages works.
+**Split justification:** One script with every check would pass the 350 line limit, so each check is a file of its own.
+
+### canvas/src/window/window-checks/approved-look.js
+**Purpose:** Self check that measures the top lines, toggles and search boxes of every page against the approved look.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "getComputedStyle" -- canvas` finds no check that measures the styles of the page in the window.
+**Failure paths:** A missing toggle or search box is reported by name, so a page that did not load can not pass.
+**Criterion:** AC-002: Every page keeps the approved look.
+**Split justification:** It measures styles and presses nothing, so it stays apart from the check that uses the buttons.
+
+### canvas/src/window/window-checks/readable-text.js
+**Purpose:** Self check that works out the contrast of every visible word over a white and a black desktop behind the glass.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -il contrast -- canvas` finds no contrast check for the canvas window.
+**Failure paths:** A color it can not read counts as a failure and is never skipped; a page with no words fails as well.
+**Criterion:** AC-004: Text has a contrast of at least 4.5 to 1 over a white and a black desktop.
+**Split justification:** The color math is one closed job that no other check uses.
+
+### canvas/src/window/window-checks/window-rest.js
+**Purpose:** Self check that watches each page for a few seconds and reports anything that moves or is redrawn by itself.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "MutationObserver" -- canvas` finds nothing in the canvas that watches for changes at rest.
+**Failure paths:** An animation or change that starts later is caught by the wait; a page that can not be opened is reported.
+**Criterion:** AC-007: Nothing moves or redraws by itself while the window rests.
+**Split justification:** It must do nothing while it watches, so it can not share a script with checks that press buttons.
+
+### canvas/src/window/window-checks/full-hold.js
+**Purpose:** Self check that holds the activate bar too short and then in full, with the mouse, Space and Enter.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "holdBar" -- canvas` finds no hold bar yet, because it comes with the new page files.
+**Failure paths:** A rule handed over too early, or not handed over after a full hold, is reported with the key or pointer that did it.
+**Criterion:** AC-008: Only a full 3.5-second hold hands a rule to the blocker.
+**Split justification:** It is the slowest check, with several full holds, and runs as a step of its own.
+
+### canvas/src/window/window-checks/earlier-canvas.js
+**Purpose:** Self check that saves a canvas as the earlier page did, lets the window reload, and looks for every rule.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "shape:8" -- canvas/ui` shows how the earlier page saves its spaces in `spaces-store.js`.
+**Failure paths:** A refused old part shows up as a missing rule or a page error; an enforced rule that changed is reported by name.
+**Criterion:** AC-011: A canvas saved by the earlier page opens in the new one with every rule in place.
+**Split justification:** It runs twice, before and after a reload of the page, unlike the other checks.
+
+### canvas/src/window/window-checks/plain-words.js
+**Purpose:** Self check that an empty canvas, a search with no match and a failed save each say so in plain words.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "storageWarning" -- canvas/ui` shows the one place where the page reports a failed save.
+**Failure paths:** The practice folder is closed for writing during this check; a save that fails in silence is reported.
+**Criterion:** AC-013: An empty canvas, a search with no match and a failed save each say so.
+**Split justification:** It needs a folder that refuses saves, which would break every other check.
+
+### canvas/src/window/window-checks/window-sizes.js
+**Purpose:** Self check that nothing is cut off or out of reach at the current window size, with the mouse or the keyboard.
+**Feature:** canvas-glass-window
+**Existing code checked:** `git grep -n "scrollWidth" -- canvas` finds no check for cut off words in the canvas window.
+**Failure paths:** Each cut off text or covered button is named with the page and the window size, so a small window can be fixed alone.
+**Criterion:** AC-014: At 720 by 520 and at full screen no text is cut off and no button is out of reach.
+**Split justification:** It runs once for each window size, unlike the checks that run once.
+
+## Canvas page folders: the approved page
+
+### canvas/ui/scripts/home/feedback-note.js
+**Purpose:** Opens the small note form for feature requests, feedback, questions and problems, and says that nothing is sent.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "feedbackKinds" -- canvas` finds no note form in the page.
+**Failure paths:** Sending is not connected, so every note ends with the plain words that nothing was sent.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** Home and Help share the form, so it belongs to neither page script.
+
+### canvas/ui/scripts/home/welcome-page.js
+**Purpose:** Draws Home, the first page after opening the app, with its headline, button and example rule.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "homeView" -- canvas/ui/scripts` finds no Home page.
+**Failure paths:** It draws only fixed words, so an empty canvas or a broken canvas file leaves Home whole.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** One script per page keeps each page readable on its own.
+
+### canvas/ui/scripts/home/example-rule.js
+**Purpose:** Shows one finished rule on Home, drawn by the code of the canvas and sized to the window.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "exampleRule" -- canvas` finds no example rule.
+**Failure paths:** The rule cannot be changed and is never saved, so it can never reach the canvas or the blocker.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** Drawing and sizing a rule is another job than the words of Home.
+
+### canvas/ui/scripts/canvas/board-minimap.js
+**Purpose:** Draws the small map of the whole canvas and moves the view when the map is clicked or dragged.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "minimap" -- canvas/ui` finds no map.
+**Failure paths:** An empty canvas hides the map, and a click outside every rule only moves the view.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** The map only reads the canvas, so it stays apart from the code that changes it.
+
+### canvas/ui/scripts/canvas/drop-marks.js
+**Purpose:** Marks with dashes every spot that can take the part that is being dragged.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "markSpot" -- canvas/ui` finds no marks for open spots.
+**Failure paths:** With no spot that fits, nothing is marked, and a cancelled drag removes every mark.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** The marks are only a picture; `part-drops.js` decides where a part may land.
+
+### canvas/ui/scripts/canvas/board-limits.js
+**Purpose:** Gives the canvas its edges and keeps the view and everything dropped inside them.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "one large board" -- canvas/ui` finds no edges for the canvas.
+**Failure paths:** A saved canvas larger than the limit keeps all its rules, and the edge runs around the outermost ones.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** Scrolling, dropping and the map all need the same edges from one place.
+
+### canvas/ui/scripts/canvas/state-labels.js
+**Purpose:** Writes On or Off over every rule on the canvas, in the same words as Rule Details.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "showState" -- canvas/ui` finds no state over the rules.
+**Failure paths:** While the blocker gives no answer, a rule reads as off and never as on by mistake.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** The state comes later than the drawing and changes without drawing the rule again.
+
+### canvas/ui/scripts/controls/rule-file.js
+**Purpose:** Saves one rule as a file of its own and adds a rule from such a file to the canvas.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "exportRule" -- canvas/ui` finds only files that hold the whole canvas.
+**Failure paths:** An unknown or broken file is refused with a message, and an imported rule never replaces another.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** `workspace-file.js` reads and writes whole canvases, which has other checks.
+
+### canvas/ui/scripts/controls/page-switching.js
+**Purpose:** Switches between Home, Canvas, Community and Help with the four buttons at the bottom left.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "showPage" -- canvas/ui` finds no switch between pages.
+**Failure paths:** A click on the open page changes nothing, and only the page that is open is shown and drawn.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** It loads after all four pages, because it names each of them.
+
+### canvas/ui/scripts/controls/name-list.js
+**Purpose:** Opens the panel that lists every website or app in a field, to change, remove or add one.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "nameList" -- canvas/ui` finds only plain text fields.
+**Failure paths:** An emptied row is removed, Escape brings back the old name, and a typed name is kept when the panel closes.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** Websites and apps share this one panel, so it belongs to no single part.
+
+### canvas/ui/scripts/window/hold-bar.js
+**Purpose:** Fills the press and hold bar and runs its action only after a full 3.5 seconds.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "holdBar" -- canvas/ui` finds no hold, only a plain button.
+**Failure paths:** Letting go, leaving the bar, losing the focus or changing the rule cancels the hold and runs nothing.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** The timing is separate from `enforcement-note.js`, which talks to the blocker.
+
+### canvas/ui/scripts/parts/community-people.js
+**Purpose:** Holds the sample people and icons of the example packs and draws their small pictures.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "communityPeople" -- canvas/ui` finds no people or pictures for the packs.
+**Failure paths:** A person with no picture shows the first letter of the name on a color.
+**Criterion:** AC-001: Every page, style, script, font and picture file that the page names is served and built in.
+**Split justification:** These samples have to be replaced before release, so they are not mixed with working code.
+
+### canvas/ui/scripts/community/pack-reviews.js
+**Purpose:** Holds the sample stars and reviews of the example packs until real ones exist.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "packReviews" -- canvas/ui` finds no reviews.
+**Failure paths:** A pack with no entry here does not open a page, so nothing half empty is shown.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** Sample data is kept apart from the page code that stays after release.
+
+### canvas/ui/scripts/community/pack-page.js
+**Purpose:** Shows the page of one community pack: who made it, what is inside, its reviews and the Add button.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "packPage" -- canvas/ui` finds only the list of packs.
+**Failure paths:** Back returns to the same place in the list, and the button of a pack that was already added removes it.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** `community-catalog.js` draws the list, and this file draws a single pack.
+
+### canvas/ui/scripts/help/help-answers.js
+**Purpose:** Holds the questions, problems and answers that the Help page shows.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "helpShelves" -- canvas/ui` finds no help texts.
+**Failure paths:** It holds only words, so nothing in it can fail while the page runs.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** The words can be corrected without touching the code of the page.
+
+### canvas/ui/scripts/help/help-page.js
+**Purpose:** Draws the Help page with its switch, its search and the answers that open on a click.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "helpView" -- canvas/ui` finds no Help page.
+**Failure paths:** A search with no match says so in plain words, and an empty search brings the whole list back.
+**Criterion:** AC-003: Home, Canvas, Community and Help all open in the real window with no page error.
+**Split justification:** One script per page, apart from the words in `help-answers.js`.
+
+### canvas/ui/styles/panels/hold-bar.css
+**Purpose:** Styles the bar at the bottom of Rule Details that activates a rule.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "holdBar" -- canvas/ui/styles` finds no style for a hold.
+**Failure paths:** A rule that cannot be activated shows a bar that looks switched off.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** The styles folder is full at 8 files, and this bar is one panel.
+
+### canvas/ui/styles/panels/home-view.css
+**Purpose:** Styles the frame of the pages that take the place of the canvas, and the footer buttons on top of them.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "pageOpen" -- canvas/ui/styles` finds no full pages.
+**Failure paths:** In the smallest window the page scrolls and the footer buttons stay within reach.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** Home, Community and Help share this frame, so it is in none of their own files.
+
+### canvas/ui/styles/panels/name-list.css
+**Purpose:** Styles the field with several names and the panel that lists all of them.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "moreNames" -- canvas/ui/styles` finds no style for several names.
+**Failure paths:** A very long name is shortened with dots instead of widening the panel.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It goes with one script, `name-list.js`, and the styles folder is full.
+
+### canvas/ui/styles/panels/pack-page.css
+**Purpose:** Styles the View button on the cards and the page of one pack with its stars and reviews.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "packView" -- canvas/ui/styles` finds no page for a single pack.
+**Failure paths:** A narrow window puts the columns below each other, so no review is cut off.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It goes with one script, `pack-page.js`, and the styles folder is full.
+
+### canvas/ui/styles/panels/example-rule.css
+**Purpose:** Places the example rule on Home and sets the size of the whole drawn rule.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "exampleRule" -- canvas/ui/styles` finds no example rule.
+**Failure paths:** With no size set yet, the rule keeps its normal size until the script has measured it.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It goes with one script, `example-rule.js`, and is no part of the words on Home.
+
+### canvas/ui/styles/panels/welcome-page.css
+**Purpose:** Styles the headline, the text and the button on Home so that they follow the window size.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "openCanvas" -- canvas/ui/styles` finds no Home page.
+**Failure paths:** In a small window the example rule is hidden, so it never covers the words.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** These sizes belong to Home alone, unlike the shared frame in `home-view.css`.
+
+### canvas/ui/styles/panels/community-cards.css
+**Purpose:** Styles the icon of a pack and the person who made it on the Community cards.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "packIcon" -- canvas/ui/styles` finds a plain icon in `pass-cards.css`, with no person beside it.
+**Failure paths:** A missing picture leaves its colored tile, so the card keeps its shape.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** `pass-cards.css` is about the cards of passes, and the styles folder is full.
+
+### canvas/ui/styles/panels/board-minimap.css
+**Purpose:** Styles the small map in the top right corner of the canvas with its zoom buttons.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "minimap" -- canvas/ui/styles` finds no map.
+**Failure paths:** In the smallest window the map gets narrower and keeps its zoom buttons within reach.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It goes with one script, `board-minimap.js`, and the styles folder is full.
+
+### canvas/ui/styles/pages/help-page.css
+**Purpose:** Styles the column of questions on Help and the answers that open below them.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "helpItem" -- canvas/ui/styles` finds no Help page.
+**Failure paths:** A long answer makes its card taller and the page scrolls, so no words are cut off.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** The panels folder is full at 8 files, and this is a whole page.
+
+### canvas/ui/styles/pages/slide-switch.css
+**Purpose:** Styles the toggle between equal choices that Community and Help use, with one shaded side.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "slideSwitch" -- canvas/ui/styles` finds no shared toggle.
+**Failure paths:** When a search covers both lists, no side is shaded, so none looks chosen by mistake.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** Two pages share it, so both keep the same look from one file.
+
+### canvas/ui/styles/sizing/comfort-sizing.css
+**Purpose:** Gives every button a 36 pixel target, every text at least 13 pixels, and the same steps of space.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "36px" -- canvas/ui/styles` finds single sizes in four files and no shared rule.
+**Failure paths:** It loads last, so a smaller size left in an earlier file cannot win over it.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It has to load after every other style, which a part of another file could not.
+
+### canvas/ui/styles/sizing/part-rows.css
+**Purpose:** Keeps every part on one line that grows with its words, except the card of a pass.
+**Feature:** canvas-page-folders
+**Existing code checked:** `git grep -n "max-width:584px" -- canvas/ui/styles` finds no rule for the width of parts.
+**Failure paths:** A part with very long words stops at the widest size and shortens the words with dots.
+**Criterion:** AC-002: No page folder holds more than 8 files and no page file is longer than 349 lines.
+**Split justification:** It also loads late, but is about the parts and not about the size of buttons.

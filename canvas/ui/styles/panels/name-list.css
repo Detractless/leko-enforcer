@@ -1,0 +1,22 @@
+/* A field with several names shows the first one and how many more there are. name-list.js lists them all. */
+body .stack .piece[data-kind] .chip[data-names]{cursor:pointer;gap:6px}
+.chip>.moreNames{flex:none;max-width:none;overflow:visible;font-weight:650}
+
+#menu.nameMenu{width:272px;padding:6px;overflow:visible}
+.nameRows{max-height:min(252px,46vh);overflow-y:auto;scrollbar-width:thin}
+.nameRow,.nameAdd{display:flex;align-items:center;height:36px;border-radius:10px}
+.nameRow:hover,.nameRow:focus-within{background:var(--tint)}
+.nameMenu input{flex:1;min-width:0;height:100%;padding:0 11px;border:0;outline:0;background:none;color:var(--ink);font:inherit;font-size:14px;text-overflow:ellipsis}
+.nameRow .ic{width:36px;height:36px;border-radius:10px;color:var(--soft)}
+.nameRow .ic:hover{background:var(--over);color:var(--ink)}
+.nameAdd{cursor:text;padding-left:11px;background:var(--tint);box-shadow:inset 0 0 0 1px var(--line)}
+.nameRows:not(:empty)+.nameAdd{margin-top:6px}
+.nameAdd:focus-within{box-shadow:inset 0 0 0 1px var(--soft)}
+.nameAdd .i{flex:none;color:var(--soft)}
+.nameAdd input{padding-left:9px}
+.nameAdd input::placeholder{color:var(--faint);opacity:1}
+@media(max-width:759px),(pointer:coarse){
+ .nameRow,.nameAdd{height:44px}
+ .nameRow .ic{width:44px;height:44px}
+ .nameMenu input{font-size:16px}
+}

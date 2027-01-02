@@ -1,0 +1,92 @@
+/* Pages that take the canvas's place and fill the whole frame. The footer buttons lie on top of them. */
+#frame.pageOpen aside{z-index:var(--z-home-footer);pointer-events:none;background:none;backdrop-filter:none;box-shadow:none}
+#frame.pageOpen .sidefoot{pointer-events:auto}
+:is(#communityCatalog,#helpView){padding-bottom:56px}
+#frame .framePage{
+ position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;overflow:hidden;
+ color:var(--ink)
+}
+/* The same line below the top row as on the canvas, on every page. */
+#frame .framePage::before{content:"";position:absolute;inset:var(--bar) 0 auto;height:1px;background:color-mix(in srgb,var(--ink) 7%,transparent);pointer-events:none}
+/* The list slides under that line, and fades out at the bottom. The clip hides a last row the fade can miss. */
+.pageBody{clip-path:inset(1px 0 2px);mask-image:linear-gradient(var(--mask-hidden) calc(100% - 28px),transparent)}
+/* Community and Help have no other way out, so their footer buttons also show while the side panel is hidden. */
+.closed #frame:has(:is(#communityCatalog,#helpView):not([hidden])) aside{display:flex}
+#frame.pageOpen>:not(.framePage){visibility:hidden}
+#frame.pageOpen .sidefoot{visibility:visible;border-top-color:transparent}
+.pageBody{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+.quietButton{height:36px;padding:0 16px;border-radius:18px;font-size:14px;font-weight:500;background:var(--tint);box-shadow:inset 0 0 0 1px var(--line)}
+.quietButton:hover,.quietButton[aria-expanded=true]{background:var(--over)}
+
+.homeContent{max-width:1120px;margin:0 auto;padding:20px 32px 40px}
+.homeDay{margin:0 0 12px;font-size:14px;color:var(--soft)}
+.homeNote{margin:0;padding:48px 24px;text-align:center;font-size:14px;color:var(--soft)}
+.homeNote p{margin:0 0 12px}
+
+/* Three cards: the good parts first. */
+.homeCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.homeCard,.usageList{min-width:0;border-radius:18px;border:1px solid var(--line);background:var(--card);box-shadow:inset 0 1px var(--tint)}
+.homeCard{display:flex;flex-direction:column;padding:16px 20px}
+.homeCard h3{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:550;color:var(--soft)}
+.homeCard[data-card=mac] h3 .i{color:var(--screen)}
+.homeCard:not([data-card=mac]) h3 .i{color:var(--live)}
+.bigNumber{margin:6px 0 14px;font-size:17px;font-weight:500;color:var(--soft);line-height:1.2;font-variant-numeric:tabular-nums}
+.bigNumber b{font-size:33px;font-weight:600;letter-spacing:-1.1px;color:var(--ink);margin-left:2px}
+.bigNumber b:first-child{margin-left:0}
+.cardLine{margin:auto 0 0;padding-top:12px;font-size:14px;line-height:1.45;color:var(--soft)}
+.cardLine b{font-weight:580;color:var(--ink)}
+.dayStrip,.usualBar{position:relative;height:12px;border-radius:6px}
+.dayStrip{overflow:hidden;background:color-mix(in srgb,var(--live) 52%,transparent)}
+.dayStrip span{position:absolute;inset-block:0}
+.dayStrip .onMac{background:var(--tile);box-shadow:-2px 0 var(--bg),2px 0 var(--bg)}
+.dayStrip .longBreak{background:var(--live)}
+.usualBar{background:var(--tint)}
+.usualBar span{position:absolute;inset:0 auto 0 0;border-radius:6px;background:var(--screen)}
+.usualBar i{position:absolute;inset-block:-4px;width:2px;margin-left:-2px;border-radius:1px;background:var(--ink)}
+.stripEnds{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+.weekDots{list-style:none;display:flex;justify-content:space-between;max-width:260px;margin:-6px 0 0;padding:0;font-size:13px;color:var(--faint)}
+.weekDots li{display:grid;justify-items:center;gap:3px;position:relative}
+.weekDots .dot{display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--line)}
+.weekDots [data-clean] .dot{background:var(--live);color:var(--bg);box-shadow:none}
+.onlyRead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Two pies, each with a key that names every slice, its rule and its time. */
+.usageColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.usageList{padding:16px 20px 16px;container-type:inline-size}
+.usageList h3{margin:0 0 12px;font-size:15px;font-weight:600}
+.pieSplit{display:grid;grid-template-columns:minmax(150px,38%) minmax(0,1fr);gap:18px;align-items:start}
+.pie{margin:0;position:sticky;top:16px;text-align:center}
+.pie svg{display:block;width:100%;max-width:220px;margin:0 auto;overflow:visible}
+.pie path{stroke:var(--bg);stroke-width:2;stroke-linejoin:round;transition:opacity .14s ease,scale .14s ease}
+.pie figcaption{min-height:40px;margin-top:10px;font-size:13px;line-height:20px;color:var(--soft);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pie figcaption b{display:block;font-weight:600;color:var(--ink)}
+.usageList ol{list-style:none;margin:0;padding:0}
+.usageList li{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 -8px;padding:0 8px;border-radius:8px;font-size:14px}
+.sliceMark{flex:none;width:10px;height:10px;border-radius:3px}
+.usageName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usagePill{flex:none;padding:1px 8px;border-radius:11px;font-size:13px;line-height:18px;color:var(--live);background:color-mix(in srgb,var(--live) 13%,transparent);white-space:nowrap}
+.usageTime{flex:none;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.picking path:not(.picked){opacity:.35}
+.picking path.picked{scale:1.03}
+.usageList li.picked{background:var(--over)}
+@container (max-width:380px){.pieSplit{grid-template-columns:minmax(0,1fr);gap:8px}.pie{position:static}.pie svg{max-width:190px}}
+@media(prefers-reduced-motion:reduce){.pie path{transition:none}}
+
+/* Four icons, each named the moment it is pointed at. */
+#frame .sidefoot,#frame.snug .sidefoot,#frame.short .sidefoot{height:56px;padding:0;margin:0 12px 0 16px;justify-content:flex-start;gap:8px}
+#frame .sidefoot .ic{position:relative;width:36px;height:36px;border-radius:11px}
+#frame .sidefoot .ic[aria-current=page]{background:var(--over);box-shadow:inset 0 0 0 1px var(--line)}
+#frame aside:has(.sidefoot .ic:is(:hover,:focus-visible)){z-index:14}
+.sidefoot .ic::after{
+ content:attr(aria-label);position:absolute;bottom:calc(100% + 8px);left:0;padding:5px 10px;border-radius:9px;pointer-events:none;
+ font-size:13px;font-weight:500;line-height:18px;white-space:nowrap;color:var(--ink);background:var(--tile);box-shadow:var(--raised),inset 0 0 0 1px var(--line);opacity:0
+}
+.sidefoot .ic:focus-visible::after{opacity:1}
+@media(hover:hover){.sidefoot .ic:hover::after{opacity:1}}
+
+.menuHeading{padding:8px 12px 4px;font-size:13px;font-weight:500;color:var(--faint)}
+@media(max-width:1000px){.homeContent{padding-inline:20px}.homeCard{padding-inline:16px}}
+@media(max-width:759px){
+ .homeContent{padding:12px 14px 28px}
+ .homeCards,.usageColumns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:759px),(pointer:coarse){#frame .sidefoot .ic{width:44px;height:44px;border:0}}

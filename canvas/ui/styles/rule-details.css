@@ -1,6 +1,5 @@
 /* Keep the inspector in the same glass frame as the parts library. */
 #frame{--inspector:clamp(324px,26vw,372px)}
-#frame.hasDetails main{right:var(--inspector)}
 #frame.hasDetails .stage{border-radius:10px 10px 0 0}
 #frame .toolbar .tools{gap:8px}
 #frame .toolbar #detailsButton{padding:0}
@@ -10,6 +9,15 @@
  position:absolute;inset:var(--bar) 0 0 auto;width:var(--inspector);border-top:1px solid #fff1;
  display:flex;flex-direction:column;color:var(--ink);text-align:left;
  min-width:0;overflow:hidden;letter-spacing:-.22px;font-size:14px
+}
+/* The canvas ends where the details begin, so the details show the same glass as the parts library and
+   never the blocks. The canvas is only cut off there, not resized, so nothing on it moves. */
+@media(min-width:1001px){
+ #frame.hasDetails .stage{clip-path:inset(0 var(--inspector) 0 0 round 10px 10px 0 0)}
+}
+@media(prefers-reduced-motion:no-preference){
+ #frame #ruleDetails{animation:detailsIn .16s ease-out}
+ @keyframes detailsIn{from{transform:translateX(24px);opacity:0}}
 }
 #frame #ruleDetails [hidden],#frame #ruleDetails[hidden],#detailsShade[hidden]{display:none!important}
 #ruleDetails .ruleTop{
@@ -28,22 +36,23 @@
 #ruleDetails .enableRule .toggle:after{left:2px;top:2px;width:17px;height:17px;transform:translateX(0);background:#fffbf5}
 #ruleDetails .enableRule[aria-checked=true] .toggle{background:#fffdfb}
 #ruleDetails .enableRule[aria-checked=true] .toggle:after{background:#745745;transform:translateX(16px)}
-#ruleDetails .enableRule:hover .toggle{filter:brightness(1.1)}
+#ruleDetails .enableRule:not(:disabled):hover .toggle{filter:brightness(1.1)}
+/* Not activated yet: off, gray and out of reach until the hold unlocks it. */
+#ruleDetails .enableRule{transition:opacity .4s ease,filter .4s ease}
+#ruleDetails .enableRule:disabled{opacity:.36;filter:grayscale(1);cursor:not-allowed}
+#ruleDetails .enableRule .toggle,#ruleDetails .enableRule .toggle:after{transition:transform .18s ease,background-color .18s ease}
+#ruleDetails .enableRule.still,#ruleDetails .enableRule.still .toggle,#ruleDetails .enableRule.still .toggle:after{transition:none}
+@media(prefers-reduced-motion:reduce){#ruleDetails .enableRule,#ruleDetails .enableRule .toggle,#ruleDetails .enableRule .toggle:after{transition:none}}
 .detailScroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 23px 22px;scrollbar-width:thin;scrollbar-color:#fff3 transparent}
 #ruleStory{color:#fff8f0e8;overflow-wrap:anywhere;user-select:text;cursor:text;font-size:15.5px;line-height:1.57;letter-spacing:-.17px;text-wrap:pretty}
 #ruleStory p{font:inherit;color:inherit;margin:14px 0 0}
 #ruleStory p:first-child{margin-top:10px}
 #ruleStory strong{color:#fffdfa;font-weight:580}
-@media(min-width:1001px){
- #frame.hasDetails .toolbar{right:calc(-1 * var(--inspector))}
-}
 @media(min-width:1001px) and (max-width:1180px){
  #frame{--inspector:clamp(292px,27vw,320px)}
- #frame.hasDetails .zoom{right:16px}
 }
 @media(max-width:1000px){
- #frame.hasDetails main{right:0}
- #frame #ruleDetails{top:0;border-top:0;width:min(356px,92vw);background:#35261de8;backdrop-filter:blur(32px);-webkit-backdrop-filter:blur(32px);box-shadow:-8px 0 30px #0e090422;z-index:8}
+ #frame #ruleDetails{top:0;border-top:0;width:min(356px,92vw);background:var(--mapGlass);backdrop-filter:blur(32px);-webkit-backdrop-filter:blur(32px);box-shadow:-8px 0 30px #0e090422;z-index:8}
  #detailsShade{position:absolute;inset:0;z-index:7;background:#140d093d}
  #ruleDetails .ruleTop{padding:14px 12px 0 22px;gap:12px}
  #ruleDetails #dismissDetails{display:inline-flex;flex:none;width:30px;height:34px}
@@ -52,7 +61,7 @@
 }
 /* Keep status visible while the rule text or source scrolls. */
 #ruleDetails #ruleStatus{
- flex:none;min-width:0;margin:1px 21px 0 23px;color:#fff5e5bd;line-height:1.4;
+ flex:none;min-width:0;margin:1px 21px 0 23px;color:#fff5e5c9;line-height:1.4;
  font-size:13.5px;letter-spacing:-.14px;display:flex;align-items:flex-start;gap:8px;
  overflow-wrap:anywhere;text-wrap:pretty;font-variant-numeric:tabular-nums
 }
@@ -60,7 +69,6 @@
  content:"";width:6px;height:6px;border-radius:50%;flex:none;
  margin-top:calc(.7em - 3px);background:currentColor;opacity:.75
 }
-#ruleStatus[data-state="setup"]{color:#ffdaa5!important}
 #ruleStatus[data-state="off"]::before{background:transparent;box-shadow:inset 0 0 0 1px currentColor}
 #ruleStatus .stateText{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 #ruleDetails .detailScroll:not(.sourceView){padding:0 23px 0 22px;margin:25px 0 0}
@@ -79,9 +87,9 @@
 #ruleStory li:has(.readingPart) .stepNumber{background:#fff1;border-color:#fffbeb;color:white}
 #ruleStory .stepWords{min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
 #ruleStory .timeWords{white-space:nowrap}
-#ruleStory [data-section="setup"]{color:#ffda90}
-#ruleStory [data-section="setup"] .stepNumber{color:inherit;border-color:#ffd083ad}
-#ruleStory [data-section="setup"] strong{color:inherit}
+#ruleStory :is([data-section="setup"],[data-section="blocked"]){color:#ffda90}
+#ruleStory :is([data-section="setup"],[data-section="blocked"]) .stepNumber{color:inherit;border-color:#ffd083ad}
+#ruleStory :is([data-section="setup"],[data-section="blocked"]) strong{color:inherit}
 #ruleStory p:first-child{margin:0}
 #ruleStory strong{text-wrap:balance}
 @media(max-width:1000px){
@@ -94,7 +102,7 @@
  #ruleDetails .ruleTop{padding-top:8px}
 }
 #ruleStory [data-trace]{
- cursor:pointer;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone;
+ cursor:default;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone;
  text-decoration-skip-ink:auto;transition:color .12s,background-color .12s
 }
 #ruleStory .readingPart,#ruleStory [data-trace]:focus-visible{
@@ -106,33 +114,12 @@
  fill:color-mix(in srgb,var(--paint) 93%,#fff4da)!important;vector-effect:non-scaling-stroke
 }
 #frame .stack .piece.traced>.form{filter:drop-shadow(0 0 6px #fff0bc7a)}
-#frame .stack.disabledRule>.opening:has(.traced){opacity:1}
-#ruleDetails .detailScroll.sourceView{padding:0 14px 0 20px;margin:13px 5px 10px 0}
-#ruleSource{
- flex:none;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;margin:0;padding:4px 0 12px;
- font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;letter-spacing:-.27px;
- text-align:left;user-select:text;-webkit-user-select:text;cursor:text;color:#e0d9d2;tab-size:2
+#frame .stack .opening.traced:after{
+ content:"";position:absolute;pointer-events:none;inset:5px 2px 2px 3px;
+ border:1.5px solid var(--traced);border-radius:6px;background:var(--traced-fill);z-index:1
 }
-#ruleSource:focus-visible{outline:1px solid #fff4;outline-offset:-1px;border-radius:5px}
-#ruleSource .sourceLine{display:block;padding-inline-start:var(--indent);text-indent:calc(-1 * var(--indent))}
 #ruleDetails :is(button,[data-trace]){-webkit-tap-highlight-color:transparent}
-#ruleSource .keyToken{color:#ffd89d}
-#ruleSource .valueToken{color:#cdf2de}
-#ruleSource .literalToken{color:#c4dcff}
-#ruleSource::selection,#ruleSource *::selection,#ruleStory::selection,#ruleStory *::selection{background:#f5dbb447;color:white}
-#detailTools{display:flex;align-items:center;justify-content:space-between;flex:none;height:66px;margin:0 16px;border-top:1px solid var(--line);gap:4px}
-#detailTools button{color:#fffaf1e8;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;height:36px;min-width:36px;gap:9px;font-weight:460;font-size:14px;letter-spacing:-.2px;padding:0 8px;flex:none}
-#detailTools button:hover{color:#fff;background:#fff1}
-#detailTools button:active{background:#fff2}
-#detailTools .i{stroke-width:1.9}
-#detailTools #copyView.copied{color:#c1f4cf;gap:6px}
-#detailTools .copyLabel:empty{display:none}
-#frame.snug #detailTools{height:56px}
-#frame.short #detailTools{height:50px}
-@media(max-width:1000px),(pointer:coarse){
- #frame #ruleDetails #detailTools{height:58px}
- #detailTools button{min-width:44px;height:44px}
-}
+#ruleStory::selection,#ruleStory *::selection{background:#f5dbb447;color:white}
 @media(prefers-reduced-motion:reduce){#ruleStory [data-trace]{transition:none}}
 /* The title stays on the centerline of the window when either sidebar moves. */
 #spacePicker{
@@ -184,8 +171,3 @@ body.closed #frame main{left:0}
 }
 body .stack .piece[data-type=leko_linked] .ruleWords{gap:5px}
 body .stack .piece[data-type=leko_linked] .ruleWords .linkChoice{max-width:145px}
-body .stack .piece[data-type=leko_linked] .ruleWords .choice{
- border-radius:16px;background:#21100742;padding:5px 7px 5px 10px;gap:4px;
- color:inherit;font-size:13.5px;font-weight:580;line-height:17px;letter-spacing:-.22px
-}
-body .stack .piece[data-type=leko_linked] .ruleWords .choice:hover{background:#190b0566}

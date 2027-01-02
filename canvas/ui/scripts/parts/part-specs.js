@@ -18,4 +18,4 @@ add('leko_specific_sites','target','Specific websites','target',T,[text('SITES',
 add('leko_topic_sites','target','Topic-detected websites','target',T,[text('TOPICS','social media')]);
 add('leko_allow_sites','target','Other websites','target',T,[text('SITES','kennesaw.edu'),text('TOPICS','education')]);
 add('leko_custom_site','target','Custom website rule','target',T,[text('DESCRIPTION','Short-form video content')]);
-add('leko_device','target','Whole device','target',T,[opt('ACTION',['Lock screen','Log off','Restart','Shut down'])]);
+add('leko_device','target','Whole device','target',T);

@@ -20,15 +20,20 @@ function profile(w,h,k,top,base,mini,span=0,tabEnd=false,variant='',cuts=null){
    const d=rev?-1:1;
    return ' H'+(40-11*d)+' l'+4*d+' 2.5 h'+14*d+' l'+4*d+' -2.5'
   };
+  let lines='';
   for(const gap of cuts){
    const y=gap.y,z=gap.bottom;
-   path+=' V'+(y-rad)+' q0 '+rad+' '+(-rad)+' '+rad+notch(true)
+   // Around one opening, in from the right and back out again. It is also a line of its own, which stops where the
+   // outside corners begin: red while a part is missing there, dashed while one is dragged.
+   const mouth=notch(true)
        +' H'+(spine+rad)+' q'+(-rad)+' 0 '+(-rad)+' '+rad
        +' V'+(z-rad)+' q0 '+rad+' '+rad+' '+rad+(gap.tab?notch(false):'')
-       +' H'+(w-rad)+' q'+rad+' 0 '+rad+' '+rad
+       +' H'+(w-rad);
+   path+=' V'+(y-rad)+' q0 '+rad+' '+(-rad)+' '+rad+mouth+' q'+rad+' 0 '+rad+' '+rad;
+   if(gap.bay)lines+='<path class="bayLine'+(gap.missing?' missingLine':'')+'" data-line="'+gap.bay+'" d="M'+(w-rad)+' '+y+mouth+'"/>'
   }
   path+=' V'+(h-rad)+' q0 '+rad+' '+(-rad)+' '+rad+' H'+rad+' q'+(-rad)+' 0 '+(-rad)+' '+(-rad)+' Z';
-  return svg(path,w,h)
+  return svg(path,w,h,lines)
  }
  if(span){
   path+=' V'+(h-r)+' q0 '+r+' '+(-r)+' '+r+joint(at+spine,true)+' H'+(spine+r)+' q'+(-r)+' 0 '+(-r)+' '+r+' V'+(span-r)+' q0 '+r+' '+r+' '+r+(tabEnd?joint(at+spine):'')+' H'+(w-r)+' q'+r+' 0 '+r+' '+r+' V'+(H-r)+' q0 '+r+' '+(-r)+' '+r
@@ -42,7 +47,7 @@ function profile(w,h,k,top,base,mini,span=0,tabEnd=false,variant='',cuts=null){
  path+=(base?joint(at,true):'')+' H'+r+' q'+(-r)+' 0 '+(-r)+' '+(-r)+(main?' Z':' V'+r+' Q0 0 '+r+' 0 Z');
  return svg(path,w,H+(base?depth:0))
 }
-function svg(d,w,h){return '<svg class="form" style="height:'+h+'px" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true"><path d="'+d+'" /><path d="'+d+'" style="fill:url(#shine);stroke:none;pointer-events:none"/></svg>'}
+function svg(d,w,h,extra=''){return '<svg class="form" style="height:'+h+'px" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true"><path d="'+d+'" /><path d="'+d+'" style="fill:url(#shine);stroke:none;pointer-events:none"/>'+extra+'</svg>'}
 function drawShapes(root){
  all('.piece,.part',root).forEach(e=>{
   let mini=e.classList.contains('part'),k=e.dataset.kind,container=e.classList.contains('wrap'),w=e.offsetWidth,h=e.offsetHeight,top=k!=='rule',base=e.dataset.bottom==='1',span=0,tabEnd=false;
@@ -50,7 +55,7 @@ function drawShapes(root){
   if(k==='rule'){
    const parent=e.parentElement;
    const cuts=mini?all('.miniGap',e).map(gap=>({y:gap.offsetTop,bottom:gap.offsetTop+gap.offsetHeight,tab:true})):
-    all('.opening',parent).map(bay=>({y:bay.offsetTop,bottom:bay.offsetTop+bay.offsetHeight,tab:!bay.children.length||bay.lastElementChild.dataset.bottom==='1'}));
+    all('.opening',parent).map(bay=>({y:bay.offsetTop,bottom:bay.offsetTop+bay.offsetHeight,bay:bay.dataset.bay,missing:'missing' in bay.dataset,tab:!bay.children.length||bay.lastElementChild.dataset.bottom==='1'}));
    const height=mini?h:parent.querySelector('.ruleEnd').offsetTop+parent.querySelector('.ruleEnd').offsetHeight;
    e.insertAdjacentHTML('afterbegin',profile(w,height,k,top,false,mini,0,false,'',cuts));return
   }

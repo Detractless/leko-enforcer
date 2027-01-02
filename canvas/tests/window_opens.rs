@@ -1,14 +1,48 @@
-//! Opens the real window unseen, in a throwaway folder, and uses every top button.
+//! Opens the real window unseen, in a throwaway folder, and uses all four pages. The scripts are in
+//! `src/window/window-checks/`.
 #![cfg(target_os = "macos")]
+
+mod window_check;
 
 use std::process::Command;
 
+use window_check::{no_trouble, passed};
+
 #[test]
-fn the_window_opens_with_no_page_errors_and_every_button_works() {
-    let run = Command::new(env!("CARGO_BIN_EXE_leko-canvas")).arg("--check").output().unwrap();
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert!(run.status.success(), "{said}{}", String::from_utf8_lossy(&run.stderr));
-    assert!(said.contains("every button works"), "{said}");
+fn all_four_pages_open_and_every_button_works() {
+    passed("pages", 1);
+    no_trouble();
+}
+
+#[test]
+fn the_approved_look_is_kept_on_every_page() {
+    passed("look", 1);
+}
+
+#[test]
+fn nothing_moves_while_the_window_rests() {
+    passed("rest", 1);
+}
+
+#[test]
+fn only_a_full_hold_hands_a_rule_to_leko() {
+    passed("hold", 1);
+}
+
+#[test]
+fn a_canvas_saved_by_the_earlier_page_still_opens() {
+    passed("earlier canvas", 1);
+}
+
+#[test]
+fn empty_and_failed_states_say_so() {
+    passed("plain words", 1);
+    passed("appears", 1);
+}
+
+#[test]
+fn every_page_fits_the_smallest_and_the_largest_window() {
+    passed("fits", 2);
 }
 
 #[test]

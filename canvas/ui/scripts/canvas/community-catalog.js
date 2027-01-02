@@ -1,6 +1,5 @@
 const catalog=$('communityCatalog'),catalogList=$('communityList'),catalogSearch=$('communitySearch');
-let catalogOpener=null,catalogInert=[],catalogFilter='all';
-let catalogMods=false,changedShelf=false;
+let catalogFilter='all',catalogMods=false,changedShelf=false;
 function installedCommunity(mod=false){
  const ids=mod?prefs.communityMods:prefs.community;
  if(!Array.isArray(ids))return mod?modPacks.filter(d=>d.initial).map(d=>d.id):initialCommunity;
@@ -8,12 +7,12 @@ function installedCommunity(mod=false){
 }
 function communityMatches(p,q){
  const query=q.toLowerCase().trim();
- const text=[p.label,p.description,p.value,p.keywords,p.config,p.pack?'community modifications mods':communityScope(p)+' community targets'].join(' ').toLowerCase();
+ const text=[p.label,p.description,p.value,p.keywords,packSharing[p.id].by,p.pack?'community modifications mods':communityScope(p)+' community targets'].join(' ').toLowerCase();
  return text.includes(query)||query.split(/\s+/).every(word=>text.includes(word))
 }
 function communityPart(p){
  const d=specs[p.id];
- return '<button class="part communityPart" data-kind="'+d.prev+'" data-type="'+p.id+'" data-top="1" data-bottom="1" title="'+E(d.label+' · '+(p.pack?'Drag onto the Mod slot to add or replace the mod':communityScope(p)+' · Drag onto a Target opening'))+'">'+ico(p.icon,14).replace('class="i"','class="i stamp"')+'<span>'+E(p.label)+'</span>'+ico('GripVertical',15)+'</button>'
+ return '<button class="part communityPart" data-kind="'+d.prev+'" data-type="'+p.id+'" data-top="1" data-bottom="1" title="'+E(d.label+' · '+(p.pack?'Drag onto the Mod slot to add or replace the mod':communityScope(p)+' · Drag onto a Target opening'))+'">'+packStamp(p.id)+'<span>'+E(p.label)+'</span>'+ico('GripVertical',15)+'</button>'
 }
 function communityGroup(q,mods){
  const key=mods?'communityMods':'community',name=mods?'Community mods':'Community targets';
@@ -30,15 +29,15 @@ function renderCommunityCatalog(){
  const packs=(catalogMods?modPacks:communityPacks).filter(p=>{
   if(!communityMatches(p,q))return false;
   if(catalogFilter==='all')return true;
-  if(catalogMods)return p.scopes.includes(catalogFilter==='apps'?'Apps':'Websites');
+  if(catalogMods)return p.reach.includes(catalogFilter==='apps'?'Apps':'Websites');
   return catalogFilter==='apps'?p.scope==='apps':p.scope!=='apps'
  });
  catalogList.innerHTML=packs.length?packs.map(p=>{
-  const inLibrary=added.has(p.id),label=inLibrary?'Added':'Add';
   return '<article class="communityCard" data-pack="'+p.id+'">'+
-   '<div class="packTop"><span class="packIcon">'+ico(p.icon,22)+'</span><div class="packName"><strong>'+E(p.label)+'</strong><span>'+(p.pack?E(p.value):communityScope(p))+'</span></div>'+
-   '<button type="button" class="packAdd" data-pack-id="'+p.id+'" aria-pressed="'+inLibrary+'" aria-label="'+(inLibrary?'Remove ':'Add ')+E(p.label)+(inLibrary?' from parts':' to parts')+'">'+ico(inLibrary?'Check':'Plus',16)+'<span>'+label+'</span></button></div>'+
-   '<p>'+E(p.description)+'</p><div class="packContents">'+(p.pack?ico('FileJson',14)+E(p.config)+' · v'+p.version:E(p.value))+'</div></article>'
+   '<div class="packTop">'+packIcon(p.id)+'<div class="packName"><strong>'+E(p.label)+'</strong>'+packAuthor(p.id)+'</div>'+
+   (added.has(p.id)?'<span class="packHas" title="Added">'+ico('Check',14)+'<span>Added</span></span>':'')+
+   '<button type="button" class="packView" data-view-pack="'+p.id+'" aria-label="View '+E(p.label)+'">View</button></div>'+
+   '<p>'+E(p.description)+'</p><div class="packContents">'+E(p.value)+'</div></article>'
  }).join(''):'<div class="communityEmpty">No matching packs</div>';
  for(const button of all('[data-catalog-filter]',catalog))button.setAttribute('aria-pressed',String(button.dataset.catalogFilter===catalogFilter))
 }
@@ -50,41 +49,28 @@ function toggleCommunity(id){
  prefs[key]=[...ids];pref();groupsOpen.add(key);
  changedShelf=key;
  renderCommunityCatalog();
- catalogList.querySelector('[data-pack-id="'+id+'"]')?.focus({preventScroll:true})
+ refreshPackAdd()
 }
-function openCommunity(){
- if(!catalog.hidden)return;
- catalogOpener=document.activeElement;
- cleanCarry();cleanup();closePop();clearTrace();resetCopy();
+function startCommunity(){
+ closePack();
  catalogFilter='all';catalogSearch.value='';catalogMods=modRules(chosen()?.a);changedShelf=false;
- catalogInert=[...$('frame').children].filter(el=>el!==catalog).map(el=>[el,el.inert]);
- for(const [el] of catalogInert)el.inert=true;
- $('frame').classList.add('communityOpen');
- catalog.hidden=false;markNavigation('communityNav');
  renderCommunityCatalog();
- $('communityBody').scrollTop=0;
- $('communityBack').focus({preventScroll:true})
+ $('communityBody').scrollTop=0
 }
-function closeCommunity(){
- if(catalog.hidden)return;
- catalog.hidden=true;markNavigation('canvasNav');$('frame').classList.remove('communityOpen');
- for(const [el,inert] of catalogInert)el.inert=inert;
- catalogInert=[];
- const drawerActive=drawerQuery.matches&&!detailPanel.hidden;
- document.querySelector('#frame main').inert=drawerActive;
- document.querySelector('#frame aside').inert=drawerActive;
- if(changedShelf){
-  $('search').value='';library();
-  $('library').querySelector('[data-group="'+changedShelf+'"]')?.scrollIntoView({block:'nearest'})
- }
- const opener=catalogOpener?.isConnected?catalogOpener:$('browseCommunity');
- (opener||$('spacePicker')).focus({preventScroll:true});catalogOpener=null
+// Show what was just added or removed, back in the parts list.
+function settleShelf(){
+ if(!changedShelf)return;
+ $('search').value='';library();
+ $('library').querySelector('[data-group="'+changedShelf+'"]')?.scrollIntoView({block:'nearest'})
 }
-$('communityBack').onclick=closeCommunity;
-catalogSearch.oninput=renderCommunityCatalog;
+catalogSearch.oninput=()=>{closePack();renderCommunityCatalog()};
 catalog.onclick=e=>{
+ const view=e.target.closest('[data-view-pack]');
+ if(view){openPack(view.dataset.viewPack);return}
+ if(e.target.closest('[data-close-pack]')){closePack(true);return}
  const shelf=e.target.closest('[data-shelf]');
  if(shelf){
+  closePack();
   catalogMods=shelf.dataset.shelf==='mods';catalogFilter='all';catalogSearch.value='';
   renderCommunityCatalog();$('communityBody').scrollTop=0;return
  }
@@ -93,10 +79,3 @@ catalog.onclick=e=>{
  const filter=e.target.closest('[data-catalog-filter]');
  if(filter){catalogFilter=filter.dataset.catalogFilter;renderCommunityCatalog()}
 };
-catalog.addEventListener('keydown',e=>{
- if(e.key!=='Tab')return;
- const list=all('button:enabled,input:enabled',catalog);
- if(!list.length)return;
- if(e.shiftKey&&document.activeElement===list[0]){e.preventDefault();list.at(-1).focus()}
- else if(!e.shiftKey&&document.activeElement===list.at(-1)){e.preventDefault();list[0].focus()}
-});

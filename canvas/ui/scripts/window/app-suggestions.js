@@ -1,17 +1,15 @@
-// Offers the apps installed on this Mac while an app field is being typed. The field holds names
-// separated by commas; only the last one is completed.
+// Offers the apps installed on this Mac while the name of an app is being typed.
 const appSuggestions=(()=>{
  const box=document.createElement('div');
  box.id='appSuggestions';box.className='menu';box.hidden=true;box.setAttribute('role','listbox');box.setAttribute('aria-label','Installed apps');
  document.body.append(box);
- let names=[],field=null,shown=[],chosenRow=-1;
+ let names=[],field=null,taken=()=>[],shown=[],chosenRow=-1;
 
  function load(){
   if(lekoBridge.inWindow)lekoBridge.request('list-apps').then(list=>{names=list.map(app=>app.name);if(field)draw()},()=>{})
  }
- const lastPart=()=>field.value.split(',').at(-1).trim().toLowerCase();
  function matching(){
-  const typed=lastPart(),used=new Set(field.value.split(',').slice(0,-1).map(name=>name.trim().toLowerCase()));
+  const typed=field.value.trim().toLowerCase(),used=new Set(taken().map(name=>name.toLowerCase()));
   if(!typed)return [];
   const free=names.filter(name=>!used.has(name.toLowerCase())&&name.toLowerCase()!==typed);
   const begins=free.filter(name=>name.toLowerCase().startsWith(typed));
@@ -32,8 +30,9 @@ const appSuggestions=(()=>{
   field.setAttribute('aria-activedescendant','appChoice'+row)
  }
  function take(row){
-  const before=field.value.split(',').slice(0,-1).map(name=>name.trim()).filter(Boolean);
-  field.value=[...before,shown[row]].join(', ');draw()
+  const input=field;
+  input.value=shown[row];box.hidden=true;
+  input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
  }
  function keys(e){
   if(box.hidden)return;
@@ -50,8 +49,9 @@ const appSuggestions=(()=>{
  });
  box.addEventListener('mousedown',e=>e.preventDefault());
 
- function attach(input){
-  field=input;
+ // used() gives the names the list already has, which are not offered again.
+ function attach(input,used){
+  field=input;taken=used;box.hidden=true;
   input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
   input.setAttribute('aria-controls','appSuggestions');input.setAttribute('aria-expanded','false');
   input.addEventListener('keydown',keys,true);

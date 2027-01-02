@@ -29,7 +29,6 @@ dialog select option{color:white;background:#3d2f26}
 }
 @media(max-width:759px){
  body{--left:272px;--bar:52px}
- #frame{left:1.5vw;top:1.5vh;width:97vw;height:97dvh;border-radius:20px}
  #frame main{left:0}
  #frame aside{background:#39291eed;backdrop-filter:blur(30px);width:min(272px,88vw);box-shadow:var(--raised)}
  #frame .search{margin:10px 16px}
@@ -44,7 +43,6 @@ dialog select option{color:white;background:#3d2f26}
  #frame .bin{top:calc(var(--bar) + 10px);bottom:auto}
 }
 @media(max-width:540px){
- #frame{left:0;top:0;width:100vw;height:100dvh;border-radius:0}
  #frame .sidefoot{height:52px}
 }
 body,body.dark{font-family:CanvasInter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
@@ -111,7 +109,7 @@ body .stack .piece[data-kind=rule] .form path{stroke:#e6e1d74a}
 #frame .part:not(.wrap){font-size:13.5px}
 #frame .bin{backdrop-filter:none;-webkit-backdrop-filter:none}
 body .stack .piece[data-kind] .inputs,body .stack .piece[data-kind] :is(.choice,.variant,.chip,.targetSelect){font-size:14px}
-body .stack .piece[data-kind] .chip.round{background:linear-gradient(165deg,#ffffff2b,#ffffff13)}
+body .stack .piece[data-kind] .chip.round{background:var(--chip)}
 body .stack .piece[data-kind] .chip.round:hover{background:#fff3}
 body .stack .piece[data-kind] .label{font-size:14.5px;font-weight:600}
 body .stack .piece[data-kind=target]:not([data-type=leko_specific_sites]){min-width:197px}
@@ -123,8 +121,6 @@ body .stack .piece[data-kind=target] .rowbody{gap:8px}
 body .stack .piece[data-kind=penalty] .rowbody{gap:12px}
 body .stack .piece[data-kind=pass] .rowbody,body .stack .piece[data-kind=seal] .rowbody{gap:12px}
 body .stack .piece[data-kind=time].guarded .inputs{gap:4px}
-body .stack .piece[data-type=leko_pomodoro] .inputs{gap:3px}
-body .stack .piece[data-type=leko_pomodoro] .inputs .chip.round{padding-inline:6px}
 #frame .library .groupbtn[aria-expanded=true] svg{color:white}
 @media(max-width:759px){
  #frame .library{scrollbar-width:thin}

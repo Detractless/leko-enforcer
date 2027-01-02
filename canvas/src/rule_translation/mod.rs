@@ -6,7 +6,7 @@ mod target_parts;
 mod timing_parts;
 
 use leko_core::app_catalog::InstalledApp;
-use leko_core::models::{Pass, Penalty, Schedule, Seal, Target};
+use leko_core::models::{DeviceAction, Pass, Penalty, Schedule, Seal, Target};
 use leko_core::{Moment, TechnologyManagementRule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -144,6 +144,8 @@ struct Collected {
     schedule: Schedule,
     timed: bool,
     penalty: Option<Penalty>,
+    /// The penalty of a rule for the whole device.
+    device_action: Option<DeviceAction>,
     pass: Option<Pass>,
     seal: Option<Seal>,
     notes: Vec<String>,
@@ -189,7 +191,9 @@ impl Collected {
             kind if kind.starts_with("leko_hide_") || kind.starts_with("leko_mod_") || kind == "leko_grayscale" => {
                 return Err(part.missing("changes how pages or apps look, which Leko can’t do yet."));
             }
+            "leko_lock" | "leko_logout" | "leko_restart" | "leko_shutdown" => self.act_on_device(part)?,
             _ => {
+                self.act_on_device(part)?;
                 if let Some(target) = target_parts::target(part, around, &mut self.notes) {
                     only_one(&mut self.target, target?, part, "target")?;
                 } else if let Some(pass) = pass_seal_parts::pass(part, around) {
@@ -204,9 +208,19 @@ impl Collected {
         Ok(())
     }
 
+    fn act_on_device(&mut self, part: &Part) -> Result<(), Missing> {
+        match target_parts::device_action(part) {
+            Some(action) => only_one(&mut self.device_action, action?, part, "penalty"),
+            None => Ok(()),
+        }
+    }
+
     /// Checks the parts against each other, then gives the rule or everything that is missing.
     fn finish(mut self, parts: &[Part]) -> Reading {
         let find = |wanted: &[&str]| parts.iter().find(|part| wanted.contains(&part.kind.as_str()));
+        if let (Some(Target::WholeDevice { action }), Some(chosen)) = (&mut self.target, &self.device_action) {
+            *action = chosen.clone();
+        }
         if let Some(target) = &self.target {
             let limit = find(&["leko_time_limit", "leko_session_limit"]);
             if let Some(why) = target_parts::limit_refusal(target, self.schedule.usage_based.as_ref()) {
@@ -218,17 +232,21 @@ impl Collected {
             }
             if target.is_whole_device() {
                 let extra = find(&["leko_close", "leko_minimize"]);
-                self.missing.extend(extra.map(|part| part.missing("isn’t used here, because a whole-device rule already acts by itself.")));
+                self.missing.extend(extra.map(|part| part.missing("works on apps and websites only. The whole device needs Lock screen, Log out or Shut down.")));
                 // The blocker repeats the action for as long as the rule is on, so without an end
                 // the Mac could not be used again.
                 if !self.timed || find(&["leko_always"]).is_some() {
                     let part = find(&["leko_device"]);
                     self.missing.extend(part.map(|part| part.missing("needs a schedule with an end, or your Mac would never open again.")));
                 }
+            } else if self.device_action.is_some() {
+                let part = find(&["leko_lock", "leko_logout", "leko_shutdown"]);
+                self.missing.extend(part.map(|part| part.missing("works on the whole device only.")));
             }
         }
         let whole = self.target.as_ref().is_some_and(Target::is_whole_device);
-        let done = !self.unfinished && self.active && !self.name.is_empty() && (whole || self.penalty.is_some());
+        let acts = if whole { self.device_action.is_some() } else { self.penalty.is_some() };
+        let done = !self.unfinished && self.active && !self.name.is_empty() && acts;
         let rule = match self.target {
             Some(target) if done && self.missing.is_empty() => Some(Translated {
                 name: self.name,

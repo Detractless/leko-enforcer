@@ -1,0 +1,29 @@
+/* The bottom of Rule Details: the bar that activates a rule. */
+#ruleDetails #enforcement{gap:12px}
+#ruleDetails:focus{outline:none}
+
+/* No box of its own: the words sit in the panel, and holding fills everything under the separator,
+   edge to edge, from left to right. The whole strip takes the press, not just the words. */
+#ruleDetails #enforcement{position:relative;margin:0;padding:16px 20px 12px}
+#enforcement>:not(#holdBar){position:relative;z-index:1}
+#holdBar{
+ --held:0%;display:flex;align-items:center;justify-content:center;width:calc(100% + 40px);height:48px;margin:-6px -20px -12px;padding:0 20px;border-radius:0;
+ /* Lighter than the panel's headings, so it reads as an action and not as one more title. */
+ font-size:15px;font-weight:500;letter-spacing:-.1px;color:color-mix(in srgb,var(--ink) 88%,transparent);background:none;box-shadow:none;
+ touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+#holdBar[hidden]{display:none}
+#holdBar:is(:hover,.holding,[aria-busy]):not(:disabled){color:var(--ink)}
+#holdBar .holdWords{position:relative;z-index:1}
+/* Placed against the whole footer, so it leaves no gap above, below or beside the words. */
+#holdBar .holdFill{position:absolute;inset:0 auto 0 0;width:var(--held);font-size:0;background:color-mix(in srgb,var(--ink) 17%,transparent);pointer-events:none}
+#enforcement::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--ink) 5%,transparent);opacity:0;transition:opacity .16s ease;pointer-events:none}
+#enforcement:has(#holdBar:hover:not(:disabled))::before{opacity:1}
+/* With nothing written above them, the words sit in the middle of the strip. */
+#enforcement:has(#enforcementReply[hidden]) #holdBar{height:60px;margin-top:-16px}
+#holdBar:focus-visible{outline:none}
+#holdBar:focus-visible .holdWords{outline:2px solid var(--ink);outline-offset:6px;border-radius:4px}
+/* Out of reach, but still easy to read; the gold step above says why. */
+#ruleDetails #holdBar:disabled{cursor:not-allowed;opacity:.5}
+
+#ruleDetails #enforcementButtons{justify-content:center}
